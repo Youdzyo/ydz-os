@@ -145,6 +145,14 @@
    "taille": 10080,
    "sha256": "2e3acd6b9cfe1b876893512321eda2e8c35f8e10dd596202b857f5e96a37995c",
    "notes": "notes/1.0.23.md"
+  },
+  {
+   "version": "1.0.24",
+   "titre": "YDZ OS 1.0.24 — Écran : choix de la page",
+   "fichier": "ydz-1.0.24.zip",
+   "taille": 81100,
+   "sha256": "429800851242fd95241944633799e13f7480b1cd86a8c621ea36ec841f5c031d",
+   "notes": "notes/1.0.24.md"
   }
  ]
 }

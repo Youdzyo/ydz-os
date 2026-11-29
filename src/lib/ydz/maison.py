@@ -20,6 +20,8 @@ DEFAUTS = {
     "nuit_actif": True, "nuit_debut": "00:00", "nuit_fin": "07:00", "nuit_mode": "eteint",
     "rotation_s": 30, "meteo_ville": "Toulouse", "meteo_lat": 43.6047, "meteo_lon": 1.4442,
     "prix_kwh": 0.194,
+    # 1.0.24 : page épinglée sur l'écran. "" = défilement (selon rotation_s) ; sinon une seule page fixe.
+    "page_fixe": "",
     # 1.0.13 : la nuit peut suivre le soleil (coucher + décalage -> lever + décalage), en minutes
     "nuit_decalage_coucher": 60, "nuit_decalage_lever": 0,
 }
@@ -208,6 +210,13 @@ class Maison:
             if isinstance(v, bool) or not isinstance(v, int) or not (v == 0 or 10 <= v <= 600):
                 raise ApiError(400, "Les pages tournent toutes les 10 à 600 secondes (0 = jamais).", "rotation_s")
             r["rotation_s"] = v
+        if "page_fixe" in b:
+            # 1.0.24 : "" (défilement) ou une page précise. La liste des pages possibles vit côté UI
+            # (accueil.js : "tour", "maison", "reseau", "agents", "iphone") ; on valide ici l'ensemble connu.
+            v = b["page_fixe"]
+            if v not in ("", "tour", "maison", "reseau", "agents", "iphone"):
+                raise ApiError(400, "Page d'affichage inconnue.", "page_fixe")
+            r["page_fixe"] = v
         if "prix_kwh" in b:
             v = b["prix_kwh"]
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 2:
@@ -396,7 +405,7 @@ class Maison:
 
     def status(self, nodes=None):
         r = self.reglages()
-        return {"nuit": self.nuit(), "rotation_s": r["rotation_s"], "meteo_ville": r["meteo_ville"],
+        return {"nuit": self.nuit(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}

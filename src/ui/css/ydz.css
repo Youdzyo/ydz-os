@@ -130,6 +130,9 @@ b { font-weight: 600; }
 .segments button.actif { background: var(--surface-3); color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .segments button.actif em { color: var(--accent-clair); }
 .segments button:disabled { opacity: 0.4; }
+/* 1.0.24 : sous-réglage (ex. vitesse de défilement sous le choix de page de l'écran) */
+.sous-reglage { margin-top: 14px; display: grid; gap: 8px; }
+.sous-reglage .libelle-champ { display: inline-flex; align-items: center; gap: 7px; }
 
 .puces { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -2px -30px; padding: 2px 30px; }
 .puce {

@@ -173,6 +173,9 @@ export function pageCible() {
   const a = S.etat?.affichage;
   const r = a?.rotation_s || 0;
   const liste = pagesAffichees(S.etat);
+  // 1.0.24 : une page épinglée (Réglages > Écran) l'emporte sur le défilement et sur le défaut « tour ».
+  const fixe = a?.page_fixe;
+  if (S.affichage && fixe && liste.includes(fixe) && !a?.nuit?.en_cours) return liste.indexOf(fixe);
   if (!S.affichage || !r || a?.nuit?.en_cours) return 0;
   const q = new URLSearchParams(location.search);
   const force = q.get("page");   // aperçu : ?page=1
@@ -512,7 +515,7 @@ function rendreAffichage(e, tete) {
   const a = e.affichage || {};
   if (a.nuit?.en_cours) return vueNuit(e, a);
   const liste = pagesAffichees(e);
-  const nb = a.rotation_s ? liste.length : 1;
+  const nb = (a.rotation_s && !a.page_fixe) ? liste.length : 1;
   const page = Math.min(pageAffichage(), liste.length - 1);
   const qr = e.wifi_invite?.qr_svg;
   const aPerso = e.agenda?.actif || e.rappels?.rappels?.length || qr;

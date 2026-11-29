@@ -180,7 +180,7 @@ d["translate_blocked_languages"] = ["fr", "en"]
 d.setdefault("intl", {})["accept_languages"] = "fr-FR,fr"
 json.dump(d, open(p, "w"))
 PY
-    exec "$NAV" --kiosk --no-sandbox --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost" --ozone-platform=wayland --user-data-dir="$ETAT/chromium" \
+    exec "$NAV" --kiosk --no-sandbox --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1" --ozone-platform=wayland --user-data-dir="$ETAT/chromium" \
         --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble \
         --disable-features=Translate,TranslateUI,TranslateBubble,MediaRouter --disable-pinch --overscroll-history-navigation=0 \
         --password-store=basic --check-for-update-interval=31536000 --disable-component-update \

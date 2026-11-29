@@ -100,6 +100,10 @@ function selectDecalage(cle, v) {
 }
 // Écran du Pi en mode affichage (1.0.9) : nuit, pages, météo, prix de l'électricité.
 const ROTATIONS = [[0, "Jamais"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [120, "2 min"]];
+// 1.0.24 : choix de ce qu'affiche l'écran — "" = défilement automatique, sinon une seule page fixe.
+const NOM_PAGE = { tour: "Labo", maison: "Maison", reseau: "Réseau", agents: "Agents", iphone: "iPhone" };
+const PAGES_ECRAN = (e) => [["", "Défilement"], ["tour", "Labo"], ["maison", "Maison"], ["reseau", "Réseau"], ["agents", "Agents"],
+  ...(e?.iphone?.actif ? [["iphone", "iPhone"]] : [])];
 function ecranPi(vue) {
   const a = S.etat.affichage;
   if (!a) return "";
@@ -123,9 +127,13 @@ function ecranPi(vue) {
         : n.mode === "eteint" ? `L'écran se met en veille de ${n.debut} à ${n.fin}.` : `De ${n.debut} à ${n.fin}, seule une grande horloge très sombre reste affichée.`}${n.actif && n.en_cours ? " C'est la nuit en ce moment." : ""}</p>
       <div class="actions">${btn("test-veille", "Tester la mise en veille (10 s)", { icone: "monitor-off" })}</div>
       <p class="note-fine">En « Écran éteint », le Pi coupe complètement la sortie HDMI : l'écran affiche « pas de signal » puis se met en veille tout seul. Le test le fait pendant 10 secondes, puis l'image revient.</p></div>
-    <div class="carte bloc"><h2 class="bloc-titre">${ic("rotate-cw")}Pages qui tournent</h2>
-      <div class="segments">${ROTATIONS.map(([v, nom]) => `<button type="button" class="${a.rotation_s === v ? "actif" : ""}" data-action="rotation-pages" data-s="${v}">${nom}</button>`).join("")}</div>
-      <p class="note-fine">L'écran alterne entre le labo, la page « maison » (météo, services, PC, consommation) et la page « réseau ».</p></div>
+    <div class="carte bloc"><h2 class="bloc-titre">${ic("monitor")}Ce qu'affiche l'écran</h2>
+      <div class="segments">${PAGES_ECRAN(S.etat).map(([v, nom]) =>
+        `<button type="button" class="${(a.page_fixe || "") === v ? "actif" : ""}" data-action="page-affichee" data-page="${v}">${nom}</button>`).join("")}</div>
+      ${!a.page_fixe ? `<div class="sous-reglage"><span class="libelle-champ">${ic("rotate-cw", "pale")}Vitesse du défilement</span>
+        <div class="segments">${ROTATIONS.map(([v, nom]) => `<button type="button" class="${a.rotation_s === v ? "actif" : ""}" data-action="rotation-pages" data-s="${v}">${nom}</button>`).join("")}</div></div>
+      <p class="note-fine">L'écran alterne entre le labo, la page « maison » (météo, services, PC, consommation), le réseau et les agents.</p>`
+      : `<p class="note-fine">L'écran affiche en permanence la page « ${esc(NOM_PAGE[a.page_fixe] || a.page_fixe)} », sans défilement. Pratique pour garder les agents (ou une autre page) sous les yeux.</p>`}</div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -859,6 +867,10 @@ const vue = {
     },
     async "rotation-pages"({ s }) {
       const r = await agir("/api/affichage", { rotation_s: Number(s) });
+      Object.assign(S.etat.affichage, r);
+    },
+    async "page-affichee"({ page }) {
+      const r = await agir("/api/affichage", { page_fixe: page });
       Object.assign(S.etat.affichage, r);
     },
     async ville() {
