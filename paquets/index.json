@@ -185,6 +185,14 @@
    "taille": 54441,
    "sha256": "9d607bcef9bdbcc2d0ee4e811c3c7dbf30596c8931e57d7b3fd93ea11105c842",
    "notes": "notes/1.0.28.md"
+  },
+  {
+   "version": "1.0.29",
+   "titre": "YDZ OS 1.0.29 — Écran Agents : les Bureaux de Claude, refaits",
+   "fichier": "ydz-1.0.29.zip",
+   "taille": 12188,
+   "sha256": "60821ef2a1c304e1d04fa934323e78e01419f8d9db33ebb0e07db2df9ed22655",
+   "notes": "notes/1.0.29.md"
   }
  ]
 }

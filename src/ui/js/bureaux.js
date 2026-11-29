@@ -191,6 +191,7 @@ class Pion {
     this.bulle = null; this.carte = false; this.minuteur = 0; this.sprites = null;
     this.apparence = ""; this.ecran = 0; this.r = 5;        // r = rayon du corps (collision)
     this.coince = 0; this.attente = 0; this.but = null;     // anti-blocage : cession de passage
+    this.cafeCd = 60 + (Math.random() * 300 | 0);           // délai avant la (première) pause café
   }
   majApparence(perso) {
     const sig = JSON.stringify(perso || {}) + (this.directeur ? "D" : "");
@@ -217,6 +218,7 @@ export function creerScene(canvas) {
   let disp = disposition(3), bloque = grilleObstacles(disp), thm = null, fondSig = "";
   const pions = new Map();          // id -> Pion
   let directeur = new Pion("__dir__", true);
+  directeur.majApparence();   // le directeur (Claude) : apparence fixe, pour qu'il soit bien dessiné
   let flocons = [], confettis = [], fileCafe = [], chat = null, reunion = null;
   let derniereData = { equipe: [], distants: [], reglages: {} };
 
@@ -344,11 +346,12 @@ export function creerScene(canvas) {
     const e = run.etat || "en_attente";
     if (e !== p.dernierEtat) {
       p.dernierEtat = e;
+      fileCafe = fileCafe.filter((x) => x !== p.id);   // tout changement d'état sort l'agent de la file café (sinon il la bloque)
       if (e === "travaille") { p.action = "versMur"; p.versPixel({ x: disp.mur.tache.x + 30, y: 40 }, bloque); p.bulle = "…"; }
       else if (e === "termine") { p.action = "versFait"; p.carte = true; p.versPixel({ x: disp.mur.fait.x + 30, y: 40 }, bloque); p.bulle = "✓"; lancerConfettis(p); }
       else if (e === "besoin_aide") { p.bulle = "?"; p.action = "tape"; }
       else if (e === "erreur") { p.bulle = "!"; p.action = "tape"; }
-      else if (!fileCafe.includes(p.id)) { p.bulle = null; p.action = "idle"; }
+      else { p.bulle = null; p.carte = false; if (atPoste(p)) p.action = "idle"; else { p.action = "retour"; p.versPixel(p.poste, bloque); } }
     }
     p.progression = run.progression || 0;
   }
@@ -362,9 +365,11 @@ export function creerScene(canvas) {
   function slotCafe(i) { return { x: disp.cafe.x + 10, y: disp.cafe.y + 26 + i * 14 }; }
   const atPoste = (p) => p.poste && dist(p.pos, p.poste) < 5 && !p.chemin;
   function gererCafe() {
+    // purge de sécurité : on retire de la file tout pion disparu ou qui n'est plus en train d'y aller / de boire
+    fileCafe = fileCafe.filter((id) => { const p = pions.get(id); return p && (p.action === "versCafe" || p.action === "boit"); });
     // un agent oisif rejoint parfois la file
     if (tic % 85 === 0 && fileCafe.length < 4) {
-      const libre = [...pions.values()].find((p) => !p.distant && p.action === "idle" && !fileCafe.includes(p.id) && atPoste(p));
+      const libre = [...pions.values()].find((p) => !p.distant && p.action === "idle" && p.cafeCd <= 0 && !fileCafe.includes(p.id) && atPoste(p));
       if (libre && Math.random() < 0.5) { fileCafe.push(libre.id); libre.action = "versCafe"; libre.bulle = "☕"; libre.versPixel(slotCafe(fileCafe.length - 1), bloque); }
     }
     fileCafe.forEach((id, i) => {
@@ -376,13 +381,15 @@ export function creerScene(canvas) {
         if (i === 0 && d < 15) { p.action = "boit"; p.minuteur = 45; p.pose = "bas"; p.chemin = null; } // le 1er boit dès qu'il est proche ; on coupe le chemin pour qu'il ne reparte pas
       } else if (p.action === "boit") {
         p.pose = "bas";
-        if (--p.minuteur <= 0) { p.action = "retour"; p.bulle = "☕"; p.carte = false; p.versPixel(p.poste, bloque); fileCafe = fileCafe.filter((x) => x !== id); }
+        if (--p.minuteur <= 0) { p.action = "retour"; p.bulle = "☕"; p.carte = false; p.cafeCd = 600 + (Math.random() * 600 | 0); p.versPixel(p.poste, bloque); fileCafe = fileCafe.filter((x) => x !== id); } // délai avant de pouvoir reprendre un café
       }
     });
   }
 
   function lancerConfettis(p) {
+    if (!timer || sansMouvement()) return;   // sans boucle d'animation, rien ne purgerait les confettis : on n'en lance pas
     for (let k = 0; k < 16; k++) confettis.push({ x: p.pos.x, y: p.pos.y - 14, vx: (Math.random() - 0.5) * 2.2, vy: -Math.random() * 2.2 - 0.5, c: ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0"][k % 5], vie: 28 });
+    if (confettis.length > 160) confettis.splice(0, confettis.length - 160);   // plafond de sécurité
   }
   function majConfettis() {
     for (const c of confettis) { c.x += c.vx; c.y += c.vy; c.vy += 0.16; c.vie--; }
@@ -433,7 +440,7 @@ export function creerScene(canvas) {
     reunion.minuteur--;
     for (const id of reunion.membres) { const p = pions.get(id); if (p && !p.chemin && p.action === "reunion") p.pose = "bas"; }
     if (reunion.minuteur <= 0) {
-      for (const id of reunion.membres) { const p = pions.get(id); if (p && p.action === "reunion") { p.action = "versPoste"; p.versPixel(p.poste, bloque); } }
+      for (const id of reunion.membres) { const p = pions.get(id); if (p && p.action === "reunion") { p.action = "retour"; p.versPixel(p.poste, bloque); } }
       reunion = null;
     }
   }
@@ -465,6 +472,7 @@ export function creerScene(canvas) {
     gererDirecteur(bloqueAgent, bougeOk);
     for (const p of pions.values()) {
       if (!bougeOk) { p.pas = 0; continue; }
+      if (p.cafeCd > 0) p.cafeCd--;
       if (p.attente > 0) { p.attente--; p.pose = "bas"; if (p.attente === 0 && p.but) p.versPixel(p.but, bloque); continue; }
       if (p.chemin) {
         const ax = p.pos.x, ay = p.pos.y;
@@ -492,6 +500,7 @@ export function creerScene(canvas) {
     else if (p.action === "retour") { p.action = "idle"; p.bulle = null; }
     else if (p.action === "reunion") { /* reste sur place */ }
     else if (p.action === "versCafe" || p.action === "boit") { /* géré par gererCafe */ }
+    else if (p.action === "idle") { /* un oisif qui finit un petit déplacement reste oisif (pas "tape") */ }
     else p.action = "tape";
   }
 
@@ -515,6 +524,7 @@ export function creerScene(canvas) {
 
   // --- dessin d'une image ---
   function dessiner() {
+    if (!thm) return;   // garde-fou : rien à dessiner tant qu'un maj() n'a pas fixé le thème
     ctx.drawImage(fond, 0, 0);
     // cartes sur les tableaux
     const enCours = derniereData.equipe.filter((a) => a.run && a.run.etat && a.run.etat !== "en_attente" && a.run.etat !== "termine");
@@ -595,8 +605,8 @@ export function creerScene(canvas) {
     maj(equipe, distants, reglages) {
       // garde-fou : on borne le nombre d'agents traités (robustesse face à une donnée serveur aberrante :
       // des milliers d'agents feraient exploser la collision O(n²) et l'A*). L'écran n'a que 6 postes.
-      equipe = (Array.isArray(equipe) ? equipe : []).slice(0, 12);
-      distants = (Array.isArray(distants) ? distants : []).slice(0, 12);
+      equipe = (Array.isArray(equipe) ? equipe : []).slice(0, 12).filter((a) => a && typeof a === "object");
+      distants = (Array.isArray(distants) ? distants : []).slice(0, 12).filter((a) => a && typeof a === "object");
       thm = theme(reglages); disp = disposition(equipe.length || 1); bloque = grilleObstacles(disp);
       derniereData = { equipe, distants, reglages: reglages || {} };
       majFond(); majAgents(equipe, distants);
