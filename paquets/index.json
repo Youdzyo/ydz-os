@@ -193,6 +193,14 @@
    "taille": 12188,
    "sha256": "60821ef2a1c304e1d04fa934323e78e01419f8d9db33ebb0e07db2df9ed22655",
    "notes": "notes/1.0.29.md"
+  },
+  {
+   "version": "1.0.30",
+   "titre": "YDZ OS 1.0.30 — Fin de l'empilement du kiosque (CPU à 100%)",
+   "fichier": "ydz-1.0.30.zip",
+   "taille": 1734,
+   "sha256": "74aecd9db1f27ae2a26479ebb798a49222caf73a7c872523e91004db4805614a",
+   "notes": "notes/1.0.30.md"
   }
  ]
 }
