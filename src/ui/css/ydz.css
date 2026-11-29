@@ -133,9 +133,12 @@ b { font-weight: 600; }
 /* 1.0.24 : sous-réglage (ex. vitesse de défilement sous le choix de page de l'écran) */
 .sous-reglage { margin-top: 14px; display: grid; gap: 8px; }
 .sous-reglage .libelle-champ { display: inline-flex; align-items: center; gap: 7px; }
-/* 1.0.25 : aperçu en direct de l'écran de la tour (iframe dans un dialogue) */
-.apercu-ecran .apercu-ecran-cadre { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000; box-shadow: inset 0 0 0 1px var(--trait); margin-bottom: 10px; }
-.apercu-ecran .apercu-ecran-vue { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+/* 1.0.25/1.0.26 : aperçu PLEIN ÉCRAN de l'écran de la tour (iframe rendu à la résolution réelle puis mis à l'échelle) */
+.apercu-ecran .apercu-ecran-scene { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.apercu-ecran .apercu-ecran-vue { border: 0; background: #000; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); transform: scale(var(--apercu-echelle, 1)); transform-origin: center; }
+.apercu-ecran .apercu-fermer { position: absolute; top: 18px; right: 18px; z-index: 10; }
+.apercu-ecran .apercu-coin { position: absolute; top: 22px; left: 24px; z-index: 10; display: flex; align-items: center; gap: 9px; color: var(--texte-2); font-size: 14px; font-weight: 600; }
+.apercu-ecran .apercu-coin svg { width: 18px; height: 18px; color: var(--accent-clair); }
 
 .puces { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -2px -30px; padding: 2px 30px; }
 .puce {

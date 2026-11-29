@@ -105,16 +105,34 @@ const NOM_PAGE = { tour: "Labo", maison: "Maison", reseau: "Réseau", agents: "A
 const PAGES_ECRAN = (e) => [["", "Défilement"], ["tour", "Labo"], ["maison", "Maison"], ["reseau", "Réseau"], ["agents", "Agents"],
   ...(e?.iphone?.actif ? [["iphone", "iPhone"]] : [])];
 
-// 1.0.25 : aperçu en direct de l'écran de la tour, sans se lever. L'iframe charge /?affichage=1 sur la MÊME
-// origine : il récupère le jeton de session (sessionStorage, partagé entre iframes de même origine) et affiche
-// donc exactement ce que montre l'écran (même page, même rotation de contenu). Fermé = iframe retiré du DOM.
+// 1.0.25/1.0.26 : aperçu en direct de l'écran de la tour, en PLEIN ÉCRAN. L'iframe charge /?affichage=1 sur
+// la MÊME origine (jeton récupéré via sessionStorage, partagé entre cadres de même origine) et est rendu à la
+// RÉSOLUTION LOGIQUE du vrai écran (1280×720 en rotation paysage, 720×1280 en portrait), puis mis à l'échelle
+// pour remplir sans déformer : c'est un miroir exact, sans reflux ni chevauchement. Le facteur d'échelle est
+// posé sur :root (--apercu-echelle) et non en style inline, pour que le rendu de l'appli (morph) ne l'écrase pas.
 function ouvrirApercuEcran() {
+  const rot = Number(S.etat?.ecran?.rotation ?? 90);
+  const paysage = rot === 90 || rot === 270;
+  const w = paysage ? 1280 : 720, h = paysage ? 720 : 1280;
+  const racine = document.documentElement;
+  const ajuster = () => {
+    const sc = document.querySelector(".apercu-ecran-scene");
+    if (!sc) return;
+    const e = Math.min((sc.clientWidth - 28) / w, (sc.clientHeight - 28) / h);
+    racine.style.setProperty("--apercu-echelle", String(Math.max(0.1, e)));
+  };
   ouvrir({
-    classe: "large apercu-ecran",
-    rendu: () => `${enteteDialogue("Écran de la tour", { icone: "monitor", sous: "En direct — ce qui s'affiche en ce moment" })}
-      <div class="apercu-ecran-cadre"><iframe class="apercu-ecran-vue" src="/?affichage=1" title="Aperçu en direct de l'écran de la tour" referrerpolicy="same-origin"></iframe></div>
-      <p class="note-fine">${ic("info")}L'écran réel de la tour peut avoir une rotation différente ; le contenu est le même. Ferme l'aperçu quand tu as fini (il ouvre une seconde connexion à la tour).</p>`,
+    classe: "plein-ecran apercu-ecran",
+    surFermer: () => { window.removeEventListener("resize", ajuster); racine.style.removeProperty("--apercu-echelle"); },
+    rendu: () => `
+      <button type="button" class="btn rond discret apercu-fermer" data-action="fermer" aria-label="Fermer l'aperçu">${ic("x")}</button>
+      <div class="apercu-coin">${ic("monitor")}<span>Écran de la tour · en direct</span></div>
+      <div class="apercu-ecran-scene">
+        <iframe class="apercu-ecran-vue" data-cle="apercu-iframe" style="width:${w}px;height:${h}px" src="/?affichage=1" title="Aperçu en direct de l'écran de la tour" referrerpolicy="same-origin"></iframe>
+      </div>`,
   });
+  requestAnimationFrame(() => { ajuster(); requestAnimationFrame(ajuster); });
+  window.addEventListener("resize", ajuster);
 }
 function ecranPi(vue) {
   const a = S.etat.affichage;

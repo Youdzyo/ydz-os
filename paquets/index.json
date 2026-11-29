@@ -161,6 +161,14 @@
    "taille": 60741,
    "sha256": "bebcac47e4b8d12ef4faf9706370da9078cdf0fb7c582a160d8e3379db08c0d4",
    "notes": "notes/1.0.25.md"
+  },
+  {
+   "version": "1.0.26",
+   "titre": "YDZ OS 1.0.26 — Aperçu écran en plein écran",
+   "fichier": "ydz-1.0.26.zip",
+   "taille": 54556,
+   "sha256": "106fbb47392e4b9bcc44ca8df0aaca5f52f3f17628526ed910a806297540e502",
+   "notes": "notes/1.0.26.md"
   }
  ]
 }
