@@ -177,6 +177,14 @@
    "taille": 2106,
    "sha256": "7f5f2997ca47f41b26ff708ba78c74edbc5b3caece8cc70dade86f95dedc49cf",
    "notes": "notes/1.0.27.md"
+  },
+  {
+   "version": "1.0.28",
+   "titre": "YDZ OS 1.0.28 — Aperçu écran : rotation sur téléphone",
+   "fichier": "ydz-1.0.28.zip",
+   "taille": 54441,
+   "sha256": "9d607bcef9bdbcc2d0ee4e811c3c7dbf30596c8931e57d7b3fd93ea11105c842",
+   "notes": "notes/1.0.28.md"
   }
  ]
 }
