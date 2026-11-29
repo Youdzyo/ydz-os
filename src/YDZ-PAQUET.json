@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.21 — Gestion du disque",
-  "version": "1.0.21",
-  "description": "Répartition du disque système poste par poste, bouton « Libérer de l'espace » (nettoyage Docker inutilisé, vieilles sauvegardes, cache apt, journaux) avec aperçu avant confirmation, et garde-fous : alerte progressive 85/95 %, réserve d'espace pour que les mises à jour puissent toujours s'installer."
+  "nom": "YDZ OS 1.0.28 — Aperçu écran : rotation sur téléphone",
+  "version": "1.0.28",
+  "description": "L'aperçu « Voir l'écran de la tour » pivote de 90° quand on le regarde sur un écran portrait (téléphone) alors que l'écran de la tour est en paysage : le grand côté suit la hauteur du téléphone, l'aperçu remplit tout l'écran au lieu d'une mince bande. Centrage corrigé (l'aperçu ne part plus hors cadre). Sur PC/paysage, rien ne change."
 }

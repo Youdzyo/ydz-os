@@ -118,12 +118,19 @@ function ouvrirApercuEcran() {
   const ajuster = () => {
     const sc = document.querySelector(".apercu-ecran-scene");
     if (!sc) return;
-    const e = Math.min((sc.clientWidth - 28) / w, (sc.clientHeight - 28) / h);
+    const aw = sc.clientWidth - 24, ah = sc.clientHeight - 24;
+    // 1.0.28 : si l'écran de la tour est paysage (w>h) mais qu'on le regarde sur un viewport portrait
+    // (ex. téléphone), on PIVOTE l'aperçu de 90° : le grand côté de l'écran suit la hauteur du téléphone,
+    // donc l'aperçu remplit l'écran au lieu d'être une mince bande. On tourne le tél pour le voir en grand.
+    const pivoter = w > h && ah > aw;
+    let e;
+    if (pivoter) { e = Math.min(aw / h, ah / w); racine.style.setProperty("--apercu-rotation", "90deg"); }
+    else { e = Math.min(aw / w, ah / h); racine.style.setProperty("--apercu-rotation", "0deg"); }
     racine.style.setProperty("--apercu-echelle", String(Math.max(0.1, e)));
   };
   ouvrir({
     classe: "plein-ecran apercu-ecran",
-    surFermer: () => { window.removeEventListener("resize", ajuster); racine.style.removeProperty("--apercu-echelle"); },
+    surFermer: () => { window.removeEventListener("resize", ajuster); racine.style.removeProperty("--apercu-echelle"); racine.style.removeProperty("--apercu-rotation"); },
     rendu: () => `
       <button type="button" class="btn rond discret apercu-fermer" data-action="fermer" aria-label="Fermer l'aperçu">${ic("x")}</button>
       <div class="apercu-coin">${ic("monitor")}<span>Écran de la tour · en direct</span></div>

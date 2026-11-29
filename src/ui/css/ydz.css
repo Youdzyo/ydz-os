@@ -135,7 +135,7 @@ b { font-weight: 600; }
 .sous-reglage .libelle-champ { display: inline-flex; align-items: center; gap: 7px; }
 /* 1.0.25/1.0.26 : aperçu PLEIN ÉCRAN de l'écran de la tour (iframe rendu à la résolution réelle puis mis à l'échelle) */
 .apercu-ecran .apercu-ecran-scene { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
-.apercu-ecran .apercu-ecran-vue { border: 0; background: #000; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); transform: scale(var(--apercu-echelle, 1)); transform-origin: center; }
+.apercu-ecran .apercu-ecran-vue { position: absolute; top: 50%; left: 50%; border: 0; background: #000; border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); transform: translate(-50%, -50%) rotate(var(--apercu-rotation, 0deg)) scale(var(--apercu-echelle, 1)); transform-origin: center; transition: transform 0.18s ease; }
 .apercu-ecran .apercu-fermer { position: absolute; top: 18px; right: 18px; z-index: 10; }
 .apercu-ecran .apercu-coin { position: absolute; top: 22px; left: 24px; z-index: 10; display: flex; align-items: center; gap: 9px; color: var(--texte-2); font-size: 14px; font-weight: 600; }
 .apercu-ecran .apercu-coin svg { width: 18px; height: 18px; color: var(--accent-clair); }
