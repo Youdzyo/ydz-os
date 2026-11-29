@@ -137,6 +137,14 @@
    "taille": 9087,
    "sha256": "5c6cff3ceaa20c485d167e76fdf1ee56752e58711e76af10e6f5020ef6614fd2",
    "notes": "notes/1.0.22.md"
+  },
+  {
+   "version": "1.0.23",
+   "titre": "YDZ OS 1.0.23 — Écran : bac à sable Chromium",
+   "fichier": "ydz-1.0.23.zip",
+   "taille": 10080,
+   "sha256": "2e3acd6b9cfe1b876893512321eda2e8c35f8e10dd596202b857f5e96a37995c",
+   "notes": "notes/1.0.23.md"
   }
  ]
 }

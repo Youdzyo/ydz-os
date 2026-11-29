@@ -154,6 +154,18 @@ if [ "${1:-}" = "--session" ]; then
     # On masque le billet (jeton d'écran à usage unique) dans le journal : il ne doit jamais être écrit en clair.
     URL_LOG=$(printf '%s' "$URL" | sed -E 's/billet=[^&[:space:]]*/billet=***/g')
     echo "ydz-kiosk : navigateur=$NAV ; URL=$URL_LOG ; WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-(vide)}"
+    # 1.0.23 : --no-sandbox (ajouté à l'exec). Sur Raspberry Pi OS trixie, AppArmor restreint les user
+    # namespaces non privilégiés : le bac à sable de Chromium n'est pas utilisable et le zygote sort aussitôt
+    # (« No usable sandbox ! » dans le journal) -> écran noir. Sans bac à sable, une corruption mémoire du
+    # moteur de rendu s'exécuterait en uid 1001 : le risque résiduel n'est bas QUE si aucun contenu distant
+    # n'atteint le rendu. Deux garde-fous le GARANTISSENT (au lieu de le supposer) :
+    #   - --host-resolver-rules ci-dessous : tout nom d'hôte distant échoue à résoudre (seul localhost passe),
+    #     donc le moteur ne PEUT PAS charger de sous-ressource distante, même si une page en référençait une
+    #     ou si la politique en laissait filtrer. L'URL kiosque est en 127.0.0.1 littéral : non affectée.
+    #   - egress réseau coupé au niveau du service (drop-in posé par apres.sh : IPAddressDeny=any,
+    #     IPAddressAllow=localhost) : une évasion éventuelle ne peut ni exfiltrer ni tirer un 2e étage.
+    # Le tableau de bord ne charge par ailleurs que des ressources locales (vérifié). uid 1001 + ProtectSystem
+    # =strict confinent de toute façon une évasion (pas de root).
     # 3b. jamais de bulle « Google Traduction » : traduction coupée dans les préférences du profil
     mkdir -p "$ETAT/chromium/Default"
     python3 - "$ETAT/chromium/Default/Preferences" <<'PY' 2>/dev/null || true
@@ -168,7 +180,7 @@ d["translate_blocked_languages"] = ["fr", "en"]
 d.setdefault("intl", {})["accept_languages"] = "fr-FR,fr"
 json.dump(d, open(p, "w"))
 PY
-    exec "$NAV" --kiosk --ozone-platform=wayland --user-data-dir="$ETAT/chromium" \
+    exec "$NAV" --kiosk --no-sandbox --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost" --ozone-platform=wayland --user-data-dir="$ETAT/chromium" \
         --no-first-run --noerrdialogs --disable-infobars --disable-session-crashed-bubble \
         --disable-features=Translate,TranslateUI,TranslateBubble,MediaRouter --disable-pinch --overscroll-history-navigation=0 \
         --password-store=basic --check-for-update-interval=31536000 --disable-component-update \
