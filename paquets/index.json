@@ -153,6 +153,14 @@
    "taille": 81100,
    "sha256": "429800851242fd95241944633799e13f7480b1cd86a8c621ea36ec841f5c031d",
    "notes": "notes/1.0.24.md"
+  },
+  {
+   "version": "1.0.25",
+   "titre": "YDZ OS 1.0.25 — Voir l'écran de la tour",
+   "fichier": "ydz-1.0.25.zip",
+   "taille": 60741,
+   "sha256": "bebcac47e4b8d12ef4faf9706370da9078cdf0fb7c582a160d8e3379db08c0d4",
+   "notes": "notes/1.0.25.md"
   }
  ]
 }

@@ -104,6 +104,18 @@ const ROTATIONS = [[0, "Jamais"], [15, "15 s"], [30, "30 s"], [60, "1 min"], [12
 const NOM_PAGE = { tour: "Labo", maison: "Maison", reseau: "Réseau", agents: "Agents", iphone: "iPhone" };
 const PAGES_ECRAN = (e) => [["", "Défilement"], ["tour", "Labo"], ["maison", "Maison"], ["reseau", "Réseau"], ["agents", "Agents"],
   ...(e?.iphone?.actif ? [["iphone", "iPhone"]] : [])];
+
+// 1.0.25 : aperçu en direct de l'écran de la tour, sans se lever. L'iframe charge /?affichage=1 sur la MÊME
+// origine : il récupère le jeton de session (sessionStorage, partagé entre iframes de même origine) et affiche
+// donc exactement ce que montre l'écran (même page, même rotation de contenu). Fermé = iframe retiré du DOM.
+function ouvrirApercuEcran() {
+  ouvrir({
+    classe: "large apercu-ecran",
+    rendu: () => `${enteteDialogue("Écran de la tour", { icone: "monitor", sous: "En direct — ce qui s'affiche en ce moment" })}
+      <div class="apercu-ecran-cadre"><iframe class="apercu-ecran-vue" src="/?affichage=1" title="Aperçu en direct de l'écran de la tour" referrerpolicy="same-origin"></iframe></div>
+      <p class="note-fine">${ic("info")}L'écran réel de la tour peut avoir une rotation différente ; le contenu est le même. Ferme l'aperçu quand tu as fini (il ouvre une seconde connexion à la tour).</p>`,
+  });
+}
 function ecranPi(vue) {
   const a = S.etat.affichage;
   if (!a) return "";
@@ -133,7 +145,9 @@ function ecranPi(vue) {
       ${!a.page_fixe ? `<div class="sous-reglage"><span class="libelle-champ">${ic("rotate-cw", "pale")}Vitesse du défilement</span>
         <div class="segments">${ROTATIONS.map(([v, nom]) => `<button type="button" class="${a.rotation_s === v ? "actif" : ""}" data-action="rotation-pages" data-s="${v}">${nom}</button>`).join("")}</div></div>
       <p class="note-fine">L'écran alterne entre le labo, la page « maison » (météo, services, PC, consommation), le réseau et les agents.</p>`
-      : `<p class="note-fine">L'écran affiche en permanence la page « ${esc(NOM_PAGE[a.page_fixe] || a.page_fixe)} », sans défilement. Pratique pour garder les agents (ou une autre page) sous les yeux.</p>`}</div>
+      : `<p class="note-fine">L'écran affiche en permanence la page « ${esc(NOM_PAGE[a.page_fixe] || a.page_fixe)} », sans défilement. Pratique pour garder les agents (ou une autre page) sous les yeux.</p>`}
+      <div class="actions">${btn("voir-ecran", "Voir l'écran de la tour", { icone: "monitor" })}</div>
+      <p class="note-fine">${ic("info")}Ouvre un aperçu en direct de ce qu'affiche l'écran de la tour, sans te lever.</p></div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -873,6 +887,7 @@ const vue = {
       const r = await agir("/api/affichage", { page_fixe: page });
       Object.assign(S.etat.affichage, r);
     },
+    "voir-ecran"() { ouvrirApercuEcran(); },
     async ville() {
       const v = (this.donnees.ville ?? "").trim();
       if (!v) return;

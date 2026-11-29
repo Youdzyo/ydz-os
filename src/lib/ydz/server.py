@@ -31,9 +31,12 @@ DELAI_CORPS = 20.0                     # secondes pour recevoir le corps d'une r
 # port 7681) est affiché dans un cadre.
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "font-src 'self'; connect-src 'self'; frame-src 'self' http://*:7681 https://*:7681; "
-       "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+       "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
+# 1.0.25 : frame-ancestors 'self' + X-Frame-Options SAMEORIGIN autorisent l'AUTO-encadrement même origine
+# (aperçu « Voir l'écran de la tour » : un iframe /?affichage=1 dans l'appli) tout en bloquant toujours
+# l'encadrement par un site tiers (protection anti-clickjacking conservée).
 ENTETES_SECU = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                "X-Frame-Options": "DENY", "Content-Security-Policy": CSP}
+                "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": CSP}
 PLACEHOLDER = ("<!doctype html><meta charset=utf-8><title>YDZ OS</title>"
                "<body style='background:#000;color:#d9713f;font:20px sans-serif;padding:40px'>"
                "YDZ OS fonctionne. L'interface n'est pas encore installée (dossier ui/ vide).<br>"
