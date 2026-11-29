@@ -169,6 +169,14 @@
    "taille": 54556,
    "sha256": "106fbb47392e4b9bcc44ca8df0aaca5f52f3f17628526ed910a806297540e502",
    "notes": "notes/1.0.26.md"
+  },
+  {
+   "version": "1.0.27",
+   "titre": "YDZ OS 1.0.27 — Nettoyage disque automatique",
+   "fichier": "ydz-1.0.27.zip",
+   "taille": 2106,
+   "sha256": "7f5f2997ca47f41b26ff708ba78c74edbc5b3caece8cc70dade86f95dedc49cf",
+   "notes": "notes/1.0.27.md"
   }
  ]
 }
