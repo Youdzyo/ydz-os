@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.29 — Écran Agents : les Bureaux de Claude, refaits",
-  "version": "1.0.29",
-  "description": "Refonte de l'écran Agents : des bureaux cloisonnés (box) au lieu d'une grande pièce, les agents ont un corps (ils ne se traversent plus) et font la queue à la machine à café, des petits événements pour le fun (confettis quand un agent finit, réunion sur le tapis, un chat qui se balade), dans un décor cosy-tech dessiné à la main. Toujours piloté par l'état réel des agents. Un agent bloqué cède le passage pour éviter les embouteillages."
+  "nom": "YDZ OS 1.0.30 — Fin de l'empilement du kiosque (CPU à 100%)",
+  "version": "1.0.30",
+  "description": "Correctif système : les instances du kiosque (labwc + Chromium) s'empilaient à chaque redémarrage car elles tournent dans une session logind séparée et échappaient au périmètre du service. Jusqu'à 19 navigateurs tournaient en parallèle -> CPU à 100 % (load ~95) sans chaleur ni disque en cause. On tue désormais tout process du compte kiosque avant chaque démarrage et après chaque arrêt. L'installation nettoie aussi l'empilement en cours."
 }
