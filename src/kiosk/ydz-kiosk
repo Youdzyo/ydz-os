@@ -14,6 +14,12 @@ MOI=$(readlink -f "$0")
 # ne pouvaient plus écrire leur profil : écran noir. /var/lib/ydz-kiosk est en ReadWritePaths du service.
 ETAT=/var/lib/ydz-kiosk
 mkdir -p "$ETAT" 2>/dev/null
+# 1.0.22 : HOME forcé sous ETAT. Avec ProtectHome=yes (durcissement 1.0.15), le HOME du compte kiosque
+# (sous /home) est illisible → Chromium n'arrive pas à initialiser son profil/cache/fontconfig et sort
+# aussitôt (écran noir alors que labwc tourne). 1.0.16.1 avait déjà déplacé --user-data-dir vers ETAT,
+# mais PAS la variable HOME elle-même, qui restait pointée sur le dossier bloqué. On la pose ici, donc
+# elle vaut pour labwc ET pour --session ET pour Chromium. ETAT est en ReadWritePaths du service.
+export HOME="$ETAT"
 # XDG_RUNTIME_DIR : fourni par logind (session tty1). En secours, un dossier inscriptible garanti.
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || ! { mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null && [ -w "$XDG_RUNTIME_DIR" ]; }; then
     export XDG_RUNTIME_DIR="$ETAT/run"
@@ -24,6 +30,35 @@ fi
 navigateur() { command -v chromium 2>/dev/null || command -v chromium-browser 2>/dev/null; }
 
 if [ "${1:-}" = "--session" ]; then
+    # 1.0.22 : journal de diagnostic. Tout ce que --session (et Chromium, qui hérite des descripteurs via
+    # exec) écrit part à la fois dans le journal systemd ET dans un fichier lisible sans terminal. On garde
+    # la session précédente en .prev et on repart à zéro à chaque lancement : taille bornée (2 fichiers),
+    # pas de risque de remplissage. Le fichier est sous ETAT (inscriptible), jamais sous /var/log (bloqué).
+    JDIAG="$ETAT/journal-ecran.log"
+    # KIO-22-01 (audit) : journal en 0600. Chromium hérite des descripteurs du tee et pourrait y
+    # écrire une URL contenant le billet (jeton d'écran à usage unique) ; en 0600, seuls ydz-kiosk
+    # et root le lisent (le billet est de toute façon à usage unique et de courte durée).
+    umask 077
+    [ -f "$JDIAG" ] && mv -f "$JDIAG" "$JDIAG.prev" 2>/dev/null
+    : > "$JDIAG" 2>/dev/null; chmod 600 "$JDIAG" 2>/dev/null
+    if exec 3>>"$JDIAG"; then
+        exec > >(tee /dev/fd/3) 2>&1
+        echo "===== ydz-kiosk --session : $(date '+%Y-%m-%d %H:%M:%S') ====="
+        echo "ydz-kiosk 1.0.22 : HOME=$HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR USER=$(id -un) UID=$(id -u)"
+    fi
+    # 1.0.22 : WAYLAND_DISPLAY. --session tourne comme enfant de labwc (via autostart) et devrait en hériter ;
+    # en pratique il manquait parfois → Chromium ne trouvait pas le compositeur et sortait. Si la variable est
+    # absente ou pointe un socket inexistant, on cherche le socket wayland-* dans XDG_RUNTIME_DIR.
+    if [ -z "${WAYLAND_DISPLAY:-}" ] || [ ! -S "$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-}" ]; then
+        for s in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+            [ -S "$s" ] || continue
+            case "$s" in *.lock) continue ;; esac
+            export WAYLAND_DISPLAY="${s##*/}"
+            echo "ydz-kiosk : WAYLAND_DISPLAY détecté -> $WAYLAND_DISPLAY"
+            break
+        done
+        [ -z "${WAYLAND_DISPLAY:-}" ] && echo "ydz-kiosk : aucun socket Wayland trouvé dans $XDG_RUNTIME_DIR"
+    fi
     # 1. rotation de l'affichage ; le tactile suit la sortie (labwc : mapToOutput ; cage : automatique)
     SORTIE=$(wlr-randr 2>/dev/null | awk '/^DSI-/{print $1; exit}')
     [ -n "$SORTIE" ] || SORTIE=$(wlr-randr 2>/dev/null | awk '/^[A-Za-z]/{print $1; exit}')
@@ -111,6 +146,14 @@ if [ "${1:-}" = "--session" ]; then
     NAV=$(navigateur) || { echo "ydz-kiosk : Chromium introuvable"; sleep 20; exit 1; }
     # 3. un profil propre à chaque lancement : jamais de bulle « restaurer la session »
     rm -rf "$ETAT/chromium/Singleton"* 2>/dev/null
+    # 1.0.22 : purge BrowserMetrics à chaque démarrage. En boucle de plantage, Chromium accumule sa
+    # télémétrie dans chromium/BrowserMetrics (vu grossir jusqu'à 47 Go sur la tour → disque plein à 100 %).
+    # MetricsReportingEnabled=false dans la politique plafonne déjà la source, ce rm est la ceinture +
+    # bretelles : le dossier ne survit jamais d'un lancement à l'autre.
+    rm -rf "$ETAT/chromium/BrowserMetrics" "$ETAT/chromium/BrowserMetrics-spare.pma" 2>/dev/null
+    # On masque le billet (jeton d'écran à usage unique) dans le journal : il ne doit jamais être écrit en clair.
+    URL_LOG=$(printf '%s' "$URL" | sed -E 's/billet=[^&[:space:]]*/billet=***/g')
+    echo "ydz-kiosk : navigateur=$NAV ; URL=$URL_LOG ; WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-(vide)}"
     # 3b. jamais de bulle « Google Traduction » : traduction coupée dans les préférences du profil
     mkdir -p "$ETAT/chromium/Default"
     python3 - "$ETAT/chromium/Default/Preferences" <<'PY' 2>/dev/null || true

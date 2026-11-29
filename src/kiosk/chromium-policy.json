@@ -1,7 +1,7 @@
 {
-  "_comment": "YDZ OS 1.0.15 : stratégie Chromium du kiosque (F-19). Installée par apres.sh dans /etc/chromium/policies/managed/ydz.json. DevTools coupés, navigation limitée à l'interface locale et au terminal, aucun téléchargement ni impression.",
+  "_comment": "YDZ OS 1.0.22 : stratégie Chromium du kiosque. CORRECTIF ÉCRAN : la liste blanche 1.0.15 utilisait des motifs 'http://127.0.0.1/*' dont le '/*' est pris LITTÉRALEMENT (préfixe de chemin), donc ne matchait PAS l'URL réelle du tableau de bord 'http://127.0.0.1/?affichage=1' -> page 'This page is blocked' -> écran bloqué. Un motif SANS chemin matche tout chemin et toute query du port visé. On cible donc hôte+schéma+PORT (80 = hub, 7681 = ttyd) : ça débloque le tableau de bord SANS ouvrir tous les ports/schémas locaux (un simple hôte nu aurait autorisé https, ws et n'importe quel port - régression de sécurité évitée). MetricsReportingEnabled=false est CONSERVÉ (plafonne la télémétrie BrowserMetrics qui avait rempli le disque).",
   "DeveloperToolsAvailability": 2,
-  "URLAllowlist": ["http://127.0.0.1/*", "http://127.0.0.1:7681/*", "http://localhost/*"],
+  "URLAllowlist": ["http://127.0.0.1:80", "http://127.0.0.1:7681", "http://localhost:80", "http://localhost:7681"],
   "URLBlocklist": ["*"],
   "DownloadRestrictions": 3,
   "PrintingEnabled": false,

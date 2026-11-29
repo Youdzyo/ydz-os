@@ -1,134 +1,142 @@
 {
-  "depot": "Youdzyo/ydz-os",
-  "format": 1,
-  "versions": [
-    {
-      "version": "1.0.9",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.9.zip",
-      "taille": 381635,
-      "sha256": "38257c57dd8a451a94d701df7fcebe5cc6c9c7eeb1eb2816bc88105e36ece739",
-      "notes": "notes/1.0.9.md"
-    },
-    {
-      "version": "1.0.10",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.10.zip",
-      "taille": 397001,
-      "sha256": "e5fc4ad027d385cf3b04ba50b55a4161e94c535b80bc00acfb86867012c93618",
-      "notes": "notes/1.0.10.md"
-    },
-    {
-      "version": "1.0.11",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.11.zip",
-      "taille": 426953,
-      "sha256": "b6c7af1f6bf06cedc71ba8c03de827daebb29ad94bdbf8546ab9d395172e59cf",
-      "notes": "notes/1.0.11.md"
-    },
-    {
-      "version": "1.0.12",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.12.zip",
-      "taille": 461755,
-      "sha256": "0a580bb67c80f9ad89974c7f4924b504b8c1509441f8d0739344c419a039b9a4",
-      "notes": "notes/1.0.12.md"
-    },
-    {
-      "version": "1.0.13",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.13.zip",
-      "taille": 510559,
-      "sha256": "b9e8d6a5f73fb6e0d914f270507fde1cd023fa8eb0f7a4a990af1d8d8b1078f6",
-      "notes": "notes/1.0.13.md"
-    },
-    {
-      "version": "1.0.14",
-      "titre": "## Ajouté",
-      "fichier": "ydz-1.0.14.zip",
-      "taille": 525311,
-      "sha256": "92fa5c8fd0cd78371e71a1e6469c5f4c373f9e0300bdd8d2288fd111ea2511e6",
-      "notes": "notes/1.0.14.md"
-    },
-    {
-      "version": "1.0.15",
-      "titre": "YDZ OS 1.0.15 — Sécurité",
-      "fichier": "ydz-1.0.15.zip",
-      "taille": 568182,
-      "sha256": "ae5f153239595f538fdffdea5a3a68ff9e16d64b515c24d8e7731f3a82a92937",
-      "notes": "notes/1.0.15.md"
-    },
-    {
-      "version": "1.0.16",
-      "titre": "YDZ OS 1.0.16 — Espace visiteurs",
-      "fichier": "ydz-1.0.16.zip",
-      "taille": 591185,
-      "sha256": "6085e3147d4af9d2808b3568523d4db1028e7521707938af8c7041943f9c5010",
-      "notes": "notes/1.0.16.md"
-    },
-    {
-      "version": "1.0.16.1",
-      "titre": "YDZ OS 1.0.16.1 — Correctif urgent (écran)",
-      "fichier": "ydz-1.0.16.1.zip",
-      "taille": 19350,
-      "sha256": "261fadb57a10735f45455f67795789fa279ff89b08014d9212c6612617d7a849",
-      "notes": "notes/1.0.16.1.md"
-    },
-    {
-      "version": "1.0.17",
-      "titre": "YDZ OS 1.0.17 — Catalogue d'applications",
-      "fichier": "ydz-1.0.17.zip",
-      "taille": 877817,
-      "sha256": "2e654bb8816ab225282641cd3b91d83ad2a7a17af8788d69bba80bce79c01890",
-      "notes": "notes/1.0.17.md"
-    },
-    {
-      "version": "1.0.18",
-      "titre": "YDZ OS 1.0.18 — Perso",
-      "fichier": "ydz-1.0.18.zip",
-      "taille": 627990,
-      "sha256": "eaf3ab8f7c996ee40f7fae3f3b965d77b91cc0b54b1fb7700e4fd1081ea51954",
-      "notes": "notes/1.0.18.md"
-    },
-    {
-      "version": "1.0.18.1",
-      "titre": "YDZ OS 1.0.18.1 — Correctif Internet (IPv4)",
-      "fichier": "ydz-1.0.18.1.zip",
-      "taille": 9515,
-      "sha256": "049e4ed0354c1865ed6d3af8973ead06b4c3238322299777d2a8dc87e6d6864d",
-      "notes": "notes/1.0.18.1.md"
-    },
-    {
-      "version": "1.0.19",
-      "titre": "YDZ OS 1.0.19 — Agents",
-      "fichier": "ydz-1.0.19.zip",
-      "taille": 684636,
-      "sha256": "031b232b1373fc94578fc888209bd3cb391afab1a034abde0c13f22baa548a80",
-      "notes": "notes/1.0.19.md"
-    },
-    {
-      "version": "1.0.20",
-      "titre": "YDZ OS 1.0.20 — iPhone Bluetooth",
-      "fichier": "ydz-1.0.20.zip",
-      "taille": 672687,
-      "sha256": "73bb5acc235dd38d9254d710069cf3a718122069f340e2d2624821d367f4e97d",
-      "notes": "notes/1.0.20.md"
-    },
-    {
-      "version": "1.0.20.1",
-      "titre": "YDZ OS 1.0.20.1 — Correctif Canal Claude",
-      "fichier": "ydz-1.0.20.1.zip",
-      "taille": 12557,
-      "sha256": "5b915f9e7a0cc9ab74b856b817cb7de3ff8b2caad19bd6f9f74ba03776f90cd8",
-      "notes": "notes/1.0.20.1.md"
-    },
-    {
-      "version": "1.0.21",
-      "titre": "YDZ OS 1.0.21 — Gestion du disque",
-      "fichier": "ydz-1.0.21.zip",
-      "taille": 682775,
-      "sha256": "a764760130b06c64faac7860e5428fe1939978bbb25694c5b710e6ba33344fe4",
-      "notes": "notes/1.0.21.md"
-    }
-  ]
+ "depot": "Youdzyo/ydz-os",
+ "format": 1,
+ "versions": [
+  {
+   "version": "1.0.9",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.9.zip",
+   "taille": 381635,
+   "sha256": "38257c57dd8a451a94d701df7fcebe5cc6c9c7eeb1eb2816bc88105e36ece739",
+   "notes": "notes/1.0.9.md"
+  },
+  {
+   "version": "1.0.10",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.10.zip",
+   "taille": 397001,
+   "sha256": "e5fc4ad027d385cf3b04ba50b55a4161e94c535b80bc00acfb86867012c93618",
+   "notes": "notes/1.0.10.md"
+  },
+  {
+   "version": "1.0.11",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.11.zip",
+   "taille": 426953,
+   "sha256": "b6c7af1f6bf06cedc71ba8c03de827daebb29ad94bdbf8546ab9d395172e59cf",
+   "notes": "notes/1.0.11.md"
+  },
+  {
+   "version": "1.0.12",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.12.zip",
+   "taille": 461755,
+   "sha256": "0a580bb67c80f9ad89974c7f4924b504b8c1509441f8d0739344c419a039b9a4",
+   "notes": "notes/1.0.12.md"
+  },
+  {
+   "version": "1.0.13",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.13.zip",
+   "taille": 510559,
+   "sha256": "b9e8d6a5f73fb6e0d914f270507fde1cd023fa8eb0f7a4a990af1d8d8b1078f6",
+   "notes": "notes/1.0.13.md"
+  },
+  {
+   "version": "1.0.14",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.14.zip",
+   "taille": 525311,
+   "sha256": "92fa5c8fd0cd78371e71a1e6469c5f4c373f9e0300bdd8d2288fd111ea2511e6",
+   "notes": "notes/1.0.14.md"
+  },
+  {
+   "version": "1.0.15",
+   "titre": "YDZ OS 1.0.15 — Sécurité",
+   "fichier": "ydz-1.0.15.zip",
+   "taille": 568182,
+   "sha256": "ae5f153239595f538fdffdea5a3a68ff9e16d64b515c24d8e7731f3a82a92937",
+   "notes": "notes/1.0.15.md"
+  },
+  {
+   "version": "1.0.16",
+   "titre": "YDZ OS 1.0.16 — Espace visiteurs",
+   "fichier": "ydz-1.0.16.zip",
+   "taille": 591185,
+   "sha256": "6085e3147d4af9d2808b3568523d4db1028e7521707938af8c7041943f9c5010",
+   "notes": "notes/1.0.16.md"
+  },
+  {
+   "version": "1.0.16.1",
+   "titre": "YDZ OS 1.0.16.1 — Correctif urgent (écran)",
+   "fichier": "ydz-1.0.16.1.zip",
+   "taille": 19350,
+   "sha256": "261fadb57a10735f45455f67795789fa279ff89b08014d9212c6612617d7a849",
+   "notes": "notes/1.0.16.1.md"
+  },
+  {
+   "version": "1.0.17",
+   "titre": "YDZ OS 1.0.17 — Catalogue d'applications",
+   "fichier": "ydz-1.0.17.zip",
+   "taille": 877817,
+   "sha256": "2e654bb8816ab225282641cd3b91d83ad2a7a17af8788d69bba80bce79c01890",
+   "notes": "notes/1.0.17.md"
+  },
+  {
+   "version": "1.0.18",
+   "titre": "YDZ OS 1.0.18 — Perso",
+   "fichier": "ydz-1.0.18.zip",
+   "taille": 627990,
+   "sha256": "eaf3ab8f7c996ee40f7fae3f3b965d77b91cc0b54b1fb7700e4fd1081ea51954",
+   "notes": "notes/1.0.18.md"
+  },
+  {
+   "version": "1.0.18.1",
+   "titre": "YDZ OS 1.0.18.1 — Correctif Internet (IPv4)",
+   "fichier": "ydz-1.0.18.1.zip",
+   "taille": 9515,
+   "sha256": "049e4ed0354c1865ed6d3af8973ead06b4c3238322299777d2a8dc87e6d6864d",
+   "notes": "notes/1.0.18.1.md"
+  },
+  {
+   "version": "1.0.19",
+   "titre": "YDZ OS 1.0.19 — Agents",
+   "fichier": "ydz-1.0.19.zip",
+   "taille": 684636,
+   "sha256": "031b232b1373fc94578fc888209bd3cb391afab1a034abde0c13f22baa548a80",
+   "notes": "notes/1.0.19.md"
+  },
+  {
+   "version": "1.0.20",
+   "titre": "YDZ OS 1.0.20 — iPhone Bluetooth",
+   "fichier": "ydz-1.0.20.zip",
+   "taille": 672687,
+   "sha256": "73bb5acc235dd38d9254d710069cf3a718122069f340e2d2624821d367f4e97d",
+   "notes": "notes/1.0.20.md"
+  },
+  {
+   "version": "1.0.20.1",
+   "titre": "YDZ OS 1.0.20.1 — Correctif Canal Claude",
+   "fichier": "ydz-1.0.20.1.zip",
+   "taille": 12557,
+   "sha256": "5b915f9e7a0cc9ab74b856b817cb7de3ff8b2caad19bd6f9f74ba03776f90cd8",
+   "notes": "notes/1.0.20.1.md"
+  },
+  {
+   "version": "1.0.21",
+   "titre": "YDZ OS 1.0.21 — Gestion du disque",
+   "fichier": "ydz-1.0.21.zip",
+   "taille": 682775,
+   "sha256": "a764760130b06c64faac7860e5428fe1939978bbb25694c5b710e6ba33344fe4",
+   "notes": "notes/1.0.21.md"
+  },
+  {
+   "version": "1.0.22",
+   "titre": "YDZ OS 1.0.22 — Correctif écran du kiosque",
+   "fichier": "ydz-1.0.22.zip",
+   "taille": 9087,
+   "sha256": "5c6cff3ceaa20c485d167e76fdf1ee56752e58711e76af10e6f5020ef6614fd2",
+   "notes": "notes/1.0.22.md"
+  }
+ ]
 }
