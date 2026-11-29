@@ -1,0 +1,235 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+  html,body{margin:0;background:#07080a}
+  canvas{image-rendering:pixelated;display:block}
+</style></head><body>
+<canvas id="c" width="1360" height="765"></canvas>
+<script>
+// ====== Scène pixel-art « Bureaux de Claude » — QG cosy-tech de nuit ======
+// Rendu interne basse résolution (272x153) puis agrandi x5 au pixel net.
+const W = 272, H = 153, S = 5;
+const cv = document.getElementById('c');
+const g = cv.getContext('2d');
+g.imageSmoothingEnabled = false;
+// buffer interne
+const buf = document.createElement('canvas'); buf.width = W; buf.height = H;
+const b = buf.getContext('2d');
+
+// --- palette ---
+const P = {
+  mur:'#161f27', murH:'#1d2ا'.replace('ا','b'), murBas:'#12191f',
+  solA:'#6e4a2d', solB:'#7c5636', solJ:'#543824',
+  vitreHaut:'#0b1838', vitreBas:'#1b2f57', etoile:'#cfd9f2', lune:'#ece7cf', cadre:'#2b2019',
+  rack:'#12161b', rackAv:'#0b0e12', rackTrait:'#e0794a',
+  ledV:'#4cd47e', ledA:'#e9b44c', ledR:'#f0645a', ledB:'#5aa6f0',
+  ecranC:'#0b231d', ecranLum:'#123a2f', barreT:'#e0794a', barreV:'#4cd47e',
+  moniteur:'#0c0f12', moniteurB:'#20262d',
+  potA:'#b4612f', potB:'#8f4a22', feuilleA:'#3fa05e', feuilleB:'#2f7d4f',
+  tapis:'#7a3b22', tapisB:'#a85330', tapisC:'#e0b07a',
+  bureau:'#5a3c24', bureauH:'#6b4a2e',
+  lampePole:'#35383d', lampeAbat:'#e9b44c', lueur:'#ffcf8a',
+  peau:'#e7b187', peauO:'#b07a4e', cheveu:'#2a2320', blanc:'#e8ecf2',
+  rouge:'#f0645a', rougeO:'#b23c38', ambre:'#e9b44c', ambreO:'#a9772a',
+  vert:'#3fb97e', vertO:'#2a7d54', gris:'#3a3d43',
+  chat:'#c6762f', chatO:'#8f4a22', ombre:'#0a0d10'
+};
+function px(x,y,c){ if(x<0||y<0||x>=W||y>=H)return; b.fillStyle=c; b.fillRect(x|0,y|0,1,1); }
+function rect(x,y,w,h,c){ b.fillStyle=c; b.fillRect(x|0,y|0,w|0,h|0); }
+// rectangle avec léger dither sur 2 tons
+function rectD(x,y,w,h,c1,c2){ for(let j=0;j<h;j++)for(let i=0;i<w;i++) px(x+i,y+j, ((i+j)&1)?c1:c2); }
+
+// ============ FOND : sol en planches ============
+rect(0,0,W,H,P.solA);
+for(let y=0;y<H;y++) for(let x=0;x<W;x++){ if(((x+ (y*3))%2)===0) px(x,y, P.solB); }
+// lignes de planches horizontales
+for(let y=10;y<H;y+=16){ for(let x=0;x<W;x++) px(x,y,P.solJ); for(let x=0;x<W;x++) if(x%2) px(x,y+1, P.solJ); }
+// veinure discrète du bois (petits traits clairs, pas de grille carrelée)
+for(let y=12;y<H;y+=16){ for(let x=4;x<W;x+=11){ px(x,y+5,'#8a6240'); px(x+1,y+5,'#8a6240'); px(x+24,y+10,'#5e3f26'); } }
+
+// ============ MUR DU FOND (haut) ============
+rect(0,0,W,46,P.mur);
+for(let x=0;x<W;x++) for(let y=0;y<46;y++) if(((x+y)&3)===0) px(x,y,P.murBas);
+rect(0,45,W,3,P.murBas); // plinthe
+rect(0,44,W,1,'#26323c');
+
+// ---- grande fenêtre nuit ----
+function fenetre(x,y,w,h){
+  rect(x-2,y-2,w+4,h+4,P.cadre);
+  // ciel dégradé
+  for(let j=0;j<h;j++){ const t=j/h; const col = t<0.5?P.vitreHaut:P.vitreBas; rect(x,y+j,w,1, col); }
+  // étoiles
+  const st=[[6,5],[14,9],[22,4],[30,12],[38,7],[46,10],[12,16],[34,18],[44,16],[8,20]];
+  st.forEach(([sx,sy],i)=>{ if(sx<w&&sy<h){ px(x+sx,y+sy,P.etoile); if(i%3===0){px(x+sx+1,y+sy,P.etoile);px(x+sx,y+sy+1,P.etoile);} } });
+  // lune
+  rect(x+w-14,y+5,8,8,P.lune); px(x+w-14,y+5,P.vitreHaut); px(x+w-7,y+5,P.vitreHaut); px(x+w-14,y+12,P.vitreHaut); px(x+w-7,y+12,P.vitreHaut);
+  px(x+w-10,y+7,'#d8d2bb'); px(x+w-9,y+10,'#d8d2bb');
+  // croisillons
+  for(let j=0;j<h;j++) px(x+(w>>1),y+j,P.cadre);
+  for(let i=0;i<w;i++) px(x+i,y+(h>>1),P.cadre);
+}
+fenetre(150,8,54,30);
+// étagère sous la fenêtre avec livres + plante
+rect(150,40,54,3,P.bureau);
+const livres=[P.rouge,P.ambre,P.vert,P.ledB,P.rougeO,P.vertO,P.ambre];
+for(let i=0;i<7;i++){ rect(152+i*3,34,2,6,livres[i]); }
+
+// ---- affiche YDZ au mur (à gauche) ----
+rect(18,8,30,26,P.rackAv); rect(18,8,30,26,'#0e1116');
+rect(18,8,30,2,P.rackTrait);
+// mini logo hexagone YDZ (creux, comme la marque)
+(function(){ const lx=33, ly=14; const rows=[2,3,4,4,4,3,2];
+  rows.forEach((hw,r)=> rect(lx-hw, ly+r, hw*2, 1, P.rackTrait));
+  const rin=[1,2,2,2,1]; rin.forEach((hw,r)=> rect(lx-hw, ly+1+r, hw*2, 1, '#0e1116'));
+  px(lx,ly+3,P.rackTrait);
+})();
+rect(24,30,18,1,'#2a2320'); rect(27,32,12,1,'#2a2320');
+
+// ============ TOUR YDZ (rack serveur, à gauche) ============
+function tour(x,y){
+  rect(x-1,y-1,24,70,P.ombre);
+  rect(x,y,22,68,P.rack);
+  rect(x+2,y+2,18,64,P.rackAv);
+  rect(x,y,22,2,P.rackTrait); // liseré haut
+  // modules empilés avec LEDs (clin d'œil aux nœuds)
+  const leds=[P.ledV,P.ledA,P.ledV,P.ledB,P.ledR];
+  for(let m=0;m<5;m++){ const my=y+6+m*12;
+    rect(x+3,my,16,10,'#0e1217'); rect(x+3,my,16,1,'#1a2027');
+    // grille d'aération
+    for(let k=0;k<6;k++) rect(x+5+k*2,my+7,1,2,'#05070a');
+    // LED du module
+    rect(x+16,my+3,2,2,leds[m]); rect(x+16,my+3,2,2,leds[m]);
+    rect(x+5,my+3,6,1,'#232a31');
+  }
+  // pieds
+  rect(x+2,y+68,4,2,P.ombre); rect(x+16,y+68,4,2,P.ombre);
+}
+tour(22,54);
+// lueur douce des LED sur le sol
+glow(34,90,26,P.ledV,0.05);
+
+// ============ TAPIS central ============
+function tapis(cx,cy,w,h){
+  const x0=cx-(w>>1), y0=cy-(h>>1);
+  const dedans=(i,j)=>{ // coins arrondis : ellipse de coin
+    const cut=7;
+    if(i<cut&&j<cut){ const dx=cut-i,dy=cut-j; return dx*dx+dy*dy<=cut*cut; }
+    if(i>=w-cut&&j<cut){ const dx=i-(w-cut)+1,dy=cut-j; return dx*dx+dy*dy<=cut*cut; }
+    if(i<cut&&j>=h-cut){ const dx=cut-i,dy=j-(h-cut)+1; return dx*dx+dy*dy<=cut*cut; }
+    if(i>=w-cut&&j>=h-cut){ const dx=i-(w-cut)+1,dy=j-(h-cut)+1; return dx*dx+dy*dy<=cut*cut; }
+    return true;
+  };
+  const bord=(i,j)=>{ return i<3||j<3||i>=w-3||j>=h-3; };
+  const bord2=(i,j)=>{ return i<6||j<6||i>=w-6||j>=h-6; };
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){ if(!dedans(i,j))continue;
+    let c=P.tapis;
+    if(bord(i,j)) c=P.tapisC;              // liseré clair extérieur
+    else if(bord2(i,j)) c=P.tapisB;        // bande intérieure plus foncée
+    else if(((i+j)&1)===0) c=P.tapisB;     // tissage subtil
+    px(x0+i,y0+j,c);
+  }
+  // médaillon central (losange)
+  for(let d=-6;d<=6;d++){ const wln=6-Math.abs(d); for(let k=-wln;k<=wln;k++) px(cx+k,cy+d, (Math.abs(k)+Math.abs(d))%2?P.tapisC:P.tapisB); }
+  px(cx,cy,P.lampeAbat);
+}
+tapis(150,118,104,44);
+
+// ============ BUREAUX + MONITEURS ============
+function bureau(x,y){ // bureau vu de 3/4 simple
+  rect(x,y,34,4,P.ombre);
+  rect(x,y-2,34,4,P.bureauH); rect(x,y,34,8,P.bureau);
+  rect(x+2,y+8,2,6,P.bureau); rect(x+30,y+8,2,6,P.bureau); // pieds
+}
+function moniteur(x,y,contenu){
+  rect(x-1,y-1,16,12,P.moniteurB);
+  rect(x,y,14,10,P.moniteur);
+  rect(x+1,y+1,12,8,P.ecranLum);
+  if(contenu==='graph'){ // petite courbe + barres
+    for(let i=0;i<12;i++){ const hh=1+((Math.sin(i*0.9)+1)*2|0); rect(x+1+i,y+8-hh,1,hh, (i%3===0)?P.barreT:P.barreV); }
+  } else if(contenu==='code'){ for(let r=0;r<4;r++){ rect(x+2,y+2+r*2,(3+((r*7)%8)),1, r%2?P.barreV:P.barreT); } }
+  else { rect(x+2,y+2,10,2,P.barreT); rect(x+2,y+5,7,2,P.barreV); rect(x+2,y+7,4,1,P.ledB); }
+  rect(x+6,y+10,2,2,P.moniteurB); rect(x+3,y+12,8,1,P.moniteurB); // pied écran
+  glow(x+7,y+5,12,'#2bd1a0',0.05);
+}
+
+// ============ PERSONNAGES (agents, vue de 3/4) ============
+// corps: habit coloré, tête, cheveux ; petite ombre portée
+function agent(x,y,habit,habitO,coiffe,accent){
+  rect(x-1,y+13,10,2,P.ombre); // ombre
+  // jambes
+  rect(x+1,y+10,2,4,'#2d2a28'); rect(x+5,y+10,2,4,'#2d2a28');
+  // torse
+  rect(x,y+5,8,7,habit); rect(x,y+5,8,1,habitO); rect(x,y+10,8,1,habitO);
+  rect(x,y+5,2,7,habitO); // ombre côté
+  if(accent) rect(x+3,y+6,2,4,accent); // détail (badge/écharpe)
+  // bras
+  rect(x-1,y+6,2,4,habit); rect(x+7,y+6,2,4,habit);
+  rect(x-1,y+9,2,1,P.peau); rect(x+7,y+9,2,1,P.peau); // mains
+  // tête
+  rect(x+1,y,6,6,P.peau); rect(x+1,y,6,1,P.peauO); rect(x+1,y+5,6,1,P.peauO);
+  rect(x+2,y+2,1,1,P.ombre); rect(x+5,y+2,1,1,P.ombre); // yeux
+  // coiffe / cheveux
+  if(coiffe==='coat'){ rect(x,y+5,8,7,P.blanc); rect(x,y+5,2,7,'#c8cfd8'); rect(x+3,y+6,2,4,habit); rect(x+1,y,6,2,P.cheveu); }
+  else if(coiffe==='cap'){ rect(x+1,y-1,6,2,accent||habit); rect(x+5,y-1,3,1,accent||habit); rect(x+1,y+1,6,1,P.cheveu); }
+  else { rect(x+1,y-1,6,3,P.cheveu); rect(x+1,y,1,2,P.cheveu); rect(x+6,y,1,2,P.cheveu); }
+}
+
+// placements : trois postes autour du tapis
+bureau(60,96);  moniteur(66,86,'graph');  agent(70,99,P.rouge,P.rougeO,'coat',P.rouge);      // Docteur (blouse + rouge)
+bureau(126,88); moniteur(132,78,'code');  agent(136,91,P.ambre,P.ambreO,'cap',P.ambreO);     // Scout (casquette ambre)
+bureau(196,98); moniteur(202,88,'dash');  agent(206,101,P.vert,P.vertO,'hair',P.vert);        // Pixel (vert)
+
+// étiquettes discrètes sous chaque agent
+function etiquette(x,y,txt,col){ /* rendu plus tard en overlay net */ ETIQ.push([x,y,txt,col]); }
+const ETIQ=[];
+etiquette(64,116,'DOCTEUR',P.rouge); etiquette(130,108,'SCOUT',P.ambre); etiquette(200,118,'PIXEL',P.vert);
+
+// ============ PLANTES & DÉCO ============
+function plante(x,y,s){
+  rect(x,y,6,4,P.potA); rect(x,y,6,1,'#c9772f'); rect(x,y+3,6,1,P.potB);
+  rect(x+1,y-4,4,4,P.feuilleB); rect(x+2,y-6,2,3,P.feuilleA);
+  rect(x-1,y-2,2,3,P.feuilleA); rect(x+5,y-2,2,3,P.feuilleB); rect(x+2,y-5,1,2,P.feuilleA);
+}
+plante(10,120,1); plante(250,70,1); plante(240,130,1); plante(120,60,1);
+
+// ---- lampe de bureau (sur le bureau de Scout) ----
+function lampe(x,y){
+  rect(x,y+10,6,2,P.gris); rect(x+2,y,2,10,P.lampePole); rect(x,y-2,7,3,P.lampeAbat); rect(x,y+1,7,1,'#c79328');
+  px(x+3,y+2,P.lueur);
+}
+lampe(150,76);
+// chat qui dort près de la lampe
+rect(156,86,8,4,P.chat); rect(156,86,8,1,'#d98a3e'); rect(163,85,2,2,P.chat); rect(156,85,2,2,P.chat); // corps+tête+oreille
+px(157,85,P.chatO); px(164,86,P.chatO);
+
+// ============ LUMIÈRE (overlay additif) ============
+function glow(cx,cy,r,col,a){ const grd=b.createRadialGradient(cx,cy,0,cx,cy,r); grd.addColorStop(0,col); grd.addColorStop(1,'rgba(0,0,0,0)'); b.save(); b.globalCompositeOperation='lighter'; b.globalAlpha=a; b.fillStyle=grd; b.fillRect(cx-r,cy-r,r*2,r*2); b.restore(); }
+// lueur chaude de la lampe
+glow(153,78,46,P.lueur,0.16);
+glow(153,78,22,'#ffe0b0',0.12);
+// lueur froide de la fenêtre (lune)
+glow(177,24,60,'#2a4a8a',0.05);
+
+// vignette douce (coins assombris) pour l'ambiance nuit
+b.save(); const vg=b.createRadialGradient(W/2,H/2,40,W/2,H/2,180); vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(4,6,9,0.55)'); b.fillStyle=vg; b.fillRect(0,0,W,H); b.restore();
+
+// ============ AGRANDISSEMENT net ============
+g.clearRect(0,0,cv.width,cv.height);
+g.drawImage(buf,0,0,W,H, 0,0, W*S, H*S);
+
+// ============ ÉTIQUETTES agents (texte net par-dessus) ============
+g.textBaseline='top';
+ETIQ.forEach(([x,y,txt,col])=>{
+  const sx=x*S, sy=y*S;
+  g.font='bold 15px "Courier New", monospace';
+  // pastille
+  g.fillStyle=col; g.fillRect(sx-2, sy+3, 8,8);
+  g.fillStyle='rgba(8,10,13,0.72)'; const w=g.measureText(txt).width;
+  g.fillRect(sx+9, sy, w+10, 20);
+  g.fillStyle='#e8ecf2'; g.fillText(txt, sx+14, sy+3);
+});
+// petit titre en bas
+g.font='bold 13px "Courier New", monospace'; g.fillStyle='rgba(8,10,13,0.66)';
+g.fillRect(16, cv.height-30, 260, 22);
+g.fillStyle='#e0794a'; g.fillText('BUREAUX DE CLAUDE', 24, cv.height-27);
+g.fillStyle='#8b95a4'; g.fillText('· 3 agents en attente', 24+205, cv.height-27);
+document.title='pret';
+</script></body></html>
