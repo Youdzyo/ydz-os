@@ -1,0 +1,10 @@
+# Notes de mise à jour YDZ OS
+
+Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné, l'installation et la note de sécurité.
+
+| Version | Titre | PDF |
+|--------:|-------|-----|
+| 1.0.35 | Les Bureaux de Claude, nouvelle version | [PDF](1.0.35/YDZ-OS-1.0.35.pdf) |
+| 1.0.34 | Couleur d'accent | [PDF](1.0.34/YDZ-OS-1.0.34.pdf) |
+| 1.0.33 | Raccourcis clavier | [PDF](1.0.33/YDZ-OS-1.0.33.pdf) |
+| 1.0.32 | Palette de commandes | [PDF](1.0.32/YDZ-OS-1.0.32.pdf) |
