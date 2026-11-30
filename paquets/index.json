@@ -217,6 +217,14 @@
    "taille": 34216,
    "sha256": "58fac9a32ef07eef8bcad4a4d314e4bce84e5c075eaf0664b051e83cad571a29",
    "notes": "notes/1.0.32.md"
+  },
+  {
+   "version": "1.0.33",
+   "titre": "YDZ OS 1.0.33 — Raccourcis clavier de navigation",
+   "fichier": "ydz-1.0.33.zip",
+   "taille": 35650,
+   "sha256": "1aa63c06e40facd2eeed439664d08c8ce13c048c68c5d756fbc901d5e3e3f7e7",
+   "notes": "notes/1.0.33.md"
   }
  ]
 }

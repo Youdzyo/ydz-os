@@ -1566,3 +1566,13 @@ html:not(.affichage) .bureaux-equipe { display: none; }
 .palette-vide { padding: 26px; text-align: center; color: var(--texte-3); }
 .palette-pied { padding: 9px 16px; border-top: 1px solid var(--trait); color: var(--texte-3); font-size: 12px; display: flex; align-items: center; gap: 7px; }
 .palette-pied .ic { width: 14px; height: 14px; flex: none; }
+
+/* ------------------------------------------------------------------ Raccourcis clavier (aide) */
+.raccourcis-corps { display: flex; flex-direction: column; gap: 3px; padding: 4px 2px 2px; }
+.raccourci-titre { color: var(--texte-3); font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; margin: 12px 4px 4px; }
+.raccourci-ligne { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 8px; border-radius: 10px; }
+.raccourci-ligne:hover { background: var(--surface-2); }
+.raccourci-texte { color: var(--texte); font-size: 14.5px; }
+.raccourci-touches { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.raccourci-touches i { font-style: normal; color: var(--texte-3); font-size: 11px; }
+.raccourci-touches kbd { font: inherit; font-size: 12px; min-width: 22px; text-align: center; padding: 2px 7px; border-radius: 7px; background: var(--surface-3); border: 1px solid var(--trait); box-shadow: 0 1px 0 var(--trait); color: var(--texte); }

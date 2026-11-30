@@ -4,6 +4,14 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.33] — 2026-11-30 — Raccourcis clavier
+
+### Ajouté
+- **Navigation au clavier** : `g` puis une lettre pour changer de page (`g a` Accueil, `g s` Stockage, `g r` Réseau, `g c` Agents, `g h` Historique, `g o` Réglages…), `?` pour l'aide, `/` ou Ctrl/Cmd+K pour la palette. Jamais actif dans un champ de saisie, un dialogue ouvert ou sur l'écran de la tour. Complète la palette de la 1.0.32.
+
+### Sécurité
+- Interface uniquement, libellés en dur, aucune donnée externe ni nouvelle route. Auto-audit (XSS/injection) au vert.
+
 ## [1.0.32] — 2026-11-30 — Palette de commandes
 
 ### Ajouté

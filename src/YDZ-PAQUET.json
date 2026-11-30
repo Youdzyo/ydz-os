@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.32 — Palette de commandes (Ctrl/Cmd+K)",
-  "version": "1.0.32",
-  "description": "Une palette de commandes façon Spotlight : appuie sur Ctrl+K (ou Cmd+K), ou le bouton Rechercher du menu, pour sauter instantanément vers n'importe quelle page, application installée ou section de réglages. Filtrage insensible aux accents, navigation au clavier. 100 % interface, rien de nouveau côté serveur."
+  "nom": "YDZ OS 1.0.33 — Raccourcis clavier de navigation",
+  "version": "1.0.33",
+  "description": "Navigation au clavier : tape « g » puis une lettre pour changer de page (g a = Accueil, g s = Stockage, g r = Réseau…), « ? » pour l'aide des raccourcis, « / » ou Ctrl/Cmd+K pour la palette de commandes. Complète la palette de la 1.0.32. 100 % interface."
 }

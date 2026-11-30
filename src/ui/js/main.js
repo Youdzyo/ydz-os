@@ -20,6 +20,7 @@ import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
+import { raccourcisClavier } from "./raccourcis.js";
 import * as verrou from "./verrou.js";
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : hors menu (1.0.12)
@@ -344,6 +345,9 @@ document.addEventListener("keydown", (ev) => {
   verrou.signalerActivite();
   if (session.verrouille && verrou.estVerrouille()) { if (!ev.target.matches?.("input, textarea")) verrou.surTouche(ev); return; }
   if ((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) { if (!S.affichage) { ev.preventDefault(); ouvrirPalette(); } return; }
+  if (!S.affichage && !dialogueCourant() && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.matches?.("input, textarea, select, [contenteditable='true']")) {
+    if (raccourcisClavier(ev)) return;
+  }
   const d = dialogueCourant();
   if (ev.key === "Enter" && ev.target.matches?.("input[data-entree]")) { ev.preventDefault(); entree(ev); return; }
   if (ev.key === "Escape" && d && d.fermable !== false) { d.fermer(); return; }
