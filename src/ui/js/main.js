@@ -19,6 +19,7 @@ import historique from "./vues/historique.js";
 import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
 import { ouvrirAssistant } from "./vues/assistant.js";
+import { ouvrirPalette } from "./palette.js";
 import * as verrou from "./verrou.js";
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : hors menu (1.0.12)
@@ -67,6 +68,7 @@ function coque() {
   <div class="coque">
     <nav class="rail" aria-label="Navigation">
       <a class="logo" href="#/accueil" aria-label="YDZ OS">YDZ</a>
+      <button type="button" class="rail-recherche" data-action="palette" aria-label="Recherche rapide (Ctrl+K)" title="Recherche rapide (Ctrl+K)">${ic("search")}<span>Rechercher</span><kbd>⌘K</kbd></button>
       <div class="rail-menu">
         ${MENU.map(([id, nom, icone]) => `<a class="rail-lien${S.route.vue === id ? " actif" : ""}" href="#/${id}"${S.route.vue === id ? ' aria-current="page"' : ""}>
           ${ic(icone)}<span>${nom}</span>${id === "accueil" && alerte && alerte !== "ok" ? `<i class="point ${alerte}"></i>` : ""}</a>`).join("")}
@@ -89,6 +91,7 @@ definirRendu(() => {
 const globales = {
   actions: {
     activite: ouvrirActivite,
+    palette() { ouvrirPalette(); },
     "fermer-message"({ id }) { const i = messages.findIndex((m) => m.id === Number(id)); if (i >= 0) messages.splice(i, 1); },
     async verrou() {
       const a = session.auth;
@@ -340,6 +343,7 @@ document.addEventListener("ydz-entree", entree);
 document.addEventListener("keydown", (ev) => {
   verrou.signalerActivite();
   if (session.verrouille && verrou.estVerrouille()) { if (!ev.target.matches?.("input, textarea")) verrou.surTouche(ev); return; }
+  if ((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) { if (!S.affichage) { ev.preventDefault(); ouvrirPalette(); } return; }
   const d = dialogueCourant();
   if (ev.key === "Enter" && ev.target.matches?.("input[data-entree]")) { ev.preventDefault(); entree(ev); return; }
   if (ev.key === "Escape" && d && d.fermable !== false) { d.fermer(); return; }

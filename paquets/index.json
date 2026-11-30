@@ -209,6 +209,14 @@
    "taille": 31485,
    "sha256": "1194297fc52d167895f65e24e0a9d3dd8a695b168c1f1a5b112d617def30293d",
    "notes": "notes/1.0.31.md"
+  },
+  {
+   "version": "1.0.32",
+   "titre": "YDZ OS 1.0.32 — Palette de commandes (Ctrl/Cmd+K)",
+   "fichier": "ydz-1.0.32.zip",
+   "taille": 34216,
+   "sha256": "58fac9a32ef07eef8bcad4a4d314e4bce84e5c075eaf0664b051e83cad571a29",
+   "notes": "notes/1.0.32.md"
   }
  ]
 }

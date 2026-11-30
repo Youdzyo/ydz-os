@@ -4,6 +4,31 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.32] — 2026-11-30 — Palette de commandes
+
+### Ajouté
+- **Palette de commandes (Ctrl/Cmd + K)** : une recherche instantanée pour sauter vers n'importe quelle page, application installée ou section de réglages. Filtrage insensible aux accents, navigation au clavier (↑↓ / Entrée / Échap), et un bouton « Rechercher » dans le rail pour la découvrir au doigt. 100 % interface, aucune donnée serveur nouvelle.
+
+### Sécurité
+- Ajout purement additif côté interface : tous les noms affichés passent par `esc()`, aucune nouvelle route serveur, et une URL d'app n'est ouverte que si elle est bien `http(s)://`. Auto-audit (XSS/injection) au vert.
+
+## [1.0.22] – [1.0.31] — 2026-11-29/30 — Écran, kiosque, agents
+
+Série de correctifs et d'améliorations (chaque version auditée avant publication, notes détaillées dans [`paquets/notes/`](paquets/notes/)) :
+
+### Corrigé
+- **Écran de la tour noir** (1.0.22–1.0.24) : bac à sable Chromium inutilisable sur trixie (`--no-sandbox`), résolution d'hôtes et egress réseau verrouillés sur localhost sans casser `127.0.0.1`.
+- **Disque saturé** (1.0.27) : la télémétrie Chromium (`BrowserMetrics`) gonflait jusqu'à ~50 Go → purge automatique (timer systemd toutes les 10 min) + nettoyage profond à l'installation.
+- **CPU à 100 %** (1.0.30) : les instances du kiosque s'empilaient à chaque redémarrage (jusqu'à 19 Chromium en parallèle) car elles échappaient au périmètre du service → on tue désormais l'ancien avant/après chaque (re)démarrage, sans jamais toucher les conteneurs Docker (filtre au namespace de l'hôte).
+
+### Ajouté
+- **Aperçu « Voir l'écran de la tour »** (1.0.25–1.0.26, 1.0.28, 1.0.31) : un retour en direct de l'écran HDMI dans l'appli, qui remplit le PC et pivote sur téléphone portrait.
+- **Écran Agents refait — « Les Bureaux de Claude »** (1.0.29) : bureaux cloisonnés, agents avec un corps (collision + file d'attente au café), petits événements (confettis, réunion, un chat), piloté par l'état réel des agents.
+- **Choix de page fixe sur l'écran** (1.0.24) : afficher en continu une page plutôt que le défilement.
+
+### Sécurité
+- Audit offensif avant **chaque** version (sous-agent dédié, lecture seule, PoC en conteneur jamais contre un hôte réel). Plusieurs failles trouvées et corrigées avant publication, notamment le kill du kiosque qui aurait touché des conteneurs Docker en uid 1001 (1.0.30) — corrigé par restriction au namespace de l'hôte. Tests de régression archivés dans [`securite/regression/`](securite/regression/).
+
 ## [1.0.21] — 2026-11-22 — Gestion du disque
 
 ### Ajouté

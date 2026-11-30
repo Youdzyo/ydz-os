@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.31 — Aperçu écran : remplit enfin le PC",
-  "version": "1.0.31",
-  "description": "L'aperçu « Voir l'écran de la tour » remplit maintenant tout l'écran sur PC (le tableau de bord se recompose à la vraie taille au lieu d'un petit miroir centré qui laissait des marges). Correctif du bug « tout petit / mal ajusté » : un ResizeObserver réajuste l'aperçu dès que la fenêtre a sa taille finale (avant, la taille était mesurée trop tôt et jamais recalculée). Sur téléphone portrait, la rotation 90° est conservée."
+  "nom": "YDZ OS 1.0.32 — Palette de commandes (Ctrl/Cmd+K)",
+  "version": "1.0.32",
+  "description": "Une palette de commandes façon Spotlight : appuie sur Ctrl+K (ou Cmd+K), ou le bouton Rechercher du menu, pour sauter instantanément vers n'importe quelle page, application installée ou section de réglages. Filtrage insensible aux accents, navigation au clavier. 100 % interface, rien de nouveau côté serveur."
 }

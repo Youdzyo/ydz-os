@@ -1,0 +1,97 @@
+// YDZ — Palette de commandes (Ctrl/Cmd + K) : recherche instantanée pour sauter vers une page,
+// une app installée ou un réglage. 100 % côté interface, lit l'état déjà chargé. Toutes les données
+// externes (noms d'apps) passent par esc().
+
+import { S, ouvrir, appCatalogue, rendre } from "./noyau.js";
+import { esc, ic } from "./outils.js";
+
+const PAGES = [
+  ["accueil", "Accueil", "house"], ["apps", "Apps", "layout-grid"], ["stockage", "Stockage", "hard-drive"],
+  ["reseau", "Réseau", "network"], ["agents", "Agents", "bot"], ["iphone", "iPhone", "smartphone"],
+  ["terminal", "Terminal", "terminal"], ["historique", "Historique", "activity"], ["reglages", "Réglages", "settings"],
+];
+// (id de section, libellé) — doit rester aligné avec SECTIONS de vues/reglages.js
+const REGLAGES = [
+  ["general", "Général"], ["perso", "Perso"], ["iphone", "iPhone"], ["mises-a-jour", "Mises à jour"],
+  ["sauvegarde", "Sauvegarde"], ["notifications", "Notifications"], ["agents", "Agents"], ["acces", "Accès à distance"],
+  ["visiteurs", "Espace visiteurs"], ["ventilateur", "Ventilateur"], ["alimentation", "Redémarrer, éteindre"],
+  ["code-pin", "Code PIN"], ["badges", "Badges"], ["diagnostic", "Diagnostic"], ["journal", "Journal d'activité"],
+  ["a-propos", "À propos"],
+];
+
+const sansAccent = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+function cibles() {
+  const t = [];
+  for (const [id, nom, icone] of PAGES) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = "#/" + id; } });
+  for (const [id, nom] of REGLAGES) t.push({ cat: "Réglage", nom, icone: "settings", aller: () => { location.hash = "#/reglages/" + id; } });
+  const vus = new Set();
+  for (const n of (S.etat?.noeuds || [])) for (const a of (n.apps || [])) {
+    if (!a || !a.id || vus.has(a.id)) continue;
+    vus.add(a.id);
+    const nom = appCatalogue(a.id)?.nom || a.id;
+    const brut = a.url_https || a.url || "";
+    const url = /^https?:\/\//i.test(brut) ? brut : null;   // on n'ouvre qu'une vraie URL http(s)
+    t.push({ cat: "App", nom, icone: "layout-grid", aller: url ? () => window.open(url, "_blank", "noopener") : () => { location.hash = "#/apps"; } });
+  }
+  return t;
+}
+
+function filtrer(q) {
+  const toutes = cibles();
+  const n = sansAccent(q).trim();
+  if (!n) return toutes.slice(0, 8);
+  return toutes
+    .map((c) => ({ c, s: sansAccent(c.nom) }))
+    .filter((x) => x.s.includes(n))
+    .sort((a, b) => (b.s.startsWith(n) ? 1 : 0) - (a.s.startsWith(n) ? 1 : 0))
+    .slice(0, 8)
+    .map((x) => x.c);
+}
+
+export function ouvrirPalette() {
+  if (S.affichage) return;              // pas de palette sur l'écran kiosque (sans clavier)
+  const d = ouvrir({
+    classe: "palette",
+    donnees: { q: "", sel: 0 },
+    surFermer: () => { if (d._retirer) d._retirer(); },
+    rendu: (dlg) => {
+      if (dlg.donnees.q !== dlg._lastQ) { dlg.donnees.sel = 0; dlg._lastQ = dlg.donnees.q; }
+      const res = filtrer(dlg.donnees.q);
+      dlg._res = res;
+      if (dlg.donnees.sel >= res.length) dlg.donnees.sel = Math.max(0, res.length - 1);
+      return `
+        <div class="palette-tete">${ic("search")}<input type="text" class="palette-champ" data-cle="palette-champ" data-champ="q" data-rendre placeholder="Aller à une page, une app, un réglage…" aria-label="Rechercher" autocomplete="off" spellcheck="false"></div>
+        <div class="palette-liste" data-cle="palette-liste">
+          ${res.length ? res.map((c, i) => `
+            <button type="button" class="palette-item${i === dlg.donnees.sel ? " actif" : ""}" data-action="aller-palette" data-i="${i}">
+              ${ic(c.icone)}<span class="palette-nom">${esc(c.nom)}</span><span class="palette-cat">${esc(c.cat)}</span>
+            </button>`).join("") : `<p class="palette-vide">Aucun résultat</p>`}
+        </div>
+        <div class="palette-pied">${ic("corner-down-left")}<span>ouvrir · ↑↓ naviguer · Échap fermer</span></div>`;
+    },
+    actions: {
+      "aller-palette"({ i }) { activer(d, Number(i)); },
+    },
+  });
+  requestAnimationFrame(() => {
+    const champ = document.querySelector(".palette-champ");
+    if (!champ) return;
+    try { champ.focus(); } catch { /* le focus peut échouer, sans gravité */ }
+    const surTouche = (ev) => {
+      const n = (d._res || []).length;
+      if (ev.key === "ArrowDown") { ev.preventDefault(); d.donnees.sel = n ? (d.donnees.sel + 1) % n : 0; rendre(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); d.donnees.sel = n ? (d.donnees.sel - 1 + n) % n : 0; rendre(); }
+      else if (ev.key === "Enter") { ev.preventDefault(); activer(d, d.donnees.sel); }
+    };
+    champ.addEventListener("keydown", surTouche);
+    d._retirer = () => champ.removeEventListener("keydown", surTouche);
+  });
+  return d;
+}
+
+function activer(d, i) {
+  const c = (d._res || [])[i];
+  d.fermer();
+  if (c && c.aller) c.aller();
+}
