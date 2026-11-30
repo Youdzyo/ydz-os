@@ -201,6 +201,14 @@
    "taille": 1734,
    "sha256": "74aecd9db1f27ae2a26479ebb798a49222caf73a7c872523e91004db4805614a",
    "notes": "notes/1.0.30.md"
+  },
+  {
+   "version": "1.0.31",
+   "titre": "YDZ OS 1.0.31 — Aperçu écran : remplit enfin le PC",
+   "fichier": "ydz-1.0.31.zip",
+   "taille": 31485,
+   "sha256": "1194297fc52d167895f65e24e0a9d3dd8a695b168c1f1a5b112d617def30293d",
+   "notes": "notes/1.0.31.md"
   }
  ]
 }
