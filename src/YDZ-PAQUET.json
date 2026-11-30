@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.34 — Couleur d'accent personnalisable",
-  "version": "1.0.34",
-  "description": "Choisis la couleur d'accent de l'interface (Terracotta, Ambre, Sauge, Azur, Lilas, Rose) dans Réglages → Apparence. Le choix est propre à ton appareil et s'applique partout dans l'appli. L'écran de la tour garde sa couleur par défaut. Ce paquet contient aussi la palette de commandes (1.0.32) et les raccourcis clavier (1.0.33)."
+  "nom": "YDZ OS 1.0.35 — Les Bureaux de Claude, nouvelle version",
+  "version": "1.0.35",
+  "description": "L'écran Agents prend des airs de vrai open space lumineux : sol carrelé, deux fenêtres avec rais de lumière, tableau d'équipe à post-it, fontaine à eau, imprimante, double porte d'entrée, affiche YDZ et pots de plantes. Les agents restent pilotés par les vraies données (travail, file à la machine à café, réunions, confettis), avec le thème jour/nuit. Ce paquet contient aussi la palette de commandes (1.0.32), les raccourcis clavier (1.0.33) et la couleur d'accent (1.0.34)."
 }

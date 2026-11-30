@@ -4,6 +4,15 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.35] — 2026-11-30 — Les Bureaux de Claude, nouvelle version
+
+### Modifié
+- **Écran Agents** : décor repensé en open space lumineux (d'après une direction visuelle) — sol carrelé clair, deux fenêtres à rais de lumière, bibliothèque, tableau d'équipe à post-it (EN COURS / FAIT), horloge, fontaine à eau, imprimante, double porte vitrée d'entrée, affiche YDZ, pots blancs, mugs et papiers sur les bureaux. Thème jour/nuit conservé (nuit chaude et tamisée, ciel étoilé, lueur de lampe).
+- Comportement inchangé : agents pilotés par les vraies données, file à la machine à café, réunions, confettis, déplacements du directeur, collision entre corps.
+
+### Sécurité
+- Interface uniquement : dessin sur `<canvas>` à partir des données agents déjà fournies, aucune nouvelle route serveur, aucun `eval`/`innerHTML`, aucun accès réseau. Nombre d'agents borné, décor pré-rendu une seule fois (perf Pi 5 inchangée). Auto-audit au vert.
+
 ## [1.0.34] — 2026-11-30 — Couleur d'accent
 
 ### Ajouté

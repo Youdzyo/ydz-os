@@ -2,6 +2,9 @@
 // (aucun asset externe, rien de ©), sur un seul <canvas> basse résolution agrandi avec
 // image-rendering: pixelated. ~10 images/s, en pause quand la page n'est pas affichée.
 //
+// 1.0.35 — Décor revu « open space » clair (d'après une réf de Justin) : sol carrelé, deux fenêtres
+// à rais de lumière, tableau d'équipe à post-it, fontaine à eau, imprimante, double porte d'entrée,
+// pots blancs, affiche YDZ. Les agents, la collision, la file café et les événements sont inchangés.
 // 1.0.29 — Refonte : bureaux CLOISONNÉS (box) au lieu d'une grande pièce ; les agents ont un CORPS
 // (collision : ils ne se traversent plus) et FONT LA QUEUE à la machine à café ; petits ÉVÉNEMENTS
 // pour le fun (réunion, café, confettis, le chat). L'art est dessiné en code mais pensé pour qu'un
@@ -25,13 +28,20 @@ function theme(reglages) {
   const noel = d.getMonth() === 11;                       // décembre : thème de Noël
   const nuit = h >= 20 || h < 7;
   const aube = h >= 7 && h < 9, soir = h >= 18 && h < 20;
-  // palette bois chaud + mur sombre la nuit (cosy-tech)
-  let sol, bois2, mur, lumiere, ambiance;
-  if (nuit) { sol = "#5a3d27"; bois2 = "#4a3120"; mur = "#15171f"; lumiere = "#6e4c30"; ambiance = "#0d1430"; }
-  else if (aube || soir) { sol = "#67462e"; bois2 = "#553925"; mur = "#241f2c"; lumiere = "#7a5536"; ambiance = "#38263c"; }
-  else { sol = "#6e4c30"; bois2 = "#5a3e28"; mur = "#2a2432"; lumiere = "#815939"; ambiance = "#00000000"; }
+  // palette « open space » claire le jour (d'après la réf), version chaude tamisée la nuit (cosy-tech)
+  let tuileA, tuileB, grout, mur, murOmbre, bois, bois2, lumiere, ambiance, jour;
+  if (nuit) {
+    tuileA = "#5f5540"; tuileB = "#564d39"; grout = "#47402f"; mur = "#3a3326"; murOmbre = "#2d2820";
+    bois = "#6b4f34"; bois2 = "#573f28"; lumiere = "#6e4c30"; ambiance = "#0d1430"; jour = false;
+  } else if (aube || soir) {
+    tuileA = "#d9c49a"; tuileB = "#cdb78a"; grout = "#b8a176"; mur = "#cdb890"; murOmbre = "#bca67c";
+    bois = "#7a5636"; bois2 = "#654325"; lumiere = "#7a5536"; ambiance = "#38263c"; jour = true;
+  } else {
+    tuileA = "#e6d9b8"; tuileB = "#dccaa2"; grout = "#ccbb90"; mur = "#ddd0a8"; murOmbre = "#cabd92";
+    bois = "#7a5636"; bois2 = "#654325"; lumiere = "#f1d08a"; ambiance = "#00000000"; jour = true;
+  }
   return {
-    nuit, noel, sol, bois2, mur, lumiere, ambiance,
+    nuit, noel, tuileA, tuileB, grout, mur, murOmbre, bois, bois2, lumiere, ambiance, jour,
     saison: noel ? "noel" : d.getMonth() >= 9 ? "automne" : d.getMonth() >= 5 ? "ete" : d.getMonth() >= 2 ? "printemps" : "hiver",
     forcer: reglages?.theme,
   };
@@ -45,26 +55,32 @@ function disposition(nbAgents) {
   const postes = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) postes.push({ x: colX[c], y: rowY[r] });
   const n = Math.max(1, Math.min(6, nbAgents));
-  // cloisons de box : 3 courts séparateurs verticaux entre les 2 colonnes (3 passages),
-  // + un petit dossier à côté de chaque bureau pour l'effet « box ». Volontairement aéré pour
-  // que les agents circulent sans se coincer.
+  // séparateurs de bureaux discrets (open space d'après la réf) : 3 courts murets entre les 2
+  // colonnes, juste de quoi casser les lignes droites sans coincer la circulation.
   const cloisons = [
-    { x: 157, y: 54, l: 4, h: 24 },   // séparateur vertical, rangée 1
-    { x: 157, y: 116, l: 4, h: 24 },  // séparateur vertical, rangée 2
-    { x: 157, y: 176, l: 4, h: 24 },  // séparateur vertical, rangée 3
-    { x: 92, y: 54, l: 18, h: 4 }, { x: 214, y: 54, l: 18, h: 4 },     // petits dossiers rangée 1
-    { x: 92, y: 116, l: 18, h: 4 }, { x: 214, y: 116, l: 18, h: 4 },   // petits dossiers rangée 2
+    { x: 157, y: 54, l: 4, h: 22 },   // séparateur vertical, rangée 1
+    { x: 157, y: 116, l: 4, h: 22 },  // séparateur vertical, rangée 2
+    { x: 157, y: 176, l: 4, h: 22 },  // séparateur vertical, rangée 3
   ];
   return {
     postes: postes.slice(0, n),
     cloisons,
-    mur: { tache: { x: 14, y: 8, l: 58, h: 26 }, fait: { x: 300, y: 8, l: 58, h: 26 } },
+    // tableau d'équipe central à post-it : EN COURS (tache) / FAIT (fait), côte à côte
+    mur: { tache: { x: 120, y: 8, l: 60, h: 27 }, fait: { x: 206, y: 8, l: 60, h: 27 } },
     serveur: { x: 6, y: 122, l: 26, h: 82 },
     cafe: { x: 8, y: 50 },
     directeur: { bureau: { x: 300, y: 118, l: 78, h: 74 }, poste: { x: 340, y: 150 }, sortie: { x: 298, y: 150 } },
-    plantes: [{ x: 272, y: 50 }, { x: 44, y: 98 }, { x: 150, y: 198 }],
-    fenetre: { x: 148, y: 5, l: 88, h: 31 },
-    tapis: { x: 104, y: 118, l: 112, h: 80 },
+    plantes: [{ x: 262, y: 46 }, { x: 44, y: 98 }, { x: 132, y: 196 }],
+    fenetres: [{ x: 40, y: 6, l: 60, h: 30 }, { x: 300, y: 6, l: 58, h: 30 }],
+    bibliotheque: { x: 8, y: 12, l: 28, h: 24 },
+    horloge: { x: 366, y: 10 },
+    fontaine: { x: 332, y: 58 },
+    imprimante: { x: 306, y: 60 },
+    poster: { x: 0, y: 92 },
+    porte: { x: 160, y: 202, l: 64, h: 14 },
+    meuble: { x: 6, y: 194 },
+    poubelle: { x: 366, y: 194 },
+    tapis: { x: 104, y: 118, l: 112, h: 78 },
     lampe: { x: 244, y: 60 },
   };
 }
@@ -78,6 +94,7 @@ function grilleObstacles(disp) {
         bloque.add(cy * COLS + cx);
   };
   marque(0, 0, LARGEUR, 44);                               // mur du fond
+  marque(0, 200, LARGEUR, 16);                             // mur du bas (entrée)
   marque(disp.serveur.x, disp.serveur.y, disp.serveur.l, disp.serveur.h);
   for (const c of disp.cloisons) marque(c.x, c.y, c.l, c.h);
   // Les bureaux et le bureau vitré du directeur ne bloquent PAS le pathfinding : sinon l'agent
@@ -225,96 +242,158 @@ export function creerScene(canvas) {
   // --- décor fixe (recalculé seulement si le thème ou la disposition changent) ---
   function dessinerFond() {
     const t = thm;
-    // sol bois chaud + lames
-    fctx.fillStyle = t.sol; fctx.fillRect(0, 0, LARGEUR, HAUTEUR);
-    for (let y = 44; y < HAUTEUR; y += 1) {
-      if (y % 12 === 0) { fctx.fillStyle = t.bois2; fctx.fillRect(0, y, LARGEUR, 1); }
+    const px = (x, y, w, h, c) => { fctx.fillStyle = c; fctx.fillRect(x, y, w, h); };
+    // --- sol carrelé clair (damier) ---
+    px(0, 0, LARGEUR, HAUTEUR, t.tuileA);
+    for (let y = 44; y < 202; y += 16) for (let x = 0; x < LARGEUR; x += 16) {
+      if ((((x / 16) | 0) + ((y / 16) | 0)) % 2 === 0) px(x, y, 16, 16, t.tuileB);
     }
-    for (let y = 44; y < HAUTEUR; y += 12) for (let x = ((y / 12) % 2) * 24; x < LARGEUR; x += 48) { fctx.fillStyle = t.bois2; fctx.fillRect(x, y, 1, 12); }
-    // tapis central (coin arrondi simulé)
+    fctx.globalAlpha = 0.5;
+    for (let y = 44; y <= 202; y += 16) px(0, y, LARGEUR, 1, t.grout);
+    for (let x = 0; x <= LARGEUR; x += 16) px(x, 44, 1, 158, t.grout);
+    fctx.globalAlpha = 1;
+    // --- rais de lumière des fenêtres (jour) ---
+    if (t.jour) {
+      fctx.fillStyle = "#fff6d8"; fctx.globalAlpha = 0.09;
+      for (const f of disp.fenetres) {
+        fctx.beginPath();
+        fctx.moveTo(f.x + 6, 44); fctx.lineTo(f.x + f.l - 6, 44);
+        fctx.lineTo(f.x + f.l + 26, 150); fctx.lineTo(f.x + 32, 150);
+        fctx.closePath(); fctx.fill();
+      }
+      fctx.globalAlpha = 1;
+    }
+    // --- coin réunion (tapis discret) ---
     const r = disp.tapis;
-    fctx.fillStyle = "#7a3b2e"; fctx.fillRect(r.x + 3, r.y, r.l - 6, r.h); fctx.fillRect(r.x, r.y + 3, r.l, r.h - 6);
-    fctx.fillStyle = "#8c4635"; fctx.fillRect(r.x + 6, r.y + 4, r.l - 12, r.h - 8);
-    fctx.fillStyle = "#a9553f"; fctx.fillRect(r.x + 10, r.y + 7, r.l - 20, r.h - 14);
-    // losange au centre du tapis
+    fctx.globalAlpha = t.jour ? 0.45 : 0.65;
+    px(r.x + 4, r.y, r.l - 8, r.h, t.nuit ? "#4a3626" : "#cdb48c");
+    px(r.x, r.y + 4, r.l, r.h - 8, t.nuit ? "#4a3626" : "#cdb48c");
+    fctx.globalAlpha = 1;
     const mx = r.x + r.l / 2, my = r.y + r.h / 2;
-    fctx.fillStyle = "#c9a06a";
-    for (let i = -8; i <= 8; i++) { const w = 8 - Math.abs(i); fctx.fillRect(mx - w, my + i, w * 2, 1); }
-    // mur du fond
-    fctx.fillStyle = t.mur; fctx.fillRect(0, 0, LARGEUR, 44);
-    fctx.fillStyle = "#00000030"; fctx.fillRect(0, 42, LARGEUR, 2);
-    // fenêtre (ciel de nuit / jour) + rebord
-    const f = disp.fenetre;
-    fctx.fillStyle = "#2a2d3a"; fctx.fillRect(f.x - 3, f.y - 2, f.l + 6, f.h + 5);          // cadre
-    const grd = fctx.createLinearGradient(0, f.y, 0, f.y + f.h);
-    if (t.nuit) { grd.addColorStop(0, "#0b1228"); grd.addColorStop(1, "#16254a"); }
-    else { grd.addColorStop(0, "#7fb6e8"); grd.addColorStop(1, "#bfe0f2"); }
-    fctx.fillStyle = grd; fctx.fillRect(f.x, f.y, f.l, f.h);
-    if (t.nuit) {
-      // étoiles + lune
-      fctx.fillStyle = "#cfe0ff";
-      const etoiles = [[8, 6], [20, 12], [30, 5], [16, 20], [52, 8], [60, 18], [70, 11], [44, 22], [12, 15]];
-      for (const [ex, ey] of etoiles) fctx.fillRect(f.x + ex, f.y + ey, 1, 1);
-      fctx.fillStyle = "#e8e6d8"; fctx.fillRect(f.x + 64, f.y + 6, 8, 8); fctx.fillRect(f.x + 63, f.y + 7, 10, 6); fctx.fillRect(f.x + 64, f.y + 5, 8, 10);
-      fctx.fillStyle = "#cdcab8"; fctx.fillRect(f.x + 66, f.y + 7, 2, 2); fctx.fillRect(f.x + 69, f.y + 10, 1, 1);
-    } else {
-      fctx.fillStyle = "#ffffffaa"; fctx.fillRect(f.x + 10, f.y + 8, 14, 4); fctx.fillRect(f.x + 40, f.y + 16, 18, 4);
+    fctx.fillStyle = t.nuit ? "#5a4230" : "#bda074";
+    for (let i = -6; i <= 6; i++) { const w = 6 - Math.abs(i); fctx.fillRect(mx - w, my + i, w * 2, 1); }
+    // --- mur du fond ---
+    px(0, 0, LARGEUR, 44, t.mur);
+    px(0, 38, LARGEUR, 2, t.murOmbre);
+    px(0, 42, LARGEUR, 2, "#00000022");
+    fctx.globalAlpha = 0.4;
+    for (let x = 8; x < LARGEUR; x += 48) px(x, 6, 1, 30, t.murOmbre);
+    fctx.globalAlpha = 1;
+    // --- bibliothèque (haut-gauche) ---
+    const bb = disp.bibliotheque;
+    px(bb.x - 2, bb.y - 2, bb.l + 4, bb.h + 4, "#5a4026");
+    px(bb.x, bb.y, bb.l, bb.h, "#3f2d1b");
+    const livres = ["#c0564e", "#d9a441", "#5a9e6a", "#4f8fd0", "#b07bd0", "#d98a4a"];
+    for (let row = 0; row < 3; row++) {
+      const yy = bb.y + 2 + row * 8;
+      for (let i = 0; i < 6; i++) px(bb.x + 2 + i * 4, yy, 3, 7 - (i % 2), livres[(i + row) % livres.length]);
+      px(bb.x, yy + 7, bb.l, 1, "#2a1d12");
     }
-    // croisillons de la fenêtre
-    fctx.fillStyle = "#2a2d3a"; fctx.fillRect(f.x + f.l / 2 - 1, f.y, 2, f.h); fctx.fillRect(f.x, f.y + f.h / 2 - 1, f.l, 2);
-    // étagère + livres colorés sous la fenêtre
-    fctx.fillStyle = "#4a3422"; fctx.fillRect(f.x - 2, f.y + f.h + 2, f.l + 4, 3);
-    const livres = ["#c0564e", "#d9a441", "#5a9e6a", "#4f8fd0", "#b07bd0", "#d98a4a", "#6fb0a0"];
-    for (let i = 0; i < 16; i++) { fctx.fillStyle = livres[i % livres.length]; const bx = f.x + 2 + i * 5, bh = 8 + (i * 3) % 5; fctx.fillRect(bx, f.y + f.h - bh + 1, 4, bh); }
-    // tableaux « Tâches » et « Fait »
-    const cadre = (b, col) => { fctx.fillStyle = "#4a3a2a"; fctx.fillRect(b.x - 2, b.y - 2, b.l + 4, b.h + 4); fctx.fillStyle = col; fctx.fillRect(b.x, b.y, b.l, b.h); };
-    cadre(disp.mur.tache, "#caa36b"); cadre(disp.mur.fait, "#8fae7a");
-    // horloge
-    fctx.fillStyle = "#e8e2d4"; fctx.fillRect(282, 10, 12, 12); fctx.fillStyle = "#2a2d3a"; fctx.fillRect(287, 12, 1, 5); fctx.fillRect(288, 15, 3, 1);
-    // cloisons (murets) avec relief
+    // --- fenêtres (ciel + rais diagonaux + croisillons) ---
+    for (const f of disp.fenetres) {
+      px(f.x - 3, f.y - 2, f.l + 6, f.h + 5, "#5a4026");
+      const grd = fctx.createLinearGradient(0, f.y, 0, f.y + f.h);
+      if (t.nuit) { grd.addColorStop(0, "#0b1228"); grd.addColorStop(1, "#16254a"); }
+      else { grd.addColorStop(0, "#9cccf0"); grd.addColorStop(1, "#cfe8f6"); }
+      fctx.fillStyle = grd; fctx.fillRect(f.x, f.y, f.l, f.h);
+      fctx.save(); fctx.beginPath(); fctx.rect(f.x, f.y, f.l, f.h); fctx.clip();
+      if (t.nuit) {
+        fctx.fillStyle = "#cfe0ff";
+        for (const [ex, ey] of [[8, 6], [20, 12], [30, 5], [16, 20], [48, 9], [40, 18], [54, 22]]) fctx.fillRect(f.x + ex, f.y + ey, 1, 1);
+      } else {
+        fctx.fillStyle = "#ffffff44";
+        for (let d = -f.h; d < f.l; d += 16) for (let sy = 0; sy < f.h; sy++) fctx.fillRect(f.x + d + sy, f.y + sy, 7, 1);
+      }
+      fctx.restore();
+      px(f.x + f.l / 2 - 1, f.y, 2, f.h, "#5a4026");
+      px(f.x, f.y + f.h / 2 - 1, f.l, 2, "#5a4026");
+      px(f.x - 4, f.y + f.h + 2, f.l + 8, 2, "#6b4f34");
+    }
+    // --- tableau d'équipe : EN COURS (ambre) / FAIT (vert), cadres colorés + post-it fantômes ---
+    const board = (b, ton) => {
+      const c = ton === "fait" ? "#7FBF8E" : "#E8A33D";
+      px(b.x - 3, b.y - 3, b.l + 6, b.h + 6, c);
+      px(b.x, b.y, b.l, b.h, "#f3f1ea");
+      fctx.globalAlpha = 0.22;
+      for (let i = 0; i < 8; i++) { const cx = b.x + 3 + (i % 4) * 13, cy = b.y + 5 + Math.floor(i / 4) * 11; if (cy + 9 <= b.y + b.h) px(cx, cy, 12, 9, "#cfc9b8"); }
+      fctx.globalAlpha = 1;
+    };
+    board(disp.mur.tache, "tache"); board(disp.mur.fait, "fait");
+    // --- horloge (coin haut-droit) ---
+    const hl = disp.horloge;
+    px(hl.x, hl.y, 12, 12, "#f0ece0"); px(hl.x - 1, hl.y - 1, 14, 1, "#8a8f98"); px(hl.x - 1, hl.y + 12, 14, 1, "#8a8f98");
+    px(hl.x + 5, hl.y + 2, 1, 5, "#2a2d3a"); px(hl.x + 6, hl.y + 5, 3, 1, "#2a2d3a");
+    // --- affiche YDZ (mur gauche) ---
+    const po = disp.poster;
+    px(po.x, po.y, 6, 34, "#2a2d3a"); px(po.x, po.y, 6, 2, "#c8732e");
+    px(po.x + 1, po.y + 14, 4, 4, "#c8732e"); px(po.x + 2, po.y + 15, 2, 2, "#1b0c04");
+    // --- fontaine à eau ---
+    const fo = disp.fontaine;
+    px(fo.x, fo.y + 6, 12, 10, "#e3e8ec"); px(fo.x, fo.y + 6, 12, 1, "#f2f5f7");
+    px(fo.x + 2, fo.y + 10, 3, 2, "#6fbfe0"); px(fo.x + 7, fo.y + 10, 3, 2, "#e07a6a");
+    px(fo.x + 2, fo.y - 6, 8, 12, "#bfe2ee"); px(fo.x + 3, fo.y - 4, 6, 9, "#8fd0e8");
+    // --- imprimante ---
+    const im = disp.imprimante;
+    px(im.x, im.y, 16, 12, "#d7dadf"); px(im.x, im.y, 16, 3, "#b7bcc2");
+    px(im.x + 2, im.y + 6, 12, 2, "#2a2d3a"); px(im.x + 3, im.y - 3, 10, 4, "#eef0f2"); px(im.x + 12, im.y + 2, 2, 2, "#7FBF8E");
+    // --- cloisons (dividers clairs, open space) ---
     for (const c of disp.cloisons) {
-      fctx.fillStyle = "#39414f"; fctx.fillRect(c.x, c.y, c.l, c.h);
-      fctx.fillStyle = "#4c5767"; if (c.l > c.h) fctx.fillRect(c.x, c.y, c.l, 1); else fctx.fillRect(c.x, c.y, 1, c.h);
-      fctx.fillStyle = "#23293480"; if (c.l > c.h) fctx.fillRect(c.x, c.y + c.h - 1, c.l, 1); else fctx.fillRect(c.x + c.l - 1, c.y, 1, c.h);
+      px(c.x, c.y, c.l, c.h, "#c9bfa6");
+      px(c.x, c.y, c.l, 1, "#ddd3ba");
+      px(c.x + c.l - 1, c.y, 1, c.h, "#00000018");
     }
-    // bureaux + écrans
+    // --- bureaux + écrans + mug + papiers ---
     for (const p of disp.postes) {
-      fctx.fillStyle = "#6b4f34"; fctx.fillRect(p.x - 11, p.y - 2, 30, 9);
-      fctx.fillStyle = "#3a2d1e"; fctx.fillRect(p.x - 11, p.y + 6, 30, 2);
-      fctx.fillStyle = "#101219"; fctx.fillRect(p.x, p.y - 13, 16, 11);        // écran
-      fctx.fillStyle = "#2a2d3a"; fctx.fillRect(p.x + 7, p.y - 2, 2, 2);       // pied
-      fctx.fillStyle = "#15171f"; fctx.fillRect(p.x + 1, p.y - 12, 14, 9);     // dalle
+      px(p.x - 11, p.y - 2, 30, 9, t.bois);
+      px(p.x - 11, p.y + 6, 30, 2, t.bois2);
+      px(p.x - 11, p.y - 2, 30, 1, "#ffffff18");
+      px(p.x, p.y - 13, 16, 11, "#101219");        // écran
+      px(p.x + 1, p.y - 12, 14, 9, "#15171f");      // dalle
+      px(p.x + 7, p.y - 2, 2, 2, "#2a2d3a");        // pied
+      px(p.x + 12, p.y, 4, 4, "#c0564e"); px(p.x + 13, p.y - 1, 2, 1, "#8a3a34");   // mug rouge
+      px(p.x - 9, p.y, 6, 4, "#e9e4d6");            // pile de papiers
     }
-    // salle serveur (la tour)
+    // --- salle serveur (la tour) ---
     const s = disp.serveur;
-    fctx.fillStyle = "#c8732e"; fctx.fillRect(s.x - 1, s.y - 4, s.l + 2, 3);    // bandeau orange
-    fctx.fillStyle = "#14161e"; fctx.fillRect(s.x, s.y, s.l, s.h);
-    fctx.fillStyle = "#0c0d13"; for (let y = s.y + 4; y < s.y + s.h - 4; y += 13) fctx.fillRect(s.x + 3, y, s.l - 6, 10);
-    // machine à café
+    px(s.x - 1, s.y - 4, s.l + 2, 3, "#c8732e");
+    px(s.x, s.y, s.l, s.h, "#14161e");
+    for (let y = s.y + 4; y < s.y + s.h - 4; y += 13) px(s.x + 3, y, s.l - 6, 10, "#0c0d13");
+    // --- machine à café ---
     const cf = disp.cafe;
-    fctx.fillStyle = "#2a2d3a"; fctx.fillRect(cf.x, cf.y, 14, 18);
-    fctx.fillStyle = "#15171f"; fctx.fillRect(cf.x + 2, cf.y + 4, 10, 6);
-    fctx.fillStyle = "#6b4f34"; fctx.fillRect(cf.x + 4, cf.y + 12, 6, 3);
-    fctx.fillStyle = "#c8732e"; fctx.fillRect(cf.x + 1, cf.y + 1, 12, 1);
-    // bureau en verre du directeur (= Claude)
+    px(cf.x, cf.y, 14, 18, "#2a2d3a"); px(cf.x + 2, cf.y + 4, 10, 6, "#15171f");
+    px(cf.x + 4, cf.y + 12, 6, 3, "#6b4f34"); px(cf.x + 1, cf.y + 1, 12, 1, "#c8732e");
+    // --- bureau vitré du directeur (= Claude) ---
     const db = disp.directeur.bureau;
-    fctx.fillStyle = t.nuit ? "#1c2740" : "#aee0e8"; fctx.globalAlpha = 0.3; fctx.fillRect(db.x, db.y, db.l, db.h); fctx.globalAlpha = 1;
+    fctx.fillStyle = t.nuit ? "#1c2740" : "#bfe6ec"; fctx.globalAlpha = 0.32; fctx.fillRect(db.x, db.y, db.l, db.h); fctx.globalAlpha = 1;
     fctx.strokeStyle = "#8fd3dd"; fctx.lineWidth = 1; fctx.strokeRect(db.x + 0.5, db.y + 0.5, db.l - 1, db.h - 1);
-    fctx.fillStyle = "#6b4f34"; fctx.fillRect(disp.directeur.poste.x - 12, disp.directeur.poste.y - 2, 24, 8);
-    fctx.fillStyle = "#101219"; fctx.fillRect(disp.directeur.poste.x - 4, disp.directeur.poste.y - 13, 14, 10);
-    // plaque
-    fctx.fillStyle = "#c8732e"; fctx.fillRect(db.x + 6, db.y + 3, 22, 3);
-    // plantes
+    px(disp.directeur.poste.x - 12, disp.directeur.poste.y - 2, 24, 8, t.bois);
+    px(disp.directeur.poste.x - 4, disp.directeur.poste.y - 13, 14, 10, "#101219");
+    px(db.x + 6, db.y + 3, 22, 3, "#c8732e");      // plaque
+    // --- plantes (pots blancs) ---
     for (const pl of disp.plantes) {
-      fctx.fillStyle = "#7a5a3a"; fctx.fillRect(pl.x, pl.y + 8, 7, 5);
+      px(pl.x, pl.y + 8, 7, 6, "#e8e4da"); px(pl.x, pl.y + 8, 7, 1, "#cfcabc");
       fctx.fillStyle = t.noel ? "#3a8f4a" : "#4f9e5a"; fctx.fillRect(pl.x - 1, pl.y, 9, 9);
-      fctx.fillStyle = "#3f8049"; fctx.fillRect(pl.x + 1, pl.y + 1, 2, 3); fctx.fillRect(pl.x + 5, pl.y + 2, 2, 3);
-      if (t.noel) { fctx.fillStyle = "#e5484d"; fctx.fillRect(pl.x + 1, pl.y + 2, 1, 1); fctx.fillStyle = "#e8c33d"; fctx.fillRect(pl.x + 5, pl.y + 4, 1, 1); }
+      px(pl.x + 1, pl.y + 1, 2, 3, "#3f8049"); px(pl.x + 5, pl.y + 2, 2, 3, "#3f8049");
+      if (t.noel) { px(pl.x + 1, pl.y + 2, 1, 1, "#e5484d"); px(pl.x + 5, pl.y + 4, 1, 1, "#e8c33d"); }
     }
+    // --- mur du bas + double porte vitrée + paillasson ---
+    const pr = disp.porte;
+    px(0, 202, LARGEUR, 14, t.murOmbre); px(0, 200, LARGEUR, 2, t.mur);
+    px(pr.x + 10, pr.y - 6, pr.l - 20, 6, t.nuit ? "#3a3326" : "#b9a884");   // paillasson
+    px(pr.x - 4, pr.y - 2, pr.l + 8, 2, "#5a4026");                          // linteau
+    fctx.fillStyle = t.nuit ? "#1c2740" : "#bfe6ec"; fctx.globalAlpha = 0.5; fctx.fillRect(pr.x, pr.y, pr.l, pr.h - 2); fctx.globalAlpha = 1;
+    px(pr.x + pr.l / 2 - 1, pr.y, 2, pr.h - 2, "#5a4026");
+    px(pr.x, pr.y, 1, pr.h - 2, "#5a4026"); px(pr.x + pr.l - 1, pr.y, 1, pr.h - 2, "#5a4026");
+    // --- meuble bas-gauche + poubelle ---
+    const mb = disp.meuble;
+    px(mb.x, mb.y, 22, 8, "#2a2d3a"); px(mb.x, mb.y, 22, 2, "#39414f");
+    px(mb.x + 3, mb.y + 3, 6, 4, "#c8732e"); px(mb.x + 12, mb.y + 3, 6, 4, "#5aa9e6");
+    const pb = disp.poubelle;
+    px(pb.x, pb.y, 7, 10, "#8a8f98"); px(pb.x, pb.y, 7, 1, "#b9bfc8"); px(pb.x + 2, pb.y + 2, 3, 6, "#6a6f78");
   }
 
   function majFond() {
-    const sig = `${thm.sol}|${thm.saison}|${disp.postes.length}|${thm.nuit}`;
+    const sig = `${thm.tuileA}|${thm.saison}|${disp.postes.length}|${thm.nuit}`;
     if (sig !== fondSig) { dessinerFond(); fondSig = sig; }
   }
 
@@ -460,7 +539,7 @@ export function creerScene(canvas) {
         else if (!aFixe && !bFixe) { a.pos.x -= ux * chev / 2; a.pos.y -= uy * chev / 2; b.pos.x += ux * chev / 2; b.pos.y += uy * chev / 2; }
       }
     }
-    for (const p of liste) { p.pos.x = Math.max(8, Math.min(LARGEUR - 8, p.pos.x)); p.pos.y = Math.max(46, Math.min(HAUTEUR - 6, p.pos.y)); }
+    for (const p of liste) { p.pos.x = Math.max(8, Math.min(LARGEUR - 8, p.pos.x)); p.pos.y = Math.max(46, Math.min(HAUTEUR - 18, p.pos.y)); }
   }
 
   // --- une image ---
