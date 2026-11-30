@@ -25,6 +25,9 @@ import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
+// Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
+// accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
+const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
 const MENU = [
   ["accueil", "Accueil", "house"],
   ["apps", "Apps", "layout-grid"],
@@ -74,7 +77,7 @@ function coque() {
       <a class="logo" href="#/accueil" aria-label="YDZ OS">YDZ</a>
       <button type="button" class="rail-recherche" data-action="palette" aria-label="Recherche rapide (Ctrl+K)" title="Recherche rapide (Ctrl+K)">${ic("search")}<span>Rechercher</span><kbd>⌘K</kbd></button>
       <div class="rail-menu">
-        ${MENU.map(([id, nom, icone]) => `<a class="rail-lien${S.route.vue === id ? " actif" : ""}" href="#/${id}"${S.route.vue === id ? ' aria-current="page"' : ""}>
+        ${MENU.map(([id, nom, icone]) => `<a class="rail-lien${S.route.vue === id ? " actif" : ""}${RAIL_PHONE.has(id) ? "" : " rail-secondaire"}" href="#/${id}"${S.route.vue === id ? ' aria-current="page"' : ""}>
           ${ic(icone)}<span>${nom}</span>${id === "accueil" && alerte && alerte !== "ok" ? `<i class="point ${alerte}"></i>` : ""}</a>`).join("")}
       </div>
       <button type="button" class="rail-verrou ${ver.ton}" data-action="verrou">${ic(ver.icone)}<span>${ver.texte}</span></button>

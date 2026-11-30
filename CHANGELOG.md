@@ -4,6 +4,17 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.37] — 2026-11-30 — Favoris d'apps + barre du bas épurée
+
+### Ajouté
+- **Favoris d'applications** : une étoile sur chaque carte du catalogue épingle l'app en tête de liste. Choix propre à l'appareil (localStorage). L'étoile est **toujours visible sur téléphone** (tactile) et **affichée au survol sur PC** (souris), via `@media (hover)`.
+
+### Modifié
+- **Barre de navigation du bas (téléphone) allégée** : Accueil, Apps, Stockage, Réseau, Réglages + une loupe (palette). Les autres pages (Historique, iPhone, Terminal, Agents) restent accessibles via la loupe/les raccourcis. Sur PC, le menu reste complet. Corrige aussi le débordement introduit en 1.0.36.
+
+### Sécurité
+- Interface uniquement : favoris en localStorage (liste d'identifiants plafonnée), clic sur l'étoile sans navigation (preventDefault), aucune nouvelle route serveur. Auto-audit (XSS/injection) au vert.
+
 ## [1.0.36] — 2026-11-30 — Historique dans le menu
 
 ### Ajouté

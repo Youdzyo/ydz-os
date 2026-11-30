@@ -703,6 +703,8 @@ body.clavier-ouvert { --h-clavier: 296px; }
   .rail-verrou { min-width: 50px; min-height: 56px; }
   .rail-verrou span { display: none; }
   .rail-verrou .ic { width: 22px; height: 22px; }
+  /* 1.0.37 — barre du bas épurée : secondaires masqués (recherche compacte plus bas, après sa règle de base) */
+  .rail-secondaire { display: none; }
   .scene { padding: 16px 16px 24px; gap: 14px; }
   .puces { margin: -2px -16px; padding: 2px 16px; }
   .entete h1 { font-size: 22px; }
@@ -1550,6 +1552,13 @@ html:not(.affichage) .bureaux-equipe { display: none; }
 .rail-recherche span { flex: 1; }
 .rail-recherche kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--surface-3); border: 1px solid var(--trait); color: var(--texte-3); }
 .rail-recherche:hover { color: var(--texte); border-color: var(--trait-fort); background: var(--surface-3); }
+/* 1.0.37 — sur téléphone, la recherche du rail devient une loupe compacte (placée ici, APRÈS la règle
+   de base ci-dessus, pour l'emporter : une media query n'ajoute pas de spécificité, l'ordre source tranche) */
+@media (max-width: 760px) {
+  .rail-recherche { flex: none; width: 54px; min-width: 54px; min-height: 56px; margin: 0; padding: 0; justify-content: center; border-radius: 14px; }
+  .rail-recherche span, .rail-recherche kbd { display: none; }
+  .rail-recherche .ic { width: 23px; height: 23px; }
+}
 .calque:has(.palette) { align-items: flex-start; padding-top: 11vh; }
 .dialogue.palette { width: min(580px, 94vw); max-height: 66vh; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .palette-tete { display: flex; align-items: center; gap: 11px; padding: 15px 18px; border-bottom: 1px solid var(--trait); }
@@ -1588,3 +1597,26 @@ html:not(.affichage) .bureaux-equipe { display: none; }
 .accent-rond { width: 22px; height: 22px; border-radius: 50%; background: var(--pastille); flex: none; display: grid; place-items: center; }
 .accent-rond .ic { width: 13px; height: 13px; color: #fff; }
 .accent-nom { flex: 1; min-width: 0; }
+
+/* 1.0.37 — Favoris d'apps : étoile d'épinglage sur chaque carte du catalogue (par appareil) */
+.carte.app { position: relative; }
+.app-favori {
+  position: absolute; top: 8px; right: 8px; width: 34px; height: 34px;
+  display: grid; place-items: center; border-radius: 50%;
+  color: var(--texte-3); cursor: pointer; z-index: 2; opacity: 1;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .15s ease, color .15s ease, background .15s ease, transform .1s ease;
+}
+.app-favori .ic { width: 18px; height: 18px; }
+.app-favori:active { transform: scale(.86); }
+.app-favori:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.app-favori.actif { color: var(--accent); }
+.app-favori.actif .ic { fill: var(--accent); }
+.app-textes h2 { padding-right: 30px; }
+/* Tactile (téléphone) : l'étoile reste toujours visible (ci-dessus, opacity:1).
+   PC (souris) : elle n'apparaît qu'au survol de la carte ; un favori reste toujours affiché. */
+@media (hover: hover) {
+  .app-favori:not(.actif) { opacity: 0; }
+  .carte.app:hover .app-favori:not(.actif) { opacity: .7; }
+  .app-favori:hover { opacity: 1 !important; background: var(--surface-3); color: var(--accent-clair); }
+}

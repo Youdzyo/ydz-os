@@ -249,6 +249,14 @@
    "taille": 82088,
    "sha256": "4755004c4d370ccbfef720223038dd1d1438fe36d3254e9854127dd893d34973",
    "notes": "notes/1.0.36.md"
+  },
+  {
+   "version": "1.0.37",
+   "titre": "## Ajouté",
+   "fichier": "ydz-1.0.37.zip",
+   "taille": 104138,
+   "sha256": "96891281219775c77bf00e70306cdb02bb6f5f9ab51108805e5722b1e3ddba6e",
+   "notes": "notes/1.0.37.md"
   }
  ]
 }

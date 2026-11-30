@@ -13,6 +13,21 @@ export const surTailnet = () => /\.ts\.net$/i.test(location.hostname) || /^100\.
 export const adresseApp = (i) => (surTailnet() && i.url_https) || i.url || i.url_https;
 const majDispo = (i) => Boolean(i?.maj?.maj_disponible);
 
+// ---------------------------------------------------------- favoris (1.0.37, propre à l'appareil)
+// Épingle en tête du catalogue les apps qu'on ouvre souvent. Stocké sur cet appareil (localStorage) ;
+// la tour (kiosque) n'en tient pas compte. Plafonné pour éviter tout stockage qui gonfle.
+const CLE_FAVORIS = "ydz_apps_favoris";
+function favoris() {
+  try { const v = JSON.parse(localStorage.getItem(CLE_FAVORIS) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
+  catch { return []; }
+}
+function basculerFavori(id) {
+  const f = favoris();
+  const i = f.indexOf(id);
+  if (i >= 0) f.splice(i, 1); else f.unshift(id);
+  try { localStorage.setItem(CLE_FAVORIS, JSON.stringify(f.slice(0, 40))); } catch { /* stockage indispo : sans effet */ }
+}
+
 // ---------------------------------------------------------- recherche, filtres et drapeaux (1.0.17)
 // Normalise pour la recherche : minuscules, sans accents (« Médias » trouvé en tapant « medias »).
 const sansAccents = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -101,7 +116,7 @@ const actionsFormulaire = (app) => ({
 });
 
 // ------------------------------------------------------------------------------------ catalogue
-function carteApp(a) {
+function carteApp(a, fav = false) {
   const ins = a.installations || [];
   const t = tachePour(a.id);
   const principale = ins[0];
@@ -116,6 +131,7 @@ function carteApp(a) {
     pied = `<span class="sur">${esc(a.categorie)}</span>${dif ? `<span class="puce-diff ${DIFFICULTES[dif]?.[1] || ""}">${esc(DIFFICULTES[dif]?.[0] || dif)}</span>` : `<span class="installer">Installer${ic("chevron-right")}</span>`}`;
   }
   return `<a class="carte app${principale ? " installee" : ""}${principale?.etat === "actif" ? " active" : ""}" href="#/apps/${a.id}" data-cle="a-${a.id}">
+    <span class="app-favori${fav ? " actif" : ""}" role="button" tabindex="0" data-action="favori" data-id="${a.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}" title="${fav ? "Retirer des favoris" : "Épingler en favori"}">${ic("star")}</span>
     <span class="app-icone">${ic(a.icone)}</span>
     <div class="app-textes"><h2>${esc(a.nom)}${a.drapeaux?.length ? `<span class="app-drapeau" title="À lire avant d'installer">${ic("triangle-alert")}</span>` : ""}</h2><p>${esc(a.description)}</p></div>
     <div class="app-pied">${pied}</div>
@@ -141,6 +157,10 @@ function catalogue(vue) {
   const f = vue.donnees;
   const installees = cat.filter((a) => a.installations.length);
   const liste = S.apps ? filtrer(cat, f) : [];
+  const favs = favoris();
+  const estFav = (a) => favs.includes(a.id);
+  // favoris d'abord (tri stable : l'ordre du catalogue est conservé dans chaque groupe)
+  if (favs.length) liste.sort((a, b) => (estFav(b) ? 1 : 0) - (estFav(a) ? 1 : 0));
   const filtreActif = f.recherche || (f.categorie && f.categorie !== "toutes") || f.difficulte || f.ram;
   return `${entete("Applications", { sous: S.apps ? `${installees.length} installée${installees.length > 1 ? "s" : ""} · ${cat.length} au catalogue` : "" })}
     <div class="recherche-apps" data-cle="rech">
@@ -151,7 +171,7 @@ function catalogue(vue) {
     ${(S.apps?.erreurs || []).map((e) => `<p class="bandeau warn">${ic("triangle-alert")}${esc(e)}</p>`).join("")}
     ${bandeauMaj(installees)}
     ${!S.apps ? `<div class="grille-apps">${'<div class="carte app fantome"></div>'.repeat(6)}</div>`
-      : liste.length ? `<p class="compte-apps">${liste.length} application${liste.length > 1 ? "s" : ""}</p><div class="grille-apps">${liste.map(carteApp).join("")}</div>`
+      : liste.length ? `<p class="compte-apps">${liste.length} application${liste.length > 1 ? "s" : ""}</p><div class="grille-apps">${liste.map((a) => carteApp(a, estFav(a))).join("")}</div>`
       : vide("search", "Rien ne correspond", "Change ta recherche ou tes filtres pour voir d'autres applications.",
              filtreActif ? `<button type="button" class="btn plein" data-action="reinitialiser">Tout afficher</button>` : "")}`;
 }
@@ -405,6 +425,7 @@ const vue = {
     "filtre-ram"({ v }) { this.donnees.ram = this.donnees.ram === v ? "" : v; },
     "vider-recherche"() { this.donnees.recherche = ""; },
     reinitialiser() { for (const k of FILTRES_CATALOGUE) this.donnees[k] = k === "categorie" ? "toutes" : ""; },
+    favori({ id }, el, ev) { ev?.preventDefault(); ev?.stopPropagation(); basculerFavori(id); },   // 1.0.37 : épingle/retire, sans ouvrir l'app
     noeud({ nom }) { this.donnees.noeud = nom; this.donnees.emplacement = ""; },
     emplacement({ chemin }) { this.donnees.emplacement = chemin; },
     ailleurs() { this.donnees.ailleurs = true; },
