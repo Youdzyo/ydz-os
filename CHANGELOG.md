@@ -4,6 +4,14 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.36] — 2026-11-30 — Historique dans le menu
+
+### Ajouté
+- **Historique au menu** : l'écran de courbes 24 h / 7 jours (température, processeur, mémoire, réseau, disque — et pour la tour : consommation, ventilateur, Wi-Fi) rejoint le menu de gauche, entre Réseau et Agents. Il n'était jusqu'ici accessible que depuis la fiche d'un nœud. Déjà aligné avec le raccourci `g h` et la palette.
+
+### Sécurité
+- Interface uniquement : entrée de menu vers une vue existante (1.0.12) lisant la route `/api/historique` déjà en place. Aucune nouvelle route. Auto-audit au vert.
+
 ## [1.0.35] — 2026-11-30 — Les Bureaux de Claude, nouvelle version
 
 ### Modifié

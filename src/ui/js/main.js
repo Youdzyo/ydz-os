@@ -24,12 +24,13 @@ import { raccourcisClavier } from "./raccourcis.js";
 import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : hors menu (1.0.12)
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
 const MENU = [
   ["accueil", "Accueil", "house"],
   ["apps", "Apps", "layout-grid"],
   ["stockage", "Stockage", "hard-drive"],
   ["reseau", "Réseau", "network"],
+  ["historique", "Historique", "activity"],   // 1.0.36 : courbes 24 h / 7 jours, désormais dans le menu
   ["agents", "Agents", "bot"],
   ["iphone", "iPhone", "smartphone"],   // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
   ["terminal", "Terminal", "terminal"],
