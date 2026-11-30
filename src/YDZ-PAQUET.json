@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.30 — Fin de l'empilement du kiosque (CPU à 100%)",
-  "version": "1.0.30",
-  "description": "Correctif système : les instances du kiosque (labwc + Chromium) s'empilaient à chaque redémarrage car elles tournent dans une session logind séparée et échappaient au périmètre du service. Jusqu'à 19 navigateurs tournaient en parallèle -> CPU à 100 % (load ~95) sans chaleur ni disque en cause. On tue désormais tout process du compte kiosque avant chaque démarrage et après chaque arrêt. L'installation nettoie aussi l'empilement en cours."
+  "nom": "YDZ OS 1.0.31 — Aperçu écran : remplit enfin le PC",
+  "version": "1.0.31",
+  "description": "L'aperçu « Voir l'écran de la tour » remplit maintenant tout l'écran sur PC (le tableau de bord se recompose à la vraie taille au lieu d'un petit miroir centré qui laissait des marges). Correctif du bug « tout petit / mal ajusté » : un ResizeObserver réajuste l'aperçu dès que la fenêtre a sa taille finale (avant, la taille était mesurée trop tôt et jamais recalculée). Sur téléphone portrait, la rotation 90° est conservée."
 }
