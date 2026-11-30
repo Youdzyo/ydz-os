@@ -11,10 +11,12 @@ import { alimentation } from "./accueil.js";
 import { ouvrirAssistant } from "./assistant.js";
 import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./general.js";
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
+import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
 
 const SECTIONS = [
   ["ventilateur", "Ventilateur", "fan"],
   ["general", "Général", "sliders-horizontal"],   // 1.0.13 : remplace « Écran » (#/reglages/ecran redirige ici)
+  ["apparence", "Apparence", "sparkles"],         // 1.0.34 : couleur d'accent de l'interface (par appareil)
   ["perso", "Perso", "calendar"],                 // 1.0.18 : agenda, rappels, Wi-Fi invités
   ["iphone", "iPhone", "smartphone"],             // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
 
@@ -890,7 +892,7 @@ const vue = {
   rendu(args) {
     const section = SECTIONS.find((s) => s[0] === args[0]);
     const courante = section || SECTIONS[0];
-    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), perso: blocPerso, iphone: panneauIphone, "mises-a-jour": misesAJour, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
+    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, perso: blocPerso, iphone: panneauIphone, "mises-a-jour": misesAJour, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
     return `${entete(section ? `<span class="large-seul">Réglages</span><span class="etroit-seul">${courante[1]}</span>` : "Réglages", { retour: section ? "#/reglages" : null, retourEtroit: true })}
     <div class="reglages ${section ? "avec-section" : "sans-section"}">
       <nav class="sections" aria-label="Sections des réglages">${SECTIONS.map(([id, nom, icone]) => `<a class="section-lien${courante[0] === id ? " actif" : ""}" href="#/reglages/${id}">${ic(icone)}<span>${nom}</span>${ic("chevron-right", "pale")}</a>`).join("")}</nav>
@@ -900,6 +902,7 @@ const vue = {
   actions: {
     ...actionsGeneral,
     ...actionsIphone,
+    ...actionsApparence,
     async mode({ id }) {
       const r = await agir("/api/ventilo", { mode: id });
       S.etat.ventilo = r.ventilo;

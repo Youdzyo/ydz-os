@@ -225,6 +225,14 @@
    "taille": 35650,
    "sha256": "1aa63c06e40facd2eeed439664d08c8ce13c048c68c5d756fbc901d5e3e3f7e7",
    "notes": "notes/1.0.33.md"
+  },
+  {
+   "version": "1.0.34",
+   "titre": "YDZ OS 1.0.34 — Couleur d'accent personnalisable",
+   "fichier": "ydz-1.0.34.zip",
+   "taille": 68585,
+   "sha256": "26cadb9d126de837d80c104446910b6cabe875f0a016498b62d2890b6f46ec15",
+   "notes": "notes/1.0.34.md"
   }
  ]
 }

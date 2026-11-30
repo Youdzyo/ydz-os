@@ -21,6 +21,7 @@ import iphone from "./vues/iphone.js";
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
 import { raccourcisClavier } from "./raccourcis.js";
+import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : hors menu (1.0.12)
@@ -35,6 +36,7 @@ const MENU = [
   ["reglages", "Réglages", "settings"],
 ];
 const racine = document.getElementById("ydz");
+appliquerAccent();   // 1.0.34 : applique la couleur d'accent choisie sur cet appareil, avant le premier rendu
 const vueCourante = () => VUES[S.route.vue] || accueil;
 
 // --------------------------------------------------------------------------------------- coque

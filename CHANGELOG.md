@@ -4,6 +4,14 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.34] — 2026-11-30 — Couleur d'accent
+
+### Ajouté
+- **Réglages → Apparence** : couleur d'accent de l'interface au choix (Terracotta par défaut, Ambre, Sauge, Azur, Lilas, Rose), appliquée partout. Choix propre à l'appareil (localStorage), retenu d'une session à l'autre ; l'écran de la tour garde sa couleur par défaut.
+
+### Sécurité
+- Interface uniquement : couleur validée contre une liste fermée, valeurs CSS en dur, aucune nouvelle route. Auto-audit au vert.
+
 ## [1.0.33] — 2026-11-30 — Raccourcis clavier
 
 ### Ajouté

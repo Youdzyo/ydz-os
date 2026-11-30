@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.33 — Raccourcis clavier de navigation",
-  "version": "1.0.33",
-  "description": "Navigation au clavier : tape « g » puis une lettre pour changer de page (g a = Accueil, g s = Stockage, g r = Réseau…), « ? » pour l'aide des raccourcis, « / » ou Ctrl/Cmd+K pour la palette de commandes. Complète la palette de la 1.0.32. 100 % interface."
+  "nom": "YDZ OS 1.0.34 — Couleur d'accent personnalisable",
+  "version": "1.0.34",
+  "description": "Choisis la couleur d'accent de l'interface (Terracotta, Ambre, Sauge, Azur, Lilas, Rose) dans Réglages → Apparence. Le choix est propre à ton appareil et s'applique partout dans l'appli. L'écran de la tour garde sa couleur par défaut. Ce paquet contient aussi la palette de commandes (1.0.32) et les raccourcis clavier (1.0.33)."
 }
