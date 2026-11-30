@@ -114,35 +114,41 @@ function ouvrirApercuEcran() {
   const rot = Number(S.etat?.ecran?.rotation ?? 90);
   const tourPaysage = rot === 90 || rot === 270;   // l'écran de la tour est-il en paysage ?
   const racine = document.documentElement;
+  // La taille de l'iframe est aussi réémise dans le gabarit (voir `rendu`) : sinon, au rendu suivant,
+  // le diff DOM (morph) retire l'attribut `style` absent du gabarit et l'iframe retombe à 300×150.
+  const dim = { w: 1280, h: 720 };
   const ajuster = () => {
     const sc = document.querySelector(".apercu-ecran-scene");
     const vue = document.querySelector(".apercu-ecran-vue");
     if (!sc || !vue) return;
     const aw = Math.max(1, sc.clientWidth - 24), ah = Math.max(1, sc.clientHeight - 24);
     const vuePortrait = ah > aw;
+    let w, h;
     if (tourPaysage && vuePortrait) {
       // 1.0.28 : écran paysage regardé sur un viewport portrait (téléphone) -> on PIVOTE l'aperçu de 90°
       // pour que le grand côté suive la hauteur du tél. On montre l'écran à sa vraie proportion, pivoté.
-      const w = 1280, h = 720;
-      vue.style.width = w + "px"; vue.style.height = h + "px";
+      w = 1280; h = 720;
       racine.style.setProperty("--apercu-rotation", "90deg");
       racine.style.setProperty("--apercu-echelle", String(Math.max(0.1, Math.min(aw / h, ah / w))));
     } else {
       // 1.0.31 : PC (ou orientation identique) -> l'aperçu REMPLIT l'écran. L'iframe prend toute la place
       // disponible et le tableau de bord se recompose à cette taille (plus de mince miroir centré avec
       // des marges noires). On voit en grand depuis le bureau, ce qui était le but.
-      vue.style.width = aw + "px"; vue.style.height = ah + "px";
+      w = aw; h = ah;
       racine.style.setProperty("--apercu-rotation", "0deg");
       racine.style.setProperty("--apercu-echelle", "1");
     }
+    dim.w = w; dim.h = h;
+    vue.style.width = w + "px"; vue.style.height = h + "px";
   };
   // Robustesse (correctif du « tout petit ») : le vrai bug était que le conteneur était mesuré AVANT
   // que la modale plein écran ait sa taille finale -> échelle minuscule, jamais recalculée (resize ne
   // se redéclenchait pas). On branche un ResizeObserver sur la scène : à chaque changement de taille
   // (mise en page, animation d'ouverture, rotation de l'appareil), on réajuste. On réessaie aussi
   // jusqu'à ce que la scène existe (le rendu est différé en rAF).
-  let ro = null, essais = 0;
+  let ro = null, essais = 0, ferme = false;
   const brancher = () => {
+    if (ferme) return;
     const sc = document.querySelector(".apercu-ecran-scene");
     if (!sc) { if (essais++ < 60) requestAnimationFrame(brancher); return; }
     ajuster();
@@ -150,12 +156,12 @@ function ouvrirApercuEcran() {
   };
   ouvrir({
     classe: "plein-ecran apercu-ecran",
-    surFermer: () => { if (ro) { ro.disconnect(); ro = null; } window.removeEventListener("resize", ajuster); racine.style.removeProperty("--apercu-echelle"); racine.style.removeProperty("--apercu-rotation"); },
+    surFermer: () => { ferme = true; if (ro) { ro.disconnect(); ro = null; } window.removeEventListener("resize", ajuster); racine.style.removeProperty("--apercu-echelle"); racine.style.removeProperty("--apercu-rotation"); },
     rendu: () => `
       <button type="button" class="btn rond discret apercu-fermer" data-action="fermer" aria-label="Fermer l'aperçu">${ic("x")}</button>
       <div class="apercu-coin">${ic("monitor")}<span>Écran de la tour · en direct</span></div>
       <div class="apercu-ecran-scene">
-        <iframe class="apercu-ecran-vue" data-cle="apercu-iframe" src="/?affichage=1" title="Aperçu en direct de l'écran de la tour" referrerpolicy="same-origin"></iframe>
+        <iframe class="apercu-ecran-vue" data-cle="apercu-iframe" style="width:${dim.w}px;height:${dim.h}px" src="/?affichage=1" title="Aperçu en direct de l'écran de la tour" referrerpolicy="same-origin"></iframe>
       </div>`,
   });
   requestAnimationFrame(brancher);
