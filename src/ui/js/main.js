@@ -24,6 +24,7 @@ import { raccourcisClavier } from "./raccourcis.js";
 import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
 import { creerVeilleVersion } from "./veille-version.js";
+import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : musique de fond (interface seule)
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
@@ -70,7 +71,7 @@ function coque() {
   if (S.affichage) {
     // Écran d'affichage (kiosque sans souris ni tactile) : le tableau de bord seul, sans menu.
     const anim = `${S.sortie ? " page-sortie" : ""}${S.entree ? " page-entree" : ""}`;
-    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>`;
+    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}`;
   }
   return `
   <div class="coque">
@@ -88,6 +89,7 @@ function coque() {
   <div class="calques">${rendreDialogues()}</div>
   <div class="messages" aria-live="polite">${messages.map((m) => `<div class="message ${m.niveau}" data-cle="m${m.id}" data-action="fermer-message" data-id="${m.id}">
     ${ic(m.niveau === "erreur" ? "circle-x" : m.niveau === "ok" ? "circle-check" : "info")}<span>${esc(m.texte)}</span></div>`).join("")}</div>
+  ${panneauMusique()}
   ${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}`;
 }
 
@@ -98,6 +100,7 @@ definirRendu(() => {
 
 const globales = {
   actions: {
+    ...actionsMusique,   // 1.0.42 : mini-panneau et commandes de la musique, valables sur toutes les pages
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },
     "fermer-message"({ id }) { const i = messages.findIndex((m) => m.id === Number(id)); if (i >= 0) messages.splice(i, 1); },

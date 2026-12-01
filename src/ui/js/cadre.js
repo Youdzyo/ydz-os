@@ -2,6 +2,7 @@
 import { esc, ic, ilYA } from "./outils.js";
 import { S, NOM, ouvrir, enteteDialogue, rendre, toast, tenter } from "./noyau.js";
 import { session, lire } from "./api.js";
+import { boutonMusique } from "./musique.js";
 
 export const heure = () => new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 export const jour = () => new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
@@ -15,6 +16,7 @@ export function etatCommun() {
   return `<div class="etat-commun">
     ${session.demo ? `<span class="pastille demo" title="Données simulées">${ic("sparkles")}Démonstration</span>` : ""}
     ${S.lien ? "" : `<span class="pastille crit">${ic("wifi-off")}Connexion perdue</span>`}
+    ${S.affichage ? "" : boutonMusique("entete")}
     <button type="button" class="btn activite${t ? " vivant" : ""}" data-action="activite" aria-label="Activité">
       ${t ? `${ic("loader-circle", "tourne")}<span class="activite-titre">${esc(t.titre)}${enCours.length > 1 ? ` <em>+${enCours.length - 1}</em>` : ""}</span>` : ic("activity")}
     </button>
