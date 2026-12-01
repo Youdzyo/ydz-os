@@ -1509,9 +1509,10 @@ function router(methode, chemin, corps) {
       if (AGENTS.length >= 6) return err(409, "trop", "L'équipe est au complet (6 agents au plus).");
       const nom = String(corps.nom || "Agent").slice(0, 24) || "Agent";
       const couleur = ["#E5484D", "#4FC3C7", "#EC6FA0", "#8FBF3F"][AGENTS.length % 4];
-      // 1.0.38 : comme le vrai serveur, chaque recrue reçoit un personnage que personne n'a encore (numéro 0 à 23)
+      // 1.0.40 : comme le vrai service, chaque recrue reçoit un personnage que personne n'a encore (numéro 0 à 23),
+      // jamais celui du patron (20)
       const pris = new Set(AGENTS.map((x) => x.perso?.sprite)), defauts = [11, 0, 15, 6, 17, 21];
-      const sprite = [defauts[AGENTS.length % 6], ...defauts, ...Array(24).keys()].find((n) => !pris.has(n)) ?? 0;
+      const sprite = [defauts[AGENTS.length % 6], ...defauts, ...Array(24).keys()].find((n) => !pris.has(n) && n !== 20) ?? defauts[AGENTS.length % 6];
       const ag = { id: "ag" + id8(), nom, couleur, perso: { peau: "#E8B98A", cheveux: "#5A3A22", vetements: couleur, accessoire: "aucun", sprite }, bureau: { decor: "ecran" }, personnalite: "", phrases: [], run: { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null } };
       AGENTS.push(ag);
       return ok({ agent: agentPublic(ag) });
@@ -1525,7 +1526,7 @@ function router(methode, chemin, corps) {
       if (Array.isArray(corps.phrases)) ag.phrases = corps.phrases.slice(0, 8).map((p) => String(p).slice(0, 80));
       if (corps.perso && typeof corps.perso === "object") {
         const n = corps.perso.sprite, avant = ag.perso?.sprite;
-        ag.perso = { ...ag.perso, ...corps.perso, sprite: Number.isInteger(n) && n >= 0 && n < 24 ? n : avant };
+        ag.perso = { ...ag.perso, ...corps.perso, sprite: Number.isInteger(n) && n >= 0 && n < 24 && n !== 20 ? n : avant };
       }
       if (corps.bureau && typeof corps.bureau === "object") ag.bureau = { ...ag.bureau, ...corps.bureau };
       return ok({ agent: agentPublic(ag) });

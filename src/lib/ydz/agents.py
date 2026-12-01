@@ -53,15 +53,53 @@ CANAL_FENETRE = 300            # un événement plus vieux que 5 min est ignoré
 CANAL_TTL = 120               # un agent distant disparaît 2 min après son dernier signe de vie
 RE_SUJET = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_SERVEUR = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?/?$")
-RE_COULEUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+RE_COULEUR = re.compile(r"#[0-9A-Fa-f]{6}")      # toujours avec fullmatch (voir couleur_valide)
 
-# Nettoyage de texte : pas de balisage, pas de caractère de contrôle ni de réécriture bidi.
+# Nettoyage de texte : pas de balisage, pas de caractère de contrôle, de marque invisible ni de réécriture bidi.
+# 1.0.40 : la classe est construite à partir des NUMÉROS des caractères (plus aucun caractère invisible dans ce
+# fichier) et couvre aussi les demi-codets UTF-16 isolés (U+D800 à U+DFFF). json.loads les accepte dans une requête
+# (écrits sous leur forme échappée), mais ils ne s'écrivent pas en UTF-8 : un seul, dans un nom d'agent, empêchait
+# d'enregistrer l'état et de répondre à /api/etat jusqu'au redémarrage du service.
 REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "`": "ˋ", "\\": "/"})
-RE_CTRL = re.compile(r"[\x00-\x1f\x7f​-‏‪-‮⁦-⁩]")
+INTERDITS = ((0x00, 0x1F), (0x7F, 0x9F), (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x2069), (0xFEFF, 0xFEFF),
+             (0xD800, 0xDFFF))
+RE_CTRL = re.compile("[" + "".join("%s-%s" % (re.escape(chr(de)), re.escape(chr(a))) for de, a in INTERDITS) + "]")
 
 ETATS = ("en_attente", "travaille", "besoin_aide", "erreur", "termine")
 PALETTE = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7"]
 ACCESSOIRES = ("aucun", "lunettes", "casquette", "casque")
+# 1.0.40 : les agents sont joués à l'écran par l'un des 24 personnages dessinés (planche ui/img/bureaux/agents.png).
+# « perso.sprite » = son numéro dans la planche : un entier de 0 à 23, rien d'autre n'est accepté. Le n° 20
+# (« Chapeau ») est celui du patron — Claude — à l'écran : il est réservé, aucun agent ne peut le prendre.
+# Ces trois valeurs doivent rester celles de l'interface (PERSOS, PAR_DEFAUT et PATRON.sprite dans ui/js/bureaux.js).
+NB_PERSONNAGES = 24
+PERSONNAGE_PATRON = 20
+PERSONNAGES_DEFAUT = (11, 0, 15, 6, 17, 21)     # un personnage distinct par bureau, tant que rien n'est choisi
+
+
+def couleur_valide(v):
+    return isinstance(v, str) and RE_COULEUR.fullmatch(v) is not None
+
+
+def personnage_valide(n):
+    """Un numéro de personnage qu'un agent peut porter : un entier (pas un booléen) de 0 à 23, sauf celui du patron."""
+    return isinstance(n, int) and not isinstance(n, bool) and 0 <= n < NB_PERSONNAGES and n != PERSONNAGE_PATRON
+
+
+def personnage_libre(pris, rang):
+    """Un personnage que personne n'a encore : celui du rang d'abord (celui que l'écran montrait déjà), puis les
+    autres. Jamais celui du patron. S'ils sont tous pris (impossible avec 6 agents), celui du rang."""
+    rang = rang % len(PERSONNAGES_DEFAUT) if isinstance(rang, int) and not isinstance(rang, bool) else 0
+    for n in (PERSONNAGES_DEFAUT[rang],) + PERSONNAGES_DEFAUT + tuple(range(NB_PERSONNAGES)):
+        if n not in pris and n != PERSONNAGE_PATRON:
+            return n
+    return PERSONNAGES_DEFAUT[rang]
+
+
+def _sprite(agent):
+    perso = agent.get("perso") if isinstance(agent, dict) else None
+    n = perso.get("sprite") if isinstance(perso, dict) else None
+    return n if personnage_valide(n) else None
 
 
 def nettoyer(texte, maxlen=200):
@@ -345,7 +383,7 @@ class CanalClaude:
                 return None
             self.nonces[nonce] = now + 2 * CANAL_FENETRE
         nom = nettoyer(ev.get("agent"), 40) or "Claude"
-        couleur = ev.get("couleur") if isinstance(ev.get("couleur"), str) and RE_COULEUR.match(ev.get("couleur", "")) else "#B57BE0"
+        couleur = ev.get("couleur") if couleur_valide(ev.get("couleur")) else "#B57BE0"
         prog = ev.get("progression")
         prog = int(prog) if isinstance(prog, (int, float)) and not isinstance(prog, bool) and 0 <= prog <= 100 else 0
         return {"nom": nom, "couleur": couleur, "tache": nettoyer(ev.get("tache"), 120),
@@ -436,6 +474,10 @@ class Agents:
         self.canal = CanalClaude(self)
         self.runs = {}            # id d'agent -> état de la tâche en cours (en mémoire, non persisté)
         self.lock = threading.Lock()
+        # 1.0.40 : une seule modification de l'équipe à la fois. Sans lui, deux requêtes simultanées (créer,
+        # personnaliser, retirer) lisaient la même liste, et la seconde enregistrée effaçait le travail de la première.
+        # Ordre des verrous : verrou_equipe, puis celui de State (pris dans get/set), puis self.lock. Jamais l'inverse.
+        self.verrou_equipe = threading.RLock()
 
     def start(self):
         self.assurer_roster()
@@ -443,14 +485,35 @@ class Agents:
 
     # --- roster -----------------------------------------------------------------------------------
     def assurer_roster(self):
-        if not self.state.get("agents"):
-            self.state.set("agents", [self._defaut(0, "Docteur"), self._defaut(1, "Scout"), self._defaut(2, "Pixel")])
-        return self.state.get("agents")
+        liste = self.state.get("agents")
+        if liste and not any(isinstance(a, dict) and _sprite(a) is None for a in liste):
+            return liste                                   # le cas de tous les jours : rien à corriger, pas de verrou
+        with self.verrou_equipe:
+            liste = self.state.get("agents")               # relu sous le verrou : une autre requête a pu passer avant
+            if not liste:
+                self.state.set("agents", [self._defaut(0, "Docteur"), self._defaut(1, "Scout"), self._defaut(2, "Pixel")])
+            elif any(isinstance(a, dict) and _sprite(a) is None for a in liste):
+                # 1.0.40 : les équipes créées avant reçoivent, une fois pour toutes, un personnage distinct chacune
+                # (celui que l'écran leur donnait déjà, selon leur rang). On écrit des COPIES : State.set n'enregistre
+                # que si la valeur diffère de celle qu'il détient.
+                pris = {_sprite(a) for a in liste} - {None}
+                neuf = []
+                for i, a in enumerate(liste):
+                    if isinstance(a, dict) and _sprite(a) is None:
+                        a = dict(a)
+                        perso = dict(a["perso"]) if isinstance(a.get("perso"), dict) else {}
+                        perso["sprite"] = personnage_libre(pris, i)
+                        pris.add(perso["sprite"])
+                        a["perso"] = perso
+                    neuf.append(a)
+                self.state.set("agents", neuf)
+            return self.state.get("agents")
 
     def _defaut(self, i, nom):
         return {"id": secrets.token_hex(4), "nom": nom, "couleur": PALETTE[i % len(PALETTE)],
                 "perso": {"peau": "#E8B98A", "cheveux": "#5A3A22", "vetements": PALETTE[i % len(PALETTE)],
-                          "accessoire": ACCESSOIRES[(i + 1) % len(ACCESSOIRES)]},
+                          "accessoire": ACCESSOIRES[(i + 1) % len(ACCESSOIRES)],
+                          "sprite": PERSONNAGES_DEFAUT[i % len(PERSONNAGES_DEFAUT)]},
                 "bureau": {"decor": "plante" if i % 2 else "ecran"},
                 "personnalite": "", "phrases": []}
 
@@ -464,48 +527,58 @@ class Agents:
         return None
 
     def creer(self, nom):
-        liste = self.roster()
-        if len(liste) >= MAX_AGENTS:
-            raise ApiError(409, "L'équipe est au complet (%d agents au plus)." % MAX_AGENTS, "trop")
-        nom = nettoyer(nom, 24) or "Agent"
-        a = self._defaut(len(liste), nom)
-        liste.append(a)
-        self.state.set("agents", liste)
-        return a
+        with self.verrou_equipe:
+            liste = self.roster()
+            if len(liste) >= MAX_AGENTS:
+                raise ApiError(409, "L'équipe est au complet (%d agents au plus)." % MAX_AGENTS, "trop")
+            nom = nettoyer(nom, 24) or "Agent"
+            a = self._defaut(len(liste), nom)
+            a["perso"]["sprite"] = personnage_libre({_sprite(x) for x in liste}, len(liste))   # pas deux fois le même
+            liste.append(a)
+            self.state.set("agents", liste)
+            return a
 
     def configurer(self, agent_id, champs):
-        liste = self.roster()
-        a = next((x for x in liste if x["id"] == agent_id), None)
-        if not a:
-            raise ApiError(404, "Agent inconnu.", "agent")
-        if "nom" in champs:
-            a["nom"] = nettoyer(champs["nom"], 24) or a["nom"]
-        if "couleur" in champs and RE_COULEUR.match(str(champs.get("couleur", ""))):
-            a["couleur"] = champs["couleur"]
-        if "personnalite" in champs:
-            a["personnalite"] = nettoyer(champs["personnalite"], 280)
-        if isinstance(champs.get("phrases"), list):
-            a["phrases"] = [nettoyer(p, 80) for p in champs["phrases"][:8] if isinstance(p, str) and p.strip()]
-        if isinstance(champs.get("perso"), dict):
-            p = dict(a.get("perso") or {})
-            for k in ("peau", "cheveux", "vetements"):
-                if RE_COULEUR.match(str(champs["perso"].get(k, ""))):
-                    p[k] = champs["perso"][k]
-            if champs["perso"].get("accessoire") in ACCESSOIRES:
-                p["accessoire"] = champs["perso"]["accessoire"]
-            a["perso"] = p
-        if isinstance(champs.get("bureau"), dict):
-            b = dict(a.get("bureau") or {})
-            if isinstance(champs["bureau"].get("decor"), str):
-                b["decor"] = nettoyer(champs["bureau"]["decor"], 20)
-            a["bureau"] = b
-        self.state.set("agents", liste)
-        return a
+        # 1.0.40 : on modifie des COPIES des fiches. Avant, la fiche détenue par State était modifiée sur place :
+        # State.set la voyait « inchangée » et n'écrivait rien sur le disque (réglages perdus au redémarrage suivant
+        # si rien d'autre n'avait été enregistré entre-temps).
+        with self.verrou_equipe:
+            liste = [dict(x) for x in self.roster()]
+            a = next((x for x in liste if x["id"] == agent_id), None)
+            if not a:
+                raise ApiError(404, "Agent inconnu.", "agent")
+            if "nom" in champs:
+                a["nom"] = nettoyer(champs["nom"], 24) or a["nom"]
+            if couleur_valide(champs.get("couleur")):
+                a["couleur"] = champs["couleur"]
+            if "personnalite" in champs:
+                a["personnalite"] = nettoyer(champs["personnalite"], 280)
+            if isinstance(champs.get("phrases"), list):
+                a["phrases"] = [x for x in (nettoyer(p, 80) for p in champs["phrases"][:8]) if x]
+            if isinstance(champs.get("perso"), dict):
+                p = dict(a["perso"]) if isinstance(a.get("perso"), dict) else {}
+                for k in ("peau", "cheveux", "vetements"):
+                    if couleur_valide(champs["perso"].get(k)):
+                        p[k] = champs["perso"][k]
+                acc = champs["perso"].get("accessoire")
+                if isinstance(acc, str) and acc in ACCESSOIRES:
+                    p["accessoire"] = acc
+                if personnage_valide(champs["perso"].get("sprite")):      # entier de 0 à 23, jamais celui du patron
+                    p["sprite"] = champs["perso"]["sprite"]
+                a["perso"] = p
+            if isinstance(champs.get("bureau"), dict):
+                b = dict(a["bureau"]) if isinstance(a.get("bureau"), dict) else {}
+                if isinstance(champs["bureau"].get("decor"), str):
+                    b["decor"] = nettoyer(champs["bureau"]["decor"], 20)
+                a["bureau"] = b
+            self.state.set("agents", liste)
+            return a
 
     def supprimer(self, agent_id):
-        liste = [a for a in self.roster() if a["id"] != agent_id]
-        self.state.set("agents", liste)
-        self.runs.pop(agent_id, None)
+        with self.verrou_equipe:
+            self.state.set("agents", [a for a in self.roster() if a["id"] != agent_id])
+        with self.lock:
+            self.runs.pop(agent_id, None)
         return {"ok": True}
 
     # --- exécution bornée d'une tâche -------------------------------------------------------------

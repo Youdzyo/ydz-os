@@ -51,13 +51,14 @@ const PERSOS = [
 /** Les 24 personnages proposés dans l'éditeur (id = numéro dans la planche). */
 export const PERSONNAGES = PERSOS.map(([nom], id) => ({ id, nom }));
 const PAR_DEFAUT = [11, 0, 15, 6, 17, 21];      // sans choix enregistré : un personnage distinct par bureau
-/** Personnage d'un agent : celui choisi (perso.sprite), sinon un par défaut selon son rang dans l'équipe. */
-export function personnageDe(perso, rang = 0) {
-  const n = perso?.sprite;
-  return Number.isInteger(n) && n >= 0 && n < PERSOS.length ? n : PAR_DEFAUT[Math.abs(rang) % PAR_DEFAUT.length];
-}
 /** Le patron, c'est Claude : son personnage (le chapeau noir de la planche), son nom, sa couleur. */
 export const PATRON = { id: "patron", nom: "Claude", sprite: 20, couleur: "#D9713F" };
+/** Personnage d'un agent : celui choisi (perso.sprite), sinon un par défaut selon son rang dans l'équipe.
+ *  Le personnage du patron est réservé : si une donnée le donne à un agent, l'agent garde celui de son rang. */
+export function personnageDe(perso, rang = 0) {
+  const n = perso?.sprite;
+  return Number.isInteger(n) && n >= 0 && n < PERSOS.length && n !== PATRON.sprite ? n : PAR_DEFAUT[Math.abs(Math.trunc(rang) || 0) % PAR_DEFAUT.length];
+}
 /**
  * Entraide : quel agent est coincé — une erreur d'abord, sinon une question ? C'est lui que le patron vient aider.
  * Renvoie son rang dans l'équipe (-1 = personne). La boîte de dialogue de l'accueil s'en sert pour faire parler le patron.

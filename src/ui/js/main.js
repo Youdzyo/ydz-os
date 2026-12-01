@@ -23,6 +23,7 @@ import { ouvrirPalette } from "./palette.js";
 import { raccourcisClavier } from "./raccourcis.js";
 import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
+import { creerVeilleVersion } from "./veille-version.js";
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
@@ -245,9 +246,30 @@ function demandesAppairage(e) {
     else toast(`${NOM(d.nom)} (${esc(d.ip)}) demande à rejoindre la tour. Réglages → Général pour accepter si c'est bien ton Pi.`, "info", 8000);
   }
 }
+// 1.0.40 : l'écran de la tour se recharge tout seul quand l'interface installée a changé (voir veille-version.js).
+// Seulement sur l'écran de la tour (session locale), jamais en démonstration. En mode « affichage » personne ne
+// touche l'écran : on recharge dès que le service est prêt. Sur l'écran tactile, on attend qu'il soit au repos.
+let dernierGeste = 0;
+async function pingService() {
+  const ctl = new AbortController();
+  const minuterie = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const rep = await fetch("api/ping", { cache: "no-store", signal: ctl.signal });
+    return rep.ok ? await rep.json() : null;
+  } finally { clearTimeout(minuterie); }
+}
+const veilleVersion = creerVeilleVersion({
+  ping: pingService,
+  recharger: () => location.reload(),
+  stockage: { getItem: (k) => window.sessionStorage.getItem(k), setItem: (k, v) => window.sessionStorage.setItem(k, v) },
+  libre: () => Boolean(S.affichage) || (dialogues.length === 0 && Date.now() - dernierGeste > 30000),
+});
+const suivreVersion = (e) => { if (session.auth.local && !session.demo) veilleVersion.etat(e); };
+
 let premierEtat = true;
 function etatRecu(e) {
   S.etat = e;
+  suivreVersion(e);
   if (e.labo?.nom && document.title !== e.labo.nom) document.title = e.labo.nom;   // 1.0.13 : « Home Pi Lab »
   // écran HDMI : curseur de la souris visible si Réglages > Écran le demande (1.0.12)
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && e.affichage?.curseur));
@@ -296,6 +318,7 @@ function signalerActivite(force) {
 }
 document.addEventListener("pointerdown", (ev) => {
   verrou.signalerActivite();
+  dernierGeste = Date.now();
   S.appui = ev.target;
   if (S.veille) {
     // Premier appui pendant la veille : il réveille l'écran et ne va pas plus loin.
@@ -349,6 +372,7 @@ function entree(ev) {
 document.addEventListener("ydz-entree", entree);
 document.addEventListener("keydown", (ev) => {
   verrou.signalerActivite();
+  dernierGeste = Date.now();
   if (session.verrouille && verrou.estVerrouille()) { if (!ev.target.matches?.("input, textarea")) verrou.surTouche(ev); return; }
   if ((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) { if (!S.affichage) { ev.preventDefault(); ouvrirPalette(); } return; }
   if (!S.affichage && !dialogueCourant() && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.matches?.("input, textarea, select, [contenteditable='true']")) {
@@ -388,6 +412,7 @@ async function lancer() {
     return;
   }
   S.etat = premier;
+  suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);
   const etroit = Math.min(window.innerWidth, window.innerHeight) < 600;

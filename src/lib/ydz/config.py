@@ -219,4 +219,12 @@ class State:
                 self._save()
 
     def _save(self):
-        self.sys.write(self.path, json.dumps(self.d, ensure_ascii=False, indent=1), mode=0o600)
+        texte = json.dumps(self.d, ensure_ascii=False, indent=1)
+        try:
+            texte.encode("utf-8")
+        except UnicodeEncodeError:
+            # 1.0.40 : une valeur contient un demi-codet UTF-16 isolé (venu d'une requête JSON) : il ne s'écrit pas en
+            # UTF-8. Avant, l'écriture échouait, et avec elle TOUS les enregistrements suivants jusqu'au redémarrage.
+            # On écrit alors le fichier en ASCII échappé : même contenu, relu à l'identique par json.loads.
+            texte = json.dumps(self.d, ensure_ascii=True, indent=1)
+        self.sys.write(self.path, texte, mode=0o600)
