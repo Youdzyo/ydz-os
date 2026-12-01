@@ -104,7 +104,7 @@ const POSTIT = { c: 22, places: [[809, 68], [640, 72], [791, 175], [912, 141], [
 // 1.0.41 — le post-it d'une tâche, collé sur le bureau de l'agent : contre le bord droit du cadre de son écran, en haut
 // (la vitre reste dégagée ; ni l'agent assis, à gauche de l'écran, ni le chat, posé plus bas sur le plateau, ne le cachent).
 const POSTIT_BUREAU = { c: 15, places: BUREAUX.map(({ ecran: [x, y, l] }) => [x + l + 1, y - 4]) };
-const POSTIT_MAIN = 9;                            // dans la main de celui qui le porte
+const POSTIT_MAIN = 11;                           // dans la main de celui qui le porte
 // La poubelle : la corbeille que Justin a dessinée en bas à droite de son décor (corbeille.png, détourée par decor.py,
 // rien de redessiné), réduite et posée contre le mur du fond, entre la fontaine et l'imprimante. (x, y) : le milieu de
 // sa base ; l, h : taille de l'image ; bord : haut du rebord avant (ligne de l'image) — les post-it jetés dépassent au-dessus.
@@ -540,7 +540,7 @@ function lancer(q, t) {
 }
 /** Il décolle son post-it, va le jeter dans la poubelle (fete : en disant ce qu'il a fait), puis rentre s'asseoir. */
 function versPoubelle(p, fete) {
-  return [A.fn((q) => { if (q.pi === "bureau") q.pi = "main"; }), A.attendre("poubelle", 12), A.aller("poubelle", 1.05), A.tourner(regard("poubelle")),
+  return [A.fn((q) => { if (q.pi === "bureau") q.pi = "main"; }), A.attendre("poubelle", 25), A.aller("poubelle", 1.05), A.tourner(regard("poubelle")),
     A.pause(0.35), A.fn(lancer), A.pause(0.75),
     ...(fete ? [A.fn((q) => parler(q, PAROLES.postit(q))), A.pause(2.4)] : [A.pause(0.3)]),
     A.fn(quitter), A.aller("siege" + p.bureau), A.asseoir()];
@@ -874,7 +874,7 @@ const epousseter = (poste, dit) => () => {
 };
 // Son passage, étape par étape (chaque étape rend une suite d'actions, ou null pour passer à la suivante).
 const ETAPES_MENAGE = [
-  () => [A.aller("h-impr"), A.attendre("poubelle", 15), A.aller("poubelle"), A.tourner(regard("poubelle")), A.pause(0.5)],
+  () => [A.aller("h-impr"), A.attendre("poubelle", 30), A.aller("poubelle"), A.tourner(regard("poubelle")), A.pause(0.5)],
   () => [A.fn((q) => { monde.poubelle = []; monde.seuil = nouveauSeuil(); parler(q, PAROLES.menage.vide, 2.6); }), A.pause(2.6)],
   // le balai : le couloir du haut, lentement, de la poubelle à la bibliothèque
   () => [A.fn((q) => { quitter(q); q.outil = "balai"; }), A.aller("h-m1", 0.55)],
