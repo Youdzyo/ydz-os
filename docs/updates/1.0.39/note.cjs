@@ -72,17 +72,15 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   </section>
 
   <section>
-  <h2>Corrigé, et l'affiche</h2>
-  <div class="trio" style="grid-template-columns:repeat(4,1fr)">
+  <h2>Corrigé</h2>
+  <div class="trio">
     <figure><img src="${img('porte.jpg')}"><figcaption>On passe <b>sous</b> le cadre de la porte</figcaption></figure>
     <figure><img src="${img('vitre-plante.jpg')}"><figcaption>La nuit : la vitre derrière la plante…</figcaption></figure>
     <figure><img src="${img('vitre-bonbonne.jpg')}"><figcaption>…et autour de la bonbonne</figcaption></figure>
-    <figure><img src="${img('affiche.jpg')}"><figcaption>« HPL » sur l'affiche du mur</figcaption></figure>
   </div>
   <ul>
     <li><b>Porte vitrée</b> : ceux qui entrent ou sortent passent sous le cadre (avant, ils marchaient dessus).</li>
     <li><b>Vitres, le soir et la nuit</b> : deux morceaux restaient « de jour », derrière la plante de l'étagère et autour de la bonbonne.</li>
-    <li><b>Affiche du mur de gauche</b> : les initiales <b>HPL</b> (Home Pi Lab) remplacent la Poké Ball, dans la perspective du mur.</li>
   </ul>
   </section>
 

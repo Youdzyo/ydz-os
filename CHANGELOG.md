@@ -10,7 +10,6 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - **Le patron (Claude)** : le personnage n° 20 de la planche (« Chapeau »). Son bureau est derrière la porte du mur de droite, sous l'horloge ; quand un agent est coincé (erreur d'abord, sinon question), la porte s'ouvre (le battant glisse le long du mur), il sort, se place à droite de l'agent, puis rentre. Réseau de chemins : allée de droite et une place « patron » devant chaque bureau, à lui seul (`ui/js/bureaux.js`).
 - **Bulles en texte** (`ui/js/bureaux-paroles.js`) : ce que le démon donne dans `/api/etat` — tâche, dernière étape, résultat (la question d'un agent en `besoin_aide`, le message d'une `erreur`) — est dit en toutes lettres : conversation agent coincé / patron, étape annoncée quand elle change, « Terminé ! », « Fait : … » au tableau, activité des agents distants, visites entre collègues (on parle de la tâche finie s'il y en a une, sinon on papote). `maj()` reçoit un contexte (`tour` : ok / warn / crit) pour que le papotage n'affirme rien de faux sur la tour.
 - **Le chat du bureau** et son panier (`ui/img/bureaux/chat.png`, dessiné par `design/agents-scene/outils/chat.py` — ce n'est pas un dessin de Justin) : dort dans son panier (surtout la nuit), se promène, saute sur le bureau d'un agent assis pour se faire caresser, se frotte aux jambes.
-- **Affiche du mur de gauche** : un emblème rond « HPL » (Home Pi Lab) à la place de la Poké Ball. `decor.py` le dessine (initiales en gros pixels) et le pose exactement dans l'ellipse de la balle d'origine, avec ses axes (son « haut » va de sa moitié blanche à sa moitié rouge) : il suit le mur comme elle. `decor.png` ne diffère du dessin de Justin que par cette affiche.
 - Goutte d'eau en couleurs dans la bulle de la fontaine.
 - `securite/regression/1.0.39-bureaux-patron.mjs` : patron (sortie, retour, priorité, image fixe), paroles, chat, données hostiles, endurance.
 
@@ -18,7 +17,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - En 1.0.38, c'était un collègue libre qui se levait pour aider : c'est maintenant le patron. La boîte de dialogue le fait parler (« X a besoin d'un coup de main… j'arrive ! »).
 - Les étiquettes de nom sont dessinées sous les bulles : rien ne passe devant ce qui se dit.
 - Le personnage au chapeau n'est plus proposé dans le sélecteur de personnages (toujours masqué tant que le démon ne renvoie pas `perso.sprite`).
-- `VERSION_IMAGES` passe à 2 (décor, masque des vitres, chat).
+- `VERSION_IMAGES` passe à 2 (masque des vitres, chat). Le décor, lui, ne change pas : `decor.png` reste le dessin de Justin au pixel près, et `decor.py` le vérifie désormais à chaque fabrication.
 
 ### Corrigé
 - **Porte vitrée** : ceux qui entrent ou sortent marchaient sur le haut du cadre ; le linteau est redessiné par-dessus eux, ils passent dessous.

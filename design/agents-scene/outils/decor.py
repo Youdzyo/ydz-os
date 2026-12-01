@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Étape 3 — calques tirés du décor de Justin (aucun pixel redessiné).
 
-  decor.png   : le décor de Justin, pixel pour pixel — sauf l'affiche du mur de gauche (1.0.39 : emblème « HPL »).
+  decor.png   : le décor de Justin, pixel pour pixel (vérifié à chaque fabrication).
   avant.png   : les 6 bureaux seuls (écran, cloisons, objets posés), sur fond transparent. Le moteur les
                 redessine PAR-DESSUS un personnage qui passe derrière : il est caché comme il faut.
   vitres.png  : masque des vitres (fenêtres) — sert à peindre le ciel de nuit, l'aube, la neige.
@@ -129,104 +129,6 @@ def chaise(orig):
     return rgba
 
 
-# Les initiales de l'emblème, en gros pixels (5 x 7), comme le reste du dessin.
-LETTRES = {
-    "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
-    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
-    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-}
-
-
-def embleme(cote=512, texte="HPL"):
-    """L'emblème rond de l'appli — « HPL », Home Pi Lab : fond sombre, anneau orange, initiales en gros pixels (la
-    lettre du milieu en orange, comme dans le logo). Vu de face ; affiche() le pose sur le mur.
-    Les lettres sont dessinées plus larges que hautes : sur le mur, vu très de biais, tout est resserré en largeur."""
-    S = 3                                                # suréchantillonnage : un cercle net
-    n = cote * S
-    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.ellipse([0, 0, n - 1, n - 1], fill=NOIR_TRAIT + (255,))
-    a = n * 0.045; d.ellipse([a, a, n - 1 - a, n - 1 - a], fill=(224, 122, 69, 255))
-    a = n * 0.105; d.ellipse([a, a, n - 1 - a, n - 1 - a], fill=(30, 22, 18, 255))
-    cols = len(texte) * 5 + (len(texte) - 1) * 1.3       # 5 colonnes par lettre, un peu plus d'une entre deux
-    cl = n * 0.76 / cols                                 # largeur d'un gros pixel…
-    ch = n * 0.34 / 7                                    # … et sa hauteur : des lettres hautes, qui remplissent l'emblème
-    gras = cl * 0.42                                     # les jambages sont épaissis (sur le mur, tout est resserré en largeur)
-    x0, y0 = (n - cols * cl) / 2, (n - 7 * ch) / 2
-    for i, lettre in enumerate(texte):
-        ton = (224, 122, 69, 255) if i == len(texte) // 2 else (246, 238, 226, 255)
-        for r, ligne in enumerate(LETTRES[lettre]):
-            for c, v in enumerate(ligne):
-                if v == "1":
-                    x = x0 + (i * 6.3 + c) * cl; y = y0 + r * ch
-                    d.rectangle([round(x - gras / 2), round(y), round(x + cl + gras / 2), round(y + ch)], fill=ton)
-    return im.resize((cote, cote), Image.LANCZOS)
-
-
-def affiche(decor):
-    """1.0.39 — à la demande de Justin, les initiales de l'appli (« HPL », Home Pi Lab) remplacent la Poké Ball de
-    l'affiche du mur de gauche. La feuille blanche du dessin est gardée telle quelle ; on y efface la balle, et on pose
-    à sa place un emblème rond, exactement dans l'ellipse de la balle : c'est elle qui donne la perspective du mur
-    (un rond vu très de biais). L'emblème suit donc le mur comme la balle le suivait.
-    Renvoie le décor modifié (une copie) et ce qui a été mesuré."""
-    d = decor.astype(np.int32)
-    s = d.sum(2); r, g, b = d[..., 0], d[..., 1], d[..., 2]
-    z = np.zeros(s.shape, bool); z[130:356, 4:104] = True
-    papier = z & (s > 430) & (np.abs(r - b) < 40)
-    noir = z & (s < 150) & (np.abs(r - b) < 14)
-    rouge = z & (r > 140) & (g < 95) & (b < 95)
-    # la balle : son anneau noir (la plus grande tache noire de la zone), bouché
-    etiq, n = ndi.label(ndi.binary_closing(noir | rouge, K3))
-    aires = ndi.sum(noir | rouge, etiq, range(1, n + 1))
-    balle = ndi.binary_fill_holes(ndi.binary_closing(etiq == (1 + int(np.argmax(aires))), np.ones((5, 5), bool)))
-    ys, xs = np.nonzero(balle)
-    c = np.array([xs.mean(), ys.mean()])
-    E = 4 * np.cov(np.vstack([xs - c[0], ys - c[1]]))    # ellipse pleine : (p - c)' E^-1 (p - c) <= 1
-    Ei = np.linalg.inv(E)
-    feuille = ndi.binary_fill_holes(ndi.binary_closing(papier | balle, np.ones((5, 5), bool)))
-    etiq, n = ndi.label(feuille)
-    feuille = etiq == etiq[int(round(c[1])), int(round(c[0]))]
-    # Les deux axes de l'emblème sur le mur sont ceux de la balle elle-même : son « haut » va du milieu de sa moitié
-    # blanche au milieu de sa moitié rouge ; sa largeur est le diamètre conjugué dans l'ellipse (la bande de la balle).
-    blanc = balle & (s > 600)
-    ry, rx = np.nonzero(rouge & balle); by, bx = np.nonzero(blanc)
-    p = np.array([rx.mean() - bx.mean(), ry.mean() - by.mean()])
-    p = p / np.sqrt(p @ Ei @ p)                          # demi-hauteur : jusqu'au bord de l'ellipse
-    q = np.array([-(Ei @ p)[1], (Ei @ p)[0]])            # diamètre conjugué : l'image de « vers la droite »
-    q = q / np.sqrt(q @ Ei @ q)
-    if q[0] < 0:
-        q = -q
-    k = 1.0                                              # la taille de la balle, exactement (elle est effacée juste après)
-    coins = [c - k * q + k * p, c + k * q + k * p, c + k * q - k * p, c - k * q - k * p]      # haut-gauche, haut-droite, bas-droite, bas-gauche
-    # on efface la balle avec la teinte du papier de la même ligne
-    out = decor.copy()
-    teinte = np.median(decor[papier & feuille], axis=0)
-    efface = ndi.binary_dilation(balle, iterations=4) & feuille
-    for y in np.unique(np.nonzero(efface)[0]):
-        ligne = papier[y] & feuille[y] & ~efface[y]
-        ton = np.median(decor[y][ligne], axis=0) if ligne.sum() >= 3 else teinte
-        out[y][efface[y]] = (0.5 * ton + 0.5 * teinte).astype(np.uint8)
-    # l'emblème, déformé sur son parallélogramme (transformation affine : écran = c + u*q - v*p, u et v dans [-k, k])
-    cote = 512
-    logo = embleme(cote)
-    x0, y0 = int(np.floor(min(v[0] for v in coins))) - 1, int(np.floor(min(v[1] for v in coins))) - 1
-    x1, y1 = int(np.ceil(max(v[0] for v in coins))) + 1, int(np.ceil(max(v[1] for v in coins))) + 1
-    M = np.linalg.inv(np.column_stack([q, -p]))
-    def vers_logo(X, Y):
-        uv = M @ (np.array([X, Y]) - c)
-        return (uv[0] / k + 1) * cote / 2, (uv[1] / k + 1) * cote / 2
-    o = vers_logo(x0, y0); dx = np.subtract(vers_logo(x0 + 1, y0), o); dy = np.subtract(vers_logo(x0, y0 + 1), o)
-    SUR = 4                                              # suréchantillonnage : bords nets sans crénelage
-    l, h = (x1 - x0) * SUR, (y1 - y0) * SUR
-    coef = (dx[0] / SUR, dy[0] / SUR, o[0], dx[1] / SUR, dy[1] / SUR, o[1])
-    im = np.asarray(logo.transform((l, h), Image.AFFINE, coef, resample=Image.BILINEAR).resize((x1 - x0, y1 - y0), Image.LANCZOS)).astype(np.float32)
-    al = im[..., 3] / 255 * feuille[y0:y1, x0:x1]        # jamais hors de la feuille
-    zone = out[y0:y1, x0:x1].astype(np.float32)
-    out[y0:y1, x0:x1] = (zone * (1 - al[..., None]) + im[..., :3] * al[..., None]).round().astype(np.uint8)
-    return out, {"centre": [round(float(v), 1) for v in c], "largeur": [round(float(v), 1) for v in q], "hauteur": [round(float(v), 1) for v in p],
-                 "coins": [[round(float(v), 1) for v in w] for w in coins]}
-
-
 def horloge(decor):
     s = decor.astype(np.int32).sum(2)
     z = np.zeros(s.shape, bool)
@@ -261,7 +163,6 @@ def tableau(decor, cote=22):
 def construire(f_decor, f_orig, dest):
     os.makedirs(dest, exist_ok=True)
     decor = np.asarray(Image.open(f_decor).convert("RGB"))
-    decor, mes_affiche = affiche(decor)                  # le seul endroit où le décor affiché diffère du dessin
     orig = np.asarray(Image.open(f_orig).convert("RGB"))
     mb, boites, sol = bureaux(decor)
     mv = vitres(decor)
@@ -275,9 +176,10 @@ def construire(f_decor, f_orig, dest):
     ch = chaise(orig)
     Image.fromarray(ch, "RGBA").save(os.path.join(dest, "chaise.png"), optimize=True)
     Image.fromarray(decor, "RGB").save(os.path.join(dest, "decor.png"), optimize=True)      # sans perte : au pixel près
+    relu = np.asarray(Image.open(os.path.join(dest, "decor.png")).convert("RGB"))
+    assert relu.shape == decor.shape and np.array_equal(relu, decor), "decor.png doit rester le dessin de Justin, au pixel près"
     mes = {"bureaux": boites, "horloge": horloge(decor), "tableau": tableau(decor), "chaise": [ch.shape[1], ch.shape[0]],
            "sol": [int(v) for v in np.median(decor[sol & (decor.astype(np.int32).sum(2) > 640)], axis=0)]}
-    mes["affiche"] = mes_affiche
     return mes
 
 

@@ -24,8 +24,7 @@ python3 construire.py
 
 Écrit dans `src/ui/img/bureaux/` :
 
-- `decor.png` — le décor, **identique au pixel près** à `sources/decor.png`, sauf l'affiche du mur de gauche : depuis la
-  1.0.39, à la demande de Justin, un emblème « HPL » (Home Pi Lab) y remplace la Poké Ball ;
+- `decor.png` — le décor, **identique au pixel près** à `sources/decor.png` (le script le vérifie et s'arrête sinon) ;
 - `agents.png` — la planche d'animation : 24 personnages × 9 images (face, dos, profil : arrêt + 2 pas),
   une cellule de 120 × 164, ancrée au centre des pieds ;
 - `portraits.png` — 24 vignettes (tête et épaules) pour le panneau « Équipe » et le choix du personnage ;
@@ -53,10 +52,6 @@ les images un jour en cache).
    Vitres : la bonbonne de la fontaine (bleue comme le ciel) est délimitée par son propre contour, et les
    coins de ciel enfermés derrière la plante de la bibliothèque sont reconnus à leur couleur (1.0.39 : avant,
    ces morceaux de vitre restaient « de jour » la nuit).
-4. **Affiche** (`decor.py`, `affiche` et `embleme`). La balle de l'affiche est repérée (son anneau noir) et
-   effacée avec la teinte du papier. À sa place, un emblème rond « HPL » (initiales en gros pixels) est posé
-   exactement dans son ellipse, avec ses axes : le « haut » de la balle va de sa moitié blanche à sa moitié
-   rouge, sa largeur est le diamètre conjugué. C'est cette ellipse qui donne la perspective du mur.
 
 ## Changer ou ajouter un personnage
 
