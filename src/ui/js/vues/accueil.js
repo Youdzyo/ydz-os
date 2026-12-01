@@ -4,7 +4,7 @@ import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialog
 import { etatCommun, heure, jour } from "../cadre.js";
 import { agir } from "../api.js";
 import { iconeAppareil, grapheDebits, grapheControle, quandDebit, mbit, NIVEAU_WIFI, bande, CONSEIL_WIFI_COURT } from "./reseau.js";
-import { creerScene, personnageDe, entraide, styleDecor } from "../bureaux.js";
+import { creerScene, personnageDe, entraide, styleDecor, PATRON } from "../bureaux.js";
 import { vueIphoneEcran } from "./iphone.js";
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
@@ -455,12 +455,9 @@ function boiteDialogue(ag) {
 export function dialoguePhrase(e) {
   const ag = e.agents || {};
   const eq = (ag.equipe || []).filter((a) => a && typeof a === "object").slice(0, 6);
-  // 1.0.38 : c'est celui qu'on voit se lever dans la scène qui parle (le Docteur s'il est libre, sinon un collègue).
-  const { bloque, aideur } = entraide(eq);
-  if (bloque >= 0) {
-    if (aideur >= 0) return [eq[aideur].nom, `${eq[bloque].nom} a besoin d'un coup de main… j'arrive !`];
-    return [eq[bloque].nom, eq[bloque].run?.etat === "erreur" ? "Aïe, ça coince… quelqu'un a une minute ?" : "J'ai une question… quelqu'un a une minute ?"];
-  }
+  // 1.0.39 : un agent est coincé ? C'est le patron (Claude) qu'on voit sortir de son bureau pour l'aider : c'est lui qui parle.
+  const { bloque } = entraide(eq);
+  if (bloque >= 0) return [PATRON.nom, `${eq[bloque].nom} a besoin d'un coup de main… j'arrive !`];
   const fini = eq.find((a) => a.run?.etat === "termine" && a.run?.resultat);
   if (fini) return [fini.nom, fini.run.resultat];
   const bosse = eq.find((a) => a.run?.etat === "travaille");

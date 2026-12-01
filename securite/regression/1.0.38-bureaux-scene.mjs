@@ -37,6 +37,8 @@ const verif = (nom, ok, detail) => { if (!ok) echecs++; console.log((ok ? "OK   
 const assisASaPlace = (p) => p.pose === "assis" && !p.chemin && !p.file.length && p.noeud === G.idx["siege" + p.bureau];
 const surUnBureau = (p) => BUREAUX.some(({ boite: [x0, , x1, y1] }) => p.x > x0 + 4 && p.x < x1 - 4 && p.y > y1 - 62 && p.y < y1 - 0.5);
 const fini = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
+// 1.0.39 : le patron est toujours présent (caché dans son bureau) ; les effectifs se comptent sans lui.
+const effectif = () => [...monde.persos.values()].filter((p) => !p.patron).length;
 // une scène prête : on rend la main une fois pour que le « chargement » des fausses images aboutisse
 const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await new Promise((r) => setTimeout(r, 0)); return s; };
 
@@ -58,14 +60,14 @@ const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await
   _banc.vider(); reduit = true;
   const s = await scene();
   for (let k = 0; k < 2000; k++) s.maj([ag("x" + k, k % 2 ? "termine" : "travaille"), ag("y" + (k >> 1), "erreur")], [{ nom: "d" + k }, { nom: "e" + k, termine: k % 3 === 0 }], {});
-  verif("T2a personnages bornés hors animation", monde.persos.size <= 4, monde.persos.size + " personnages après 2000 mises à jour");
+  verif("T2a personnages bornés hors animation", effectif() <= 4, effectif() + " personnages après 2000 mises à jour");
   verif("T2b ni confettis ni post-it ni postes fantômes", monde.confettis.length === 0 && monde.postits.length <= 12 && Object.keys(monde.occupe).every((k) => monde.persos.has(monde.occupe[k])),
     `confettis=${monde.confettis.length} postits=${monde.postits.length} occupe=${Object.keys(monde.occupe).length}`);
   reduit = false;
   _banc.vider();
   const s2 = await scene();                             // scène créée mais jamais démarrée (page cachée)
   for (let k = 0; k < 2000; k++) s2.maj([ag("x" + k, "termine")], Array.from({ length: 8 }, (_, i) => ({ nom: "v" + k + "-" + i })), {});
-  verif("T2c idem scène arrêtée", monde.persos.size <= 9 && monde.confettis.length === 0, monde.persos.size + " personnages");
+  verif("T2c idem scène arrêtée", effectif() <= 9 && monde.confettis.length === 0, effectif() + " personnages");
 }
 { // T3 : volume hostile -> borné, et une image reste rapide
   for (const n of [14, 10000]) {
@@ -74,7 +76,7 @@ const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await
     const eq = Array.from({ length: n }, (_, i) => ag("h" + i, "travaille", { perso: { sprite: i } }));
     let t0 = performance.now(); s.maj(eq, eq.map((a) => ({ nom: a.id })), {}); const tMaj = performance.now() - t0;
     s.demarrer(); t0 = performance.now(); images(50); const tI = (performance.now() - t0) / 50;
-    verif(`T3 n=${n}`, monde.persos.size <= 14 && tI < 20, `personnages=${monde.persos.size}, maj=${tMaj.toFixed(1)} ms, image=${tI.toFixed(2)} ms, canvas=${nbCanvas}`);
+    verif(`T3 n=${n}`, effectif() <= 14 && tI < 20, `personnages=${effectif()}, maj=${tMaj.toFixed(1)} ms, image=${tI.toFixed(2)} ms, canvas=${nbCanvas}`);
     s.arreter();
   }
 }
@@ -129,8 +131,8 @@ const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await
   // retour au calme : tout le monde finit assis à sa place
   for (let k = 0; k < 600; k++) { if (k % 3 === 0) s.maj(Array.from({ length: 6 }, (_, i) => ag("e" + i, "travaille")), [], {}); images(4); }
   const equipe = [...monde.persos.values()].filter((p) => p.equipe);
-  verif("T6d au travail, chacun est assis à son poste", equipe.length === 6 && equipe.every(assisASaPlace) && monde.persos.size === 6,
-    equipe.map((p) => `${p.id}:${p.pose}`).join(" ") + ` (${monde.persos.size} personnages)`);
+  verif("T6d au travail, chacun est assis à son poste", equipe.length === 6 && equipe.every(assisASaPlace) && effectif() === 6,
+    equipe.map((p) => `${p.id}:${p.pose}`).join(" ") + ` (${effectif()} personnages)`);
   s.arreter();
 }
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTout passe");

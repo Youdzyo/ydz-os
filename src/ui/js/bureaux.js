@@ -11,7 +11,10 @@
 //   - les agents marchent dans les allées (jamais sur un bureau) : un petit réseau de chemins, deux files
 //     dans les couloirs, et un tri en profondeur — un personnage qui passe derrière un bureau est caché par lui ;
 //   - vie de bureau : fontaine à eau, tableau à post-it, fenêtres, imprimante, visites entre collègues ;
-//     un agent bloqué se lève, un collègue vient l'aider ; une tâche finie se fête et finit en post-it ;
+//     une tâche finie se fête et finit en post-it ;
+//   - le patron, c'est Claude (1.0.39) : son bureau est derrière la porte du mur de droite, sous l'horloge. Quand un
+//     agent est coincé (une erreur, une question), il se lève et fait signe ; la porte s'ouvre, le patron sort, vient
+//     se tenir à côté de lui, puis retourne dans son bureau. (En 1.0.38, c'était un collègue libre qui se levait.)
 //   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée, travaillent debout, repartent ;
 //   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre.
 //
@@ -47,21 +50,18 @@ export function personnageDe(perso, rang = 0) {
   const n = perso?.sprite;
   return Number.isInteger(n) && n >= 0 && n < PERSOS.length ? n : PAR_DEFAUT[Math.abs(rang) % PAR_DEFAUT.length];
 }
+/** Le patron, c'est Claude : son personnage (le chapeau noir de la planche), son nom, sa couleur. */
+export const PATRON = { id: "patron", nom: "Claude", sprite: 20, couleur: "#D9713F" };
 /**
- * Entraide : qui est coincé (une erreur d'abord, sinon une question), et qui vient l'aider — le « Docteur » s'il
- * est libre, sinon le premier collègue libre. Renvoie les rangs dans l'équipe (-1 = personne). La boîte de dialogue
- * de l'accueil s'en sert aussi, pour annoncer celui qu'on voit réellement se lever.
+ * Entraide : quel agent est coincé — une erreur d'abord, sinon une question ? C'est lui que le patron vient aider.
+ * Renvoie son rang dans l'équipe (-1 = personne). La boîte de dialogue de l'accueil s'en sert pour faire parler le patron.
  */
 export function entraide(equipe) {
   const etat = (a) => a?.run?.etat || "en_attente";
   const liste = (Array.isArray(equipe) ? equipe : []).filter((x) => x && typeof x === "object").slice(0, 6);
   let bloque = liste.findIndex((a) => etat(a) === "erreur");
   if (bloque < 0) bloque = liste.findIndex((a) => etat(a) === "besoin_aide");
-  if (bloque < 0) return { bloque: -1, aideur: -1 };
-  const libre = (a, i) => i !== bloque && !["travaille", "besoin_aide", "erreur"].includes(etat(a));
-  let aideur = liste.findIndex((a, i) => libre(a, i) && /docteur/i.test(String(a?.nom || "")));
-  if (aideur < 0) aideur = liste.findIndex(libre);
-  return { bloque, aideur };
+  return { bloque };
 }
 const ECHELLE = 0.83;                             // taille des personnages dans le décor
 const persp = (y) => 1 + 0.00017 * (y - 345);    // le décor est en légère perspective : plus grand vers le bas
@@ -86,13 +86,18 @@ const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
 const ETOILES = [[196, 34], [232, 58], [268, 30], [338, 44], [372, 28], [410, 62], [478, 36], [520, 52], [1012, 40], [1046, 28], [1130, 52],
   [1166, 30], [1204, 46], [1262, 60], [1338, 34], [1350, 58]];
 const SOL = "#F2E7BE";
+// La porte du patron : le panneau gris du mur de droite, sous l'horloge (mesuré sur le dessin : ses pixels gris). Le
+// mur est vu de biais, c'est donc un quadrilatère — haut, coin droit, bas, coin gauche ; son bord bas-gauche est le
+// seuil, au pied du mur. « glisse » : le long du pied du mur (le battant coulisse dans le mur, comme la porte vitrée).
+// « seuil » : en deçà (x plus petit), le patron est dans la pièce ; au-delà, il est encore dans l'embrasure.
+const PORTE_PATRON = { quad: [[1465, 213], [1499, 288], [1468.5, 446], [1441.5, 359]], boite: [1436, 208, 1506, 452], glisse: [27, 87], seuil: 1440, x: 1458, y: 402 };
 
 // ------------------------------------------------------------------------------------ chemins
 // Un petit réseau : le couloir du haut (derrière la première rangée de bureaux), l'allée de gauche, l'allée
 // centrale jusqu'à la porte, et pour chaque bureau ses accès. « voie » = demi-écart entre les deux files d'un
 // couloir (on tient sa droite) ; 0 pour un accès où l'on ne se croise pas.
 // Autour d'un bureau : « siege » (debout entre le bureau et sa chaise — on n'y passe jamais, on y arrive ou on en
-// part), « aide » (devant le bureau, côté allée centrale : c'est là que se tient le collègue venu aider ou discuter)
+// part), « aide » (devant le bureau, côté allée centrale : c'est là que se tient le collègue venu discuter)
 // et, pour la colonne de gauche, « gauche » (la sortie vers l'allée de gauche).
 const G = (() => {
   const noeuds = [], idx = {};
@@ -124,6 +129,22 @@ const G = (() => {
     lier("siege" + i, "aide" + i); lier("aide" + i, "c" + r);
     if (s.gauche) { N("gauche" + i, s.x - 68, s.y); lier("siege" + i, "gauche" + i); lier("gauche" + i, "g" + r); }
   });
+  // 1.0.39 — le bureau du patron (derrière la porte du mur de droite) et l'allée de droite, qui y mène : lui seul
+  // s'en sert. Devant chaque bureau, « patron » est la place où il se tient pour aider l'agent : à sa droite, juste
+  // après l'écran (ni lui ni son nom ne le cachent). On y vient par l'allée centrale pour la colonne de gauche, par
+  // l'allée de droite pour celle de droite. « patron-dedans » est une impasse : on n'y passe pas, on en sort.
+  const XD = 1385;
+  N("h-droite", XD, Y0); lier("h-fenD", "h-droite", 7);
+  N("d0", XD, PORTE_PATRON.y); lier("h-droite", "d0");
+  N("patron-seuil", PORTE_PATRON.seuil, PORTE_PATRON.y); lier("d0", "patron-seuil");
+  N("patron-dedans", 1501, PORTE_PATRON.y, true); lier("patron-seuil", "patron-dedans");
+  for (let r = 0, prec = "d0"; r < 3; r++) {
+    const i = r * 2 + 1, s = SIEGES[i], nom = "d" + (r + 1);
+    N(nom, XD, s.y + 2); lier(prec, nom); prec = nom;
+    N("patron" + i, s.x + 132, s.y + 2); lier(nom, "patron" + i);
+    const g = SIEGES[i - 1];
+    N("patron" + (i - 1), g.x + 132, g.y + 2); lier("c" + (r + 1), "patron" + (i - 1));
+  }
   return { noeuds, idx };
 })();
 const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
@@ -276,13 +297,13 @@ const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z
 // L'état de la scène vit ici, pas dans le canvas : la page « agents » de l'écran tourne avec d'autres pages,
 // et à chaque retour un canvas neuf est créé. Le bureau, lui, reprend là où il en était.
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
-  aideur: null, bloque: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
+  bloque: null, porteP: 0, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
 
 function nouveauPerso(o) {
   return { id: "", nom: "", couleur: "#5AA9E6", sprite: 0, equipe: true, bureau: -1, etat: "en_attente", etatVu: undefined, prog: 0,
     x: 0, y: 0, dir: "bas", pose: "debout", assise: 0, chemin: null, ic: 0, noeud: -1, marche: 0, allure: 1, attente: 0,
     file: [], bulle: null, saut: -99, secoue: -99, tourne: null, frappe: hasard(0, 9), prochainTour: 0, poste: null, mission: null,
-    part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, ...o };
+    part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -429,34 +450,56 @@ function reagir(p, avant, apres, t) {
   p.prochainTour = t + hasard(14, 40);
 }
 
+/** Où le patron se tient pour aider l'agent du bureau i : à sa droite, devant le bureau. */
+const posteAide = (i) => "patron" + i;
+
+/**
+ * Le patron (Claude). Tant que personne n'a besoin de lui, il est dans son bureau, porte fermée. Un agent est coincé :
+ * la porte s'ouvre, il sort et va se tenir à sa droite ; ils se parlent, il regarde son écran. Plus personne à aider :
+ * il rentre, la porte se referme. La porte, elle, suit simplement où il est et ce qu'il compte faire (voir avancer()).
+ */
+function piloterPatron(p, t) {
+  const m = monde;
+  const cible = m.bloque !== null ? posteAide(m.bloque) : null;
+  if (cible) {
+    if (p.mission !== cible) {                                // quelqu'un est coincé : j'y vais
+      const cache = p.alpha === 0;
+      interrompre(p);
+      p.mission = cible;
+      const visiteur = m.persos.get(m.occupe["aide" + m.bloque]);      // un collègue en visite à ce bureau : il laisse la place
+      if (visiteur && visiteur.equipe) rentrer(visiteur);
+      p.file = cache ? [A.pause(0.45), A.fn((q) => { q.alpha = 1; q.dir = "gauche"; })] : [];      // le temps que la porte s'ouvre
+      p.file.push(A.fn((q) => occuper(q, cible)), A.aller(cible, 1.35), A.tourner("haut"));
+    } else if (!p.file.length && !p.chemin) {                 // à côté de lui : un mot, puis un œil à son écran
+      const tour = Math.floor(t / 8), u = t % 8;
+      p.dir = u < 3.2 ? "gauche" : "haut";
+      if (u > 3.8 && p.tourVu !== tour) { p.tourVu = tour; dire(p, "…", 2.6); }
+    }
+    return;
+  }
+  if (p.mission) {                                            // plus personne à aider : retour au bureau
+    p.mission = null;
+    interrompre(p);
+    p.file = [A.aller("patron-dedans", 1.1), A.fn((q) => { q.alpha = 0; q.bulle = null; })];
+  }
+}
+
 function piloter(p, t) {
   const m = monde;
+  if (p.patron) { piloterPatron(p, t); return; }
   if (p.part) return;
   if (!p.equipe) { if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) dire(p, "…", 2.2); return; }
   if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
   const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
   const tour = Math.floor(t / 8), u = t % 8;                  // à deux : 3 s face à face, puis 5 s devant l'écran
-  if (m.aideur === p.id && m.bloque !== null) {              // un collègue est coincé : j'y vais
-    const cible = "aide" + m.bloque;
-    if (p.mission !== cible) {
-      interrompre(p);
-      p.mission = cible;
-      p.file = [A.lever(), A.pause(0.3), A.fn((q) => occuper(q, cible)), A.aller(cible, 1.3), A.tourner("haut")];
-    } else if (!p.file.length && !p.chemin) {
-      p.dir = u < 3.2 ? (SIEGES[m.bloque].gauche ? "gauche" : "droite") : "haut";
-      if (u > 3.8 && p.tourVu !== tour) { p.tourVu = tour; dire(p, "…", 2.6); }
-    }
-    return;
-  }
-  if (p.mission) { p.mission = null; rentrer(p); return; }
   if (p.file.length || p.chemin) return;
   if (bloque) {
     if (p.pose === "assis") { p.file.push(A.lever(), A.tourner("bas")); return; }
-    const aide = m.aideur && m.bloque === p.bureau ? m.persos.get(m.aideur) : null;
+    const patron = m.bloque === p.bureau ? m.persos.get(PATRON.id) : null;
     const signe = p.etat === "erreur" ? "!" : "?";
-    if (aide && !aide.chemin && aide.noeud === G.idx["aide" + p.bureau]) {
+    if (patron && patron.alpha !== 0 && !patron.chemin && patron.noeud === G.idx[posteAide(p.bureau)]) {
       if (p.bulle && p.bulle.d > 1e6) p.bulle = null;
-      p.dir = u < 3.2 ? (siegeDe(p).gauche ? "droite" : "gauche") : "haut";
+      p.dir = u < 3.2 ? "droite" : "haut";                    // le patron est à sa droite
       if (u < 3.2 && p.tourVu !== tour) { p.tourVu = tour; dire(p, signe, 2.6); }
     } else {                                                  // seul : on fait signe, face à nous
       p.dir = "bas";
@@ -487,6 +530,13 @@ const texte = (v, max, defaut) => (typeof v === "string" && v.trim() ? v.trim().
 function synchroniser(equipe, distants, anime = true) {
   const m = monde, t = m.t, direct = !m.amorce || !anime;
   const vus = new Set();
+  // le patron est toujours là : dans son bureau, invisible, tant que personne n'a besoin de lui
+  if (!m.persos.has(PATRON.id)) {
+    const patron = nouveauPerso({ id: PATRON.id, nom: PATRON.nom, couleur: PATRON.couleur, sprite: PATRON.sprite, equipe: false, patron: true, alpha: 0, dir: "gauche" });
+    poser(patron, "patron-dedans");
+    m.persos.set(PATRON.id, patron);
+  }
+  vus.add(PATRON.id);
   equipe = objets(equipe).slice(0, 6);
   distants = objets(distants).slice(0, 8);
   const cle = (a, i) => "e:" + String(a.id ?? i).slice(0, 48);
@@ -504,12 +554,12 @@ function synchroniser(equipe, distants, anime = true) {
         poser(p, "siege" + i);
         if (etat === "besoin_aide" || etat === "erreur") { p.pose = "debout"; p.dir = "bas"; } else { p.pose = "assis"; p.assise = 1; p.dir = "haut"; }
       } else { poser(p, "dehors"); p.file = [A.aller("siege" + i), A.asseoir()]; }      // une recrue : elle entre par la porte
-    } else if (p.bureau !== i) { p.bureau = i; p.mission = null; rentrer(p); }
+    } else if (p.bureau !== i) { p.bureau = i; rentrer(p); }
     if (p.part) { p.part = false; p.alpha = 1; rentrer(p); }
     p.nom = texte(a.nom, 24, "Agent"); p.couleur = couleurSure(a.couleur);
     p.sprite = personnageDe(a.perso, i); p.etat = etat; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
   });
-  const pris = new Set([...m.persos.values()].filter((p) => p.equipe).map((p) => p.sprite));
+  const pris = new Set([...m.persos.values()].filter((p) => p.equipe).map((p) => p.sprite)).add(PATRON.sprite);
   distants.forEach((d) => {
     const nom = texte(d.nom, 24, "Claude"), id = "d:" + nom;
     if (vus.has(id)) return;
@@ -553,28 +603,36 @@ function synchroniser(equipe, distants, anime = true) {
     p.file = [A.aller("dehors"), A.fn((q) => { q.alpha = 0; })];
   }
   if (!anime) for (const [id, p] of m.persos) if (!p.equipe && p.fini) { quitter(p); m.persos.delete(id); }
-  // qui est coincé, et qui vient l'aider (le « Docteur » d'abord, sinon un collègue libre)
-  const e = entraide(equipe);
-  m.bloque = e.bloque >= 0 ? e.bloque : null;
-  m.aideur = e.aideur >= 0 ? cle(equipe[e.aideur], e.aideur) : null;
+  // qui est coincé ? Une erreur d'abord, sinon une question, dans l'ordre des bureaux (comme entraide()) : c'est lui
+  // que le patron va aider. On part de ceux qui sont réellement là, pas de la liste reçue.
+  const coinces = [...m.persos.values()].filter((p) => p.equipe && !p.part && p.bureau >= 0 && (p.etat === "erreur" || p.etat === "besoin_aide"))
+    .sort((a, b) => (a.etat === "erreur" ? 0 : 1) - (b.etat === "erreur" ? 0 : 1) || a.bureau - b.bureau);
+  m.bloque = coinces.length ? coinces[0].bureau : null;
   m.amorce = true;
 }
 
-/** Après une longue pause (page cachée), chacun reprend sa place : on ne rejoue pas ce qui a été manqué. */
-function remettreEnPlace() {
+/**
+ * Après une longue pause (page cachée), chacun reprend sa place : on ne rejoue pas ce qui a été manqué.
+ * fige : pour une image fixe (sans animation) — le patron est alors posé à côté de celui qu'il aide.
+ */
+function remettreEnPlace(fige = false) {
   const m = monde;
   m.occupe = {};
   for (const [id, p] of m.persos) {
     if (p.part || (!p.equipe && p.fini)) { m.persos.delete(id); continue; }
     p.file = []; p.chemin = null; p.bulle = null; p.tourne = null; p.discute = 0; p.mission = null; p.saut = -99; p.poste = null; p.attente = 0;
-    if (p.equipe) {
+    if (p.patron) {                                           // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
+      const cible = fige === true && m.bloque !== null ? posteAide(m.bloque) : null;
+      if (cible) { poser(p, cible); occuper(p, cible); p.mission = cible; p.alpha = 1; p.dir = "gauche"; }
+      else { poser(p, "patron-dedans"); p.alpha = 0; }
+    } else if (p.equipe) {
       poser(p, "siege" + p.bureau); p.etatVu = p.etat;
       const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
       p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
       p.prochainTour = m.t + hasard(6, 30);
     } else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
   }
-  m.confettis = []; m.porte = 0;
+  m.confettis = []; m.porte = 0; m.porteP = 0;
 }
 
 // --- un pas de simulation
@@ -626,6 +684,12 @@ function avancer(dt) {
   const avant = m.porte;
   m.porte = borne(m.porte + (pres ? dt * 3.2 : -dt * 2.2), 0, 1);
   if (m.porte !== avant) bouge = true;
+  // la porte du patron : ouverte quand il s'apprête à sortir de son bureau, et tant qu'il est à deux pas d'elle
+  const pat = m.persos.get(PATRON.id);
+  const ouverte = Boolean(pat) && (pat.alpha === 0 ? Boolean(pat.mission) : Math.abs(pat.x - PORTE_PATRON.x) < 78 && Math.abs(pat.y - PORTE_PATRON.y) < 34);
+  const avantP = m.porteP;
+  m.porteP = borne(m.porteP + (ouverte ? dt * 3 : -dt * 2.4), 0, 1);
+  if (m.porteP !== avantP) bouge = true;
   if (m.confettis.length) { m.confettis = m.confettis.filter((c) => t - c.t0 < c.d); bouge = true; }
   if (t - m.impression < 2 || t - m.glouglou < 3) bouge = true;
   return bouge;
@@ -823,8 +887,7 @@ export function creerScene(hote) {
   }
 
   /** Un personnage, selon sa pose : assis de dos derrière le dossier, debout, ou en marche. */
-  function perso(p, t) {
-    if (p.alpha === 0) return;
+  function corps(p, t) {
     const s = ECHELLE * persp(p.y), e = s * cam.k;
     let dir = p.dir, img = IMAGE[dir], dy = 0, dx = 0, souffle = 0;
     const X = ex(p.x);
@@ -863,6 +926,17 @@ export function creerScene(hote) {
     } else tirer(ctx, p.sprite, img, X + dx, Y, e, dir === "gauche", PL.ch, dy);
   }
 
+  function perso(p, t) {
+    if (p.alpha === 0) return;
+    if (!(p.patron && p.x > PP.seuil)) { corps(p, t); return; }
+    // Le patron est encore dans l'embrasure de sa porte : on ne voit de lui que ce qui passe par l'ouverture — de
+    // plus en plus à mesure qu'il avance vers la pièce — et le battant, tant qu'il glisse, passe devant lui.
+    ctx.save(); tracePorte(40 * borne((PP.seuil + 30 - p.x) / 30, 0, 1)); ctx.clip();
+    corps(p, t);
+    ctx.restore();
+    if (monde.porteP < 1) { ctx.save(); tracePorte(); ctx.clip(); battantPatron(); ctx.restore(); }
+  }
+
   /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
   function sommet(p) {
     const s = ECHELLE * persp(p.y);
@@ -893,7 +967,7 @@ export function creerScene(hote) {
   /** Étiquette du nom : rendue une fois dans un petit canvas, puis recopiée. */
   function etiquette(p) {
     const taille = Math.round(borne(15.5 * cam.k, 9 * cam.dpr, 15 * cam.dpr));
-    const cle = `${p.nom}|${p.couleur}|${taille}|${p.equipe ? 1 : 0}`;
+    const cle = `${p.nom}|${p.couleur}|${taille}|${p.patron ? 2 : p.equipe ? 1 : 0}`;
     let c = etiquettes.get(cle);
     if (!c) {
       ctx.save(); ctx.font = `600 ${taille}px ${police()}`;
@@ -903,7 +977,10 @@ export function creerScene(hote) {
       const x = c.getContext("2d");
       x.fillStyle = "rgba(16,18,26,0.80)"; cadre(x, 0, 0, c.width, c.height, c.height / 2);
       x.fillStyle = p.couleur;
-      if (p.equipe) cadre(x, px, (c.height - pastille) / 2, pastille, pastille, pastille * 0.3);
+      if (p.patron) {                                          // le patron : un losange
+        const cx = px + pastille / 2, cy = c.height / 2, r = pastille * 0.64;
+        x.beginPath(); x.moveTo(cx, cy - r); x.lineTo(cx + r, cy); x.lineTo(cx, cy + r); x.lineTo(cx - r, cy); x.closePath(); x.fill();
+      } else if (p.equipe) cadre(x, px, (c.height - pastille) / 2, pastille, pastille, pastille * 0.3);
       else { x.beginPath(); x.arc(px + pastille / 2, c.height / 2, pastille / 2, 0, 7); x.fill(); }
       x.font = `600 ${taille}px ${police()}`; x.textBaseline = "middle"; x.fillStyle = "#F4F5F8";
       x.fillText(p.nom, px + pastille + ecart, c.height / 2 + 1);
@@ -914,7 +991,7 @@ export function creerScene(hote) {
   }
   function noms() {
     const poses = [];
-    const liste = [...monde.persos.values()].filter((p) => p.alpha !== 0 && p.nom && p.y <= 1000).sort((u, v) => v.y - u.y);
+    const liste = [...monde.persos.values()].filter((p) => p.alpha !== 0 && p.nom && p.y <= 1000 && !(p.patron && p.x > PP.seuil)).sort((u, v) => v.y - u.y);
     for (const p of liste) {
       const c = etiquette(p);
       const x = Math.round(ex(p.x) - c.width / 2);
@@ -926,7 +1003,7 @@ export function creerScene(hote) {
       }
       poses.push({ x, y, l: c.width, h: c.height });
       ctx.drawImage(c, x, y);
-      if (!p.equipe && !p.fini) {                              // un agent de l'appli Claude : sa progression sous le nom
+      if (!p.equipe && !p.fini && !p.patron) {                 // un agent de l'appli Claude : sa progression sous le nom
         const l = c.width - 12, h = Math.max(2, Math.round(2.5 * cam.dpr));
         ctx.fillStyle = "rgba(16,18,26,0.80)"; ctx.fillRect(x + 5, y + c.height + 1, l + 2, h + 2);
         ctx.fillStyle = p.couleur; ctx.fillRect(x + 6, y + c.height + 2, Math.round(l * p.prog / 100), h);
@@ -952,6 +1029,38 @@ export function creerScene(hote) {
     const d = Math.round(o * cam.k);
     ctx.drawImage(fond, X0, Y0, XA - X0, Y1 - Y0, X0 - d, Y0, XA - X0, Y1 - Y0);
     ctx.drawImage(fond, XA, Y0, X1 - XA, Y1 - Y0, XA + d, Y0, X1 - XA, Y1 - Y0);
+    ctx.restore();
+  }
+
+  // ---- la porte du patron (mur de droite, sous l'horloge) : le battant glisse le long du mur et découvre l'embrasure
+  const PP = PORTE_PATRON;
+  /** Trace le panneau de la porte. elargi : son bord côté pièce reculé d'autant (pixels du décor) ; (dx, dy) : décalage en pixels d'écran. */
+  function tracePorte(elargi = 0, dx = 0, dy = 0) {
+    ctx.beginPath();
+    PP.quad.forEach(([x, y], i) => {
+      const X = ex(x - (i === 0 || i === 3 ? elargi : 0)) + dx, Y = ey(y) + dy;
+      if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+    });
+    ctx.closePath();
+  }
+  const boitePorte = () => [Math.floor(ex(PP.boite[0])), Math.floor(ey(PP.boite[1])), Math.ceil((PP.boite[2] - PP.boite[0]) * cam.k), Math.ceil((PP.boite[3] - PP.boite[1]) * cam.k)];
+  /** Le battant, glissé de ce qu'il faut. À dessiner dans un clip déjà posé sur le panneau. */
+  function battantPatron() {
+    const o = monde.porteP, g = o * o * (3 - 2 * o) * 0.94;      // ouverture en douceur ; un filet de battant reste visible
+    const dx = Math.round(PP.glisse[0] * g * cam.k), dy = Math.round(PP.glisse[1] * g * cam.k);
+    const [x0, y0, l, h] = boitePorte();
+    ctx.save(); tracePorte(0, dx, dy); ctx.clip();
+    ctx.drawImage(fond, x0, y0, l, h, x0 + dx, y0 + dy, l, h);
+    ctx.restore();
+  }
+  function portePatron() {
+    if (monde.porteP <= 0) return;
+    const [x0, y0, l, h] = boitePorte();
+    ctx.save(); tracePorte(); ctx.clip();
+    const g = ctx.createLinearGradient(0, y0, 0, y0 + h);       // l'intérieur du bureau : sombre
+    g.addColorStop(0, "#0c0908"); g.addColorStop(1, "#261b14");
+    ctx.fillStyle = g; ctx.fillRect(x0, y0, l, h);
+    battantPatron();
     ctx.restore();
   }
 
@@ -1015,6 +1124,7 @@ export function creerScene(hote) {
       rect(ctx, px + d + 6 * z, py + d + 7 * z, (c - 12) * z, 2.5 * z, fonce); rect(ctx, px + d + 6 * z, py + d + 12.5 * z, (c - 12) * z, 2.5 * z, fonce);
     }
     porteDessous();
+    portePatron();
     // tout ce qui a une profondeur, trié du fond vers l'avant
     const titulaire = new Array(6).fill(null);
     for (const p of m.persos.values()) if (p.equipe && !p.part && p.bureau >= 0) titulaire[p.bureau] = p;
@@ -1088,7 +1198,7 @@ export function creerScene(hote) {
     dessiner();
   }
   function fixe() {                                             // sans animation : chacun à sa place, une image
-    remettreEnPlace();
+    remettreEnPlace(true);
     for (const p of monde.persos.values()) if (p.equipe && (p.etat === "besoin_aide" || p.etat === "erreur")) { dire(p, p.etat === "erreur" ? "!" : "?", 1e7); p.bulle.t0 = monde.t - 1; }
     dessiner();
   }
@@ -1184,5 +1294,5 @@ export function apercuPerso(hote) {
  */
 export const _banc = {
   monde, avancer, remettreEnPlace, G, tracer, BUREAUX,
-  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, aideur: null, bloque: null, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
+  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
 };
