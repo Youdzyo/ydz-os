@@ -103,7 +103,7 @@ const IMPRIMANTE = { x: 1241, y: 203, l: 30 };
 const POSTIT = { c: 22, places: [[809, 68], [640, 72], [791, 175], [912, 141], [834, 77], [681, 175], [879, 175], [719, 96], [684, 63], [728, 175], [859, 71], [684, 147]] };
 // 1.0.41 — le post-it d'une tâche, collé sur le bureau de l'agent : contre le bord droit du cadre de son écran, en haut
 // (la vitre reste dégagée ; ni l'agent assis, à gauche de l'écran, ni le chat, posé plus bas sur le plateau, ne le cachent).
-const POSTIT_BUREAU = { c: 13, places: BUREAUX.map(({ ecran: [x, y, l] }) => [x + l + 1, y - 4]) };
+const POSTIT_BUREAU = { c: 15, places: BUREAUX.map(({ ecran: [x, y, l] }) => [x + l + 1, y - 4]) };
 const POSTIT_MAIN = 9;                            // dans la main de celui qui le porte
 // La poubelle : la corbeille que Justin a dessinée en bas à droite de son décor (corbeille.png, détourée par decor.py,
 // rien de redessiné), réduite et posée contre le mur du fond, entre la fontaine et l'imprimante. (x, y) : le milieu de
@@ -144,12 +144,12 @@ const G = (() => {
   };
   const Y0 = 296;
   const haut = [["h-gauche", 150], ["h-fenG", 318], ["h-biblio", 394], ["h-m1", 530], ["h-tab0", 650], ["h-tab1", 729], ["h-centre", 770],
-    ["h-tab2", 811], ["h-tab3", 890], ["h-m2", 992], ["h-font", 1108], ["h-poub", 1146], ["h-impr", 1184], ["h-fenD", 1326]];
+    ["h-tab2", 811], ["h-tab3", 890], ["h-m2", 992], ["h-font", 1108], ["h-impr", 1184], ["h-fenD", 1326]];
   haut.forEach(([n, x]) => N(n, x, Y0));
   for (let i = 1; i < haut.length; i++) lier(haut[i - 1][0], haut[i][0], 7);
   [["fenetreG", "h-fenG", 277], ["biblio", "h-biblio", 278], ["tableau0", "h-tab0", 276], ["tableau1", "h-tab1", 276],
-    ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281], ["poubelle", "h-poub", 288],
-    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280]].forEach(([nom, acces, y]) => { N(nom, noeuds[idx[acces]].x, y); lier(acces, nom); });
+    ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281], ["poubelle", "h-impr", 292, 1194],
+    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280]].forEach(([nom, acces, y, x]) => { N(nom, x ?? noeuds[idx[acces]].x, y); lier(acces, nom); });
   ["g", "c"].forEach((cote) => {
     const x = cote === "g" ? 150 : 770, voie = cote === "g" ? 11 : 24;
     let prec = cote === "g" ? "h-gauche" : "h-centre";
@@ -189,7 +189,10 @@ const G = (() => {
 })();
 const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
 // De quel côté on regarde une fois au poste : fontaine, imprimante et bibliothèque se prennent de côté (on les voit encore).
-const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite" };
+// La poubelle (1.0.41) se prend de côté, depuis sa droite, au pied de l'imprimante : on la voit encore, et le post-it
+// lancé avec. Ce poste et celui de l'imprimante se recouvrent : l'un pris, l'autre ne l'est pas (VOISINS).
+const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite", poubelle: "gauche" };
+const VOISINS = { poubelle: "imprimante", imprimante: "poubelle" };
 const POSTES_TABLEAU = ["tableau0", "tableau1", "tableau2", "tableau3"];
 const regard = (poste) => REGARD[poste] || "haut";
 
@@ -369,7 +372,7 @@ const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" +
 const auTravail = (p) => p.etat === "travaille" && (p.pi === "bureau" || p.pi === null);
 const quitter = (p) => { if (p.poste && monde.occupe[p.poste] === p.id) delete monde.occupe[p.poste]; p.poste = null; };
 const occuper = (p, nom) => { quitter(p); if (nom) { monde.occupe[nom] = p.id; p.poste = nom; } };
-const libre = (nom) => !monde.occupe[nom];
+const libre = (nom) => !monde.occupe[nom] && !(VOISINS[nom] && monde.occupe[VOISINS[nom]]);
 const poser = (p, nom) => { const n = G.noeuds[G.idx[nom]]; p.x = n.x; p.y = n.y; p.noeud = G.idx[nom]; p.chemin = null; };
 
 /** Assis, on ne reste pas figé : un coup d'œil à l'écran (il est à droite), ou autour de soi quand on n'a rien à faire. */
@@ -519,7 +522,7 @@ function planCollage() {
 }
 /** Il va au tableau prendre son post-it (il disparaît du tableau, il l'a en main). */
 function chercher(p, poste) {
-  return [A.lever(), A.pause(0.3), A.attendre(poste, 10), A.aller(poste, 1.15), A.tourner("haut"), A.pause(0.5),
+  return [A.lever(), A.pause(0.3), A.attendre(poste, 10), A.aller(poste, 1.3), A.tourner("haut"), A.pause(0.5),
     A.fn((q) => {
       const e = postitDe(q.id);
       if (e) { monde.postits = monde.postits.filter((x) => x !== e); q.pi = "main"; q.piCouleur = couleurSure(e.couleur); }
@@ -537,7 +540,7 @@ function lancer(q, t) {
 }
 /** Il décolle son post-it, va le jeter dans la poubelle (fete : en disant ce qu'il a fait), puis rentre s'asseoir. */
 function versPoubelle(p, fete) {
-  return [A.fn((q) => { if (q.pi === "bureau") q.pi = "main"; }), A.attendre("poubelle", 12), A.aller("poubelle", 1.05), A.tourner("haut"),
+  return [A.fn((q) => { if (q.pi === "bureau") q.pi = "main"; }), A.attendre("poubelle", 12), A.aller("poubelle", 1.05), A.tourner(regard("poubelle")),
     A.pause(0.35), A.fn(lancer), A.pause(0.75),
     ...(fete ? [A.fn((q) => parler(q, PAROLES.postit(q))), A.pause(2.4)] : [A.pause(0.3)]),
     A.fn(quitter), A.aller("siege" + p.bureau), A.asseoir()];
@@ -731,7 +734,7 @@ function coller(p, q, plan) {
   occuper(p, plan.poste);
   const couleur = q.piCouleur;
   p.file = cache ? [A.pause(0.45), A.fn((s) => { s.alpha = 1; s.dir = "gauche"; })] : [];      // le temps que la porte s'ouvre
-  p.file.push(A.fn((s) => { s.tient = couleur; }), A.aller(plan.poste, 1.25), A.tourner("haut"), A.pause(0.45),
+  p.file.push(A.fn((s) => { s.tient = couleur; }), A.aller(plan.poste, 1.4), A.tourner("haut"), A.pause(0.45),
     A.fn((s, tt) => {
       const m = monde;
       s.tient = null;
@@ -744,7 +747,7 @@ function coller(p, q, plan) {
       q.pi = "tableau"; q.piT0 = tt;
       parler(s, PAROLES.commande(q), 2.6);
     }),
-    A.pause(2.5), A.fn((s) => { const e = postitDe(q.id); if (e) e.pret = true; quitter(s); }));
+    A.pause(1.7), A.fn((s) => { const e = postitDe(q.id); if (e) e.pret = true; quitter(s); }));
 }
 
 /**
@@ -829,7 +832,7 @@ function piloter(p, t) {
     const poste = (e.pret || t - e.t0 > 20) && posteVers(x);
     if (poste) {
       interrompre(p); occuper(p, poste);
-      p.file = [...chercher(p, poste), A.aller("siege" + p.bureau, 1.1), A.asseoir(), A.fn((q) => { if (q.pi === "main") q.pi = "bureau"; })];
+      p.file = [...chercher(p, poste), A.aller("siege" + p.bureau, 1.25), A.asseoir(), A.fn((q) => { if (q.pi === "main") q.pi = "bureau"; })];
       return;
     }
     if (t - e.t0 > 40) { retirerPostit(p); p.pi = "bureau"; }      // aucun poste ne se libère : on n'attend pas indéfiniment
@@ -867,19 +870,19 @@ function lancerMenage() {
 const epousseter = (poste, dit) => () => {
   if (!libre(poste)) return null;                             // quelqu'un y est : il passe au suivant
   return [A.fn((q) => { q.outil = null; occuper(q, poste); }), A.aller(poste), A.tourner(regard(poste)), A.pause(0.3),
-    A.fn((q, t) => { q.outil = "plumeau"; q.eclatT = t; if (dit) parler(q, dit, 2.4); }), A.pause(3.4), A.fn((q) => { q.outil = null; quitter(q); })];
+    A.fn((q, t) => { q.outil = "plumeau"; q.eclatT = t; if (dit) parler(q, dit, 2.4); }), A.pause(2.8), A.fn((q) => { q.outil = null; quitter(q); })];
 };
 // Son passage, étape par étape (chaque étape rend une suite d'actions, ou null pour passer à la suivante).
 const ETAPES_MENAGE = [
-  () => [A.aller("h-poub"), A.attendre("poubelle", 15), A.aller("poubelle"), A.tourner("haut"), A.pause(0.5)],
+  () => [A.aller("h-impr"), A.attendre("poubelle", 15), A.aller("poubelle"), A.tourner(regard("poubelle")), A.pause(0.5)],
   () => [A.fn((q) => { monde.poubelle = []; monde.seuil = nouveauSeuil(); parler(q, PAROLES.menage.vide, 2.6); }), A.pause(2.6)],
   // le balai : le couloir du haut, lentement, de la poubelle à la bibliothèque
-  () => [A.fn((q) => { quitter(q); q.outil = "balai"; }), A.aller("h-m1", 0.5)],
+  () => [A.fn((q) => { quitter(q); q.outil = "balai"; }), A.aller("h-m1", 0.55)],
   epousseter("biblio", PAROLES.menage.poussiere),
   epousseter("fenetreG"),
   () => { const poste = POSTES_TABLEAU.find(libre); return poste ? epousseter(poste)() : null; },
   // puis l'allée centrale, jusqu'à la porte
-  () => [A.fn((q) => { q.outil = null; }), A.aller("h-centre"), A.fn((q) => { q.outil = "balai"; }), A.aller("c3", 0.5)],
+  () => [A.fn((q) => { q.outil = null; }), A.aller("h-centre"), A.fn((q) => { q.outil = "balai"; }), A.aller("c3", 0.55)],
   () => [A.fn((q) => { q.outil = null; }), A.tourner("bas"), A.fn((q) => parler(q, PAROLES.menage.propre, 2.6)), A.pause(2.6),
     A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })],
 ];
@@ -1100,7 +1103,7 @@ function avancer(dt) {
       } else if (p.outil === "plumeau" && !p.chemin && t - p.eclatT > 0.42) {
         p.eclatT = t;
         const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : p.dir === "droite" ? 1 : 0;
-        eclat(p.x + d * 34 * s + hasard(-26, 26), p.y - hasard(80, 150) * s, t, 1.1, p.y + 1);
+        eclat(p.x + d * 58 * s + hasard(-24, 24), p.y - hasard(70, 140) * s, t, 1.1, p.y + 1);
       }
     }
   }
@@ -1411,7 +1414,7 @@ export function creerScene(hote) {
       caseMenage(pas ? I.balaiB : I.balaiA, ex(X), ey(Y), e, gauche);
     } else if (p.outil === "plumeau" && devant) {
       const v = Math.floor(t * 6) % 2, d = p.dir === "gauche" ? -1 : 1;
-      caseMenage(v ? I.plumeauB : I.plumeauA, ex(p.x + d * (26 + v * 3) * s), ey(p.y - 64 * s), e * 0.9, d < 0);
+      caseMenage(v ? I.plumeauB : I.plumeauA, ex(p.x + d * (44 + v * 4) * s), ey(p.y - (46 + v * 3) * s), e * 0.9, d < 0);
     }
   }
   /** La poubelle (la corbeille de Justin) et ce qu'elle contient : les derniers post-it jetés dépassent du bord. */
@@ -1432,7 +1435,7 @@ export function creerScene(hote) {
     const u = (t - e.t0) / e.d, I = MENAGE.img;
     const img = u < 0.2 ? I.eclat1 : u < 0.55 ? I.eclat3 : I.eclat2;
     ctx.globalAlpha = borne((1 - u) / 0.3, 0, 1);
-    caseMenage(img, ex(e.x), ey(e.y + 5), 0.5 * cam.k);
+    caseMenage(img, ex(e.x), ey(e.y + 8), 0.75 * cam.k);
     ctx.globalAlpha = 1;
   }
 

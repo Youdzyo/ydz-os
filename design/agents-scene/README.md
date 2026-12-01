@@ -31,7 +31,13 @@ python3 construire.py
 - `chaise.png` — la chaise de bureau ;
 - `chat.png` — le chat du bureau et son panier (1.0.39). **Ce n'est pas un dessin de Justin** : sa planche n'avait pas de
   chat, il est dessiné pixel par pixel dans `outils/chat.py`. Pour mettre le sien, refaire `chat.png` avec les mêmes cases ;
-- `masque-bureaux.png`, `masque-vitres.png` — où sont les 6 bureaux et les vitres dans le décor.
+- `masque-bureaux.png`, `masque-vitres.png` — où sont les 6 bureaux et les vitres dans le décor ;
+- `corbeille.png` — la poubelle à post-it (1.0.41) : **la corbeille que Justin a dessinée** en bas à droite de son
+  décor, détourée par `decor.py` (contour suivi sur son trait noir, liseré de trait, fond transparent ; aucun pixel de
+  l'intérieur retouché). Le moteur la pose, réduite (× 0,54), contre le mur du fond, entre la fontaine et l'imprimante ;
+- `menage.png` — les outils de l'homme de ménage (1.0.41) : balai (2 temps), plumeau (2 temps), étincelle (3 tailles).
+  **Ce ne sont pas des dessins de Justin** : dessinés en « gros pixels » de 4 px dans `outils/menage.py`, comme le chat.
+  L'homme de ménage lui-même est l'un des 24 personnages de Justin (celui que personne ne porte à ce moment).
 
 Si une image change, augmenter `VERSION_IMAGES` dans `src/ui/js/bureaux.js` (les navigateurs gardent
 les images un jour en cache).
@@ -61,7 +67,10 @@ avec 4, 3, 3 et 4 vues : face, dos, profil, éventuellement un second profil), p
 `src/ui/js/bureaux.js` (`PERSONNAGES`) ; un personnage en jupe se déclare dans `JUPES`.
 
 Le personnage n° 20 (« Chapeau ») est celui du patron — Claude — depuis la 1.0.39 : il sort de son bureau, par la
-porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`).
+porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`). Depuis la 1.0.41, il sort aussi coller
+au tableau le post-it (de la couleur de l'agent) de chaque tâche confiée ; l'agent vient le prendre, le colle sur son
+bureau (contre le cadre de son écran), travaille, puis le jette dans la poubelle. Poubelle pleine (4 ou 5 post-it) :
+un homme de ménage passe (préférés : n° 10 « Sweat vert », 9, 19, 14, 22, 23 — jamais celui d'un agent ni du patron).
 
 Depuis la 1.0.40, chaque agent a le personnage qu'on lui choisit (page Agents, bouton palette) : `perso.sprite`,
 enregistré par le démon. Sans choix, il a celui de son bureau (`PAR_DEFAUT` dans `bureaux.js`,
