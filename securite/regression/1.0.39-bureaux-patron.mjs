@@ -63,7 +63,7 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
 { // P1 : un agent de la colonne de droite est coincé -> le patron sort par sa porte, se place à sa droite, puis rentre
   _banc.vider(); Math.random = () => 0.5;
   const s = await scene(); let etatB = "besoin_aide";
-  const maj = () => s.maj([ag("a", "travaille"), ag("b", etatB), ag("c", "travaille")], [], {});
+  const maj = () => s.maj([ag("a", "travaille"), ag("b", etatB, { run: { etat: etatB, resultat: etatB === "besoin_aide" ? "Quel serveur dois-je redémarrer ?" : null } }), ag("c", "travaille")], [], {});
   maj();
   verif("P1a au départ, il est dans son bureau, invisible, porte fermée", patron() && patron().alpha === 0 && patron().noeud === noeud("patron-dedans") && monde.porteP === 0);
   s.demarrer();
@@ -73,9 +73,10 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
   verif("P1c la porte s'est ouverte pour le laisser passer, puis refermée derrière lui", aller.porteMax === 1 && aller.dansPorte > 0 && aller.visibleDedansPorteFermee === 0 && monde.porteP === 0,
     `ouverture max=${aller.porteMax}, images dans l'embrasure=${aller.dansPorte}, dont porte fermée=${aller.visibleDedansPorteFermee}`);
   verif("P1d jamais sur un bureau, positions toujours finies", aller.surBureau === 0 && aller.nonFini === 0);
-  let seParlent = false, bulles = new Set();
-  for (let i = 0; i < 170; i++) { images(1, null); if (i % 4 === 0) maj(); if (b.dir === "droite" && p.dir === "gauche") seParlent = true; if (b.bulle) bulles.add(b.bulle.icone); if (p.bulle) bulles.add("patron:" + p.bulle.icone); }
-  verif("P1e ils se font face et se parlent", seParlent && bulles.has("?") && bulles.has("patron:…"), [...bulles].join(" "));
+  let seParlent = false; const dits = new Set();
+  for (let i = 0; i < 260; i++) { images(1, null); if (i % 4 === 0) maj(); if (b.dir === "droite" && p.dir === "gauche") seParlent = true; if (b.bulle?.texte) dits.add("agent : " + b.bulle.texte); if (p.bulle?.texte) dits.add("patron : " + p.bulle.texte); }
+  verif("P1e ils se font face et se parlent — en toutes lettres : la question de l'agent, la réponse du patron",
+    seParlent && dits.has("agent : Quel serveur dois-je redémarrer ?") && [...dits].some((d) => d.startsWith("patron : ")) && dits.size >= 4, [...dits].join(" · "));
   etatB = "en_attente";
   const retour = suivi(); images(90, maj, retour);
   verif("P1f l'agent n'a plus besoin d'aide : le patron est rentré, la porte est refermée, la place est rendue",
@@ -128,7 +129,7 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
   const patrons = [...monde.persos.values()].filter((q) => q.patron).length;
   s.maj([ag("a", "travaille"), ag("b", "travaille")], [], {});
   verif("P5a image fixe : posé à côté de l'agent coincé", pose);
-  verif("P5b un seul patron après 2000 mises à jour, et de retour dans son bureau quand tout va bien", patrons === 1 && monde.persos.size <= 6 && dansSonBureau(patron()),
+  verif("P5b un seul patron après 2000 mises à jour, et de retour dans son bureau quand tout va bien", patrons === 1 && monde.persos.size <= 7 && dansSonBureau(patron()),
     `patrons=${patrons}, personnages=${monde.persos.size}`);
   reduit = false;
 }
@@ -175,6 +176,50 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
   verif("P8b tout le monde travaille : il est rentré, porte fermée", dansSonBureau(patron()) && monde.porteP === 0 && sorties >= 2,
     `sorties=${sorties}, nœud=${nomDe(patron().noeud)}, alpha=${patron().alpha}, porte=${monde.porteP}`);
   s.arreter();
+}
+{ // C1-C3 : le chat — il dort, se promène, saute sur un bureau se faire caresser, se frotte aux jambes, retourne à son panier
+  _banc.vider();
+  const s = await scene();
+  const { CHAT_BUREAU, PANIER } = _banc;
+  const E = ["en_attente", "en_attente", "travaille", "termine", "besoin_aide", "en_attente", "erreur", "en_attente"];
+  const minou = () => monde.persos.get("chat");
+  let sorties = 0, bureaux = 0, frottes = 0, retours = 0, surBureauEnMarchant = 0, nonFini = 0, coince = 0, horsCase = 0, caresses = 0, fige = null;
+  let etaitDodo = true, etaitSur = -1, etaitFrotte = false;
+  const eq = () => Array.from({ length: 6 }, (_, i) => ag("e" + i, E[(Math.random() * E.length) | 0], { run: { etat: "x", tache: "Tâche " + i, resultat: "Résultat " + i, etapes: ["étape " + i] } })).map((a, i) => ({ ...a, run: { ...a.run, etat: E[(Math.random() * E.length) | 0] } }));
+  let equipe = eq();
+  s.maj(equipe, [{ nom: "Visiteur", tache: "Lit la doc", etape: "page 3" }], {}, { tour: "ok" }); s.demarrer();
+  for (let k = 0; k < 40000; k++) {
+    if (k % 400 === 0) equipe = eq();
+    if (k % 4 === 0) s.maj(equipe, [{ nom: "Visiteur", tache: "Lit la doc", etape: "page 3" }], {}, { tour: k % 3000 < 1500 ? "ok" : "warn" });
+    ts += 101; const cb = rafCb; rafCb = null; cb && cb(ts);
+    const c = minou();
+    if (!Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.haut)) nonFini++;
+    if (c.chemin && surUnBureau(c)) surBureauEnMarchant++;
+    if (c.sur >= 0 && !c.vol) { const [bx, by] = CHAT_BUREAU[c.sur]; if (Math.abs(c.x - bx) > 1 || Math.abs(c.y - by) > 1) horsCase++; }
+    if (c.chemin) { if (fige && fige.x === c.x && fige.y === c.y) { if (++fige.n > 40) coince++; } else fige = { x: c.x, y: c.y, n: 0 }; } else fige = null;
+    if (etaitDodo && !c.dodo) sorties++; if (!etaitDodo && c.dodo) retours++; etaitDodo = c.dodo;
+    if (etaitSur < 0 && c.sur >= 0) { bureaux++; const q = [...monde.persos.values()].find((x) => x.equipe && x.bureau === c.sur); if (q && q.tourne === "droite") caresses++; }
+    etaitSur = c.sur;
+    if (!etaitFrotte && c.frotte) frottes++; etaitFrotte = Boolean(c.frotte);
+  }
+  verif("C1 le chat vit sa vie : il sort du panier, monte sur des bureaux, se frotte aux jambes, retourne dormir", sorties >= 3 && bureaux >= 3 && frottes >= 2 && retours >= 2 && caresses >= 2,
+    `${sorties} sorties du panier, ${bureaux} bureaux (dont ${caresses} caresses), ${frottes} frottements, ${retours} retours au panier`);
+  verif("C2 jamais sur un bureau en marchant, jamais coincé, toujours à sa place une fois posé", surBureauEnMarchant === 0 && coince === 0 && horsCase === 0 && nonFini === 0,
+    `en marchant sur un bureau=${surBureauEnMarchant}, coincé=${coince}, hors de sa place=${horsCase}, position non finie=${nonFini}`);
+  // tout le monde au travail, puis on laisse passer du temps : plus aucun agent tourné vers le chat ou retenu par lui
+  for (let k = 0; k < 1500; k++) { if (k % 4 === 0) s.maj(Array.from({ length: 6 }, (_, i) => ag("e" + i, "travaille")), [], {}); ts += 101; const cb = rafCb; rafCb = null; cb && cb(ts); }
+  const c = minou(), retenus = [...monde.persos.values()].filter((q) => q.equipe && (q.tourne || q.discute) && c.sur !== q.bureau);
+  verif("C3 un seul chat, sans nom ni étiquette ; aucun agent ne reste tourné vers lui une fois qu'il est parti",
+    [...monde.persos.values()].filter((q) => q.chat).length === 1 && c.nom === "" && retenus.length === 0, `agents retenus=${retenus.length}`);
+  s.arreter();
+}
+{ // C4 : personne ne peut se faire passer pour le chat ; image fixe : il est dans son panier
+  _banc.vider(); reduit = true; let err = null;
+  const s = await scene();
+  try { for (let k = 0; k < 500; k++) s.maj([{ id: "chat", nom: "chat", chat: true, run: { etat: "erreur", resultat: {} } }], [{ nom: "chat", chat: true }], {}, k % 2 ? null : { tour: { a: 1 } }); } catch (e) { err = e.message; }
+  const chats = [...monde.persos.values()].filter((q) => q.chat);
+  verif("C4 données hostiles : un seul chat, dans son panier sur l'image fixe", !err && chats.length === 1 && chats[0].id === "chat" && chats[0].dodo === true && monde.contexte.tour === "", err || `chats=${chats.length}`);
+  reduit = false;
 }
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTout passe");
 process.exit(echecs ? 1 : 0);

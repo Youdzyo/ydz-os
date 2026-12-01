@@ -10,7 +10,7 @@ fabrique les images de marche en ne déplaçant que les jambes (planche.py) et i
 import os, sys, json, tempfile
 import numpy as np
 from PIL import Image
-import decoupe, planche, decor
+import decoupe, planche, decor, chat
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ICI, "..", "sources")
@@ -39,7 +39,9 @@ def main():
         pl, infos = planche.construire(tmp)
     Image.fromarray(pl, "RGBA").save(os.path.join(DEST, "agents.png"), optimize=True)
     Image.fromarray(portraits(pl, infos), "RGBA").save(os.path.join(DEST, "portraits.png"), optimize=True)
-    mes = decor.construire(os.path.join(SRC, "decor.png"), os.path.join(SRC, "reference-avec-personnages.png"), DEST)
+    logo = os.path.normpath(os.path.join(DEST, "..", "icone-512.png"))      # le logo de l'appli, pour l'affiche du mur de gauche
+    mes = decor.construire(os.path.join(SRC, "decor.png"), os.path.join(SRC, "reference-avec-personnages.png"), DEST, logo)
+    Image.fromarray(chat.planche(), "RGBA").save(os.path.join(DEST, "chat.png"), optimize=True)      # le chat et son panier (dessinés par chat.py)
     mes["planche"] = {"cw": planche.CW, "ch": planche.CH, "ax": planche.AX, "gy": planche.GY, "cols": planche.COLS,
                       "l": pl.shape[1], "h": pl.shape[0]}
     mes["persos"] = infos

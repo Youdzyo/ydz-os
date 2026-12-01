@@ -485,7 +485,7 @@ function majBureaux() {
   if (!canvas || !S.etat?.agents) { if (scene) { scene.arreter(); } return; }
   if (canvas !== sceneCanvas) { if (scene) scene.detruire(); scene = creerScene(canvas); sceneCanvas = canvas; }
   const ag = S.etat.agents;
-  scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {});
+  scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {}, { tour: S.etat.tour?.etat });
   if (!document.hidden && !S.veille) scene.demarrer(); else scene.arreter();
   taperDialogue(ag);
 }

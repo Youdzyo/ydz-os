@@ -37,8 +37,9 @@ const verif = (nom, ok, detail) => { if (!ok) echecs++; console.log((ok ? "OK   
 const assisASaPlace = (p) => p.pose === "assis" && !p.chemin && !p.file.length && p.noeud === G.idx["siege" + p.bureau];
 const surUnBureau = (p) => BUREAUX.some(({ boite: [x0, , x1, y1] }) => p.x > x0 + 4 && p.x < x1 - 4 && p.y > y1 - 62 && p.y < y1 - 0.5);
 const fini = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
-// 1.0.39 : le patron est toujours présent (caché dans son bureau) ; les effectifs se comptent sans lui.
-const effectif = () => [...monde.persos.values()].filter((p) => !p.patron).length;
+// 1.0.39 : le patron (caché dans son bureau) et le chat (dans son panier) sont toujours là ; les effectifs se comptent
+// sans eux. Le chat a le droit de se poser sur un bureau : il n'entre pas dans le relevé « sur un bureau ».
+const effectif = () => [...monde.persos.values()].filter((p) => !p.patron && !p.chat).length;
 // une scène prête : on rend la main une fois pour que le « chargement » des fausses images aboutisse
 const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await new Promise((r) => setTimeout(r, 0)); return s; };
 
@@ -120,7 +121,7 @@ const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await
     maxConf = Math.max(maxConf, monde.confettis.length); maxPersos = Math.max(maxPersos, monde.persos.size);
     for (const p of monde.persos.values()) {
       if (!fini(p)) nonFini++;
-      if (surUnBureau(p)) surBureau++;
+      if (!p.chat && surUnBureau(p)) surBureau++;
       if (p.chemin) { const d = immobile.get(p.id); if (d && d.x === p.x && d.y === p.y) { if (++d.n > 40) coince++; } else immobile.set(p.id, { x: p.x, y: p.y, n: 0 }); } else immobile.delete(p.id);
     }
   }

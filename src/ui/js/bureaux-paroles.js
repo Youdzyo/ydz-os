@@ -1,0 +1,94 @@
+// YDZ — « Les Bureaux de Claude » : ce que disent les personnages (1.0.39).
+//
+// Les bulles montrent du texte. Quand l'agent a quelque chose de précis à dire, c'est ce que le démon en sait
+// (/api/etat) : sa tâche, son étape en cours, son résultat, sa question ou son erreur. Sinon, une petite phrase de
+// bureau — qui ne prétend rien sur l'état de la tour, sauf si la scène le lui a donné (contexte.tour).
+//
+// Tout texte venu des données passe par propre() / court() : une chaîne seulement, sans caractères de contrôle, de
+// longueur bornée. Il n'est jamais inséré dans la page : la scène le dessine sur son canvas (fillText).
+
+// caractères de contrôle, retours à la ligne, marques invisibles et marques de sens d'écriture
+// (construit à partir des numéros des caractères : aucun caractère invisible n'est écrit dans ce fichier)
+const INVISIBLES = new RegExp("[" + [[0x00, 0x1F], [0x7F, 0x9F], [0x200B, 0x200F], [0x2028, 0x202E], [0x2060, 0x2069], [0xFEFF, 0xFEFF]]
+  .map(([de, a]) => String.fromCharCode(de) + "-" + String.fromCharCode(a)).join("") + "]+", "g");
+
+/** Texte sûr à afficher : une chaîne (sinon ""), sans caractères de contrôle, espaces resserrés, max caractères. */
+export function propre(v, max = 160) {
+  if (typeof v !== "string") return "";
+  const s = v.slice(0, 600).replace(INVISIBLES, " ").replace(/\s+/g, " ").trim();
+  return s.length > max ? s.slice(0, max).trim() : s;
+}
+
+/** Version « à dire » : max caractères au plus, coupée sur un mot et suivie de « … » ; un mot interminable est coupé. */
+export function court(v, max = 66) {
+  let s = propre(v, 400).replace(/\S{19,}/g, (mot) => mot.match(/.{1,16}/g).join(" "));
+  if (s.length <= max) return s;
+  s = s.slice(0, Math.max(1, max - 1));
+  const i = s.lastIndexOf(" ");
+  return (i > max * 0.55 ? s.slice(0, i) : s).replace(/[\s,;:.!?…-]+$/, "") + "…";
+}
+
+/** Le temps de lire une phrase, en secondes. */
+export const dureeLecture = (phrase) => Math.max(2.2, Math.min(5.2, 1.5 + String(phrase).length * 0.055));
+
+const au = (liste, n) => liste[Math.abs(Math.trunc(n) || 0) % liste.length];
+const point = (s) => (/[.…!?]$/.test(s) ? s : s + ".");
+
+// Petites conversations entre deux collègues qui n'ont rien de précis à se dire : quatre répliques, le visiteur
+// commence. Rien ici n'affirme quoi que ce soit sur la tour.
+const PAPOTAGES = [
+  ["Rien à faire de ton côté ?", "Non, j'attends une tâche.", "Pareil. Ça ne va pas tarder.", "J'espère !"],
+  ["Un tour à la fontaine ?", "Tout à l'heure, merci.", "Comme tu veux !", "À plus tard."],
+  ["Tu saurais relancer un service ?", "Bien sûr, demande-moi.", "Noté, merci !", "De rien."],
+  ["J'ai rangé mes notes.", "Moi, mon bureau.", "Prêts pour la suite.", "Toujours prêts !"],
+  ["C'est calme, aujourd'hui.", "Profitons-en.", "Tu fais quoi ?", "Je relis mes dernières tâches."],
+  ["Le patron est dans son bureau ?", "Oui, porte fermée.", "Il sort dès qu'on a un souci.", "Bon à savoir !"],
+  ["Tu préfères quelle tâche, toi ?", "Vérifier que tout va bien.", "Moi, chercher ce qui cloche.", "On se complète !"],
+];
+
+export const PAROLES = {
+  /** La tâche est finie : il se lève, confettis. */
+  fini: () => "Terminé !",
+
+  /** Au tableau, en collant son post-it : la tâche qu'il vient de finir. */
+  postit: (p) => (p.tache ? "Fait : " + court(p.tache, 54) : "Et un post-it de plus !"),
+
+  /** En plein travail, à voix haute : l'étape en cours. */
+  etape: (p) => { const e = court(p.etape, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
+
+  /** Un agent de l'appli Claude, debout près du tableau : ce qu'il est en train de faire. */
+  distant: (p) => { const e = court(p.etape || p.tache, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
+
+  /** Devant le tableau des tâches. */
+  tableau: (ctx, n) => (ctx.postits > 0 ? au([`${ctx.postits} post-it au tableau.`, "Voyons ce qui est fait…", "Ça avance bien."], n) : au(["Voyons ce qui est fait…", "Le tableau attend ses post-it."], n)),
+
+  /** L'agent coincé, quand le patron est à côté de lui : sa question ou son erreur, puis de quoi relancer. k : 0, 1, 2… */
+  demande(p, k) {
+    const dit = court(p.resultat, 70);
+    if (p.etat === "erreur") return k % 3 === 0 ? (dit ? court("Aïe : " + dit, 70) : "Aïe, ça a planté…") : au(["Je ne comprends pas l'erreur.", "Je réessaie ?"], k);
+    return k % 3 === 0 ? (dit || "J'ai une question sur ma tâche.") : au(["Tu ferais quoi, toi ?", "Je ne veux pas me tromper."], k);
+  },
+
+  /** Le patron lui répond. */
+  conseil: (p, k) => (p.etat === "erreur" ? au(["Voyons cette erreur.", "Ça arrive. On va trouver.", "Relance la tâche depuis l'appli."], k)
+    : au(["Voyons ça ensemble.", "Bonne question.", "On attend des précisions, dans l'appli."], k)),
+
+  /**
+   * Une visite entre collègues : quatre répliques [qui, phrase] — « v » le visiteur, « q » celui qui reçoit.
+   * S'il y a une tâche finie, on en parle (la tâche, puis son résultat) ; sinon on papote, selon ce qui se passe.
+   */
+  visite(v, q, ctx, n) {
+    const a4 = ([a, b, c, d]) => [["v", a], ["q", b], ["v", c], ["q", d]];
+    if (v.etat === "termine" && v.tache) return a4([point("J'ai fini : " + court(v.tache, 48)), "Et ça donne quoi ?", court(v.resultat, 70) || "Tout est en ordre.", "Bien joué !"]);
+    if (q.etat === "termine" && q.tache) return a4(["Alors, " + court(q.tache, 46).replace(/[.!…]+$/, "") + " ?", court(q.resultat, 70) || "C'est fait, tout est en ordre.", "Bien joué !", "Merci !"]);
+    const choix = [...PAPOTAGES];
+    const plus = (t) => choix.push(t, t);                     // ce qui se passe vraiment a deux fois plus de chances
+    if (ctx.tour === "ok") plus(["La tour tourne bien, aujourd'hui.", "Oui, pas une alerte.", "Pourvu que ça dure.", "Touchons du bois."]);
+    if (ctx.tour === "warn" || ctx.tour === "crit") plus(["Tu as vu l'alerte sur la tour ?", "Oui, il faut regarder ça.", "C'est affiché dans l'appli.", "Espérons que ce soit vite réglé."]);
+    if (ctx.nuit) plus(["Il se fait tard…", "La tour ne dort jamais.", "Nous non plus !", "Courage."]);
+    if (ctx.neige) plus(["Tu as vu ? Il neige !", "J'adore décembre.", "On est mieux au chaud.", "Près des serveurs !"]);
+    if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, ça avance bien.", `Déjà ${ctx.postits} post-it.`, "Belle équipe !"]);
+    if (ctx.distants > 0) plus(["Un agent de l'appli est là.", "Il travaille près du tableau.", "Du renfort, c'est bien.", "Toujours !"]);
+    return a4(au(choix, n));
+  },
+};

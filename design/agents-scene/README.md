@@ -24,11 +24,14 @@ python3 construire.py
 
 Écrit dans `src/ui/img/bureaux/` :
 
-- `decor.png` — le décor, **identique au pixel près** à `sources/decor.png` ;
+- `decor.png` — le décor, **identique au pixel près** à `sources/decor.png`, sauf l'affiche du mur de gauche : depuis la
+  1.0.39, à la demande de Justin, le logo de l'appli (`src/ui/img/icone-512.png`) y remplace la Poké Ball ;
 - `agents.png` — la planche d'animation : 24 personnages × 9 images (face, dos, profil : arrêt + 2 pas),
   une cellule de 120 × 164, ancrée au centre des pieds ;
 - `portraits.png` — 24 vignettes (tête et épaules) pour le panneau « Équipe » et le choix du personnage ;
 - `chaise.png` — la chaise de bureau ;
+- `chat.png` — le chat du bureau et son panier (1.0.39). **Ce n'est pas un dessin de Justin** : sa planche n'avait pas de
+  chat, il est dessiné pixel par pixel dans `outils/chat.py`. Pour mettre le sien, refaire `chat.png` avec les mêmes cases ;
 - `masque-bureaux.png`, `masque-vitres.png` — où sont les 6 bureaux et les vitres dans le décor.
 
 Si une image change, augmenter `VERSION_IMAGES` dans `src/ui/js/bureaux.js` (les navigateurs gardent
@@ -47,6 +50,11 @@ les images un jour en cache).
 3. **Calques du décor** (`decor.py`). Les 6 bureaux sont isolés (le moteur les redessine par-dessus un
    personnage qui passe derrière), ainsi que les vitres (ciel de nuit, neige). La chaise est prise dans
    le dessin d'origine ; son côté droit touchait un personnage, la moitié gauche est reportée en miroir.
+   Vitres : la bonbonne de la fontaine (bleue comme le ciel) est délimitée par son propre contour, et les
+   coins de ciel enfermés derrière la plante de la bibliothèque sont reconnus à leur couleur (1.0.39 : avant,
+   ces morceaux de vitre restaient « de jour » la nuit).
+4. **Affiche** (`decor.py`, `affiche`). La balle de l'affiche est repérée (son anneau noir), effacée avec la
+   teinte du papier, et le logo de l'appli est posé à sa place avec la même déformation qu'elle.
 
 ## Changer ou ajouter un personnage
 
@@ -54,6 +62,9 @@ Remplacer la planche dans `sources/` en gardant la même disposition (6 rangées
 avec 4, 3, 3 et 4 vues : face, dos, profil, éventuellement un second profil), puis relancer
 `construire.py`. Les noms affichés dans l'éditeur sont dans `planche.py` (`NOMS`) et dans
 `src/ui/js/bureaux.js` (`PERSONNAGES`) ; un personnage en jupe se déclare dans `JUPES`.
+
+Le personnage n° 20 (« Chapeau ») est celui du patron — Claude — depuis la 1.0.39 : il sort de son bureau, par la
+porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`).
 
 En 1.0.38, chaque agent a le personnage de son bureau (`PAR_DEFAUT` dans `bureaux.js`). Le choix du
 personnage par agent (`perso.sprite`, enregistré par le démon) arrive en 1.0.39 : le démon devra alors

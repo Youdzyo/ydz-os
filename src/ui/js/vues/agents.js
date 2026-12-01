@@ -4,7 +4,7 @@ import { esc, ic } from "../outils.js";
 import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
-import { apercuPerso, personnageDe, PERSONNAGES } from "../bureaux.js";
+import { apercuPerso, personnageDe, PERSONNAGES, PATRON } from "../bureaux.js";
 
 const ETAT = { en_attente: ["En attente", ""], travaille: ["Travaille", "cours"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Erreur", "crit"], termine: ["Terminé", "ok"] };
 const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F"];
@@ -81,7 +81,7 @@ function ouvrirPerso(agent) {
         <div class="ag-reglages-perso">
           <label class="ligne-champ"><span class="libelle-champ">Nom</span>${champ("nomPerso", d.donnees.nomPerso, { max: 24, label: "Nom" })}</label>
           ${choixPossible ? `<div class="reglage-groupe"><span class="libelle-champ">Personnage</span>
-            <div class="ag-persos" role="radiogroup" aria-label="Personnage">${PERSONNAGES.map((x) => `<button type="button" class="ag-perso-choix${x.id === choisi ? " actif" : ""}" style="${portrait(x.id)}" data-action="ag-sprite" data-v="${x.id}" role="radio" aria-checked="${x.id === choisi}" aria-label="${esc(x.nom)}" title="${esc(x.nom)}"></button>`).join("")}</div></div>` : ""}
+            <div class="ag-persos" role="radiogroup" aria-label="Personnage">${PERSONNAGES.filter((x) => x.id !== PATRON.sprite).map((x) => `<button type="button" class="ag-perso-choix${x.id === choisi ? " actif" : ""}" style="${portrait(x.id)}" data-action="ag-sprite" data-v="${x.id}" role="radio" aria-checked="${x.id === choisi}" aria-label="${esc(x.nom)}" title="${esc(x.nom)}"></button>`).join("")}</div></div>` : ""}
           <div class="reglage-groupe"><span class="libelle-champ">Couleur de l'agent</span>${nuancier("ag-couleur", "couleur", COULEURS, d.donnees.couleur, agent.id)}</div>
           <label class="reglage-groupe"><span class="libelle-champ">Personnalité (quelques mots)</span>${champ("personnalite", d.donnees.personnalite, { max: 280, placeholder: "ex. curieux, taquin, va droit au but" })}</label>
           <label class="reglage-groupe"><span class="libelle-champ">Phrases fétiches (une par ligne)</span>
@@ -91,7 +91,7 @@ function ouvrirPerso(agent) {
       <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("ag-enregistrer", "Enregistrer", { classe: "plein", icone: "check" })}</footer>`;
     },
     actions: {
-      "ag-sprite"({ v }) { const n = Number(v); if (PERSONNAGES[n]) { d.donnees.sprite = n; majApercu(d); } },
+      "ag-sprite"({ v }) { const n = Number(v); if (PERSONNAGES[n] && n !== PATRON.sprite) { d.donnees.sprite = n; majApercu(d); } },      // le personnage au chapeau est celui du patron
       "ag-couleur"({ v }) { d.donnees.couleur = v; },
       async "ag-enregistrer"() {
         const phrases = d.donnees.phrasesTexte.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);

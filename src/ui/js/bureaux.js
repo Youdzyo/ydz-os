@@ -15,6 +15,10 @@
 //   - le patron, c'est Claude (1.0.39) : son bureau est derrière la porte du mur de droite, sous l'horloge. Quand un
 //     agent est coincé (une erreur, une question), il se lève et fait signe ; la porte s'ouvre, le patron sort, vient
 //     se tenir à côté de lui, puis retourne dans son bureau. (En 1.0.38, c'était un collègue libre qui se levait.)
+//   - les bulles montrent du texte (1.0.39) : ce dont chacun parle — sa tâche, son étape, son résultat, sa question
+//     (bureaux-paroles.js) ;
+//   - le chat du bureau (1.0.39) : il dort dans son panier, se balade, saute sur un bureau se faire caresser, se frotte
+//     aux jambes ;
 //   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée, travaillent debout, repartent ;
 //   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre.
 //
@@ -23,8 +27,10 @@
 //
 // Toutes les mesures sont en pixels du décor (1536 × 1024).
 
+import { propre, dureeLecture, PAROLES } from "./bureaux-paroles.js";
+
 const L = 1536, H = 1024;
-const VERSION_IMAGES = "1";
+const VERSION_IMAGES = "2";
 const url = (nom) => new URL(`../img/bureaux/${nom}?v=${VERSION_IMAGES}`, import.meta.url).href;
 
 // ------------------------------------------------------------------------------------ personnages
@@ -63,6 +69,10 @@ export function entraide(equipe) {
   if (bloque < 0) bloque = liste.findIndex((a) => etat(a) === "besoin_aide");
   return { bloque };
 }
+// Le chat du bureau. Planche img/bureaux/chat.png : des cases de 96 × 64, ancrées en bas au milieu (dessinées par
+// design/agents-scene/outils/chat.py — ce n'est pas un dessin de Justin : sa planche n'avait pas de chat).
+const CHAT = { id: "chat", cw: 96, ch: 64, echelle: 0.66, img: { marcheA: 0, marcheB: 1, assis: 2, content: 3, dort: 4, panier: 5, panierDevant: 6, debout: 7 } };
+const PANIER = { x: 1468, y: 772 };              // son panier : dans le coin en bas à droite, à l'écart des allées
 const ECHELLE = 0.83;                             // taille des personnages dans le décor
 const persp = (y) => 1 + 0.00017 * (y - 345);    // le décor est en légère perspective : plus grand vers le bas
 const IMAGE = { bas: 0, haut: 3, droite: 6, gauche: 6 };
@@ -78,11 +88,16 @@ const SIEGES = BUREAUX.map((b) => ({ x: Math.round(b.ecran[0] + b.ecran[2] / 2 -
 const CHAISE = { l: 70, h: 77, echelle: 0.845 };
 const HORLOGE = { x: 1473.3, y: 179.5, rx: 12.5, ry: 28 };
 const PORTE = { x0: 667, x1: 873, y0: 797, y1: 905, axe: 770 };
+// Le haut du cadre de la porte vitrée (son linteau). Vu d'en haut, c'est une barre au-dessus du passage : celui qui
+// sort ou qui entre passe DESSOUS — elle est redessinée par-dessus lui (1.0.39 ; avant, il marchait dessus).
+const LINTEAU = [632, 775, 907, 798];
 const FONTAINE = { x0: 1032, x1: 1068, y0: 138, y1: 182 };
 const IMPRIMANTE = { x: 1241, y: 203, l: 30 };
 const POSTIT = { c: 22, places: [[809, 68], [640, 72], [791, 175], [912, 141], [834, 77], [681, 175], [879, 175], [719, 96], [684, 63], [728, 175], [859, 71], [684, 147]],
   tons: [["#F8B4D0", "#D25F9A"], ["#FBEE8A", "#DDBF3F"], ["#8FD4F2", "#2E97CC"], ["#A9E28C", "#4FA748"]] };
 const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
+// Où le chat se pose sur chaque bureau (ses pattes) : une place libre du plateau, à droite de l'écran — souvent sur la feuille.
+const CHAT_BUREAU = [[482, 359], [1226, 360], [466, 519], [1235, 520], [478, 691], [1255, 691]];
 const ETOILES = [[196, 34], [232, 58], [268, 30], [338, 44], [372, 28], [410, 62], [478, 36], [520, 52], [1012, 40], [1046, 28], [1130, 52],
   [1166, 30], [1204, 46], [1262, 60], [1338, 34], [1350, 58]];
 const SOL = "#F2E7BE";
@@ -145,6 +160,10 @@ const G = (() => {
     const g = SIEGES[i - 1];
     N("patron" + (i - 1), g.x + 132, g.y + 2); lier("c" + (r + 1), "patron" + (i - 1));
   }
+  // le chat : le pied de son panier, et quatre coins tranquilles du sol (entre l'allée centrale et les bureaux) où s'asseoir
+  N("chat-panier", 1425, SIEGES[5].y + 2); lier("d3", "chat-panier");
+  [["chat-a", 662, 506, "c1", "c2"], ["chat-b", 880, 506, "c1", "c2"], ["chat-c", 662, 684, "c2", "c3"], ["chat-d", 880, 684, "c2", "c3"]]
+    .forEach(([nom, x, y, a, b]) => { N(nom, x, y); lier(nom, a); lier(nom, b); });
   return { noeuds, idx };
 })();
 const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
@@ -227,7 +246,7 @@ function chargerPlanche() {
 function chargerScene() {
   if (!chargementScene) {
     chargementScene = Promise.all([chargerPlanche(), image("decor", "decor.png"), image("chaise", "chaise.png"),
-      image("mBureaux", "masque-bureaux.png"), image("mVitres", "masque-vitres.png")]).then(() => { IM.pret = true; });
+      image("mBureaux", "masque-bureaux.png"), image("mVitres", "masque-vitres.png"), image("chat", "chat.png")]).then(() => { IM.pret = true; });
     chargementScene.catch(() => { chargementScene = null; });
   }
   return chargementScene;
@@ -290,20 +309,26 @@ const POINTS = {     // petits dessins des bulles, en « pixels » comme le rest
   note: ["00111", "00101", "00100", "00100", "01100", "11100", "01000"],
   z: ["11110", "00010", "00100", "01000", "11110"],
   goutte: ["00100", "00100", "01110", "11111", "11111", "01110"],
+  coeur: ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"],
 };
-const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z: "#6A7390", goutte: "#2E97CC", "…": "#4A4F60" };
+// La goutte d'eau, quand on boit à la fontaine : en couleurs, dessinée ici pixel par pixel (1.0.39).
+const GOUTTE = { tons: { a: "#4AA3DF", b: "#8FD3F6", c: "#62B8EC", w: "#F2FBFF" },
+  grille: ["....a....", "...aba...", "...aba...", "..abbba..", "..abwba..", ".abwbbba.", ".abwbbba.", "abbbbbbca", "abbbbbcca", "abbbbccca", ".abbccca.", "..aaaaa.."] };
+const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z: "#6A7390", goutte: "#2E97CC", coeur: "#E5484D", "…": "#4A4F60" };
 
 // ------------------------------------------------------------------------------------ le monde (partagé)
 // L'état de la scène vit ici, pas dans le canvas : la page « agents » de l'écran tourne avec d'autres pages,
 // et à chaque retour un canvas neuf est créé. Le bureau, lui, reprend là où il en était.
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
-  bloque: null, porteP: 0, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
+  bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
 
 function nouveauPerso(o) {
   return { id: "", nom: "", couleur: "#5AA9E6", sprite: 0, equipe: true, bureau: -1, etat: "en_attente", etatVu: undefined, prog: 0,
     x: 0, y: 0, dir: "bas", pose: "debout", assise: 0, chemin: null, ic: 0, noeud: -1, marche: 0, allure: 1, attente: 0,
     file: [], bulle: null, saut: -99, secoue: -99, tourne: null, frappe: hasard(0, 9), prochainTour: 0, poste: null, mission: null,
-    part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, ...o };
+    part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
+    tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
+    sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -331,8 +356,18 @@ const A = {
   lever: () => ({ a: "pose", pose: "debout" }),
   bulle: (icone, d = 2.4) => ({ a: "bulle", icone, d }),
   fn: (fn) => ({ a: "fn", fn }),
+  sauter: (x, y, h = 30, d = 0.42) => ({ a: "saut", x, y, h, d }),      // un bond jusqu'à (x, y), hors du réseau (le chat)
 };
 const dire = (p, icone, d = 2.4) => { p.bulle = { icone, t0: monde.t, d }; };
+/** Dit une phrase : la bulle montre le texte, le temps de le lire (1.0.39 — avant, trois petits points). */
+const parler = (p, phrase, d) => { if (phrase) { p.bulle = { texte: phrase, t0: monde.t, d: d ?? dureeLecture(phrase) }; p.parleA = monde.t; } };
+const alea = () => Math.floor(Math.random() * 1e6);
+/** Ce qui se passe au bureau en ce moment : les conversations en tiennent compte. */
+function contexte() {
+  const m = monde, a = ambiance(m.reglages);
+  return { nuit: a.mode === "nuit", neige: a.neige, postits: m.postits.length, tour: m.contexte.tour,
+    distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.fini && q.alpha !== 0).length };
+}
 
 function executer(p, t) {
   const act = p.file[0];
@@ -351,6 +386,10 @@ function executer(p, t) {
   else if (act.a === "pose") { p.pose = act.pose; if (act.pose === "assis") p.dir = "haut"; fini = true; }
   else if (act.a === "bulle") { dire(p, act.icone, act.d); fini = true; }
   else if (act.a === "fn") { if (act.fn(p, t) === "stop") return; fini = true; }      // "stop" : la fonction a remplacé la file
+  else if (act.a === "saut") {
+    if (!act.parti) { p.vol = { x0: p.x, y0: p.y, x1: act.x, y1: act.y, h: act.h, t0: t, d: act.d }; act.parti = true; }
+    else if (!p.vol) fini = true;
+  }
   if (fini) { p.file.shift(); if (p.file.length) executer(p, t); }
 }
 
@@ -371,7 +410,7 @@ function rentrer(p, allure = 1, assis = true) {
 }
 
 function feter(p, t) {
-  p.saut = t; dire(p, "ok", 3.2);
+  p.saut = t; parler(p, PAROLES.fini(p), 3);
   const s = siegeDe(p), tons = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#F6D34A", couleurSure(p.couleur)];
   for (let i = 0; i < 44; i++) monde.confettis.push({ x: (s ? s.x : p.x) + hasard(-14, 14), y: p.y - 118 + hasard(-8, 8), vx: hasard(-95, 95), vy: hasard(-250, -90), c: auHasard(tons), t0: t, d: hasard(1.2, 2), l: auHasard([5, 6, 7]) });
 }
@@ -382,6 +421,7 @@ function collerPostit(p, t) {
   let place = 0;
   while (prises.has(place)) place++;
   m.postits.push({ place, ton: hacher(p.id + p.nom) % POSTIT.tons.length, t0: t });
+  parler(p, PAROLES.postit(p));
 }
 
 /** Une petite occupation pour un agent qui n'a rien à faire. */
@@ -405,7 +445,7 @@ function occupation(p) {
     f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); }), A.pause(3.4), A.tourner("bas"), A.pause(0.8));
   } else if (quoi === "tableau") {
     const poste = auHasard(tab); occuper(p, poste);
-    f.push(A.aller(poste), A.tourner("haut"), A.pause(1.2), A.bulle("…", 2), A.pause(3));
+    f.push(A.aller(poste), A.tourner("haut"), A.pause(1.2), A.fn((q) => parler(q, PAROLES.tableau(contexte(), alea()))), A.pause(3.6));
   } else if (quoi === "biblio") {
     occuper(p, "biblio");
     f.push(A.aller("biblio"), A.tourner(regard("biblio")), A.pause(1), A.bulle("note", 2.2), A.pause(3.2));
@@ -420,19 +460,23 @@ function occupation(p) {
     const q = auHasard(collegues), poste = "aide" + q.bureau; occuper(p, poste);
     const libreDeParler = () => q.pose === "assis" && !q.file.length && !q.part && (q.etat === "en_attente" || q.etat === "termine");
     const versLui = siegeDe(q).gauche ? "gauche" : "droite", versMoi = siegeDe(q).gauche ? "droite" : "gauche";     // on se fait face
+    // ce qu'ils vont se dire : quatre répliques, à tour de rôle (« v » : moi, le visiteur ; « q » : lui)
+    const repliques = PAROLES.visite(p, q, contexte(), alea());
+    const total = repliques.reduce((somme, [, ph]) => somme + dureeLecture(ph) + 0.45, 0);
     q.discute = m.t + 30;                                     // il m'attend : il ne part pas se promener entre-temps
     f.push(A.aller(poste), A.tourner(versLui),
       A.fn((moi, tt) => {
         if (!libreDeParler()) { rentrer(moi); return "stop"; }      // il a été appelé ailleurs : je rentre
-        q.tourne = versMoi; q.discute = tt + 7.5; moi.discute = tt + 7.5;
-      }),
-      A.bulle("…", 1.6), A.pause(1.9), A.fn(() => { if (q.tourne) dire(q, "…", 1.6); }), A.pause(1.9), A.bulle("note", 1.6), A.pause(1.9),
-      A.fn(() => { if (q.tourne) dire(q, "ok", 1.4); }), A.pause(1.6), A.fn((moi) => { q.tourne = null; q.discute = 0; moi.discute = 0; }));
+        q.tourne = versMoi; q.discute = tt + total + 1; moi.discute = tt + total + 1;
+      }));
+    for (const [qui, ph] of repliques) f.push(A.fn((moi) => { if (qui === "v") parler(moi, ph); else if (q.tourne) parler(q, ph); }), A.pause(dureeLecture(ph) + 0.45));
+    f.push(A.fn((moi) => { q.tourne = null; q.discute = 0; moi.discute = 0; }));
   }
   p.file = f.concat(retour);
 }
 
 function reagir(p, avant, apres, t) {
+  p.nRep = 0; p.repA = 0;
   if (apres === "travaille") rentrer(p, 1.35);
   else if (apres === "termine" && avant === "travaille") {
     rentrer(p, 1.25, false);                                  // debout à sa place, face à nous : c'est fini !
@@ -440,7 +484,7 @@ function reagir(p, avant, apres, t) {
     const tab = ["tableau1", "tableau2", "tableau0", "tableau3"].filter(libre);
     if (tab.length) {                                         // puis on va coller un post-it au tableau
       p.file.push(A.fn((q) => occuper(q, libre(tab[0]) ? tab[0] : null)), A.aller(tab[0]), A.tourner("haut"), A.pause(0.5),
-        A.fn(collerPostit), A.pause(1.3), A.fn(quitter), A.aller("siege" + p.bureau));
+        A.fn(collerPostit), A.pause(2.6), A.fn(quitter), A.aller("siege" + p.bureau));
     }
     p.file.push(A.asseoir());
   } else if (apres === "besoin_aide" || apres === "erreur") {
@@ -448,6 +492,70 @@ function reagir(p, avant, apres, t) {
     p.file.push(A.tourner("bas"));
   } else rentrer(p);
   p.prochainTour = t + hasard(14, 40);
+}
+
+// ------------------------------------------------------------------------------------ le chat
+const titulaireDe = (i) => [...monde.persos.values()].find((q) => q.equipe && !q.part && q.bureau === i) || null;
+const MOTS_DOUX = ["Bon chat.", "Coucou, toi !", "Tu ronronnes ?", "Viens là, minou."];
+/** Il quitte le bureau où il s'était posé : l'agent reprend son travail, le chat saute par terre. */
+function descendre(p) {
+  const i = p.sur, n = G.noeuds[p.noeud], q = titulaireDe(i);
+  if (q) { q.tourne = null; q.discute = 0; }
+  p.sur = -1; p.pose = "debout";
+  return [A.sauter(n.x, n.y, 22)];
+}
+/**
+ * Le chat du bureau. Il dort dans son panier (surtout la nuit), se promène et s'assoit dans un coin tranquille, saute
+ * sur le bureau d'un agent assis pour se faire caresser, vient se frotter aux jambes de quelqu'un, puis retourne dormir.
+ * Il suit les mêmes allées que tout le monde ; seuls ses bonds (panier, bureau) sortent du réseau.
+ */
+function piloterChat(p, t) {
+  const m = monde;
+  if (p.sur >= 0 && !p.vol) {                                 // sur un bureau : on s'en va si l'agent se lève ou si le patron arrive
+    const q = titulaireDe(p.sur);
+    if (!q || q.pose !== "assis" || q.chemin || m.bloque === p.sur) { interrompre(p); p.file = descendre(p).concat(A.fn((c, tt) => { c.prochain = tt + hasard(1, 3); })); return; }
+  }
+  if (p.file.length || p.chemin || p.vol || p.frotte || t < p.prochain) return;
+  if (p.dodo) {                                               // dans son panier
+    if (!m.envie && Math.random() < (m.nuit ? 0.9 : 0.4)) { p.prochain = t + hasard(12, 30); if (Math.random() < 0.5) dire(p, "z", 3); return; }
+    const n = G.noeuds[G.idx["chat-panier"]];
+    p.file = [A.fn((c) => { c.dodo = false; c.pose = "debout"; c.cote = "gauche"; }), A.sauter(n.x, n.y, 18), A.pause(0.5)];
+    p.prochain = 0;
+    return;
+  }
+  const fin = A.fn((c, tt) => { c.prochain = tt + hasard(1.5, 5); });
+  const assis = [...m.persos.values()].filter((q) => q.equipe && !q.part && q.pose === "assis" && q.assise === 1 && !q.file.length && !q.discute && !q.tourne
+    && q.etat !== "besoin_aide" && q.etat !== "erreur" && libre("aide" + q.bureau) && libre("patron" + q.bureau));
+  const debout = [...m.persos.values()].filter((q) => !q.chat && q.alpha !== 0 && !q.chemin && !q.part && !q.fini && q.assise === 0 && q.noeud >= 0 && !G.noeuds[q.noeud].impasse
+    && G.noeuds[q.noeud].nom !== "patron-seuil" && q.y > 260 && q.y < 790);
+  const choix = ["balade", "balade", m.nuit ? "panier" : "balade", "panier"];
+  if (assis.length) choix.push("bureau", "bureau", "bureau");
+  if (debout.length) choix.push("frotte", "frotte");
+  const quoi = choix.includes(m.envie) ? m.envie : auHasard(choix);      // m.envie : pour les essais (on lui souffle quoi faire)
+  m.envie = null;
+  if (quoi === "bureau") {
+    const q = auHasard(assis), i = q.bureau, poste = "patron" + i, [bx, by] = CHAT_BUREAU[i];
+    const toujours = () => q.pose === "assis" && !q.chemin && !q.part && q.etat !== "besoin_aide" && q.etat !== "erreur" && m.bloque !== i;
+    occuper(p, poste);
+    p.file = [A.aller(poste, 0.95), A.pause(0.3),
+      A.fn((c) => { if (!toujours()) { quitter(c); c.file = [fin]; return "stop"; } }),
+      A.sauter(bx, by, 34),
+      A.fn((c, tt) => { quitter(c); c.sur = i; c.pose = "assis"; c.contentA = tt + 30; q.tourne = "droite"; q.discute = tt + 12; dire(c, "coeur", 2.2); }),
+      A.pause(1.6), A.fn(() => { if (toujours() && q.tourne) parler(q, auHasard(MOTS_DOUX)); }), A.pause(hasard(4.5, 7)),
+      A.fn((c) => { if (c.sur >= 0) c.file = descendre(c).concat(fin); return "stop"; })];
+  } else if (quoi === "frotte") {
+    const q = auHasard(debout);
+    p.file = [A.aller(G.noeuds[q.noeud].nom, 1),
+      A.fn((c, tt) => { if (q.chemin || q.alpha === 0 || Math.hypot(q.x - c.x, q.y - c.y) > 60) return; c.frotte = { t0: tt, d: 3.2, x: q.x, y: q.y + 5, x0: c.x, y0: c.y }; c.contentA = tt + 3.2; dire(c, "coeur", 2.4); }),
+      A.pause(3.4), fin];
+  } else if (quoi === "panier") {
+    p.file = [A.aller("chat-panier", 0.9), A.sauter(PANIER.x, PANIER.y - 6, 18),
+      A.fn((c, tt) => { c.dodo = true; c.pose = "debout"; c.prochain = tt + hasard(20, 55); })];
+  } else {
+    const coin = auHasard(["chat-a", "chat-b", "chat-c", "chat-d", "chat-a", "chat-d", "c2", "d2"]);
+    p.file = [A.aller(coin, 0.85), A.fn((c) => { c.pose = "assis"; }), A.pause(hasard(3, 7)),
+      A.fn((c) => { if (Math.random() < 0.45) parler(c, auHasard(["Miaou !", "Miaou ?", "Mrrr…"]), 2.2); }), A.pause(hasard(1.5, 4)), A.fn((c) => { c.pose = "debout"; }), fin];
+  }
 }
 
 /** Où le patron se tient pour aider l'agent du bureau i : à sa droite, devant le bureau. */
@@ -468,14 +576,12 @@ function piloterPatron(p, t) {
       p.mission = cible;
       const visiteur = m.persos.get(m.occupe["aide" + m.bloque]);      // un collègue en visite à ce bureau : il laisse la place
       if (visiteur && visiteur.equipe) rentrer(visiteur);
+      const minou = m.persos.get(CHAT.id);                    // le chat qui venait vers ce bureau : il va voir ailleurs
+      if (minou && minou.poste === cible) { interrompre(minou); minou.prochain = 0; }
       p.file = cache ? [A.pause(0.45), A.fn((q) => { q.alpha = 1; q.dir = "gauche"; })] : [];      // le temps que la porte s'ouvre
-      p.file.push(A.fn((q) => occuper(q, cible)), A.aller(cible, 1.35), A.tourner("haut"));
-    } else if (!p.file.length && !p.chemin) {                 // à côté de lui : un mot, puis un œil à son écran
-      const tour = Math.floor(t / 8), u = t % 8;
-      p.dir = u < 3.2 ? "gauche" : "haut";
-      if (u > 3.8 && p.tourVu !== tour) { p.tourVu = tour; dire(p, "…", 2.6); }
+      p.file.push(A.fn((q) => occuper(q, cible)), A.aller(cible, 1.35), A.tourner("gauche"));
     }
-    return;
+    return;                                                   // une fois à côté de lui, c'est l'agent qui mène la conversation (piloter)
   }
   if (p.mission) {                                            // plus personne à aider : retour au bureau
     p.mission = null;
@@ -487,20 +593,31 @@ function piloterPatron(p, t) {
 function piloter(p, t) {
   const m = monde;
   if (p.patron) { piloterPatron(p, t); return; }
+  if (p.chat) { piloterChat(p, t); return; }
   if (p.part) return;
-  if (!p.equipe) { if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) dire(p, "…", 2.2); return; }
+  if (!p.equipe) {                                            // un agent de l'appli : de temps en temps, il dit ce qu'il fait
+    if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) { const ph = PAROLES.distant(p); if (ph) parler(p, ph); else dire(p, "…", 2.2); }
+    return;
+  }
   if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
   const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
-  const tour = Math.floor(t / 8), u = t % 8;                  // à deux : 3 s face à face, puis 5 s devant l'écran
   if (p.file.length || p.chemin) return;
   if (bloque) {
     if (p.pose === "assis") { p.file.push(A.lever(), A.tourner("bas")); return; }
     const patron = m.bloque === p.bureau ? m.persos.get(PATRON.id) : null;
     const signe = p.etat === "erreur" ? "!" : "?";
-    if (patron && patron.alpha !== 0 && !patron.chemin && patron.noeud === G.idx[posteAide(p.bureau)]) {
+    if (patron && patron.alpha !== 0 && !patron.chemin && !patron.file.length && patron.noeud === G.idx[posteAide(p.bureau)]) {
+      // Le patron est là, à sa droite. Chacun son tour : l'agent dit ce qui le bloque (sa question, son erreur —
+      // le texte que le démon en donne), le patron répond en regardant l'écran ; puis un silence, et on reprend.
       if (p.bulle && p.bulle.d > 1e6) p.bulle = null;
-      p.dir = u < 3.2 ? "droite" : "haut";                    // le patron est à sa droite
-      if (u < 3.2 && p.tourVu !== tour) { p.tourVu = tour; dire(p, signe, 2.6); }
+      if (!p.bulle && !patron.bulle && t >= p.repA) {
+        const aMoi = p.nRep % 2 === 0, rang = p.nRep >> 1;
+        const phrase = aMoi ? PAROLES.demande(p, rang) : PAROLES.conseil(p, rang);
+        parler(aMoi ? p : patron, phrase, Math.min(4.6, dureeLecture(phrase)));
+        p.dir = aMoi ? "droite" : "haut"; patron.dir = aMoi ? "gauche" : "haut";
+        p.repA = t + Math.min(4.6, dureeLecture(phrase)) + (p.nRep % 4 === 3 ? 5 : 0.6);
+        p.nRep++;
+      }
     } else {                                                  // seul : on fait signe, face à nous
       p.dir = "bas";
       if (!p.bulle || p.bulle.icone !== signe) dire(p, signe, 1e7);
@@ -516,6 +633,8 @@ function piloter(p, t) {
     if (dehors < 2) occupation(p);
   }
   if (m.nuit && p.etat === "en_attente" && !p.bulle && !p.file.length && Math.random() < 0.0016) dire(p, "z", 3);
+  // au travail : quand il passe à une nouvelle étape, il la dit (pas plus d'une bulle toutes les 6 secondes)
+  if (p.etat === "travaille" && p.etape !== p.etapeDite && p.assise === 1 && !p.bulle && t - p.parleA > 6) { p.etapeDite = p.etape; parler(p, PAROLES.etape(p), 3.2); }
 }
 
 // --- synchronisation avec les vraies données
@@ -537,6 +656,12 @@ function synchroniser(equipe, distants, anime = true) {
     m.persos.set(PATRON.id, patron);
   }
   vus.add(PATRON.id);
+  if (!m.persos.has(CHAT.id)) {                               // le chat : au départ, il dort dans son panier
+    const minou = nouveauPerso({ id: CHAT.id, equipe: false, chat: true, dodo: true, prochain: t + hasard(4, 14) });
+    poser(minou, "chat-panier"); minou.x = PANIER.x; minou.y = PANIER.y - 6;
+    m.persos.set(CHAT.id, minou);
+  }
+  vus.add(CHAT.id);
   equipe = objets(equipe).slice(0, 6);
   distants = objets(distants).slice(0, 8);
   const cle = (a, i) => "e:" + String(a.id ?? i).slice(0, 48);
@@ -558,6 +683,10 @@ function synchroniser(equipe, distants, anime = true) {
     if (p.part) { p.part = false; p.alpha = 1; rentrer(p); }
     p.nom = texte(a.nom, 24, "Agent"); p.couleur = couleurSure(a.couleur);
     p.sprite = personnageDe(a.perso, i); p.etat = etat; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
+    const etapes = a.run?.etapes, neuf = !p.tache && !p.etape && p.etapeDite === "";
+    p.tache = propre(a.run?.tache, 200); p.resultat = propre(a.run?.resultat, 300);
+    p.etape = propre(Array.isArray(etapes) && etapes.length ? etapes[etapes.length - 1] : "", 200);
+    if (neuf && direct) p.etapeDite = p.etape;                // déjà au travail à l'ouverture : on n'annonce que les étapes suivantes
   });
   const pris = new Set([...m.persos.values()].filter((p) => p.equipe).map((p) => p.sprite)).add(PATRON.sprite);
   distants.forEach((d) => {
@@ -587,11 +716,12 @@ function synchroniser(equipe, distants, anime = true) {
       if (parti && direct) p.dir = regard(poste); else p.file = [A.aller(poste), A.tourner(regard(poste))];
     }
     p.nom = nom; p.couleur = couleurSure(d.couleur, "#B57BE0");
+    p.tache = propre(d.tache, 200); p.etape = propre(d.etape, 200);
     p.prog = borne(Number(d.progression) || 0, 0, 100);
     if (d.termine && !p.fini && !p.part) {                    // terminé : un salut, puis il repart
       interrompre(p);
       p.fini = true;
-      p.file = [A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; dire(q, "ok", 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
+      p.file = [A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; parler(q, PAROLES.fini(q), 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
     }
   });
   for (const [id, p] of m.persos) {
@@ -621,7 +751,10 @@ function remettreEnPlace(fige = false) {
   for (const [id, p] of m.persos) {
     if (p.part || (!p.equipe && p.fini)) { m.persos.delete(id); continue; }
     p.file = []; p.chemin = null; p.bulle = null; p.tourne = null; p.discute = 0; p.mission = null; p.saut = -99; p.poste = null; p.attente = 0;
-    if (p.patron) {                                           // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
+    if (p.chat) {                                             // dans son panier
+      poser(p, "chat-panier"); p.x = PANIER.x; p.y = PANIER.y - 6;
+      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, pose: "debout", prochain: m.t + hasard(4, 14) });
+    } else if (p.patron) {                                    // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
       const cible = fige === true && m.bloque !== null ? posteAide(m.bloque) : null;
       if (cible) { poser(p, cible); occuper(p, cible); p.mission = cible; p.alpha = 1; p.dir = "gauche"; }
       else { poser(p, "patron-dedans"); p.alpha = 0; }
@@ -670,6 +803,20 @@ function avancer(dt) {
         } else { p.x += dx / d * reste; p.y += dy / d * reste; p.marche += reste; reste = 0; }
       }
     }
+    if (p.vol) {                                              // un bond (le chat) : tout droit, en cloche
+      const u = borne((t - p.vol.t0) / p.vol.d, 0, 1);
+      p.x = p.vol.x0 + (p.vol.x1 - p.vol.x0) * u; p.y = p.vol.y0 + (p.vol.y1 - p.vol.y0) * u; p.haut = Math.sin(u * Math.PI) * p.vol.h;
+      if (Math.abs(p.vol.x1 - p.vol.x0) > 6) p.cote = p.vol.x1 > p.vol.x0 ? "droite" : "gauche";
+      if (u >= 1) { p.vol = null; p.haut = 0; }
+      bouge = true;
+    }
+    if (p.frotte) {                                           // il se frotte aux jambes : des allers-retours devant quelqu'un
+      const u = t - p.frotte.t0, v = Math.sin(u * 4.2);
+      if (u >= p.frotte.d) { p.x = p.frotte.x0; p.y = p.frotte.y0; p.frotte = null; }
+      else { p.x = p.frotte.x + v * 22; p.y = p.frotte.y; p.cote = Math.cos(u * 4.2) >= 0 ? "droite" : "gauche"; p.marche += dt * 60; }
+      bouge = true;
+    }
+    if (p.chat && p.chemin && (p.dir === "droite" || p.dir === "gauche")) p.cote = p.dir;      // le chat se dessine de profil : son dernier côté
     const cible = p.pose === "assis" && !p.chemin ? 1 : 0;      // s'asseoir / se lever en un quart de seconde
     if (p.assise !== cible) { p.assise = borne(p.assise + Math.sign(cible - p.assise) * dt * 4.5, 0, 1); bouge = true; }
     if (p.bulle && t - p.bulle.t0 > p.bulle.d) p.bulle = null;
@@ -713,7 +860,8 @@ export const styleDecor = () => placeDecor;
 
 /**
  * Scène des bureaux dans un élément hôte (un <div data-fige>, ou directement un <canvas>).
- * maj(equipe, distants, reglages) à chaque nouvel état ; demarrer() / arreter() selon que la page est affichée ou non.
+ * maj(equipe, distants, reglages, contexte) à chaque nouvel état — contexte.tour : « ok », « warn » ou « crit », pour
+ * que les conversations n'affirment rien de faux sur la tour ; demarrer() / arreter() selon que la page est affichée ou non.
  */
 export function creerScene(hote) {
   const canvas = toileDe(hote);
@@ -742,7 +890,7 @@ export function creerScene(hote) {
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== Ht) canvas.height = Ht;
     cam = c;
-    if (change) { fond = avant = voile = vitres = null; etiquettes.clear(); }
+    if (change) { fond = avant = voile = vitres = null; etiquettes.clear(); phrases.clear(); }
     const section = hote.closest?.(".bureaux");
     if (section) {
       const sr = section.getBoundingClientRect(), px = (v) => Math.round(v) + "px";
@@ -928,6 +1076,7 @@ export function creerScene(hote) {
 
   function perso(p, t) {
     if (p.alpha === 0) return;
+    if (p.chat) { chat(p, t); return; }
     if (!(p.patron && p.x > PP.seuil)) { corps(p, t); return; }
     // Le patron est encore dans l'embrasure de sa porte : on ne voit de lui que ce qui passe par l'ouverture — de
     // plus en plus à mesure qu'il avance vers la pièce — et le battant, tant qu'il glisse, passe devant lui.
@@ -937,16 +1086,99 @@ export function creerScene(hote) {
     if (monde.porteP < 1) { ctx.save(); tracePorte(); ctx.clip(); battantPatron(); ctx.restore(); }
   }
 
+  // ---- le chat et son panier
+  /** Une case de la planche du chat, posée par le bas : (X, Y) = le milieu de ses pattes, en pixels d'écran. */
+  function caseChat(img, X, Y, e, miroir = false) {
+    if (!IM.chat) return;
+    const l = Math.round(CHAT.cw * e), h = Math.round(CHAT.ch * e), x = Math.round(X - l / 2), y = Math.round(Y) - h;
+    if (miroir) { ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1); ctx.drawImage(IM.chat, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, 0, y, l, h); ctx.restore(); }
+    else ctx.drawImage(IM.chat, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, x, y, l, h);
+  }
+  function panier(t) {
+    const e = CHAT.echelle * persp(PANIER.y) * cam.k, X = ex(PANIER.x), Y = ey(PANIER.y);
+    caseChat(CHAT.img.panier, X, Y, e);
+    const minou = monde.persos.get(CHAT.id);
+    if (minou && minou.dodo && !minou.vol) {                  // il dort dedans : en boule, le bord du panier passe devant lui
+      const souffle = Math.floor(t / 1.6) % 2 ? Math.max(1, Math.round(1.2 * cam.k)) : 0;
+      caseChat(CHAT.img.dort, X, Y - 13 * e - souffle, e);
+      caseChat(CHAT.img.panierDevant, X, Y, e);
+    }
+  }
+  function chat(p, t) {
+    if (p.dodo && !p.vol) return;                             // dans son panier : c'est le panier qui le dessine
+    const e = CHAT.echelle * persp(p.y) * cam.k;
+    let img = CHAT.img.debout, miroir = p.cote === "gauche";
+    if (p.vol) img = CHAT.img.marcheA;
+    else if (p.chemin || p.frotte) img = Math.floor(p.marche / 9) % 2 ? CHAT.img.marcheA : CHAT.img.marcheB;
+    else if (p.pose === "assis") { img = t < p.contentA ? CHAT.img.content : CHAT.img.assis; miroir = false; }
+    if (p.sur < 0) { ctx.fillStyle = "rgba(70,52,22,0.20)"; ctx.beginPath(); ctx.ellipse(ex(p.x), ey(p.y) - 1.5 * e, 30 * e, 8 * e, 0, 0, 7); ctx.fill(); }
+    caseChat(img, ex(p.x), ey(p.y - p.haut), e, miroir);
+  }
+
   /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
   function sommet(p) {
+    if (p.chat) return p.y - p.haut - (p.dodo ? 30 : p.pose === "assis" && !p.chemin ? 64 : 52) * CHAT.echelle * persp(p.y);
     const s = ECHELLE * persp(p.y);
     if (p.assise > 0.5 && p.bureau >= 0 && !p.chemin) { const sg = SIEGES[p.bureau]; return sg.y - 27 * persp(sg.y) - PERSOS[p.sprite][regardAssis(p, monde.t) === "haut" ? 3 : 4] * s; }
     return p.y - PERSOS[p.sprite][p.dir === "bas" ? 2 : p.dir === "haut" ? 3 : 4] * s;
   }
 
+  /** Une phrase dans sa bulle, rendue une fois dans un petit canvas : le texte, coupé en trois lignes au plus. */
+  const phrases = new Map();
+  function phrase(txt) {
+    const taille = Math.round(borne(17 * cam.k, 10 * cam.dpr, 16 * cam.dpr));
+    const large = Math.round(borne(236 * cam.k, 112 * cam.dpr, 250 * cam.dpr));
+    const cle = `${taille}|${large}|${txt}`;
+    let c = phrases.get(cle);
+    if (c) return c;
+    const fonte = `600 ${taille}px ${police()}`;
+    ctx.save(); ctx.font = fonte;
+    const lignes = [];
+    let ligne = "", reste = false;
+    for (const mot of txt.split(" ")) {
+      const essai = ligne ? ligne + " " + mot : mot;
+      if (!ligne || ctx.measureText(essai).width <= large) { ligne = essai; continue; }
+      if (lignes.length === 2) { reste = true; break; }        // pas de quatrième ligne
+      lignes.push(ligne); ligne = mot;
+    }
+    lignes.push(reste ? ligne.replace(/[\s,;:.!?…-]+$/, "") + "…" : ligne);
+    const lt = Math.ceil(Math.max(...lignes.map((l) => ctx.measureText(l).width)));
+    ctx.restore();
+    const px = Math.round(taille * 0.72), py = Math.round(taille * 0.48), il = Math.round(taille * 1.3), bord = Math.max(2, Math.round(1.6 * cam.dpr));
+    c = toile(lt + (px + bord) * 2, lignes.length * il + (py + bord) * 2);
+    const x = c.getContext("2d");
+    x.fillStyle = "#17171d"; cadre(x, 0, 0, c.width, c.height, taille * 0.7 + bord);
+    x.fillStyle = "#FDFDF8"; cadre(x, bord, bord, c.width - bord * 2, c.height - bord * 2, taille * 0.7);
+    x.font = fonte; x.textBaseline = "middle"; x.fillStyle = "#20212a";
+    lignes.forEach((l, i) => x.fillText(l, bord + px, bord + py + il * (i + 0.5) + 1));
+    if (phrases.size > 40) phrases.clear();
+    phrases.set(cle, c);
+    return c;
+  }
+  function bulleTexte(p, b, t) {
+    const c = phrase(b.texte), age = t - b.t0, k = cam.k, bord = Math.max(2, Math.round(1.6 * cam.dpr));
+    const ech = age < 0.18 ? 0.6 + (age / 0.18) * 0.45 : age < 0.26 ? 1.05 - ((age - 0.18) / 0.08) * 0.05 : 1;
+    const l = Math.round(c.width * ech), h = Math.round(c.height * ech), queue = Math.round(10 * k * ech);
+    const ax = ex(p.x), ay = ey(sommet(p) - 8);                 // la pointe : juste au-dessus de la tête de celui qui parle
+    const X0 = cam.ox + 5 * cam.dpr, X1 = cam.ox + L * k - 5 * cam.dpr;
+    const x = Math.round(borne(ax - l / 2, X0, Math.max(X0, X1 - l)));
+    const y = Math.round(Math.max(cam.oy + 4 * cam.dpr, ay - queue - h));
+    const tx = borne(ax, x + 12 * cam.dpr, x + l - 12 * cam.dpr), demi = Math.max(4, 7 * k * ech);
+    ctx.globalAlpha = b.d - age < 0.18 ? Math.max(0, (b.d - age) / 0.18) : 1;
+    ctx.fillStyle = "#17171d";
+    ctx.beginPath(); ctx.moveTo(tx - demi - bord, y + h - bord); ctx.lineTo(tx, y + h + queue + bord); ctx.lineTo(tx + demi + bord, y + h - bord); ctx.fill();
+    ctx.drawImage(c, x, y, l, h);
+    ctx.fillStyle = "#FDFDF8";
+    ctx.beginPath(); ctx.moveTo(tx - demi, y + h - bord - 1); ctx.lineTo(tx, y + h + queue - bord); ctx.lineTo(tx + demi, y + h - bord - 1); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  /** Hauteur prise par la bulle au-dessus de la tête (pixels du décor) : le nom se pose au-dessus. */
+  const hauteurBulle = (b) => (b.texte ? (phrase(b.texte).height + 10 * cam.k) / cam.k + 14 : 50);
+
   function bulle(p, t) {
     const b = p.bulle;
     if (!b || p.alpha === 0) return;
+    if (b.texte) { bulleTexte(p, b, t); return; }
     const age = t - b.t0, k = cam.k;
     const ech = age < 0.22 ? 0.4 + (age / 0.22) * 0.75 : age < 0.32 ? 1.15 - ((age - 0.22) / 0.1) * 0.15 : 1;
     const l = 38 * ech, h = 34 * ech, cx = p.x + 22, cy = sommet(p) - 10 + Math.sin(t * 2.6) * 1.5 - h / 2;
@@ -959,7 +1191,10 @@ export function creerScene(hote) {
     ctx.beginPath(); ctx.moveTo(ex(cx - 9.5 * ech), ey(cy + h / 2 - 2)); ctx.lineTo(ex(cx - 14 * ech), ey(cy + h / 2 + 6 * ech)); ctx.lineTo(ex(cx - 3 * ech), ey(cy + h / 2 - 2)); ctx.fill();
     if (ech > 0.9) {
       if (b.icone === "…") { for (let i = 0; i < 3; i++) if ((age * 3) % 4 > i) rect(ctx, cx - 11 + i * 9, cy - 2.5, 5, 5, TONS["…"]); }
-      else points(ctx, b.icone, cx, cy, 3.3, TONS[b.icone] || "#333");
+      else if (b.icone === "goutte") {                         // la goutte d'eau, en couleurs
+        const g = GOUTTE.grille, pas = 2.3, gx = cx - g[0].length * pas / 2, gy = cy - g.length * pas / 2;
+        for (let r = 0; r < g.length; r++) for (let q = 0; q < g[r].length; q++) if (g[r][q] !== ".") rect(ctx, gx + q * pas, gy + r * pas, pas, pas, GOUTTE.tons[g[r][q]]);
+      } else points(ctx, b.icone, cx, cy, 3.3, TONS[b.icone] || "#333");
     }
     ctx.globalAlpha = 1;
   }
@@ -995,7 +1230,7 @@ export function creerScene(hote) {
     for (const p of liste) {
       const c = etiquette(p);
       const x = Math.round(ex(p.x) - c.width / 2);
-      let y = Math.round(ey(sommet(p) - (p.bulle ? 50 : 6))) - c.height;
+      let y = Math.round(ey(sommet(p) - (p.bulle ? hauteurBulle(p.bulle) : 6))) - c.height;
       for (let essai = 0; essai < 4; essai++) {                // une étiquette déjà posée au même endroit : on monte d'un cran
         const gene = poses.find((q) => x < q.x + q.l + 2 && x + c.width + 2 > q.x && y < q.y + q.h + 1 && y + c.height + 1 > q.y);
         if (!gene) break;
@@ -1135,10 +1370,23 @@ export function creerScene(hote) {
       ecran(i, titulaire[i], t);
     } }));
     SIEGES.forEach((s, i) => liste.push({ y: s.y, f: () => chaise(i) }));
-    for (const p of m.persos.values()) liste.push({ y: p.assise > 0.02 && !p.chemin && p.bureau >= 0 ? SIEGES[p.bureau].y - 1 : p.y, f: () => perso(p, t) });
+    for (const p of m.persos.values()) {
+      // profondeur : assis, juste devant sa chaise ; le chat sur un bureau ou en plein bond, juste devant le meuble
+      const prof = p.chat ? (p.sur >= 0 ? BUREAUX[p.sur].boite[3] + 0.5 : p.vol ? Math.max(p.vol.y0, p.vol.y1) + 0.5 : p.y)
+        : p.assise > 0.02 && !p.chemin && p.bureau >= 0 ? SIEGES[p.bureau].y - 1 : p.y;
+      liste.push({ y: prof, f: () => perso(p, t) });
+    }
+    liste.push({ y: PANIER.y - 0.5, f: () => panier(t) });       // le panier du chat
     liste.push({ y: PORTE.y0, f: porteDessus });               // les battants : derrière quiconque est sur le seuil ou dehors
     liste.sort((u, v) => u.y - v.y);
     for (const d of liste) d.f();
+    // le linteau de la porte vitrée passe devant quiconque est dans le passage (il marche dessous, pas dessus)
+    for (const p of m.persos.values()) {
+      if (p.alpha === 0 || p.y <= LINTEAU[1] || p.y > LINTEAU[3] + 150 || Math.abs(p.x - PORTE.axe) > 190) continue;
+      const lx = Math.floor(ex(LINTEAU[0])), ly = Math.floor(ey(LINTEAU[1])), ll = Math.ceil((LINTEAU[2] - LINTEAU[0]) * k), lh = Math.ceil((LINTEAU[3] - LINTEAU[1]) * k);
+      ctx.drawImage(fond, lx, ly, ll, lh, lx, ly, ll, lh);
+      break;
+    }
     // confettis
     for (const c of m.confettis) {
       const u = t - c.t0;
@@ -1167,7 +1415,6 @@ export function creerScene(hote) {
         });
       }
     }
-    for (const p of m.persos.values()) bulle(p, t);
     // coins arrondis : on gomme quatre petits angles plutôt que de découper toute l'image en arrondi à chaque fois
     const rc = Math.round(12 * cam.dpr);
     ctx.globalCompositeOperation = "destination-out";
@@ -1178,6 +1425,7 @@ export function creerScene(hote) {
     ctx.globalCompositeOperation = "source-over";
     ctx.restore();
     noms();
+    for (const p of m.persos.values()) bulle(p, t);              // les bulles en dernier : rien ne passe devant ce qui se dit
   }
 
   // ---- boucle
@@ -1203,7 +1451,7 @@ export function creerScene(hote) {
     dessiner();
   }
 
-  if (typeof document !== "undefined") document.fonts?.ready?.then(() => etiquettes.clear()).catch(() => {});
+  if (typeof document !== "undefined") document.fonts?.ready?.then(() => { etiquettes.clear(); phrases.clear(); }).catch(() => {});
   let observateur = null;
   if (typeof ResizeObserver === "function") {
     observateur = new ResizeObserver(() => { if (disposer() && pret && (!actif || sansMouvement())) dessiner(); });
@@ -1217,8 +1465,9 @@ export function creerScene(hote) {
   }).catch(() => {});
 
   return {
-    maj(equipe, distants, reglages) {
+    maj(equipe, distants, reglages, contexte) {
       monde.reglages = reglages || {};
+      monde.contexte = { tour: ["ok", "warn", "crit"].includes(contexte?.tour) ? contexte.tour : "" };
       synchroniser(equipe, distants, actif && !sansMouvement());
       disposer();
       if (pret && sansMouvement()) fixe();
@@ -1293,6 +1542,6 @@ export function apercuPerso(hote) {
  * monde, avance du temps à la main, remise à zéro. L'interface ne s'en sert pas.
  */
 export const _banc = {
-  monde, avancer, remettreEnPlace, G, tracer, BUREAUX,
-  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
+  monde, avancer, remettreEnPlace, G, tracer, BUREAUX, CHAT_BUREAU, PANIER,
+  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
 };
