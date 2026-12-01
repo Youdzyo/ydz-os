@@ -21,6 +21,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   figure{margin:0;break-inside:avoid}
   figcaption{font-size:11px;color:#6b5a4c;margin-top:5px;text-align:center}
   .grand{margin:8px auto 6px;width:88%}
+  .pctel{display:grid;grid-template-columns:2.54fr 1fr;gap:12px;margin:8px auto 4px;width:92%;align-items:start}
   .cote{display:grid;grid-template-columns:1fr 1.15fr;gap:18px;align-items:center}
   .badge{display:inline-block;background:#f3e3d6;color:#a84d22;border-radius:20px;padding:2px 10px;font-size:11px;font-weight:600;margin-left:8px;vertical-align:middle}
   .secu{background:#f6efe8;border:1px solid #e6d6c6;border-radius:8px;padding:10px 14px;font-size:11.5px;line-height:1.5;color:#4a3a2c;margin-top:10px;break-inside:avoid}
@@ -31,7 +32,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
 </style></head><body>
   <header><div class="kicker">YDZ OS · Note de mise à jour</div>
   <h1>1.0.40 — À chaque agent son personnage <span class="badge">Service de la tour + interface</span></h1>
-  <p class="sous">Tu choisis le personnage de chacun de tes agents, et l'écran de la tour se recharge tout seul après une mise à jour.</p></header>
+  <p class="sous">Tu choisis le personnage de chacun de tes agents, tu vois les bureaux en direct sur la page Agents, et l'écran de la tour se recharge tout seul après une mise à jour.</p></header>
 
   <h2>À chaque agent son personnage</h2>
   <div class="cote">
@@ -51,11 +52,18 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     </div>
   </div>
 
-  <figure class="grand"><img src="${img('ecran.jpg')}">
-    <figcaption>Pixel est devenue la rousse : on la retrouve à son bureau et dans le panneau « Équipe d'agents ».</figcaption></figure>
-
-  <figure class="grand"><img src="${img('cartes.jpg')}">
-    <figcaption>Les cartes de la page Agents portent le visage du personnage choisi.</figcaption></figure>
+  <section>
+  <h2>Les Bureaux en direct sur la page Agents</h2>
+  <div class="pctel">
+    <figure><img src="${img('agents-pc.jpg')}"><figcaption>Sur PC — Pixel est devenue la rousse, on la retrouve à son bureau</figcaption></figure>
+    <figure><img src="${img('agents-tel.jpg')}"><figcaption>Sur téléphone</figcaption></figure>
+  </div>
+  <ul>
+    <li>Tu touches <b>Agents</b> dans le menu : la carte des bureaux est en haut de la page, <b>en direct</b>. Tu vois tes agents à leur poste, se lever, aller au tableau, le patron sortir, le chat se promener.</li>
+    <li>Le bouton en haut à droite de la carte l'<b>agrandit à tout l'écran</b> ; le même bouton (ou Échap) la réduit. Sur téléphone, couche-le pour la voir en grand.</li>
+    <li>Tu donnes une tâche juste en dessous, et tu regardes l'agent s'y mettre.</li>
+  </ul>
+  </section>
 
   <section>
   <h2>L'écran de la tour se recharge tout seul</h2>
@@ -84,7 +92,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   </ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — Cette version touche le service de la tour : elle a passé un <b>audit indépendant</b> (lecture seule sur une copie, essais d'attaque dans un bac à sable, jamais sur la tour). Verdict : feu vert sous réserve de cinq corrections, toutes faites et rejouées par des tests. Le service n'accepte comme personnage qu'un numéro de 0 à 23, jamais celui du patron. Les caractères invisibles ou invalides sont retirés des noms. Un fichier de réglages abîmé n'empêche plus le service de démarrer. L'écran ne se recharge que sur la tour, quatre fois par heure au plus, jamais en boucle. Le petit script lancé après l'installation ne fait qu'une chose : demander la relance de l'écran. Aucun nouveau point d'entrée, aucun port ouvert.</div>
+  <div class="secu"><b>Sécurité</b> — Cette version touche le service de la tour : elle a passé un <b>audit indépendant</b> (lecture seule sur une copie, essais d'attaque dans un bac à sable, jamais sur la tour). Verdict : feu vert sous réserve de cinq corrections, toutes faites et rejouées par des tests. Le service n'accepte comme personnage qu'un numéro de 0 à 23, jamais celui du patron. Les caractères invisibles ou invalides sont retirés des noms. Un fichier de réglages abîmé n'empêche plus le service de démarrer. L'écran ne se recharge que sur la tour, quatre fois par heure au plus, jamais en boucle. Le petit script lancé après l'installation ne fait qu'une chose : demander la relance de l'écran. La carte des bureaux de la page Agents ne fait que lire l'état déjà affiché ailleurs. Aucun nouveau point d'entrée, aucun port ouvert.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.40 · 2026-12-01</span></footer>
 </body></html>`;
 
