@@ -28,7 +28,7 @@ globalThis.cancelAnimationFrame = () => { rafCb = null; };
 globalThis.Image = class { set src(_) { this.naturalWidth = 2160; this.naturalHeight = 1968; queueMicrotask(() => this.onload && this.onload()); } };
 
 const { creerScene, PATRON, _banc } = await import(pathToFileURL(resolve(process.argv[2])).href);
-const { monde, G, BUREAUX, MENAGE, POUBELLE_MAX, POSTIT } = _banc;
+const { monde, G, BUREAUX, MENAGE, POUBELLE_MAX, POSTIT, GAMELLES, SALE, salir } = _banc;
 await new Promise((r) => setTimeout(r, 20));          // les fausses images « chargent »
 let ts = performance.now();
 const R = Math.random;
@@ -257,10 +257,10 @@ function images(n, maj, obs) {
   verif("PM1b sous le seuil, personne ; au seuil, il entre par la porte vitrée (d'un personnage que personne ne porte)",
     pasEncore && v.entre && v.depart === "dehors" && v.porteOuverte && v.spriteVole === 0 && v.sprite === 9, `personnage ${v.sprite}, parti de ${v.depart}`);
   verif("PM1c il vide la poubelle (compteur à zéro), balaie (étincelles), fait la poussière, dit que c'est propre",
-    v.vide && v.balai > 100 && v.plumeau > 30 && v.eclats > 3 && v.dit.has("Je vide la poubelle.") && v.dit.has("Voilà, c'est propre !"),
+    v.vide && v.balai > 60 && v.plumeau > 30 && v.eclats > 3 && v.dit.has("Je vide la poubelle.") && v.dit.has("Voilà, c'est propre !"),
     `balai=${v.balai} plumeau=${v.plumeau} étincelles max=${v.eclats} ; ${[...v.dit].join(" · ")}`);
-  verif("PM1d il passe par le couloir du haut, la bibliothèque, l'allée centrale, ressort et disparaît ; 45 à 70 s",
-    ["poubelle", "h-m1", "biblio", "h-centre", "c3", "dehors"].every((n) => v.piste.includes(n)) && !menage() && duree >= 45 && duree <= 70 && v.surBureau === 0 && v.deux === 0,
+  verif("PM1d il passe par la poubelle, la bibliothèque, le tableau, l'allée centrale, ressort et disparaît ; 35 à 70 s",
+    ["poubelle", "biblio", "h-centre", "c3", "dehors"].every((n) => v.piste.includes(n)) && v.piste.some((n) => /^tableau[0-3]$/.test(n)) && !menage() && duree >= 35 && duree <= 70 && v.surBureau === 0 && v.deux === 0,
     `durée ${duree?.toFixed(1)} s ; ${v.piste.join(" > ")}`);
   verif("PM1e après lui : la poubelle est vide, aucun poste gardé, pas de retour avant 40 s", monde.poubelle.length === 0 && !Object.values(monde.occupe).includes(MENAGE.id) && monde.menageApres >= monde.t + 30,
     `poubelle=${monde.poubelle.length}`);
@@ -276,7 +276,7 @@ function images(n, maj, obs) {
   const maj = () => s.maj([ag("a", "travaille")], [], {});
   maj(); s.demarrer(); images(4, maj);
   const c = monde.persos.get("chat");
-  c.dodo = false; c.pose = "debout"; c.x = G.noeuds[G.idx["h-m2"]].x; c.y = G.noeuds[G.idx["h-m2"]].y; c.noeud = G.idx["h-m2"]; c.prochain = 1e9;
+  c.dodo = false; c.pose = "debout"; c.x = G.noeuds[G.idx["c2"]].x; c.y = G.noeuds[G.idx["c2"]].y; c.noeud = G.idx["c2"]; c.prochain = 1e9;
   monde.poubelle = ["#E5484D", "#E5484D", "#E5484D", "#E5484D", "#E5484D"];
   let fui = false;
   images(900, maj, () => { if (c.fuite) fui = true; return fui && c.dodo; });
@@ -367,10 +367,88 @@ function images(n, maj, obs) {
     && [...monde.persos.values()].every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)), err || `poubelle=${monde.poubelle.length}, couleurs=${new Set(couleurs).size}`);
   s.arreter();
 }
+{ // PN1 : le tableau est vide — les douze places sont dans le tableau, sans se chevaucher
+  const [x0, y0, x1, y1] = [591, 62, 947, 202], c = POSTIT.c;
+  const dedans = POSTIT.places.every(([x, y]) => x >= x0 + 6 && y >= y0 + 6 && x + c <= x1 - 6 && y + c <= y1 - 6);
+  const separes = POSTIT.places.every(([x, y], i) => POSTIT.places.every(([u, v], j) => i === j || Math.abs(x - u) >= c + 4 || Math.abs(y - v) >= c + 4));
+  verif("PN1 douze places dans le tableau vide, au-dessus des têtes, sans chevauchement", POSTIT.places.length === 12 && dedans && separes && POSTIT.places.every(([, y]) => y + c <= 140));
+}
+{ // PN2 : la saleté est bornée ; à trois taches le ménage vient, serpillière pour les traces et la flaque, aspirateur pour le papier
+  _banc.vider(); Math.random = () => 0.5;
+  const s = await scene();
+  const maj = () => s.maj([ag("a", "en_attente"), ag("b", "en_attente")], [], {});
+  maj(); s.demarrer(); images(4, maj);
+  monde.salirApres = 1e9; monde.repasApres = 1e9;
+  for (let i = 0; i < 40; i++) { salir("pas"); salir("flaque"); salir("papier", "pas une couleur"); }
+  const borne = monde.saletes.length <= SALE.max && new Set(monde.saletes.map((x) => x.type + x.place)).size === monde.saletes.length
+    && monde.saletes.every((x) => Number.isFinite(x.x) && Number.isFinite(x.y) && (x.c === null || /^#[0-9a-f]{6}$/i.test(x.c)));
+  verif("PN2a saleté bornée, une tache par endroit, couleurs validées", borne, `${monde.saletes.length} taches`);
+  monde.saletes = []; images(30, maj);
+  const calme = !menage();
+  salir("pas"); salir("flaque"); images(20, maj);
+  const pasEncore = !menage();
+  salir("papier", "#E5484D");
+  const types = monde.saletes.map((x) => x.type).sort().join(",");
+  const v = { entre: false, serp: 0, aspi: 0, dit: new Set(), surBureau: 0, fin: null, outils: new Set() };
+  images(1500, maj, () => {
+    const m = menage();
+    if (!m) { if (v.entre && v.fin === null) v.fin = monde.t; return v.entre; }
+    v.entre = true;
+    if (m.outil === "serpilliere" && m.frotteA) v.serp++;
+    if (m.outil === "aspirateur" && m.frotteA) v.aspi++;
+    if (m.outil) v.outils.add(m.outil);
+    if (m.bulle?.texte) v.dit.add(m.bulle.texte);
+    if (m.chemin && surUnBureau(m)) v.surBureau++;
+    return false;
+  });
+  verif("PN2b propre : personne ; deux taches : personne ; trois : il vient", calme && pasEncore && v.entre, types);
+  verif("PN2c serpillière (traces, flaque), aspirateur (papier), puis plus une tache ; jamais sur un bureau ; il repart",
+    v.serp > 30 && v.aspi > 15 && monde.saletes.length === 0 && v.surBureau === 0 && v.fin !== null && !menage() && !Object.values(monde.occupe).includes(MENAGE.id),
+    `serpillière=${v.serp} aspirateur=${v.aspi} ; ${[...v.dit].join(" · ")}`);
+  s.arreter(); Math.random = R;
+}
+{ // PN3 : le chat boit et mange, les niveaux baissent ; gamelle vide : il réclame, le ménage vient la remplir
+  _banc.vider(); Math.random = () => 0.5;
+  const s = await scene();
+  const maj = () => s.maj([ag("a", "travaille")], [], {});
+  maj(); s.demarrer(); images(4, maj);
+  monde.salirApres = 1e9;
+  const c = monde.persos.get("chat");
+  const repas = (quel) => { monde.repasApres = 0; monde.envie = "repas"; monde.envieRepas = quel; c.dodo = false; c.pose = "debout"; c.prochain = 0; const dit = new Set(); let mange = 0;
+    images(600, maj, () => { if (c.bulle?.texte) dit.add(c.bulle.texte); if (c.mange) mange++; return monde.envie === null && !c.file.length && !c.chemin && mange + dit.size > 0; }); return { dit, mange }; };
+  c.x = G.noeuds[G.idx["h-tab3"]].x; c.y = G.noeuds[G.idx["h-tab3"]].y; c.noeud = G.idx["h-tab3"];
+  const r1 = repas("croq");
+  const apres1 = monde.croq;
+  const r2 = repas("eau");
+  verif("PN3a croquettes puis eau : il mange, il boit, chaque niveau baisse d'un quart ; il ne garde pas la place",
+    r1.mange > 20 && apres1 === 0.75 && r2.mange > 20 && monde.eau === 0.75 && !Object.values(monde.occupe).includes("chat"), `croq=${monde.croq} eau=${monde.eau} ; ${[...r1.dit, ...r2.dit].join(" · ")}`);
+  monde.croq = 0;
+  const r3 = repas("croq");
+  let rempli = false, dit = new Set();
+  images(1500, maj, () => { const m = menage(); if (m?.bulle?.texte) dit.add(m.bulle.texte); if (monde.croq === 1 && monde.eau === 1) rempli = true; return rempli && !m; });
+  verif("PN3b gamelle vide : il réclame sans manger ; le ménage vient, remplit eau et croquettes, repart",
+    r3.mange === 0 && [...r3.dit].some((x) => /Miaou/.test(x)) && rempli && !menage() && [...dit].some((x) => /croquettes/.test(x)), `${[...r3.dit].join(" · ")} ; ${[...dit].join(" · ")}`);
+  s.arreter(); Math.random = R;
+}
+{ // PN4 : endurance avec tout ce petit monde — rien ne s'accumule, niveaux et taches bornés
+  _banc.vider();
+  const s = await scene(); let k = 0;
+  const etats = ["en_attente", "travaille", "termine", "travaille", "besoin_aide", "en_attente"];
+  const maj = () => s.maj(["a", "b", "c", "d"].map((id, i) => ag(id, etats[(i + (k >> 5)) % etats.length])), [], {});
+  maj(); s.demarrer(); let pire = { sal: 0, jets: 0, ecl: 0, persos: 0 }, ok = true;
+  images(12000, maj, () => { k++;
+    pire = { sal: Math.max(pire.sal, monde.saletes.length), jets: Math.max(pire.jets, monde.jets.length), ecl: Math.max(pire.ecl, monde.eclats.length), persos: Math.max(pire.persos, monde.persos.size) };
+    if (!(monde.eau >= 0 && monde.eau <= 1 && monde.croq >= 0 && monde.croq <= 1)) ok = false;
+    return false; });
+  verif("PN4 vingt minutes de bureau : taches ≤ " + SALE.max + ", niveaux entre 0 et 1, rien ne s'accumule",
+    ok && pire.sal <= SALE.max && pire.jets <= 12 && pire.ecl <= 48 && pire.persos <= 10 && [...monde.persos.values()].every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)), JSON.stringify(pire));
+  s.arreter();
+}
 { // PI12 : vider() remet tout à zéro
   _banc.vider();
   const vide = monde.persos.size === 0 && monde.postits.length === 0 && monde.commandes.length === 0 && monde.poubelle.length === 0 && monde.jets.length === 0
-    && monde.eclats.length === 0 && monde.menageApres === 0 && [4, 5].includes(monde.seuil) && Object.keys(monde.occupe).length === 0;
+    && monde.eclats.length === 0 && monde.menageApres === 0 && [4, 5].includes(monde.seuil) && Object.keys(monde.occupe).length === 0
+    && monde.saletes.length === 0 && monde.eau === 1 && monde.croq === 1;
   verif("PI12 vider() remet tout à zéro", vide);
 }
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTout passe");

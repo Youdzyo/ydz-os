@@ -57,7 +57,8 @@ export const PAROLES = {
   commande: (p) => "Pour " + (court(p.nom, 20) || "toi") + " : " + (court(p.tache, 48) || "une nouvelle tâche."),
 
   /** L'homme de ménage (1.0.41). */
-  menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !" },
+  menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !",
+    gamelles: "De l'eau fraîche et des croquettes !", pas: "Des traces de pas… serpillière !", flaque: "Une flaque ! Je passe la serpillière.", papier: "Du papier par terre… aspirateur !" },
 
   /** En plein travail, à voix haute : l'étape en cours. */
   etape: (p) => { const e = court(p.etape, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
@@ -95,7 +96,8 @@ export const PAROLES = {
     if (ctx.nuit) plus(["Il se fait tard…", "La tour ne dort jamais.", "Nous non plus !", "Courage."]);
     if (ctx.neige) plus(["Tu as vu ? Il neige !", "J'adore décembre.", "On est mieux au chaud.", "Près des serveurs !"]);
     if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, il y a du travail.", ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Ça ne va pas traîner !"]);
-    if (ctx.poubelle >= 3) plus(["La poubelle déborde de post-it.", "On a bien travaillé !", "Le ménage va passer.", "Tant mieux."]);
+    if (ctx.poubelle >= 3) plus(["La poubelle déborde de boules de papier.", "On a bien travaillé !", "Le ménage va passer.", "Tant mieux."]);
+    if (ctx.sale >= 2) plus(["C'est sale par terre, non ?", "Oui, il y a des traces.", "Le ménage va passer.", "Vivement !"]);
     if (ctx.distants > 0) plus(["Un agent de l'appli est là.", "Il travaille près du tableau.", "Du renfort, c'est bien.", "Toujours !"]);
     return a4(au(choix, n));
   },

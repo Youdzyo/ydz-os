@@ -6,7 +6,7 @@ planches. Pour le remplacer par le sien, il suffit de refaire chat.png avec les 
 
     python3 chat.py <dossier de sortie> [--controle <image.png>]
 
-chat.png : une rangée de cases de 96 x 64 px (24 x 16 « gros pixels » de 4 px, comme les personnages), ancrées en bas
+chat.png : une rangée de cases de 128 x 80 px (32 x 20 « gros pixels » de 4 px, comme les personnages), ancrées en bas
 au milieu : marche A, marche B (profil droit), assis, assis content (de face), endormi en boule, panier, bord avant
 du panier (redessiné par-dessus le chat qui dort dedans).
 """
@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 PX = 4                                                   # un « gros pixel »
-CL, CH = 24, 16                                          # une case, en gros pixels
+CL, CH = 32, 20                                          # une case, en gros pixels (1.0.41 : 24 x 16 avant)
 CASES = ["marcheA", "marcheB", "assis", "content", "dort", "panier", "panierDevant", "debout"]
 TONS = {
     "K": (27, 20, 16),      # trait
@@ -33,53 +33,65 @@ TONS = {
 
 # Chaque dessin : des lignes de même longueur, « . » = vide. Le bas du dessin est posé sur le sol.
 DESSINS = {
-    # profil droit, debout
+    # profil droit, debout — 1.0.41 : redessiné à la taille du chat assis (grosse tête, corps trapu)
     "debout": [
-        "..............K..K.",
-        ".K...........KOKKOK",
-        "KOK..........KOOOOK",
-        "KOK.........KOOEOOK",
-        ".KOK........KOOOOPK",
-        ".KOK.KKKKKKKKOOCCK.",
-        "..KOKODOODOOOOCCK..",
-        "..KOOODOODOOOOOK...",
-        "...KOOOOOOOOOOCK...",
-        "...KOOCCCCCCOOK....",
-        "...KOK.KOK.KOKOK...",
-        "...KCK.KCK.KCKCK...",
-        "...KK..KK..KK.KK...",
+        "................K....K.....",
+        "...............KOK..KOK....",
+        ".K.............KOPKKOPK....",
+        "KOK............KOOOOOOOK...",
+        "KOK............KOOOOOOOOK..",
+        ".KOK...........KOOOOEOOOK..",
+        ".KOK.KKKKKKKKKKKOOOOEOCCPK.",
+        "..KOOODOODOODOOODOOOOCCCK..",
+        "...KOOOOOOOOOOOOOOOOOCCK...",
+        "...KOOOOOOOOOOOOOKKKKKK....",
+        "...KOOOOOOOOOOOOCK.........",
+        "...KOOCCCCCCCCOOCK.........",
+        "...KOOCCCCCCCCOOOK.........",
+        "...KOOKOOKKKOOKOOK.........",
+        "...KOOKOOK.KOOKOOK.........",
+        "...KCCKCCK.KCCKCCK.........",
+        "...KKKKKKK.KKKKKKK.........",
     ],
     # profil droit, un pas : pattes écartées
     "marcheA": [
-        "..............K..K.",
-        ".K...........KOKKOK",
-        "KOK..........KOOOOK",
-        "KOK.........KOOEOOK",
-        ".KOK........KOOOOPK",
-        ".KOK.KKKKKKKKOOCCK.",
-        "..KOKODOODOOOOCCK..",
-        "..KOOODOODOOOOOK...",
-        "...KOOOOOOOOOOCK...",
-        "...KOOCCCCCCOOK....",
-        "..KOK..KOK.KOK.KOK.",
-        ".KCK....KCKKCK..KCK",
-        ".KK......KK.KK...KK",
+        "................K....K.....",
+        "...............KOK..KOK....",
+        ".K.............KOPKKOPK....",
+        "KOK............KOOOOOOOK...",
+        "KOK............KOOOOOOOOK..",
+        ".KOK...........KOOOOEOOOK..",
+        ".KOK.KKKKKKKKKKKOOOOEOCCPK.",
+        "..KOOODOODOODOOODOOOOCCCK..",
+        "...KOOOOOOOOOOOOOOOOOCCK...",
+        "...KOOOOOOOOOOOOOKKKKKK....",
+        "...KOOOOOOOOOOOOCK.........",
+        "...KOOCCCCCCCCOOCK.........",
+        "...KOOCCCCCCCCOOOK.........",
+        "..KOOKKKOOKKKOOKKKOOK......",
+        ".KOOK...KOOK.KOOK...KOOK...",
+        ".KCCK...KCCK.KCCK...KCCK...",
+        ".KKKK...KKKK.KKKK...KKKK...",
     ],
     # profil droit, l'autre pas : pattes rassemblées, la queue plus basse
     "marcheB": [
-        "..............K..K.",
-        ".............KOKKOK",
-        ".............KOOOOK",
-        "KK..........KOOEOOK",
-        "KOKK........KOOOOPK",
-        ".KOOKKKKKKKKKOOCCK.",
-        "..KKOODOODOOOOCCK..",
-        "...KOODOODOOOOOK...",
-        "...KOOOOOOOOOOCK...",
-        "...KOOCCCCCCOOK....",
-        "....KOKOK.KOKOK....",
-        "....KCKCK.KCKCK....",
-        "....KK.KK.KK.KK....",
+        "................K....K.....",
+        "...............KOK..KOK....",
+        "...............KOPKKOPK....",
+        "...............KOOOOOOOK...",
+        "KK.............KOOOOOOOOK..",
+        "KOKK...........KOOOOEOOOK..",
+        ".KOOKKKKKKKKKKKKOOOOEOCCPK.",
+        "..KKOODOODOODOOODOOOOCCCK..",
+        "...KOOOOOOOOOOOOOOOOOCCK...",
+        "...KOOOOOOOOOOOOOKKKKKK....",
+        "...KOOOOOOOOOOOOCK.........",
+        "...KOOCCCCCCCCOOCK.........",
+        "...KOOCCCCCCCCOOOK.........",
+        "...KKOOKOOKKOOKOOK.........",
+        "....KOOKOOKKOOKOOK.........",
+        "....KCCKCCKKCCKCCK.........",
+        "....KKKKKKKKKKKKKK.........",
     ],
     # de face, assis, la queue enroulée à droite
     "assis": [
@@ -119,45 +131,52 @@ DESSINS = {
         ".KOCKCCCKCOKK..",
         "..KKKKKKKKK....",
     ],
-    # en boule, endormi
+    # en boule, endormi — 1.0.41 : agrandi lui aussi
     "dort": [
-        "....KK.....KK....",
-        "...KOOKKKKKOOK...",
-        "..KOOOOOOOOOOOK..",
-        ".KODOODOODOOOOOK.",
-        ".KOOOOOOOOOEEOOK.",
-        "KOOOOOOOOOOOOCPK.",
-        "KOOOKKKKKKOOCCCK.",
-        ".KOOOOOOOOKKKKK..",
-        "..KKKKKKKKK......",
+        "......KK........KK....",
+        ".....KOPK......KPOK...",
+        "....KOOOOKKKKKKOOOOK..",
+        "...KOOOOOOOOOOOOOOOOK.",
+        "..KODOODOODOOOOOOOOOK.",
+        ".KOODOODOODOOOOOOOOOOK",
+        ".KOOOOOOOOOOOEEOOOEEOK",
+        "KOOOOOOOOOOOOOOCPCOOOK",
+        "KOOOOKKKKKKKKOCCCCCOOK",
+        "KOOOKOOOOOOODKOCCCOOK.",
+        ".KKKKOOOOOOOOKKKKKKK..",
+        "....KKKKKKKKKK........",
     ],
-    # le panier (avec son coussin)
+    # le panier (avec son coussin) — 1.0.41 : agrandi pour le chat, plus gros
     "panier": [
-        "....KKKKKKKKKKKKKKK....",
-        "..KKbbbbbbbbbbbbbbbKK..",
-        ".KbbrrrrrrrrrrrrrrrbbK.",
-        "KBbrRRRRRRRRRRRRRRRrbBK",
-        "KBbRRRRRRRRRRRRRRRRRbBK",
-        "KBBbRRRRRRRRRRRRRRRbBBK",
-        "KBbBBbbbbbbbbbbbbbBBbBK",
-        "KBBbBBBBBBBBBBBBBBBbBBK",
-        ".KBBbBBbBBbBBbBBbBBBBK.",
-        "..KKBBBBBBBBBBBBBBBKK..",
-        "....KKKKKKKKKKKKKKK....",
+        ".....KKKKKKKKKKKKKKKKKKKK.....",
+        "...KKbbbbbbbbbbbbbbbbbbbbKK...",
+        ".KKbbrrrrrrrrrrrrrrrrrrrrbbKK.",
+        "KBbbrRRRRRRRRRRRRRRRRRRRRrbbBK",
+        "KBbrRRRRRRRRRRRRRRRRRRRRRRrbBK",
+        "KBbrRRRRRRRRRRRRRRRRRRRRRRrbBK",
+        "KBBbrRRRRRRRRRRRRRRRRRRRRrbBBK",
+        "KBbBBbbbbbbbbbbbbbbbbbbbbBBbBK",
+        "KBBbBBBBBBBBBBBBBBBBBBBBBBbBBK",
+        "KBBBbBBbBBbBBbBBbBBbBBbBBbBBBK",
+        ".KBBBBbBBbBBbBBbBBbBBbBBBBBBK.",
+        "..KKBBBBBBBBBBBBBBBBBBBBBBKK..",
+        "....KKKKKKKKKKKKKKKKKKKKKK....",
     ],
     # le bord avant du panier seul : repasse devant le chat couché dedans
     "panierDevant": [
-        ".......................",
-        ".......................",
-        ".......................",
-        ".......................",
-        ".......................",
-        "K.....................K",
-        "KBbBBbbbbbbbbbbbbbBBbBK",
-        "KBBbBBBBBBBBBBBBBBBbBBK",
-        ".KBBbBBbBBbBBbBBbBBBBK.",
-        "..KKBBBBBBBBBBBBBBBKK..",
-        "....KKKKKKKKKKKKKKK....",
+        "..............................",
+        "..............................",
+        "..............................",
+        "..............................",
+        "..............................",
+        "..............................",
+        "K............................K",
+        "KBbBBbbbbbbbbbbbbbbbbbbbbBBbBK",
+        "KBBbBBBBBBBBBBBBBBBBBBBBBBbBBK",
+        "KBBBbBBbBBbBBbBBbBBbBBbBBbBBBK",
+        ".KBBBBbBBbBBbBBbBBbBBbBBBBBBK.",
+        "..KKBBBBBBBBBBBBBBBBBBBBBBKK..",
+        "....KKKKKKKKKKKKKKKKKKKKKK....",
     ],
 }
 

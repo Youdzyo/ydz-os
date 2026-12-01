@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Étape 3 — calques tirés du décor de Justin (aucun pixel redessiné).
+"""Étape 3 — calques tirés du décor de Justin (aucun pixel redessiné, hormis le tableau vidé en 1.0.41).
 
-  decor.png   : le décor de Justin, pixel pour pixel (vérifié à chaque fabrication).
+  decor.png   : le décor de Justin, pixel pour pixel (vérifié à chaque fabrication) — sauf l'intérieur du tableau,
+                vidé de ses post-it à sa demande (1.0.41, tableau_vide).
   avant.png   : les 6 bureaux seuls (écran, cloisons, objets posés), sur fond transparent. Le moteur les
                 redessine PAR-DESSUS un personnage qui passe derrière : il est caché comme il faut.
   vitres.png  : masque des vitres (fenêtres) — sert à peindre le ciel de nuit, l'aube, la neige.
   chaise.png  : la chaise de bureau, prise dans l'image d'origine (celle avec les personnages assis).
   corbeille.png : la corbeille à papier que Justin a dessinée en bas à droite de son décor (1.0.41), détourée : le
                 moteur la pose, réduite, contre le mur du fond, entre la fontaine et l'imprimante (la poubelle à post-it).
-  mesures.json: bureaux, écrans, horloge, emplacements libres du tableau, couleurs du sol.
+  mesures.json: bureaux, écrans, horloge, intérieur du tableau, couleurs du sol.
 """
 import sys, os, json
 import numpy as np
@@ -165,22 +166,52 @@ def horloge(decor):
             "rx": round((xs.max() - xs.min() + 1) / 2, 1), "ry": round((ys.max() - ys.min() + 1) / 2, 1)}
 
 
-def tableau(decor, cote=22):
-    """Emplacements libres du tableau (carrés de 22 px presque entièrement blancs), pour les post-it que les agents
-    ajoutent. Les plus dégagés d'abord ; le moteur (POSTIT.places dans bureaux.js) en utilise douze."""
-    s = decor.astype(np.int32).sum(2)
-    r, b = decor[..., 0].astype(np.int32), decor[..., 2].astype(np.int32)
-    blanc = (s > 630) & (np.abs(r - b) < 22)
-    part = ndi.uniform_filter(blanc.astype(np.float32), cote)
-    d = cote // 2
-    candidats = sorted(((float(part[y, x]), x, y) for y in range(63 + d, 198 - d) for x in range(593 + d, 944 - d) if part[y, x] >= 0.86), reverse=True)
-    pris = np.zeros(s.shape, bool)
-    places = []
-    for f, x, y in candidats:
-        if not pris[y - d - 3:y + d + 3, x - d - 3:x + d + 3].any():
-            places.append([x - d, y - d, round(f, 2)])
-            pris[y - d:y + d, x - d:x + d] = True
-    return places
+def tableau_vide(decor):
+    """Le tableau, vidé de ses post-it et de ses feuilles (1.0.41, à la demande de Justin : « fais en sorte que le
+    tableau soit vide de post-it » — désormais, seuls ceux que le patron y colle apparaissent, dessinés par le moteur).
+
+    C'est la SEULE retouche du décor. Elle ne touche que l'intérieur du cadre : le blanc d'origine est gardé tel quel
+    là où il est visible, et chaque post-it est rebouché par le blanc qui l'entoure (moyenne pondérée du blanc connu,
+    de proche en proche). Le cadre, son bord et les deux plantes qui passent devant les coins du bas sont intacts.
+    Rend (décor retouché, boîte [x0, y0, x1, y1] de l'intérieur du tableau)."""
+    d = decor.astype(np.int32)
+    s = d.sum(2)
+    r, g, b = d[..., 0], d[..., 1], d[..., 2]
+    blanc = (s > 630) & (np.abs(r - b) < 22) & (np.abs(r - g) < 22)
+    zone = np.zeros(s.shape, bool)
+    zone[40:215, 575:965] = True
+    etiq, n = ndi.label(blanc & zone)
+    aires = ndi.sum(blanc & zone, etiq, range(1, n + 1))
+    ys, xs = np.nonzero(etiq == (1 + int(np.argmax(aires))))
+    y0, y1, x0, x1 = int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
+    assert (x0, y0, x1, y1) == (591, 62, 947, 202), (x0, y0, x1, y1)      # le dessin a changé ? on vérifie avant de retoucher
+    dedans = np.zeros(s.shape, bool)
+    dedans[y0:y1, x0:x1] = True
+    bord = dedans & ~ndi.binary_erosion(dedans, np.ones((7, 7), bool))   # l'anneau flou contre le cadre : intact
+    # les deux plantes, devant les coins du bas : dans ces coins, on ne rebouche que ce qui a une couleur de post-it
+    # (ni vert, ni trait sombre, ni gris du contour adouci) et son halo
+    X, Y = np.arange(s.shape[1])[None, :], np.arange(s.shape[0])[:, None]
+    coins = dedans & ((X <= x0 + 42) | (X >= x1 - 20)) & (Y >= 132)
+    vif = (d.max(2) - d.min(2) > 34) & ~((g > r + 8) & (g > b + 8)) & (s > 330)
+    plante = coins & ~ndi.binary_dilation(coins & vif, np.ones((5, 5), bool))
+    connu = dedans & blanc & ~ndi.binary_dilation(dedans & ~blanc & ~bord & ~plante, np.ones((7, 7), bool))
+    trou = dedans & ~bord & ~plante & ~connu
+    out = decor.astype(np.float32)
+    reste, su = trou.copy(), connu.copy()
+    for sigma in (5, 10, 20, 40, 80):                                    # d'abord ce qui touche du blanc connu
+        if not reste.any():
+            break
+        poids = ndi.gaussian_filter(su.astype(np.float32), sigma)
+        pret = reste & (poids > 0.08)
+        for k in range(3):
+            v = ndi.gaussian_filter(np.where(su, out[..., k], 0).astype(np.float32), sigma) / np.maximum(poids, 1e-6)
+            out[..., k] = np.where(pret, v, out[..., k])
+        su |= pret
+        reste &= ~pret
+    assert not reste.any(), int(reste.sum())
+    res = np.clip(np.rint(out), 0, 255).astype(np.uint8)
+    res[~trou] = decor[~trou]
+    return res, [x0, y0, x1, y1]
 
 
 def construire(f_decor, f_orig, dest):
@@ -200,10 +231,14 @@ def construire(f_decor, f_orig, dest):
     Image.fromarray(ch, "RGBA").save(os.path.join(dest, "chaise.png"), optimize=True)
     co = corbeille(decor)
     Image.fromarray(co, "RGBA").save(os.path.join(dest, "corbeille.png"), optimize=True)
-    Image.fromarray(decor, "RGB").save(os.path.join(dest, "decor.png"), optimize=True)      # sans perte : au pixel près
+    vide, boite_tableau = tableau_vide(decor)
+    Image.fromarray(vide, "RGB").save(os.path.join(dest, "decor.png"), optimize=True)       # sans perte
     relu = np.asarray(Image.open(os.path.join(dest, "decor.png")).convert("RGB"))
-    assert relu.shape == decor.shape and np.array_equal(relu, decor), "decor.png doit rester le dessin de Justin, au pixel près"
-    mes = {"bureaux": boites, "horloge": horloge(decor), "tableau": tableau(decor), "chaise": [ch.shape[1], ch.shape[0]], "corbeille": [co.shape[1], co.shape[0]],
+    hors = np.ones(decor.shape[:2], bool)
+    hors[boite_tableau[1]:boite_tableau[3], boite_tableau[0]:boite_tableau[2]] = False
+    assert relu.shape == decor.shape and np.array_equal(relu[hors], decor[hors]), \
+        "hors de l'intérieur du tableau, decor.png doit rester le dessin de Justin, au pixel près"
+    mes = {"bureaux": boites, "horloge": horloge(decor), "tableau": boite_tableau, "chaise": [ch.shape[1], ch.shape[0]], "corbeille": [co.shape[1], co.shape[0]],
            "sol": [int(v) for v in np.median(decor[sol & (decor.astype(np.int32).sum(2) > 640)], axis=0)]}
     return mes
 
