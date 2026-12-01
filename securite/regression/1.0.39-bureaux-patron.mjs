@@ -173,7 +173,10 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
   for (let k = 0; k < 400; k++) { if (k % 4 === 0) s.maj(Array.from({ length: 6 }, (_, i) => ag("e" + i, "travaille")), [], {}); ts += 101; const cb = rafCb; rafCb = null; cb && cb(ts); }
   verif("P8a endurance : jamais sur un bureau, jamais coincé, jamais vu à travers une porte fermée", surBureau === 0 && coince === 0 && visibleDedansPorteFermee === 0,
     `${sorties} sorties ; sur un bureau=${surBureau}, coincé=${coince}, porte fermée=${visibleDedansPorteFermee}`);
-  verif("P8b tout le monde travaille : il est rentré, porte fermée", dansSonBureau(patron()) && monde.porteP === 0 && sorties >= 2,
+  // 1.0.41 : le patron colle aussi au tableau le post-it de chaque tâche confiée. Avec des états qui changent toutes les
+  // 2,5 s, il a toujours une tâche à afficher ou quelqu'un à aider : il enchaîne sans rentrer — une seule sortie suffit
+  // (avant : au moins deux). Ce qui compte ici ne change pas : il finit par rentrer, porte fermée.
+  verif("P8b tout le monde travaille : il est rentré, porte fermée", dansSonBureau(patron()) && monde.porteP === 0 && sorties >= 1,
     `sorties=${sorties}, nœud=${nomDe(patron().noeud)}, alpha=${patron().alpha}, porte=${monde.porteP}`);
   s.arreter();
 }

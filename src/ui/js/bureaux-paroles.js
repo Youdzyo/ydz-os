@@ -50,8 +50,14 @@ export const PAROLES = {
   /** La tâche est finie : il se lève, confettis. */
   fini: () => "Terminé !",
 
-  /** Au tableau, en collant son post-it : la tâche qu'il vient de finir. */
-  postit: (p) => (p.tache ? "Fait : " + court(p.tache, 54) : "Et un post-it de plus !"),
+  /** En jetant son post-it dans la poubelle (1.0.41 ; avant, en le collant au tableau) : la tâche qu'il vient de finir. */
+  postit: (p) => (p.tache ? "Fait : " + court(p.tache, 54) : "Et une tâche de plus !"),
+
+  /** Le patron, en collant au tableau le post-it d'une tâche qu'on vient de confier (1.0.41). */
+  commande: (p) => "Pour " + (court(p.nom, 20) || "toi") + " : " + (court(p.tache, 48) || "une nouvelle tâche."),
+
+  /** L'homme de ménage (1.0.41). */
+  menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !" },
 
   /** En plein travail, à voix haute : l'étape en cours. */
   etape: (p) => { const e = court(p.etape, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
@@ -59,8 +65,9 @@ export const PAROLES = {
   /** Un agent de l'appli Claude, debout près du tableau : ce qu'il est en train de faire. */
   distant: (p) => { const e = court(p.etape || p.tache, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
 
-  /** Devant le tableau des tâches. */
-  tableau: (ctx, n) => (ctx.postits > 0 ? au([`${ctx.postits} post-it au tableau.`, "Voyons ce qui est fait…", "Ça avance bien."], n) : au(["Voyons ce qui est fait…", "Le tableau attend ses post-it."], n)),
+  /** Devant le tableau des tâches (1.0.41 : y sont collées les tâches confiées, pas encore prises). */
+  tableau: (ctx, n) => (ctx.postits > 0 ? au([ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Le patron a collé du travail.", "Qui prend celle-là ?"], n)
+    : au(["Rien à prendre pour l'instant.", "Le tableau est à jour.", "Pas de nouvelle tâche."], n)),
 
   /** L'agent coincé, quand le patron est à côté de lui : sa question ou son erreur, puis de quoi relancer. k : 0, 1, 2… */
   demande(p, k) {
@@ -87,7 +94,8 @@ export const PAROLES = {
     if (ctx.tour === "warn" || ctx.tour === "crit") plus(["Tu as vu l'alerte sur la tour ?", "Oui, il faut regarder ça.", "C'est affiché dans l'appli.", "Espérons que ce soit vite réglé."]);
     if (ctx.nuit) plus(["Il se fait tard…", "La tour ne dort jamais.", "Nous non plus !", "Courage."]);
     if (ctx.neige) plus(["Tu as vu ? Il neige !", "J'adore décembre.", "On est mieux au chaud.", "Près des serveurs !"]);
-    if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, ça avance bien.", `Déjà ${ctx.postits} post-it.`, "Belle équipe !"]);
+    if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, il y a du travail.", ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Ça ne va pas traîner !"]);
+    if (ctx.poubelle >= 3) plus(["La poubelle déborde de post-it.", "On a bien travaillé !", "Le ménage va passer.", "Tant mieux."]);
     if (ctx.distants > 0) plus(["Un agent de l'appli est là.", "Il travaille près du tableau.", "Du renfort, c'est bien.", "Toujours !"]);
     return a4(au(choix, n));
   },

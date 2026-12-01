@@ -6,6 +6,8 @@
                 redessine PAR-DESSUS un personnage qui passe derrière : il est caché comme il faut.
   vitres.png  : masque des vitres (fenêtres) — sert à peindre le ciel de nuit, l'aube, la neige.
   chaise.png  : la chaise de bureau, prise dans l'image d'origine (celle avec les personnages assis).
+  corbeille.png : la corbeille à papier que Justin a dessinée en bas à droite de son décor (1.0.41), détourée : le
+                moteur la pose, réduite, contre le mur du fond, entre la fontaine et l'imprimante (la poubelle à post-it).
   mesures.json: bureaux, écrans, horloge, emplacements libres du tableau, couleurs du sol.
 """
 import sys, os, json
@@ -129,6 +131,27 @@ def chaise(orig):
     return rgba
 
 
+def corbeille(decor):
+    """La corbeille du décor (en bas à droite, x 1227-1290, y 861-955), détourée comme la chaise : un contour tracé à la
+    main sur son trait noir (le fond, mur brun foncé et ombre, est trop proche du trait pour un seuil seul), puis un
+    liseré de trait garanti tout autour. Aucun pixel de l'intérieur n'est retouché."""
+    poly = [(1233, 861), (1281, 861), (1285, 865), (1289, 869), (1289, 912), (1286, 913), (1286, 951), (1283, 954),
+            (1234, 954), (1231, 951), (1231, 940), (1227, 939), (1227, 912), (1229, 911), (1229, 867), (1232, 864)]
+    pm = Image.new("L", (decor.shape[1], decor.shape[0]), 0)
+    ImageDraw.Draw(pm).polygon(poly, fill=255, outline=255)
+    m = np.asarray(pm) > 0
+    ys, xs = np.nonzero(m)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    mm = np.pad(m[y0:y1, x0:x1], 1)
+    px = np.pad(decor[y0:y1, x0:x1].copy(), ((1, 1), (1, 1), (0, 0)))
+    dist = ndi.distance_transform_cdt(mm, metric="chessboard")
+    clair = px.astype(np.int32).sum(2) > 75
+    px[mm & (dist <= 1) & clair] = NOIR_TRAIT           # bord net : une ligne de trait partout
+    rgba = np.dstack([px, np.where(mm, 255, 0).astype(np.uint8)])
+    rgba[~mm] = 0
+    return rgba
+
+
 def horloge(decor):
     s = decor.astype(np.int32).sum(2)
     z = np.zeros(s.shape, bool)
@@ -175,10 +198,12 @@ def construire(f_decor, f_orig, dest):
     masque(mv, "masque-vitres.png")
     ch = chaise(orig)
     Image.fromarray(ch, "RGBA").save(os.path.join(dest, "chaise.png"), optimize=True)
+    co = corbeille(decor)
+    Image.fromarray(co, "RGBA").save(os.path.join(dest, "corbeille.png"), optimize=True)
     Image.fromarray(decor, "RGB").save(os.path.join(dest, "decor.png"), optimize=True)      # sans perte : au pixel près
     relu = np.asarray(Image.open(os.path.join(dest, "decor.png")).convert("RGB"))
     assert relu.shape == decor.shape and np.array_equal(relu, decor), "decor.png doit rester le dessin de Justin, au pixel près"
-    mes = {"bureaux": boites, "horloge": horloge(decor), "tableau": tableau(decor), "chaise": [ch.shape[1], ch.shape[0]],
+    mes = {"bureaux": boites, "horloge": horloge(decor), "tableau": tableau(decor), "chaise": [ch.shape[1], ch.shape[0]], "corbeille": [co.shape[1], co.shape[0]],
            "sol": [int(v) for v in np.median(decor[sol & (decor.astype(np.int32).sum(2) > 640)], axis=0)]}
     return mes
 
