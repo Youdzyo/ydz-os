@@ -124,7 +124,10 @@ class Handler(BaseHTTPRequestHandler):
         elif raw:
             try:
                 body = json.loads(raw.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+                # Audit A40-05 : un demi-codet UTF-16 isolé (écrit échappé dans le JSON) ne s'encode pas en UTF-8 ;
+                # on le refuse ici, pour toutes les routes, plutôt que de le laisser entrer dans l'état.
+                json.dumps(body, ensure_ascii=False).encode("utf-8")
+            except (ValueError, UnicodeDecodeError, UnicodeEncodeError, RecursionError):      # P-02 : JSON trop imbriqué
                 return self._send(400, {"erreur": "Corps JSON illisible.", "code": "json"})
             if not isinstance(body, dict):
                 return self._send(400, {"erreur": "Un objet JSON est attendu.", "code": "json"})

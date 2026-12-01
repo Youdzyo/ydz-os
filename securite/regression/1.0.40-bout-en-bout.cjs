@@ -20,7 +20,7 @@ const verifier = (id, ok, texte, detail = '') => { console.log(`${ok ? 'OK   ' :
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
   await ctx.addInitScript(() => { try { localStorage.setItem('ydz_assistant', 'fait'); } catch {} });
   const p = await ctx.newPage();
-  p.on('pageerror', (x) => errs.push('PAGEERROR ' + x.message)); p.on('console', (m) => { if (m.type() === 'error' && !/status of 409/.test(m.text())) errs.push(m.text()); });
+  p.on('pageerror', (x) => errs.push('PAGEERROR ' + x.message)); p.on('console', (m) => { if (m.type() === 'error' && !/status of (409|400)/.test(m.text())) errs.push(m.text()); });
   await p.goto(B + '/'); await p.waitForTimeout(1500);
   const local = await p.evaluate(async () => { const a = await import('/js/api.js'); try { await a.agir('/api/affichage', { nuit_actif: false }); } catch {} return a.session.auth.local === true && !a.session.demo; });
   verifier('R0', local, 'vrai service (pas la démonstration), session locale');
@@ -37,21 +37,24 @@ const verifier = (id, ok, texte, detail = '') => { console.log(`${ok ? 'OK   ' :
   for (const m of [20, true, 5.5, '7', 24, -1, null]) await api({ action: 'configurer', id, perso: { sprite: m } });
   const apresMauvais = (await lire()).equipe[1].perso.sprite;
   verifier('R2', apres5 === 5 && apresMauvais === 5, 'le personnage choisi est enregistré ; celui du patron et les valeurs fausses sont refusés', `${apres5}, puis ${apresMauvais}`);
-  // un nom avec un demi-codet UTF-16 isolé, envoyé sous sa forme échappée dans le JSON (corps écrit à la main)
+  // un nom avec un demi-codet UTF-16 isolé, envoyé sous sa forme échappée dans le JSON (corps écrit à la main) :
+  // refusé à l'entrée (400) ; un JSON démesurément imbriqué aussi ; et /api/etat répond toujours
   const brut = await p.evaluate(async (ident) => {
     const bs = String.fromCharCode(92);
-    const corps = '{"action":"configurer","id":"' + ident + '","nom":"Lu' + bs + 'ud800na' + bs + 'u202e"}';
+    const corps = '{"action":"configurer","id":"' + ident + '","nom":"Lu' + bs + 'ud800na"}';
     const r = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: corps });
-    const j = await r.json();
+    const profond = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '['.repeat(30000) });
+    const bon = await fetch('/api/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'configurer', id: ident, nom: 'Luna' }) });
     const e = await fetch('/api/etat', { cache: 'no-store' }); const etat = await e.json();
-    return { statut: r.status, nom: j.agent?.nom, etat: e.status, noms: etat.agents.equipe.map((a) => a.nom) };
+    return { demiCodet: r.status, profond: profond.status, bon: bon.status, etat: e.status, noms: etat.agents.equipe.map((a) => a.nom) };
   }, id);
-  verifier('R3', brut.statut === 200 && brut.nom === 'Luna' && brut.etat === 200 && brut.noms.includes('Luna'), 'nom avec demi-codet isolé : nettoyé, et /api/etat répond toujours', JSON.stringify(brut));
+  verifier('R3', brut.demiCodet === 400 && brut.profond === 400 && brut.bon === 200 && brut.etat === 200 && brut.noms.includes('Luna'), 'demi-codet isolé ou JSON trop imbriqué : refusés (400) ; le service et /api/etat répondent toujours', JSON.stringify(brut));
   let n = 0; for (let i = 0; i < 6; i++) { const r = await api({ action: 'creer', nom: 'Agent' }); if (r.agent) n++; }
   eq = (await lire()).equipe;
   verifier('R4', eq.length === 6 && new Set(eq.map((a) => a.perso.sprite)).size === 6 && !eq.some((a) => a.perso.sprite === 20), 'six agents au plus, six personnages différents, jamais celui du patron', eq.map((a) => a.perso.sprite).join(' '));
 
   // --- interface : le sélecteur de personnage ---
+  await p.evaluate(async () => { const a = await import('/js/api.js'); try { await a.agir('/api/agents', { action: 'bureaux', theme: 'jour' }); } catch {} });
   await p.goto(B + '/#/agents'); await p.waitForTimeout(2500);
   const boutons = await p.$$('[data-action="ag-perso"]'); await boutons[2].click(); await p.waitForTimeout(1500);
   const choix = await p.$$('.ag-perso-choix');

@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 SCRIPT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "apres.sh"))
+LIGNE_PATH = "PATH=/usr/sbin:/usr/bin:/sbin:/bin\n"
 ATTENDU = ["--quiet", "--collect", "--no-block", "--on-active=25", "/bin/systemctl", "try-restart", "ydz-kiosk.service"]
 echecs = []
 
@@ -36,7 +37,12 @@ def lancer(manifeste=None, brut=None, lien=False, code_systemd=0, sans_systemd=F
         os.makedirs(faux)
         journal = os.path.join(racine, "appels.txt")
         temoin = os.path.join(racine, "PIRATE")
-        shutil.copy(SCRIPT, os.path.join(sauve, "apres.sh"))
+        # Le script fixe son PATH (durcissement). Pour l'essai, cette seule ligne est remplacée dans la COPIE, afin
+        # que les faux systemd-run / systemctl soient utilisés ; la vraie ligne est vérifiée plus bas (T4).
+        texte_script = open(SCRIPT, encoding="utf-8").read()
+        assert texte_script.count(LIGNE_PATH) == 1, "ligne PATH attendue dans apres.sh"
+        with open(os.path.join(sauve, "apres.sh"), "w", encoding="utf-8") as f:
+            f.write(texte_script.replace(LIGNE_PATH, "PATH=%s:%s\n" % (os.path.join(racine, "bin"), os.path.join(racine, "outils"))))
         os.chmod(os.path.join(sauve, "apres.sh"), 0o700)
         if brut is not None:
             with open(os.path.join(sauve, "manifeste.json"), "w", encoding="utf-8") as f:
@@ -91,13 +97,13 @@ r = subprocess.run(["bash", "-n", SCRIPT], stdout=subprocess.PIPE, stderr=subpro
 verifier("A0", r.returncode == 0, "apres.sh : syntaxe bash correcte", r.stdout.strip())
 
 # --- la tour vient d'une version sans rechargement automatique : l'écran est relancé, une fois, 25 s plus tard ------
-for ident, avant in (("A1", "1.0.39"), ("A2", "1.0.38"), ("A3", "1.0.9"), ("A4", "0.9.99"), ("A5", "1.0.31")):
+for ident, avant in (("A1", "1.0.39"), ("A2", "1.0.38"), ("A3", "1.0.9"), ("A4", "0.9.99"), ("A5", "1.0.31"), ("A6", "1.0.39.1"), ("A7", "1.0.20.1")):
     code, sortie, appels, (f0, f1), pirate = lancer(manifeste(avant))
     verifier(ident, code == 0 and appels == [ATTENDU] and f0 == f1 and not pirate,
              "depuis la %s : l'écran est relancé (try-restart, dans 25 s), un seul appel, code 0, aucun fichier créé" % avant, appels if appels != [ATTENDU] else "")
 
 # --- la tour est déjà en 1.0.40 ou plus : rien ---------------------------------------------------------------------
-for ident, avant in (("B1", "1.0.40"), ("B2", "1.0.41"), ("B3", "1.0.100"), ("B4", "1.1.0"), ("B5", "2.0.0"), ("B6", "1.10.0")):
+for ident, avant in (("B1", "1.0.40"), ("B2", "1.0.41"), ("B3", "1.0.100"), ("B4", "1.1.0"), ("B5", "2.0.0"), ("B6", "1.10.0"), ("B7", "1.0.40.1"), ("B8", "1.0.41.3")):
     code, sortie, appels, (f0, f1), pirate = lancer(manifeste(avant))
     verifier(ident, code == 0 and appels == [] and "rien à faire" in sortie and f0 == f1,
              "depuis la %s : rien n'est relancé (l'écran se recharge de lui-même)" % avant, appels or sortie.strip()[-60:])
@@ -112,7 +118,7 @@ cas = {
     "C6": ("version piégée : $( ) et accents graves", dict(manifeste=manifeste("$(touch $TEMOIN)`touch $TEMOIN`"))),
     "C7": ("version piégée : retour à la ligne puis fausse clé", dict(brut='{\n "version_avant": "9.9.9\n", "x": "1"\n}\n')),
     "C8": ("version piégée : option pour sort (-o fichier)", dict(manifeste=manifeste("-o PIRATE"))),
-    "C9": ("version à 4 nombres ou trop longue", dict(manifeste=manifeste("1.0.40.1"))),
+    "C9": ("version à 5 nombres ou trop longue", dict(manifeste=manifeste("1.0.41.1.2"))),
     "CA": ("version avec espaces autour", dict(manifeste=manifeste(" 1.0.41 "))),
     "CB": ("manifeste = lien symbolique vers un autre fichier", dict(manifeste=manifeste("1.0.41"), lien=True)),
     "CC": ("deux clés version_avant (la première seule compte)", dict(brut='{\n "version_avant": "1.0.39",\n "version_avant": "9.9.9"\n}\n')),
@@ -144,6 +150,8 @@ verifier("T2", len(commandes) == 1 and commandes[0].startswith("systemd-run --qu
          and code_seul.count("try-restart ydz-kiosk.service") == 1 and "restart ydzd" not in code_seul,
          "une seule action possible : try-restart de ydz-kiosk.service, programmée par systemd-run")
 verifier("T3", code_seul.rstrip().endswith("exit 0"), "le script finit toujours par « exit 0 »")
+lignes_code = [l for l in code_seul.splitlines() if l.strip()]
+verifier("T4", lignes_code[0] == LIGNE_PATH.strip() and lignes_code[1] == "export PATH", "le script fixe son PATH avant toute commande (il ne dépend pas de celui qu'on lui donne)", lignes_code[0:2])
 
 print()
 if echecs:

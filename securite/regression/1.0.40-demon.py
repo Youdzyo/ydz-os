@@ -142,6 +142,56 @@ r = ag.roster()
 verifier("M5", all(A.personnage_valide(n) for n in sprites(r)) and len(set(sprites(r))) == 6 and sprites(r)[5] == 7,
          "fiches trafiquées (personnage du patron, texte, booléen, hors bornes, perso absent) : corrigées, le choix valide est gardé", sprites(r))
 
+# ------------------------------------------------------------ audit A40-01 : le service démarre toujours
+class DisquePlein(Compteur):
+    def write(self, path, data, mode=None):
+        raise OSError(28, "No space left on device")
+
+
+demarre = []
+for abime in (5, True, 2.5, "equipe", {"a": 1}, None, [], [5, "x", None, {"sans": "id"}, {"id": ""}, {"id": 7}]):
+    h, ag = equipe({ETAT: json.dumps({"agents": abime})})
+    try:
+        ag.start()
+        r = ag.roster()
+        ag.snapshot(); ag.status()
+        demarre.append([a["nom"] for a in r] == ["Docteur", "Scout", "Pixel"] and sprites(sur_disque(h)) == [11, 0, 15])
+    except Exception as ex:                      # noqa: BLE001
+        demarre.append(repr(ex))
+verifier("D1", all(x is True for x in demarre), "état abîmé (« agents » = nombre, booléen, texte, objet, entrées qui ne sont pas des fiches) : le service démarre, équipe par défaut", [x for x in demarre if x is not True][:2])
+melange = [5, dict(ancienne[0], id="ok1"), "x", {"id": ""}, dict(ancienne[1], id="ok2")]
+h, ag = equipe({ETAT: json.dumps({"agents": melange})})
+ag.start()
+verifier("D2", [a["id"] for a in ag.roster()] == ["ok1", "ok2"] and sprites(ag.roster()) == [11, 0] and [a["id"] for a in sur_disque(h)] == ["ok1", "ok2"],
+         "des entrées illisibles au milieu de vraies fiches : écartées, les vraies fiches sont gardées et mises à niveau", [a.get("id") for a in ag.roster()])
+hd = FauxHub()
+hd.sys = DisquePlein(files={ETAT: json.dumps({"agents": ancienne})})
+hd.node = FauxNoeud(hd.sys)
+agd = A.Agents(hd)
+try:
+    agd.start()
+    plein = True
+except Exception as ex:                          # noqa: BLE001
+    plein = repr(ex)
+verifier("D3", plein is True, "disque plein au démarrage (la mise à niveau de l'équipe ne peut pas s'écrire) : le service démarre quand même", plein)
+try:
+    ag.annuler("inconnu-%d" % 1)
+    inc = False
+except ApiError as ex:
+    inc = ex.status == 404
+verifier("D4", inc and "inconnu-1" not in ag.runs, "annuler la tâche d'un agent inconnu : 404, rien n'est créé en mémoire (audit P-04)")
+canal = ag.canal
+poisons = [{"sig": "0" * 64, "ts": float("nan")}, {"sig": "0" * 64, "ts": float("inf")}, {"sig": "0" * 64, "ts": "x"}, {"sig": "0" * 64, "ts": 10 ** 400},
+           {"sig": "0" * 64, "ts": 0, "agent": DEMI, "progression": float("nan"), "nonce": DEMI}, {"sig": "0" * 64, "ts": 0, "progression": "abc", "nonce": "n"}, [], None, 5]
+try:
+    res = [canal.verifier(p, "cle", 0) for p in poisons]
+    poison = all(x is None for x in res)
+except Exception as ex:                          # noqa: BLE001
+    poison = repr(ex)
+verifier("D5", poison is True, "Canal Claude : un événement empoisonné (NaN, infini, demi-codet) est ignoré sans erreur (audit P-03)", poison)
+autres = "".join(chr(c) for c in (0xAD, 0x061C, 0x115F, 0x3164, 0xFFA0, 0xE0001, 0xE0041, 0xE007F))
+verifier("D6", A.nettoyer("a" + autres + "b") == "ab", "autres caractères invisibles (trait d'union conditionnel, remplissages, caractères « tag ») : retirés", repr(A.nettoyer("a" + autres + "b")))
+
 # ---------------------------------------------------------------------------------------------- créer
 h, ag = equipe()
 ag.start()

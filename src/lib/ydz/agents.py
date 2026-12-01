@@ -20,6 +20,7 @@ Deux parties, et la SÉCURITÉ est la règle n°1 :
 Rien ne part sur le réseau en simulation ni dans les tests (le fil ntfy et les appels au modèle ne
 tournent que sur le vrai système).
 """
+import sys
 import hashlib
 import hmac
 import json
@@ -61,8 +62,9 @@ RE_COULEUR = re.compile(r"#[0-9A-Fa-f]{6}")      # toujours avec fullmatch (voir
 # (écrits sous leur forme échappée), mais ils ne s'écrivent pas en UTF-8 : un seul, dans un nom d'agent, empêchait
 # d'enregistrer l'état et de répondre à /api/etat jusqu'au redémarrage du service.
 REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "`": "ˋ", "\\": "/"})
-INTERDITS = ((0x00, 0x1F), (0x7F, 0x9F), (0x200B, 0x200F), (0x2028, 0x202E), (0x2060, 0x2069), (0xFEFF, 0xFEFF),
-             (0xD800, 0xDFFF))
+INTERDITS = ((0x00, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x061C, 0x061C), (0x115F, 0x1160), (0x200B, 0x200F),
+             (0x2028, 0x202E), (0x2060, 0x2069), (0x3164, 0x3164), (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0),
+             (0xE0000, 0xE007F))
 RE_CTRL = re.compile("[" + "".join("%s-%s" % (re.escape(chr(de)), re.escape(chr(a))) for de, a in INTERDITS) + "]")
 
 ETATS = ("en_attente", "travaille", "besoin_aide", "erreur", "termine")
@@ -357,7 +359,13 @@ class CanalClaude:
     # --- vérification (testable sans réseau) ------------------------------------------------------
     def verifier(self, ev, cle, now):
         """Rend un dict d'agent nettoyé si l'événement est authentique, frais et jamais vu ; sinon None.
-        Ne lève jamais : un événement hostile doit juste être ignoré."""
+        Ne lève jamais : un événement hostile doit juste être ignoré (audit P-03 : NaN, Infinity, demi-codets…)."""
+        try:
+            return self._verifier(ev, cle, now)
+        except Exception:                                   # noqa: BLE001
+            return None
+
+    def _verifier(self, ev, cle, now):
         if not cle or not isinstance(ev, dict):
             return None
         sig = ev.get("sig")
@@ -480,26 +488,49 @@ class Agents:
         self.verrou_equipe = threading.RLock()
 
     def start(self):
-        self.assurer_roster()
+        # Audit A40-01 : rien ici ne doit empêcher le service de démarrer. Si la mise à niveau de l'équipe échoue
+        # (disque plein, carte en lecture seule), on continue avec ce qu'on a ; elle sera retentée à la prochaine lecture.
+        try:
+            self.assurer_roster()
+        except Exception as ex:                             # noqa: BLE001
+            self._noter("équipe d'agents : mise à niveau reportée (%s)" % type(ex).__name__)
         self.canal.start()
 
+    def _noter(self, texte):
+        try:
+            sys.stderr.write("ydz agents : %s\n" % texte)
+        except Exception:                                   # noqa: BLE001
+            pass
+
     # --- roster -----------------------------------------------------------------------------------
+    @staticmethod
+    def _fiches(valeur):
+        """L'équipe telle qu'on peut s'en servir : une liste de fiches (objets avec un identifiant). Un état abîmé
+        (« agents » qui n'est pas une liste, entrées qui ne sont pas des fiches) ne doit jamais faire tomber le service."""
+        if not isinstance(valeur, list):
+            return []
+        return [a for a in valeur if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"]]
+
     def assurer_roster(self):
-        liste = self.state.get("agents")
-        if liste and not any(isinstance(a, dict) and _sprite(a) is None for a in liste):
-            return liste                                   # le cas de tous les jours : rien à corriger, pas de verrou
+        brut = self.state.get("agents")
+        liste = self._fiches(brut)
+        if liste and len(liste) == len(brut) and not any(_sprite(a) is None for a in liste):
+            return brut                                    # le cas de tous les jours : rien à corriger, pas de verrou
         with self.verrou_equipe:
-            liste = self.state.get("agents")               # relu sous le verrou : une autre requête a pu passer avant
+            brut = self.state.get("agents")                # relu sous le verrou : une autre requête a pu passer avant
+            liste = self._fiches(brut)
+            if liste and (not isinstance(brut, list) or len(liste) != len(brut)):
+                self.state.set("agents", liste)            # entrées illisibles écartées
             if not liste:
                 self.state.set("agents", [self._defaut(0, "Docteur"), self._defaut(1, "Scout"), self._defaut(2, "Pixel")])
-            elif any(isinstance(a, dict) and _sprite(a) is None for a in liste):
+            elif any(_sprite(a) is None for a in liste):
                 # 1.0.40 : les équipes créées avant reçoivent, une fois pour toutes, un personnage distinct chacune
                 # (celui que l'écran leur donnait déjà, selon leur rang). On écrit des COPIES : State.set n'enregistre
                 # que si la valeur diffère de celle qu'il détient.
                 pris = {_sprite(a) for a in liste} - {None}
                 neuf = []
                 for i, a in enumerate(liste):
-                    if isinstance(a, dict) and _sprite(a) is None:
+                    if _sprite(a) is None:
                         a = dict(a)
                         perso = dict(a["perso"]) if isinstance(a.get("perso"), dict) else {}
                         perso["sprite"] = personnage_libre(pris, i)
@@ -507,7 +538,7 @@ class Agents:
                         a["perso"] = perso
                     neuf.append(a)
                 self.state.set("agents", neuf)
-            return self.state.get("agents")
+            return self._fiches(self.state.get("agents"))
 
     def _defaut(self, i, nom):
         return {"id": secrets.token_hex(4), "nom": nom, "couleur": PALETTE[i % len(PALETTE)],
@@ -679,6 +710,8 @@ class Agents:
         return {"ok": True, "agent": agent_id, "etat": self.runs.get(agent_id, {}).get("etat")}
 
     def annuler(self, agent_id):
+        if not self._trouver(agent_id):                    # audit P-04 : un identifiant inconnu faisait grossir self.runs
+            raise ApiError(404, "Agent inconnu.", "agent")
         self._poser_run(agent_id, etat="en_attente", tache=None, progression=0, resultat=None, fin=None)
         return {"ok": True}
 

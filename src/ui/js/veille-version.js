@@ -12,21 +12,23 @@
 //     page d'erreur du navigateur, sans personne pour la relancer ;
 //   - une seule fois par version : la version pour laquelle on a rechargé est notée (mémoire de l'onglet) ; la page
 //     suivante ne rechargera pas une seconde fois pour elle ;
-//   - jamais en boucle : au plus RECHARGEMENTS_MAX rechargements par heure, quoi qu'il arrive ; et si la mémoire de
-//     l'onglet est indisponible, aucun rechargement automatique ;
+//   - jamais en boucle : au plus RECHARGEMENTS_MAX rechargements par heure, quoi qu'il arrive (au-delà, on attend
+//     que l'heure soit passée, puis on réessaie) ; et si la mémoire de l'onglet est indisponible, aucun
+//     rechargement automatique ;
 //   - on ne coupe pas quelqu'un : tant que « libre() » répond non (un dialogue ouvert, un geste récent sur l'écran
-//     tactile), on attend.
+//     tactile), on attend — dix minutes au plus, pour qu'un dialogue oublié ne fige pas l'écran sur l'ancienne version.
 //
 // Tout ce qui touche au navigateur est injecté (ping, recharger, stockage, minuteries, horloge) : la logique se
 // teste seule (securite/regression/1.0.40-veille-version.mjs).
 
-const RE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const RE_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?$/;      // 1.0.40, ou 1.0.40.1 pour un correctif
 export const CLE_VERSION = "ydz_rechargee_pour";
 export const CLE_JOURNAL = "ydz_rechargements";
 export const ATTENTE_MS = 12000;        // entre « la version a changé » et le premier ping
 export const REESSAI_MS = 5000;         // entre deux essais
 export const ESSAIS_MAX = 60;           // pings sans réponse valable avant d'abandonner (5 minutes)
 export const RECHARGEMENTS_MAX = 4;     // rechargements automatiques par heure, au plus
+export const PATIENCE_MS = 600000;      // écran utilisé : au bout de dix minutes, on recharge quand même
 const HEURE_MS = 3600000;
 
 export function creerVeilleVersion({ ping, recharger, stockage, libre = () => true, apres = (fn, ms) => setTimeout(fn, ms), maintenant = () => Date.now() }) {
@@ -46,16 +48,26 @@ export function creerVeilleVersion({ ping, recharger, stockage, libre = () => tr
     return (Array.isArray(liste) ? liste : []).filter((x) => Number.isFinite(x) && x <= t && t - x < HEURE_MS).slice(-RECHARGEMENTS_MAX);
   }
 
+  let pretDepuis = null;  // depuis quand tout est prêt mais l'écran occupé
+
   async function essayer(v, essai) {
     if (fait || arret || visee !== v) return;
     let rep = null;
     try { rep = await ping(); } catch { rep = null; }
     if (fait || arret || visee !== v) return;
     const pret = Boolean(rep) && rep.ydz === 1 && rep.version === v;
-    if (pret && libre()) {
+    if (!pret) pretDepuis = null;
+    else if (pretDepuis === null) pretDepuis = maintenant();
+    if (pret && (libre() || maintenant() - pretDepuis >= PATIENCE_MS)) {
       const recents = journal();
-      // trop de rechargements dans l'heure, ou mémoire de l'onglet indisponible : on s'arrête là (jamais de boucle)
-      if (recents.length >= RECHARGEMENTS_MAX || !ecrireCle(CLE_JOURNAL, JSON.stringify([...recents, maintenant()])) || !ecrireCle(CLE_VERSION, v)) { visee = null; arret = true; return; }
+      if (recents.length >= RECHARGEMENTS_MAX) {
+        // Trop de rechargements dans l'heure : on ne recharge pas maintenant, mais on n'abandonne pas pour toujours
+        // (audit A40-03) — nouvel essai quand le plus ancien aura plus d'une heure.
+        apres(() => essayer(v, 0), Math.max(REESSAI_MS, recents[0] + HEURE_MS - maintenant() + 1000));
+        return;
+      }
+      // mémoire de l'onglet indisponible : sans elle, rien ne garantit l'absence de boucle — cette page ne recharge pas
+      if (!ecrireCle(CLE_JOURNAL, JSON.stringify([...recents, maintenant()])) || !ecrireCle(CLE_VERSION, v)) { visee = null; arret = true; return; }
       fait = true;
       recharger();
       return;
@@ -76,7 +88,7 @@ export function creerVeilleVersion({ ping, recharger, stockage, libre = () => tr
       if (v === chargee) { visee = null; return; }   // revenue à la version de la page (paquet annulé) : plus rien à faire
       if (v === visee) return;
       if (lireCle(CLE_VERSION) === v) return;        // on a déjà rechargé une fois pour cette version : on n'insiste pas
-      visee = v;
+      visee = v; pretDepuis = null;
       apres(() => essayer(v, 0), ATTENTE_MS);
     },
     get chargee() { return chargee; },

@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ici = dirname(fileURLToPath(import.meta.url));
 const fichier = resolve(process.argv[2] || resolve(ici, "../../src/ui/js/veille-version.js"));
 const fichierMain = resolve(process.argv[3] || resolve(dirname(fichier), "main.js"));
-const { creerVeilleVersion, CLE_VERSION, CLE_JOURNAL, ATTENTE_MS, REESSAI_MS, ESSAIS_MAX, RECHARGEMENTS_MAX } = await import(pathToFileURL(fichier).href);
+const { creerVeilleVersion, CLE_VERSION, CLE_JOURNAL, ATTENTE_MS, REESSAI_MS, ESSAIS_MAX, RECHARGEMENTS_MAX, PATIENCE_MS } = await import(pathToFileURL(fichier).href);
 
 const echecs = [];
 function verifier(id, ok, texte, detail = "") {
@@ -119,7 +119,7 @@ const bon = (v) => ({ ydz: 1, nom: "forge", role: "forge", hub: true, version: v
 {
   const b = banc({ reponses: [(t) => bon("1.0.41")] });
   b.etat("1.0.40");
-  for (const v of ["", "abc", 1.041, null, undefined, "1.0.41<script>", "1.0", "1.0.41.2", " 1.0.41", "1.0.41\n", "99999.0.1", "1.0.x", {}, ["1.0.41"], true]) b.veille.etat({ version: v });
+  for (const v of ["", "abc", 1.041, null, undefined, "1.0.41<script>", "1.0", "1.0.41.2.3", " 1.0.41", "1.0.41\n", "99999.0.1", "1.0.x", {}, ["1.0.41"], true]) b.veille.etat({ version: v });
   for (const e of [null, undefined, 0, "1.0.41", [], { v: "1.0.41" }]) b.veille.etat(e);
   await b.avancer(10 * 60000);
   verifier("V9", b.pings === 0 && b.rechargements === 0 && b.veille.visee === null, "versions mal formées, états vides : ignorés (aucun ping)");
@@ -171,8 +171,10 @@ const bon = (v) => ({ ydz: 1, nom: "forge", role: "forge", hub: true, version: v
   const mem = new Map([[CLE_JOURNAL, JSON.stringify(Array.from({ length: RECHARGEMENTS_MAX }, (_, i) => t - i * 60000))]]);
   const b = banc({ t, mem, reponses: [bon("1.0.41")] });
   b.etat("1.0.40"); b.etat("1.0.41");
-  await b.avancer(10 * 60000);
-  verifier("VE", b.rechargements === 0 && b.veille.arret && b.pings === 1, `déjà ${RECHARGEMENTS_MAX} rechargements dans l'heure : on s'arrête`);
+  await b.avancer(50 * 60000);
+  const pendant = b.rechargements;
+  await b.avancer(15 * 60000);
+  verifier("VE", pendant === 0 && b.rechargements === 1 && !b.veille.arret, `déjà ${RECHARGEMENTS_MAX} rechargements dans l'heure : on attend que l'heure soit passée, puis on recharge (pas d'arrêt définitif)`, `pings ${b.pings}`);
   const vieux = new Map([[CLE_JOURNAL, JSON.stringify(Array.from({ length: 9 }, (_, i) => t - HEURE - 1 - i * 1000))]]);
   const c = banc({ t, mem: vieux, reponses: [bon("1.0.41")] });
   c.etat("1.0.40"); c.etat("1.0.41");
@@ -209,12 +211,18 @@ const bon = (v) => ({ ydz: 1, nom: "forge", role: "forge", hub: true, version: v
 // --- on ne coupe personne ---------------------------------------------------------------------------------------
 {
   const t0 = 1_800_000_000_000;
-  const b = banc({ t: t0, reponses: [bon("1.0.41")], libre: (t) => t - t0 > 20 * 60000 });      // quelqu'un se sert de l'écran pendant 20 minutes
+  const b = banc({ t: t0, reponses: [bon("1.0.41")], libre: (t) => t - t0 > 4 * 60000 });      // quelqu'un se sert de l'écran pendant 4 minutes
   b.etat("1.0.40"); b.etat("1.0.41");
-  await b.avancer(20 * 60000);
+  await b.avancer(4 * 60000);
   const avant = b.rechargements;
   await b.avancer(REESSAI_MS + 1);
-  verifier("VI", avant === 0 && b.rechargements === 1 && b.pings > ESSAIS_MAX, "écran utilisé : on attend (même longtemps) sans abandonner, puis on recharge dès qu'il est libre", `pings ${b.pings}`);
+  verifier("VI", avant === 0 && b.rechargements === 1, "écran utilisé : on attend, puis on recharge dès qu'il est libre", `pings ${b.pings}`);
+  const c = banc({ t: t0, reponses: [bon("1.0.41")], libre: () => false });                     // un dialogue oublié : l'écran n'est jamais « libre »
+  c.etat("1.0.40"); c.etat("1.0.41");
+  await c.avancer(PATIENCE_MS - 5000);
+  const tot = c.rechargements;
+  await c.avancer(ATTENTE_MS + 4 * REESSAI_MS);
+  verifier("VS", tot === 0 && c.rechargements === 1, `écran jamais libre : on patiente ${PATIENCE_MS / 60000} minutes, puis on recharge quand même (audit A40-03)`, `pings ${c.pings}`);
 }
 
 // --- paquet annulé, mises à jour enchaînées ---------------------------------------------------------------------
@@ -241,6 +249,18 @@ const bon = (v) => ({ ydz: 1, nom: "forge", role: "forge", hub: true, version: v
   await b.avancer(1000); b.etat("1.0.41");              // deux préparations en cours pour la même version
   await b.avancer(10 * 60000);
   verifier("VL", b.rechargements === 1, "plusieurs préparations en cours pour la même version : un seul rechargement");
+}
+
+// --- correctifs à quatre nombres (audit A40-02) -------------------------------------------------------------------
+{
+  const b = banc({ reponses: [bon("1.0.40.1")] });
+  b.etat("1.0.40"); b.etat("1.0.40.1");
+  await b.avancer(ATTENTE_MS);
+  const c = banc({ reponses: [bon("1.0.41")] });
+  c.etat("1.0.40.1"); c.etat("1.0.41");
+  await c.avancer(ATTENTE_MS);
+  verifier("VT", b.rechargements === 1 && b.mem.get(CLE_VERSION) === "1.0.40.1" && c.veille.chargee === "1.0.40.1" && c.rechargements === 1,
+    "une version de correctif à quatre nombres (1.0.40.1) recharge l'écran comme les autres, dans les deux sens");
 }
 
 // --- la page d'après --------------------------------------------------------------------------------------------
@@ -271,6 +291,7 @@ verifier("VP", /const suivreVersion = \(e\) => \{ if \(session\.auth\.local && !
   "la veille n'est nourrie que sur l'écran de la tour (session locale), jamais en démonstration");
 verifier("VQ", (sansCommentaires.match(/location\.reload\(\)/g) || []).length === 2 && /recharger: \(\) => location\.reload\(\)/.test(main) && /tourRevenue\(\)\) location\.reload\(\)/.test(main),
   "main.js ne recharge la page qu'à deux endroits : cette veille, et le retour de la tour après une démonstration subie");
+verifier("VU", /fetch\("js\/main\.js", \{ cache: "no-store", signal: ctl\.signal \}\)/.test(main), "avant de recharger, on vérifie aussi que l'interface elle-même est servie (audit A40-04)");
 verifier("VR", /fetch\("api\/ping", \{ cache: "no-store", signal: ctl\.signal \}\)/.test(main) && /window\.sessionStorage/.test(main) && !/localStorage\.setItem\("ydz_recharg/.test(main),
   "ping sur la même origine, sans cache et avec délai ; mémoire de l'onglet (effacée quand le navigateur de l'écran redémarre)");
 

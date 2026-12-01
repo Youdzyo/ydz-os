@@ -255,7 +255,11 @@ async function pingService() {
   const minuterie = setTimeout(() => ctl.abort(), 4000);
   try {
     const rep = await fetch("api/ping", { cache: "no-store", signal: ctl.signal });
-    return rep.ok ? await rep.json() : null;
+    if (!rep.ok) return null;
+    const donnees = await rep.json();
+    // l'interface elle-même doit être servie : une page rechargée dont un fichier manque resterait vide (audit A40-04)
+    const page = await fetch("js/main.js", { cache: "no-store", signal: ctl.signal });
+    return page.ok ? donnees : null;
   } finally { clearTimeout(minuterie); }
 }
 const veilleVersion = creerVeilleVersion({

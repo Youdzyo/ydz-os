@@ -13,13 +13,15 @@
 # d'autre n'est accepté). Il ne prend aucun argument, n'écrit aucun fichier et sort toujours avec le code 0 (une
 # relance d'écran impossible ne doit jamais faire échouer une mise à jour).
 
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 SEUIL="1.0.40"
 quand() { date '+%Y-%m-%d %H:%M:%S'; }
 
 ici="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 avant=""
 if [ -n "$ici" ] && [ -f "$ici/manifeste.json" ] && [ ! -L "$ici/manifeste.json" ]; then
-    avant="$(sed -n 's/^[[:space:]]*"version_avant":[[:space:]]*"\([0-9]\{1,4\}\.[0-9]\{1,4\}\.[0-9]\{1,4\}\)",\{0,1\}[[:space:]]*$/\1/p' "$ici/manifeste.json" 2>/dev/null | head -n 1)"
+    avant="$(sed -n 's/^[[:space:]]*"version_avant":[[:space:]]*"\([0-9]\{1,4\}\.[0-9]\{1,4\}\.[0-9]\{1,4\}\(\.[0-9]\{1,4\}\)\{0,1\}\)",\{0,1\}[[:space:]]*$/\1/p' "$ici/manifeste.json" 2>/dev/null | head -n 1)"
 fi
 
 # Version d'avant inconnue, ou plus petite que le seuil : l'écran tourne encore avec une interface qui ne sait pas
