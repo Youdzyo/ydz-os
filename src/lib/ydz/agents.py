@@ -62,6 +62,29 @@ RE_CTRL = re.compile(r"[\x00-\x1f\x7f​-‏‪-‮⁦-⁩]")
 ETATS = ("en_attente", "travaille", "besoin_aide", "erreur", "termine")
 PALETTE = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7"]
 ACCESSOIRES = ("aucun", "lunettes", "casquette", "casque")
+# 1.0.38 : les agents sont joués à l'écran par l'un des 24 personnages dessinés (planche ui/img/bureaux/agents.png).
+# « perso.sprite » = son numéro dans la planche : un entier de 0 à 23, rien d'autre n'est accepté.
+NB_PERSONNAGES = 24
+PERSONNAGES_DEFAUT = (11, 0, 15, 6, 17, 21)     # un personnage distinct par bureau, tant que rien n'est choisi
+
+
+def personnage_valide(n):
+    return isinstance(n, int) and not isinstance(n, bool) and 0 <= n < NB_PERSONNAGES
+
+
+def personnage_libre(pris, rang):
+    """Un personnage que personne n'a encore : celui du rang d'abord (celui que l'écran montrait déjà), puis les autres."""
+    rang = rang % len(PERSONNAGES_DEFAUT)
+    for n in (PERSONNAGES_DEFAUT[rang],) + PERSONNAGES_DEFAUT + tuple(range(NB_PERSONNAGES)):
+        if n not in pris:
+            return n
+    return PERSONNAGES_DEFAUT[rang]
+
+
+def _sprite(agent):
+    perso = agent.get("perso") if isinstance(agent, dict) else None
+    n = perso.get("sprite") if isinstance(perso, dict) else None
+    return n if personnage_valide(n) else None
 
 
 def nettoyer(texte, maxlen=200):
@@ -443,14 +466,30 @@ class Agents:
 
     # --- roster -----------------------------------------------------------------------------------
     def assurer_roster(self):
-        if not self.state.get("agents"):
+        liste = self.state.get("agents")
+        if not liste:
             self.state.set("agents", [self._defaut(0, "Docteur"), self._defaut(1, "Scout"), self._defaut(2, "Pixel")])
+        elif any(isinstance(a, dict) and _sprite(a) is None for a in liste):
+            # 1.0.38 : les équipes créées avant reçoivent, une fois pour toutes, un personnage distinct chacune.
+            # On écrit des COPIES : State.set n'enregistre que si la valeur diffère de celle qu'il détient.
+            pris = {_sprite(a) for a in liste} - {None}
+            neuf = []
+            for i, a in enumerate(liste):
+                if isinstance(a, dict) and _sprite(a) is None:
+                    a = dict(a)
+                    perso = dict(a["perso"]) if isinstance(a.get("perso"), dict) else {}
+                    perso["sprite"] = personnage_libre(pris, i)
+                    pris.add(perso["sprite"])
+                    a["perso"] = perso
+                neuf.append(a)
+            self.state.set("agents", neuf)
         return self.state.get("agents")
 
     def _defaut(self, i, nom):
         return {"id": secrets.token_hex(4), "nom": nom, "couleur": PALETTE[i % len(PALETTE)],
                 "perso": {"peau": "#E8B98A", "cheveux": "#5A3A22", "vetements": PALETTE[i % len(PALETTE)],
-                          "accessoire": ACCESSOIRES[(i + 1) % len(ACCESSOIRES)]},
+                          "accessoire": ACCESSOIRES[(i + 1) % len(ACCESSOIRES)],
+                          "sprite": PERSONNAGES_DEFAUT[i % len(PERSONNAGES_DEFAUT)]},
                 "bureau": {"decor": "plante" if i % 2 else "ecran"},
                 "personnalite": "", "phrases": []}
 
@@ -469,12 +508,16 @@ class Agents:
             raise ApiError(409, "L'équipe est au complet (%d agents au plus)." % MAX_AGENTS, "trop")
         nom = nettoyer(nom, 24) or "Agent"
         a = self._defaut(len(liste), nom)
+        a["perso"]["sprite"] = personnage_libre({_sprite(x) for x in liste}, len(liste))     # pas deux fois le même
         liste.append(a)
         self.state.set("agents", liste)
         return a
 
     def configurer(self, agent_id, champs):
-        liste = self.roster()
+        # 1.0.38 : on modifie des COPIES des fiches. Avant, la fiche détenue par State était modifiée sur place :
+        # State.set la voyait « inchangée » et n'écrivait rien sur le disque (réglages perdus au redémarrage suivant
+        # si rien d'autre n'avait été enregistré entre-temps).
+        liste = [dict(x) for x in self.roster()]
         a = next((x for x in liste if x["id"] == agent_id), None)
         if not a:
             raise ApiError(404, "Agent inconnu.", "agent")
@@ -493,6 +536,8 @@ class Agents:
                     p[k] = champs["perso"][k]
             if champs["perso"].get("accessoire") in ACCESSOIRES:
                 p["accessoire"] = champs["perso"]["accessoire"]
+            if personnage_valide(champs["perso"].get("sprite")):      # numéro du personnage : un entier borné
+                p["sprite"] = champs["perso"]["sprite"]
             a["perso"] = p
         if isinstance(champs.get("bureau"), dict):
             b = dict(a.get("bureau") or {})
