@@ -265,6 +265,14 @@
    "taille": 3312054,
    "sha256": "b689345b9e4f316b29d342a717d72810de98085345bcc65714c3d71762c481e8",
    "notes": "notes/1.0.38.md"
+  },
+  {
+   "version": "1.0.39",
+   "titre": "YDZ OS 1.0.39 — Le patron, le chat et des bulles qui parlent",
+   "fichier": "ydz-1.0.39.zip",
+   "taille": 3318995,
+   "sha256": "9e43b81f16f1eea93dbc884b8b3180a437c559bc75b48f5662e29cd93e5b5321",
+   "notes": "notes/1.0.39.md"
   }
  ]
 }

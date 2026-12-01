@@ -67,5 +67,5 @@ Le personnage n° 20 (« Chapeau ») est celui du patron — Claude — depuis l
 porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`).
 
 En 1.0.38, chaque agent a le personnage de son bureau (`PAR_DEFAUT` dans `bureaux.js`). Le choix du
-personnage par agent (`perso.sprite`, enregistré par le démon) arrive en 1.0.39 : le démon devra alors
-connaître lui aussi le nombre de personnages (24).
+personnage par agent (`perso.sprite`, enregistré par le démon) arrivera avec la partie démon, après son audit :
+le démon devra alors connaître lui aussi le nombre de personnages (24) et réserver celui du patron.

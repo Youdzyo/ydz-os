@@ -4,6 +4,32 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.39] — 2026-12-01 — Le patron, le chat et des bulles qui parlent
+
+### Ajouté
+- **Le patron (Claude)** : le personnage n° 20 de la planche (« Chapeau »). Son bureau est derrière la porte du mur de droite, sous l'horloge ; quand un agent est coincé (erreur d'abord, sinon question), la porte s'ouvre (le battant glisse le long du mur), il sort, se place à droite de l'agent, puis rentre. Réseau de chemins : allée de droite et une place « patron » devant chaque bureau, à lui seul (`ui/js/bureaux.js`).
+- **Bulles en texte** (`ui/js/bureaux-paroles.js`) : ce que le démon donne dans `/api/etat` — tâche, dernière étape, résultat (la question d'un agent en `besoin_aide`, le message d'une `erreur`) — est dit en toutes lettres : conversation agent coincé / patron, étape annoncée quand elle change, « Terminé ! », « Fait : … » au tableau, activité des agents distants, visites entre collègues (on parle de la tâche finie s'il y en a une, sinon on papote). `maj()` reçoit un contexte (`tour` : ok / warn / crit) pour que le papotage n'affirme rien de faux sur la tour.
+- **Le chat du bureau** et son panier (`ui/img/bureaux/chat.png`, dessiné par `design/agents-scene/outils/chat.py` — ce n'est pas un dessin de Justin) : dort dans son panier (surtout la nuit), se promène, saute sur le bureau d'un agent assis pour se faire caresser, se frotte aux jambes.
+- **Affiche du mur de gauche** : le logo de l'appli (`ui/img/icone-512.png`) à la place de la Poké Ball, posé par `decor.py` avec la déformation de la balle d'origine. `decor.png` ne diffère du dessin de Justin que par cette affiche.
+- Goutte d'eau en couleurs dans la bulle de la fontaine.
+- `securite/regression/1.0.39-bureaux-patron.mjs` : patron (sortie, retour, priorité, image fixe), paroles, chat, données hostiles, endurance.
+
+### Modifié
+- En 1.0.38, c'était un collègue libre qui se levait pour aider : c'est maintenant le patron. La boîte de dialogue le fait parler (« X a besoin d'un coup de main… j'arrive ! »).
+- Les étiquettes de nom sont dessinées sous les bulles : rien ne passe devant ce qui se dit.
+- Le personnage au chapeau n'est plus proposé dans le sélecteur de personnages (toujours masqué tant que le démon ne renvoie pas `perso.sprite`).
+- `VERSION_IMAGES` passe à 2 (décor, masque des vitres, chat).
+
+### Corrigé
+- **Porte vitrée** : ceux qui entrent ou sortent marchaient sur le haut du cadre ; le linteau est redessiné par-dessus eux, ils passent dessous.
+- **Vitres le soir et la nuit** : la bonbonne de la fontaine était retirée du masque des vitres par un rectangle (la vitre autour restait « de jour ») et les coins de ciel enfermés derrière la plante de la bibliothèque n'étaient pas atteints. `decor.py` délimite la bonbonne par son contour et reconnaît ces coins à leur couleur.
+
+### Connu
+- L'écran de la tour ne se recharge pas tout seul après une mise à jour d'interface, et `Agents.configurer` n'écrit pas tout de suite sur le disque : inchangé, prévu avec la partie démon (choix du personnage), après son audit indépendant.
+
+### Sécurité
+- Interface uniquement : aucun fichier de `lib/` ni de `bin/` dans le paquet, aucune nouvelle route, CSP inchangée. Les textes venus du démon passent par `propre()` / `court()` (chaîne seulement, caractères de contrôle et marques invisibles retirés, 70 caractères au plus) et sont dessinés avec `fillText` — jamais insérés dans le DOM ; cache des bulles borné (40). Le patron et le chat ont des identifiants que les données ne peuvent pas porter (`e:…`, `d:…`). Auto-audit rigoureux + tests de régression au vert.
+
 ## [1.0.38] — 2026-12-01 — Les Bureaux de Claude sur tes dessins
 
 ### Modifié
