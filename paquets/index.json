@@ -236,7 +236,7 @@
   },
   {
    "version": "1.0.35",
-   "titre": "## Ajouté",
+   "titre": "YDZ OS 1.0.35 — Les Bureaux de Claude, nouvelle version",
    "fichier": "ydz-1.0.35.zip",
    "taille": 82095,
    "sha256": "6a91ecce5b8cd827e46513be898605ea1b88ad8a07f292102ee4f9acd16957ee",
@@ -244,7 +244,7 @@
   },
   {
    "version": "1.0.36",
-   "titre": "## Ajouté",
+   "titre": "YDZ OS 1.0.36 — Historique dans le menu",
    "fichier": "ydz-1.0.36.zip",
    "taille": 82088,
    "sha256": "4755004c4d370ccbfef720223038dd1d1438fe36d3254e9854127dd893d34973",
@@ -252,11 +252,19 @@
   },
   {
    "version": "1.0.37",
-   "titre": "## Ajouté",
+   "titre": "YDZ OS 1.0.37 — Favoris d'apps + barre du bas épurée",
    "fichier": "ydz-1.0.37.zip",
    "taille": 104138,
    "sha256": "96891281219775c77bf00e70306cdb02bb6f5f9ab51108805e5722b1e3ddba6e",
    "notes": "notes/1.0.37.md"
+  },
+  {
+   "version": "1.0.38",
+   "titre": "YDZ OS 1.0.38 — Les Bureaux de Claude sur tes dessins",
+   "fichier": "ydz-1.0.38.zip",
+   "taille": 3312054,
+   "sha256": "b689345b9e4f316b29d342a717d72810de98085345bcc65714c3d71762c481e8",
+   "notes": "notes/1.0.38.md"
   }
  ]
 }

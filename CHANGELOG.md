@@ -4,6 +4,32 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.38] — 2026-12-01 — Les Bureaux de Claude sur tes dessins
+
+### Modifié
+- **Écran Agents entièrement refait sur les dessins de Justin** : son décor (`ui/img/bureaux/decor.png`, identique au pixel près) et ses 24 personnages (`agents.png` : détourage par inondation depuis le trait de contour, marche 4 directions obtenue en ne déplaçant que les jambes). Les images sont fabriquées par `design/agents-scene/outils/construire.py` à partir de `design/agents-scene/sources/`.
+- **Moteur réécrit** (`ui/js/bureaux.js`) : agents assis sur une chaise, de dos, face à leur écran (écrans animés selon l'état) ; déplacements sur un réseau d'allées (jamais sur un bureau, deux files par couloir) avec tri en profondeur ; fontaine, tableau à post-it, bibliothèque, imprimante, visites entre collègues ; entraide quand un agent est bloqué ; confettis et post-it à la fin d'une tâche ; agents de l'appli Claude et recrues qui entrent par la porte vitrée ; horloge à l'heure, nuit/aube/soir par les fenêtres, lueur des écrans, neige en décembre.
+- **Rendu net** : le canvas est dessiné à la taille exacte de l'écran, proportions du décor conservées ; qualité abaissée d'elle-même si la machine ne suit pas ; image fixe avec `prefers-reduced-motion`.
+- **Éditeur d'un agent** (page Agents, icône palette) : aperçu animé du personnage à la place des réglages peau / cheveux / vêtements / accessoire, sans effet sur des personnages dessinés. Les valeurs déjà enregistrées sont renvoyées telles quelles au démon.
+
+### Ajouté
+- **Un portrait par agent** dans le panneau « Équipe d'agents » et sur les cartes de la page Agents (`ui/img/bureaux/portraits.png`). Chaque agent a le personnage de son bureau.
+- **Choix du personnage prêt côté interface, masqué** : le sélecteur des 24 personnages n'apparaît que si le démon renvoie `perso.sprite` (entier de 0 à 23) pour ses agents. Le démon de cette version ne le fait pas : la partie serveur (validation, migration des équipes existantes) sort en 1.0.39, après son audit indépendant.
+- `outils/paquet.py` : fabrique le paquet cumulatif, son empreinte et l'entrée d'index, et le fait relire par le lecteur de la tour.
+- `securite/regression/1.0.38-bureaux-scene.mjs` : données malformées, volume hostile, endurance, personne sur un bureau, personne coincé.
+
+### Corrigé
+- La boîte de dialogue annonçait toujours « Docteur » comme aidant ; elle nomme maintenant l'agent qui se lève réellement (même règle que la scène).
+- Index des paquets : titres des versions 1.0.35 à 1.0.37 (ils valaient « ## Ajouté »).
+
+### Connu
+- L'écran de la tour (kiosque) ne se recharge pas tout seul après une mise à jour d'interface : il faut le relancer (Réglages → Écran → « Afficher le curseur de la souris », ou redémarrage de la tour). Prévu en 1.0.39.
+- `Agents.configurer` n'écrit les réglages d'un agent sur le disque qu'au prochain enregistrement d'autre chose (fiche modifiée sur place, `State.set` la voit inchangée). Corrigé dans la partie serveur de la 1.0.39.
+
+### Sécurité
+- Interface uniquement : aucun fichier de `lib/` ni de `bin/` dans le paquet (le démon ne redémarre pas), aucune nouvelle route, CSP inchangée (`img-src 'self' data:`), six images PNG servies par le serveur statique existant. Données d'agents assainies avant dessin (noms tronqués à 24 caractères, couleurs `#RRGGBB` strictes, états en liste blanche, 6 agents + 8 agents distants + 24 personnages au plus) ; aucun `innerHTML`/`eval` ajouté, gabarits échappés ; caches bornés, rien ne s'accumule quand l'écran est caché. Auto-audit rigoureux + tests de régression au vert.
+- L'audit indépendant de la partie serveur (choix du personnage) n'a pas pu se terminer le 2026-12-01 : cette partie est retirée du paquet et reportée en 1.0.39.
+
 ## [1.0.37] — 2026-11-30 — Favoris d'apps + barre du bas épurée
 
 ### Ajouté

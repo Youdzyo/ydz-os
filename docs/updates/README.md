@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.38 | Les Bureaux de Claude sur tes dessins | [PDF](1.0.38/YDZ-OS-1.0.38.pdf) |
 | 1.0.37 | Favoris d'apps + barre du bas épurée | [PDF](1.0.37/YDZ-OS-1.0.37.pdf) |
 | 1.0.36 | Historique dans le menu | [PDF](1.0.36/YDZ-OS-1.0.36.pdf) |
 | 1.0.35 | Les Bureaux de Claude, nouvelle version | [PDF](1.0.35/YDZ-OS-1.0.35.pdf) |

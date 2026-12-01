@@ -4,25 +4,25 @@ import { esc, ic } from "../outils.js";
 import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
-import { apercuPerso } from "../bureaux.js";
+import { apercuPerso, personnageDe, PERSONNAGES } from "../bureaux.js";
 
 const ETAT = { en_attente: ["En attente", ""], travaille: ["Travaille", "cours"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Erreur", "crit"], termine: ["Terminé", "ok"] };
-const ACCESSOIRES = [["aucun", "Aucun"], ["lunettes", "Lunettes"], ["casquette", "Casquette"], ["casque", "Casque"]];
-const PEAUX = ["#F2D2B6", "#E8B98A", "#C68642", "#8D5524", "#5C3A21"];
-const CHEVEUX = ["#2b2f3b", "#5A3A22", "#9A6A3A", "#C9A24B", "#B0B0B8", "#E5484D"];
 const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F"];
 
 function barre(prog, couleur) {
   return `<span class="ag-barre"><i style="width:${Math.max(0, Math.min(100, prog || 0))}%;background:${esc(couleur || "#5AA9E6")}"></i></span>`;
 }
 
-function carteAgent(a) {
+// Portrait d'un personnage (planche img/bureaux/portraits.png : 6 colonnes × 4 rangées).
+const portrait = (n) => `--pc:${n % 6};--pl:${Math.floor(n / 6)}`;
+
+function carteAgent(a, rang) {
   const run = a.run || {};
   const [nom, ton] = ETAT[run.etat] || ETAT.en_attente;
   const occupe = run.etat === "travaille";
   return `<article class="carte ag-carte" data-cle="ag-${esc(a.id)}">
     <header class="ag-tete">
-      <span class="ag-avatar" style="--peau:${esc(a.perso?.peau || "#E8B98A")};--chev:${esc(a.perso?.cheveux || "#5A3A22")};--vet:${esc(a.perso?.vetements || a.couleur)}"><i class="ag-chev"></i><i class="ag-tete-r"></i><i class="ag-corps"></i></span>
+      <span class="ag-avatar" style="${portrait(personnageDe(a.perso, rang))};--c:${esc(a.couleur || "#5AA9E6")}" role="img" aria-label="${esc(PERSONNAGES[personnageDe(a.perso, rang)].nom)}"></span>
       <div class="ag-titres"><h2>${esc(a.nom)}</h2><p class="pastille ${ton}">${occupe ? ic("loader-circle", "tourne") : "<i></i>"}${nom}${run.progression ? ` · ${run.progression}%` : ""}</p></div>
       ${btn("ag-perso", "", { icone: "palette", classe: "rond discret", d: { id: a.id }, titre: "Personnaliser" })}
     </header>
@@ -64,23 +64,25 @@ function nuancier(action, cle, valeurs, actuel, id) {
 let apercu = null;
 function ouvrirPerso(agent) {
   const brouillon = JSON.parse(JSON.stringify(agent));
+  const equipe = vue.agents?.equipe || S.etat.agents?.equipe || [];
+  const rang = Math.max(0, equipe.findIndex((x) => x.id === agent.id));
+  // Le choix du personnage n'apparaît que si le démon sait l'enregistrer : il renvoie alors « perso.sprite » pour
+  // chaque agent. Sinon (démon plus ancien que l'interface), chacun garde le personnage de son bureau.
+  const choixPossible = equipe.some((x) => Number.isInteger(x.perso?.sprite));
   const d = ouvrir({
     classe: "large ag-editeur",
-    donnees: { nomPerso: agent.nom, perso: brouillon.perso || {}, phrasesTexte: (agent.phrases || []).join("\n"), personnalite: agent.personnalite || "", couleur: agent.couleur },
+    donnees: { nomPerso: agent.nom, perso: brouillon.perso || {}, sprite: personnageDe(brouillon.perso, rang), phrasesTexte: (agent.phrases || []).join("\n"), personnalite: agent.personnalite || "", couleur: agent.couleur },
     surFermer: () => { if (apercu) { apercu.arreter(); apercu = null; } },
     rendu: () => {
-      const p = d.donnees.perso;
+      const choisi = d.donnees.sprite;
       return `${enteteDialogue("Personnaliser " + esc(agent.nom), { icone: "palette" })}
       <div class="dlg-corps ag-editeur-corps">
-        <div class="ag-apercu"><canvas class="ag-apercu-canvas" data-cle="ag-apercu" data-fige></canvas><span>Aperçu en direct</span></div>
+        <div class="ag-apercu"><div class="ag-apercu-canvas" data-cle="ag-apercu" data-fige role="img" aria-label="Aperçu du personnage"></div><span>${esc(PERSONNAGES[choisi].nom)}</span></div>
         <div class="ag-reglages-perso">
           <label class="ligne-champ"><span class="libelle-champ">Nom</span>${champ("nomPerso", d.donnees.nomPerso, { max: 24, label: "Nom" })}</label>
+          ${choixPossible ? `<div class="reglage-groupe"><span class="libelle-champ">Personnage</span>
+            <div class="ag-persos" role="radiogroup" aria-label="Personnage">${PERSONNAGES.map((x) => `<button type="button" class="ag-perso-choix${x.id === choisi ? " actif" : ""}" style="${portrait(x.id)}" data-action="ag-sprite" data-v="${x.id}" role="radio" aria-checked="${x.id === choisi}" aria-label="${esc(x.nom)}" title="${esc(x.nom)}"></button>`).join("")}</div></div>` : ""}
           <div class="reglage-groupe"><span class="libelle-champ">Couleur de l'agent</span>${nuancier("ag-couleur", "couleur", COULEURS, d.donnees.couleur, agent.id)}</div>
-          <div class="reglage-groupe"><span class="libelle-champ">Peau</span>${nuancier("ag-teinte", "peau", PEAUX, p.peau, agent.id)}</div>
-          <div class="reglage-groupe"><span class="libelle-champ">Cheveux</span>${nuancier("ag-teinte", "cheveux", CHEVEUX, p.cheveux, agent.id)}</div>
-          <div class="reglage-groupe"><span class="libelle-champ">Vêtements</span>${nuancier("ag-teinte", "vetements", COULEURS, p.vetements, agent.id)}</div>
-          <div class="reglage-groupe"><span class="libelle-champ">Accessoire</span>
-            <div class="segments">${ACCESSOIRES.map(([v, n]) => `<button type="button" class="${(p.accessoire || "aucun") === v ? "actif" : ""}" data-action="ag-accessoire" data-v="${v}">${esc(n)}</button>`).join("")}</div></div>
           <label class="reglage-groupe"><span class="libelle-champ">Personnalité (quelques mots)</span>${champ("personnalite", d.donnees.personnalite, { max: 280, placeholder: "ex. curieux, taquin, va droit au but" })}</label>
           <label class="reglage-groupe"><span class="libelle-champ">Phrases fétiches (une par ligne)</span>
             <textarea class="champ zone" data-champ="phrasesTexte" rows="3" maxlength="400" placeholder="Au boulot !">${esc(d.donnees.phrasesTexte)}</textarea></label>
@@ -89,12 +91,11 @@ function ouvrirPerso(agent) {
       <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("ag-enregistrer", "Enregistrer", { classe: "plein", icone: "check" })}</footer>`;
     },
     actions: {
-      "ag-teinte"({ cle, v }) { d.donnees.perso = { ...d.donnees.perso, [cle]: v }; majApercu(d); },
+      "ag-sprite"({ v }) { const n = Number(v); if (PERSONNAGES[n]) { d.donnees.sprite = n; majApercu(d); } },
       "ag-couleur"({ v }) { d.donnees.couleur = v; },
-      "ag-accessoire"({ v }) { d.donnees.perso = { ...d.donnees.perso, accessoire: v }; majApercu(d); },
       async "ag-enregistrer"() {
         const phrases = d.donnees.phrasesTexte.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);
-        await agir("/api/agents", { action: "configurer", id: agent.id, nom: d.donnees.nomPerso, couleur: d.donnees.couleur, perso: d.donnees.perso, personnalite: d.donnees.personnalite, phrases });
+        await agir("/api/agents", { action: "configurer", id: agent.id, nom: d.donnees.nomPerso, couleur: d.donnees.couleur, perso: choixPossible ? { ...d.donnees.perso, sprite: d.donnees.sprite } : d.donnees.perso, personnalite: d.donnees.personnalite, phrases });
         toast("Agent personnalisé.", "ok");
         d.fermer();
         vue.charger();
@@ -107,7 +108,7 @@ function majApercu(d, demarrer) {
   const canvas = document.querySelector(".ag-apercu-canvas");
   if (!canvas) return;
   if (!apercu || demarrer) { if (apercu) apercu.arreter(); apercu = apercuPerso(canvas); apercu.demarrer(); }
-  apercu.maj({ peau: d.donnees.perso.peau || "#E8B98A", cheveux: d.donnees.perso.cheveux || "#5A3A22", vetements: d.donnees.perso.vetements || d.donnees.couleur || "#5AA9E6", accessoire: d.donnees.perso.accessoire || "aucun" });
+  apercu.maj({ sprite: d.donnees.sprite });
 }
 
 // --- réglages des bureaux (thème, dialogue, panneau) ---
@@ -141,7 +142,7 @@ const vue = {
     return `${entete("Agents", { sous: "Une petite équipe de mini-Claude à qui confier une tâche.", droite: `<a class="btn discret etroit-cache" href="#/reglages/agents">${ic("settings")}<span>Réglages</span></a>` })}
     <div class="agents-vue">
       ${banniereCerveau(d || ag)}
-      <div class="ag-grille">${equipe.map(carteAgent).join("")}
+      <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i)).join("")}
         ${equipe.length < 6 ? `<button type="button" class="carte ag-ajouter" data-action="ag-ajouter">${ic("plus")}<span>Ajouter un agent</span></button>` : ""}</div>
       ${distants.length ? `<div class="carte bloc ag-distants"><h2 class="bloc-titre">${ic("sparkles")}Depuis l'appli Claude</h2>
         <ul class="ag-distants-liste">${distants.map((x) => `<li><span class="bag-pastille" style="--c:${esc(x.couleur || "#B57BE0")}"></span><b>${esc(x.nom)}</b><small>${esc(x.etape || x.tache || "")}</small>${x.termine ? pastille("ok", "terminé", "circle-check") : pastille("cours", `${x.progression || 0}%`)}</li>`).join("")}</ul>

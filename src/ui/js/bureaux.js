@@ -1,698 +1,1188 @@
-// YDZ — « Les Bureaux de Claude » : une scène pixel-art cosy-tech, dessinée entièrement en code
-// (aucun asset externe, rien de ©), sur un seul <canvas> basse résolution agrandi avec
-// image-rendering: pixelated. ~10 images/s, en pause quand la page n'est pas affichée.
+// YDZ — « Les Bureaux de Claude ».
 //
-// 1.0.35 — Décor revu « open space » clair (d'après une réf de Justin) : sol carrelé, deux fenêtres
-// à rais de lumière, tableau d'équipe à post-it, fontaine à eau, imprimante, double porte d'entrée,
-// pots blancs, affiche YDZ. Les agents, la collision, la file café et les événements sont inchangés.
-// 1.0.29 — Refonte : bureaux CLOISONNÉS (box) au lieu d'une grande pièce ; les agents ont un CORPS
-// (collision : ils ne se traversent plus) et FONT LA QUEUE à la machine à café ; petits ÉVÉNEMENTS
-// pour le fun (réunion, café, confettis, le chat). L'art est dessiné en code mais pensé pour qu'un
-// jeu de PNG puisse le remplacer plus tard. Les agents restent pilotés par les vraies données.
+// 1.0.38 — Refonte complète sur les dessins de Justin : SON décor (img/bureaux/decor.png, pas un pixel
+// retouché) et SES 24 personnages (img/bureaux/agents.png, détourés puis animés : seules les jambes bougent
+// d'une image à l'autre, le reste du dessin est intact). Les images sont fabriquées par
+// design/agents-scene/outils/construire.py à partir de design/agents-scene/sources/.
 //
-// Perf (Pi 5) : décor fixe pré-rendu une fois dans un canvas hors écran et recopié ; chaque image de
-// personnage est pré-rendue une fois par apparence. prefers-reduced-motion : la scène se fige.
+// Ce que fait le moteur :
+//   - chaque agent a son bureau ; il s'y assoit sur une chaise, de dos, face à son écran, comme sur le dessin
+//     d'origine ; son écran vit selon son état (veille, code qui défile, ✓, ?, !) ;
+//   - les agents marchent dans les allées (jamais sur un bureau) : un petit réseau de chemins, deux files
+//     dans les couloirs, et un tri en profondeur — un personnage qui passe derrière un bureau est caché par lui ;
+//   - vie de bureau : fontaine à eau, tableau à post-it, fenêtres, imprimante, visites entre collègues ;
+//     un agent bloqué se lève, un collègue vient l'aider ; une tâche finie se fête et finit en post-it ;
+//   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée, travaillent debout, repartent ;
+//   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre.
+//
+// Perf (Pi 5) : le décor est mis à l'échelle UNE fois dans un canvas hors écran et recopié tel quel ; ~30 images/s
+// quand quelqu'un bouge, ~12 sinon ; en pause quand la page n'est pas affichée. prefers-reduced-motion : image fixe.
+//
+// Toutes les mesures sont en pixels du décor (1536 × 1024).
 
-const LARGEUR = 384, HAUTEUR = 216;      // résolution logique (×5 = 1920×1080)
-const CELL = 12;                          // grille de déplacement : 32×18 cellules
-const COLS = LARGEUR / CELL, LIGNES = HAUTEUR / CELL;
-const IPS = 10;                           // images par seconde
+const L = 1536, H = 1024;
+const VERSION_IMAGES = "1";
+const url = (nom) => new URL(`../img/bureaux/${nom}?v=${VERSION_IMAGES}`, import.meta.url).href;
 
-const sansMouvement = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// ------------------------------------------------------------------------------------ personnages
+// Planche : une cellule de 120 × 164 par image, 9 images par personnage (face ×3, dos ×3, profil droit ×3),
+// ancrée au centre des pieds (60) et à la ligne du sol (154).
+const PL = { cw: 120, ch: 164, ax: 60, gy: 154, cols: 18 };
+// nom, hauteur des jambes, hauteur du personnage de face / de dos / de profil
+const PERSOS = [
+  ["Sac à dos rouge", 20, 148, 145, 141], ["Sweat noir", 20, 144, 144, 140], ["Blond", 20, 140, 144, 139],
+  ["Bleu nuit", 20, 131, 140, 136], ["Cheveux longs", 23, 147, 143, 142], ["Chemisier blanc", 23, 140, 140, 140],
+  ["Rose", 23, 139, 140, 138], ["Queue de cheval", 23, 143, 147, 139], ["Cheveux blancs", 20, 137, 133, 137],
+  ["Casquette noire", 20, 135, 132, 134], ["Sweat vert", 20, 135, 132, 132], ["Costume et lunettes", 20, 137, 131, 132],
+  ["Casquette rouge", 20, 147, 142, 142], ["Rousse", 23, 143, 146, 142], ["Capuche noire", 20, 144, 141, 139],
+  ["Casque audio", 20, 140, 140, 138], ["Masque noir", 20, 137, 130, 134], ["Cheveux verts", 20, 132, 131, 134],
+  ["Veste rouge", 20, 134, 131, 131], ["Pull crème", 20, 130, 130, 129], ["Chapeau", 20, 138, 139, 138],
+  ["Bonnet chat", 23, 137, 137, 141], ["Veste violette", 20, 139, 139, 138], ["Blanc et noir", 20, 133, 133, 127],
+];
+/** Les 24 personnages proposés dans l'éditeur (id = numéro dans la planche). */
+export const PERSONNAGES = PERSOS.map(([nom], id) => ({ id, nom }));
+const PAR_DEFAUT = [11, 0, 15, 6, 17, 21];      // sans choix enregistré : un personnage distinct par bureau
+/** Personnage d'un agent : celui choisi (perso.sprite), sinon un par défaut selon son rang dans l'équipe. */
+export function personnageDe(perso, rang = 0) {
+  const n = perso?.sprite;
+  return Number.isInteger(n) && n >= 0 && n < PERSOS.length ? n : PAR_DEFAUT[Math.abs(rang) % PAR_DEFAUT.length];
+}
+/**
+ * Entraide : qui est coincé (une erreur d'abord, sinon une question), et qui vient l'aider — le « Docteur » s'il
+ * est libre, sinon le premier collègue libre. Renvoie les rangs dans l'équipe (-1 = personne). La boîte de dialogue
+ * de l'accueil s'en sert aussi, pour annoncer celui qu'on voit réellement se lever.
+ */
+export function entraide(equipe) {
+  const etat = (a) => a?.run?.etat || "en_attente";
+  const liste = (Array.isArray(equipe) ? equipe : []).filter((x) => x && typeof x === "object").slice(0, 6);
+  let bloque = liste.findIndex((a) => etat(a) === "erreur");
+  if (bloque < 0) bloque = liste.findIndex((a) => etat(a) === "besoin_aide");
+  if (bloque < 0) return { bloque: -1, aideur: -1 };
+  const libre = (a, i) => i !== bloque && !["travaille", "besoin_aide", "erreur"].includes(etat(a));
+  let aideur = liste.findIndex((a, i) => libre(a, i) && /docteur/i.test(String(a?.nom || "")));
+  if (aideur < 0) aideur = liste.findIndex(libre);
+  return { bloque, aideur };
+}
+const ECHELLE = 0.83;                             // taille des personnages dans le décor
+const persp = (y) => 1 + 0.00017 * (y - 345);    // le décor est en légère perspective : plus grand vers le bas
+const IMAGE = { bas: 0, haut: 3, droite: 6, gauche: 6 };
 
-// ------------------------------------------------------------------- thèmes (jour/nuit + saison)
-function theme(reglages) {
-  const d = new Date();
-  const h = d.getHours();
-  const noel = d.getMonth() === 11;                       // décembre : thème de Noël
-  const nuit = h >= 20 || h < 7;
-  const aube = h >= 7 && h < 9, soir = h >= 18 && h < 20;
-  // palette « open space » claire le jour (d'après la réf), version chaude tamisée la nuit (cosy-tech)
-  let tuileA, tuileB, grout, mur, murOmbre, bois, bois2, lumiere, ambiance, jour;
-  if (nuit) {
-    tuileA = "#5f5540"; tuileB = "#564d39"; grout = "#47402f"; mur = "#3a3326"; murOmbre = "#2d2820";
-    bois = "#6b4f34"; bois2 = "#573f28"; lumiere = "#6e4c30"; ambiance = "#0d1430"; jour = false;
-  } else if (aube || soir) {
-    tuileA = "#d9c49a"; tuileB = "#cdb78a"; grout = "#b8a176"; mur = "#cdb890"; murOmbre = "#bca67c";
-    bois = "#7a5636"; bois2 = "#654325"; lumiere = "#7a5536"; ambiance = "#38263c"; jour = true;
-  } else {
-    tuileA = "#e6d9b8"; tuileB = "#dccaa2"; grout = "#ccbb90"; mur = "#ddd0a8"; murOmbre = "#cabd92";
-    bois = "#7a5636"; bois2 = "#654325"; lumiere = "#f1d08a"; ambiance = "#00000000"; jour = true;
-  }
-  return {
-    nuit, noel, tuileA, tuileB, grout, mur, murOmbre, bois, bois2, lumiere, ambiance, jour,
-    saison: noel ? "noel" : d.getMonth() >= 9 ? "automne" : d.getMonth() >= 5 ? "ete" : d.getMonth() >= 2 ? "printemps" : "hiver",
-    forcer: reglages?.theme,
+// ------------------------------------------------------------------------------------ décor (mesuré sur le dessin)
+const BUREAUX = [                                // boîte du meuble, vitre de l'écran [x, y, l, h]
+  { boite: [223, 275, 575, 415], ecran: [389, 286, 56, 33] }, { boite: [959, 278, 1312, 416], ecran: [1128, 286, 57, 32] },
+  { boite: [201, 435, 569, 578], ecran: [382, 444, 56, 31] }, { boite: [965, 436, 1335, 580], ecran: [1131, 445, 57, 30] },
+  { boite: [184, 607, 559, 765], ecran: [368, 618, 59, 32] }, { boite: [976, 607, 1352, 765], ecran: [1144, 618, 60, 33] },
+];
+// La chaise : devant le bureau, à gauche de l'écran (qui reste visible), exactement comme sur le dessin d'origine.
+const SIEGES = BUREAUX.map((b) => ({ x: Math.round(b.ecran[0] + b.ecran[2] / 2 - 72), y: b.boite[3] + 10, gauche: b.boite[0] < 700 }));
+const CHAISE = { l: 70, h: 77, echelle: 0.845 };
+const HORLOGE = { x: 1473.3, y: 179.5, rx: 12.5, ry: 28 };
+const PORTE = { x0: 667, x1: 873, y0: 797, y1: 905, axe: 770 };
+const FONTAINE = { x0: 1032, x1: 1068, y0: 138, y1: 182 };
+const IMPRIMANTE = { x: 1241, y: 203, l: 30 };
+const POSTIT = { c: 22, places: [[809, 68], [640, 72], [791, 175], [912, 141], [834, 77], [681, 175], [879, 175], [719, 96], [684, 63], [728, 175], [859, 71], [684, 147]],
+  tons: [["#F8B4D0", "#D25F9A"], ["#FBEE8A", "#DDBF3F"], ["#8FD4F2", "#2E97CC"], ["#A9E28C", "#4FA748"]] };
+const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
+const ETOILES = [[196, 34], [232, 58], [268, 30], [338, 44], [372, 28], [410, 62], [478, 36], [520, 52], [1012, 40], [1046, 28], [1130, 52],
+  [1166, 30], [1204, 46], [1262, 60], [1338, 34], [1350, 58]];
+const SOL = "#F2E7BE";
+
+// ------------------------------------------------------------------------------------ chemins
+// Un petit réseau : le couloir du haut (derrière la première rangée de bureaux), l'allée de gauche, l'allée
+// centrale jusqu'à la porte, et pour chaque bureau ses accès. « voie » = demi-écart entre les deux files d'un
+// couloir (on tient sa droite) ; 0 pour un accès où l'on ne se croise pas.
+// Autour d'un bureau : « siege » (debout entre le bureau et sa chaise — on n'y passe jamais, on y arrive ou on en
+// part), « aide » (devant le bureau, côté allée centrale : c'est là que se tient le collègue venu aider ou discuter)
+// et, pour la colonne de gauche, « gauche » (la sortie vers l'allée de gauche).
+const G = (() => {
+  const noeuds = [], idx = {};
+  const N = (nom, x, y, impasse = false) => { idx[nom] = noeuds.length; noeuds.push({ nom, x, y, v: [], impasse }); };
+  const lier = (a, b, voie = 0) => {
+    const A = noeuds[idx[a]], B = noeuds[idx[b]], d = Math.hypot(A.x - B.x, A.y - B.y);
+    A.v.push({ n: idx[b], d, voie }); B.v.push({ n: idx[a], d, voie });
   };
-}
+  const Y0 = 296;
+  const haut = [["h-gauche", 150], ["h-fenG", 318], ["h-biblio", 394], ["h-m1", 530], ["h-tab0", 650], ["h-tab1", 729], ["h-centre", 770],
+    ["h-tab2", 811], ["h-tab3", 890], ["h-m2", 992], ["h-font", 1108], ["h-impr", 1184], ["h-fenD", 1326]];
+  haut.forEach(([n, x]) => N(n, x, Y0));
+  for (let i = 1; i < haut.length; i++) lier(haut[i - 1][0], haut[i][0], 7);
+  [["fenetreG", "h-fenG", 277], ["biblio", "h-biblio", 278], ["tableau0", "h-tab0", 276], ["tableau1", "h-tab1", 276],
+    ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281],
+    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280]].forEach(([nom, acces, y]) => { N(nom, noeuds[idx[acces]].x, y); lier(acces, nom); });
+  ["g", "c"].forEach((cote) => {
+    const x = cote === "g" ? 150 : 770, voie = cote === "g" ? 11 : 24;
+    let prec = cote === "g" ? "h-gauche" : "h-centre";
+    for (let r = 0; r < 3; r++) { const nom = cote + (r + 1); N(nom, x, SIEGES[r * 2 + (cote === "g" ? 0 : 1)].y); lier(prec, nom, voie); prec = nom; }
+  });
+  N("porte", 770, 806); lier("c3", "porte");
+  N("paillasson", 770, 950); lier("porte", "paillasson");
+  N("dehors", 770, 1085); lier("paillasson", "dehors");
+  SIEGES.forEach((s, i) => {
+    const r = Math.floor(i / 2) + 1;
+    N("siege" + i, s.x, s.y - 8, true);
+    N("aide" + i, s.gauche ? s.x + 112 : s.x - 80, s.y + (s.gauche ? 2 : 0));
+    lier("siege" + i, "aide" + i); lier("aide" + i, "c" + r);
+    if (s.gauche) { N("gauche" + i, s.x - 68, s.y); lier("siege" + i, "gauche" + i); lier("gauche" + i, "g" + r); }
+  });
+  return { noeuds, idx };
+})();
+const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
+// De quel côté on regarde une fois au poste : fontaine, imprimante et bibliothèque se prennent de côté (on les voit encore).
+const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite" };
+const regard = (poste) => REGARD[poste] || "haut";
 
-// ------------------------------------------------------------------- disposition (box, couloirs…)
-// 6 bureaux max en 2 colonnes × 3 rangées, séparés par des cloisons (murets) avec des couloirs.
-function disposition(nbAgents) {
-  const colX = [112, 212];
-  const rowY = [66, 128, 188];
-  const postes = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) postes.push({ x: colX[c], y: rowY[r] });
-  const n = Math.max(1, Math.min(6, nbAgents));
-  // séparateurs de bureaux discrets (open space d'après la réf) : 3 courts murets entre les 2
-  // colonnes, juste de quoi casser les lignes droites sans coincer la circulation.
-  const cloisons = [
-    { x: 157, y: 54, l: 4, h: 22 },   // séparateur vertical, rangée 1
-    { x: 157, y: 116, l: 4, h: 22 },  // séparateur vertical, rangée 2
-    { x: 157, y: 176, l: 4, h: 22 },  // séparateur vertical, rangée 3
-  ];
-  return {
-    postes: postes.slice(0, n),
-    cloisons,
-    // tableau d'équipe central à post-it : EN COURS (tache) / FAIT (fait), côte à côte
-    mur: { tache: { x: 120, y: 8, l: 60, h: 27 }, fait: { x: 206, y: 8, l: 60, h: 27 } },
-    serveur: { x: 6, y: 122, l: 26, h: 82 },
-    cafe: { x: 8, y: 50 },
-    directeur: { bureau: { x: 300, y: 118, l: 78, h: 74 }, poste: { x: 340, y: 150 }, sortie: { x: 298, y: 150 } },
-    plantes: [{ x: 262, y: 46 }, { x: 44, y: 98 }, { x: 132, y: 196 }],
-    fenetres: [{ x: 40, y: 6, l: 60, h: 30 }, { x: 300, y: 6, l: 58, h: 30 }],
-    bibliotheque: { x: 8, y: 12, l: 28, h: 24 },
-    horloge: { x: 366, y: 10 },
-    fontaine: { x: 332, y: 58 },
-    imprimante: { x: 306, y: 60 },
-    poster: { x: 0, y: 92 },
-    porte: { x: 160, y: 202, l: 64, h: 14 },
-    meuble: { x: 6, y: 194 },
-    poubelle: { x: 366, y: 194 },
-    tapis: { x: 104, y: 118, l: 112, h: 78 },
-    lampe: { x: 244, y: 60 },
-  };
-}
-
-// Grille des obstacles pour A*.
-function grilleObstacles(disp) {
-  const bloque = new Set();
-  const marque = (x, y, l, h) => {
-    for (let cy = Math.floor(y / CELL); cy <= Math.floor((y + h) / CELL); cy++)
-      for (let cx = Math.floor(x / CELL); cx <= Math.floor((x + l) / CELL); cx++)
-        bloque.add(cy * COLS + cx);
-  };
-  marque(0, 0, LARGEUR, 44);                               // mur du fond
-  marque(0, 200, LARGEUR, 16);                             // mur du bas (entrée)
-  marque(disp.serveur.x, disp.serveur.y, disp.serveur.l, disp.serveur.h);
-  for (const c of disp.cloisons) marque(c.x, c.y, c.l, c.h);
-  // Les bureaux et le bureau vitré du directeur ne bloquent PAS le pathfinding : sinon l'agent
-  // assis à son poste (ou le directeur dans son bureau) se retrouve emmuré et A* ne trouve aucun
-  // chemin. Ce sont des éléments visuels ; la collision entre corps évite les chevauchements.
-  return bloque;
-}
-
-// ------------------------------------------------------------------- A* (chemins précalculés)
-function astar(bloque, depart, but) {
-  const cle = (c) => c.y * COLS + c.x;
-  const marchable = (x, y) => x >= 0 && y >= 4 && x < COLS && y < LIGNES && !bloque.has(y * COLS + x);
-  if (!marchable(but.x, but.y)) {                          // but dans un obstacle : viser la case libre la plus proche
-    let best = null, bd = 1e9;
-    for (let y = 4; y < LIGNES; y++) for (let x = 0; x < COLS; x++) {
-      if (!marchable(x, y)) continue;
-      const d = Math.abs(x - but.x) + Math.abs(y - but.y);
-      if (d < bd) { bd = d; best = { x, y }; }
-    }
-    but = best || depart;
-  }
-  const ouvert = [{ ...depart, g: 0, f: 0, p: null }];
-  const vus = new Map();
-  while (ouvert.length) {
-    ouvert.sort((a, b) => a.f - b.f);
-    const n = ouvert.shift();
-    if (n.x === but.x && n.y === but.y) {
-      const ch = []; let c = n; while (c) { ch.unshift({ x: c.x * CELL + CELL / 2, y: c.y * CELL + CELL / 2 }); c = c.p; }
-      return ch;
-    }
-    if (vus.has(cle(n)) && vus.get(cle(n)) <= n.g) continue;
-    vus.set(cle(n), n.g);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = n.x + dx, ny = n.y + dy;
-      if (!marchable(nx, ny)) continue;
-      const g = n.g + 1, h = Math.abs(nx - but.x) + Math.abs(ny - but.y);
-      ouvert.push({ x: nx, y: ny, g, f: g + h, p: n });
+/** Plus court chemin dans le réseau (Dijkstra, une quarantaine de nœuds). On ne traverse jamais une impasse. */
+function itineraire(a, b) {
+  const n = G.noeuds.length, dist = new Array(n).fill(Infinity), prec = new Array(n).fill(-1), vu = new Array(n).fill(false);
+  dist[a] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++) if (!vu[i] && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || dist[u] === Infinity || u === b) break;
+    vu[u] = true;
+    for (const v of G.noeuds[u].v) {
+      if (G.noeuds[v.n].impasse && v.n !== b) continue;
+      if (dist[u] + v.d < dist[v.n]) { dist[v.n] = dist[u] + v.d; prec[v.n] = u; }
     }
   }
-  return [{ x: depart.x * CELL + CELL / 2, y: depart.y * CELL + CELL / 2 }];
+  if (dist[b] === Infinity) return null;
+  const route = [];
+  for (let u = b; u >= 0; u = prec[u]) route.unshift(u);
+  return route;
 }
 
-const enCase = (px) => ({ x: Math.max(0, Math.min(COLS - 1, Math.floor(px.x / CELL))), y: Math.max(4, Math.min(LIGNES - 1, Math.floor(px.y / CELL))) });
+/**
+ * Trajet d'un nœud à un autre : la suite de points à suivre, files de droite comprises. Chaque point porte le
+ * nœud qu'il représente (n) : c'est de là que repart celui qu'on interrompt en route.
+ */
+function tracer(a, b) {
+  const route = itineraire(a, b);
+  if (!route || route.length < 2) return [];
+  const troncons = [];
+  for (let i = 0; i < route.length - 1; i++) {
+    const A = G.noeuds[route[i]], B = G.noeuds[route[i + 1]];
+    const voie = A.v.find((v) => v.n === route[i + 1]).voie;
+    const h = Math.abs(B.x - A.x) >= Math.abs(B.y - A.y);    // tronçon horizontal ou vertical
+    const ox = h ? 0 : -Math.sign(B.y - A.y) * voie, oy = h ? Math.sign(B.x - A.x) * voie : 0;      // la droite de celui qui marche
+    troncons.push({ h, ax: A.x + ox, ay: A.y + oy, bx: B.x + ox, by: B.y + oy, n: route[i + 1] });
+  }
+  const pts = [{ x: troncons[0].ax, y: troncons[0].ay, n: route[0] }];
+  troncons.forEach((t, i) => {
+    const suite = troncons[i + 1];
+    // à un angle, on tourne là où la file d'arrivée croise la file de départ (ni détour ni retour en arrière)
+    if (suite && suite.h !== t.h) pts.push(t.h ? { x: suite.ax, y: t.by, n: t.n } : { x: t.bx, y: suite.ay, n: t.n });
+    else pts.push({ x: t.bx, y: t.by, n: t.n });
+  });
+  return pts;
+}
 
-// ------------------------------------------------------------------- personnages (calques + palette, cachés)
-function spriteCanvas(l, h) {
-  const c = document.createElement("canvas"); c.width = l; c.height = h;
+// ------------------------------------------------------------------------------------ images
+const IM = {};
+let chargementScene = null, chargementPlanche = null;
+function image(cle, nom) {
+  return new Promise((ok, ko) => {
+    const i = new Image();
+    i.decoding = "async";
+    i.onload = () => { IM[cle] = i; ok(i); };
+    i.onerror = () => ko(new Error("image introuvable : " + nom));
+    i.src = url(nom);
+  });
+}
+function chargerPlanche() {
+  if (!chargementPlanche) {
+    chargementPlanche = image("agents", "agents.png").then((i) => {
+      // demi-taille, lissée une fois : sert quand la scène est affichée en petit (pas de scintillement)
+      const c = document.createElement("canvas");
+      c.width = i.naturalWidth >> 1; c.height = i.naturalHeight >> 1;
+      const x = c.getContext("2d");
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+      x.drawImage(i, 0, 0, c.width, c.height);
+      IM.agents2 = c;
+    });
+    chargementPlanche.catch(() => { chargementPlanche = null; });
+  }
+  return chargementPlanche;
+}
+function chargerScene() {
+  if (!chargementScene) {
+    chargementScene = Promise.all([chargerPlanche(), image("decor", "decor.png"), image("chaise", "chaise.png"),
+      image("mBureaux", "masque-bureaux.png"), image("mVitres", "masque-vitres.png")]).then(() => { IM.pret = true; });
+    chargementScene.catch(() => { chargementScene = null; });
+  }
+  return chargementScene;
+}
+
+/**
+ * Dessine une image d'un personnage. (X, Y) = centre des pieds, en pixels d'écran ; e = pixels d'écran par pixel
+ * de planche. lignes / de : on ne dessine que les lignes [de, lignes[ de la cellule (personnage assis, buste seul).
+ * haut : la partie dessinée est étirée d'autant de pixels vers le haut (le buste qui respire reste soudé aux jambes).
+ */
+function tirer(ctx, sprite, img, X, Y, e, miroir, lignes = PL.ch, dy = 0, de = 0, haut = 0) {
+  const demi = e <= 0.55 && IM.agents2;
+  const src = demi ? IM.agents2 : IM.agents, m = demi ? 0.5 : 1;
+  if (!src) return;
+  const i = sprite * 9 + img;
+  const sx = (i % PL.cols) * PL.cw, sy = Math.floor(i / PL.cols) * PL.ch;
+  const l = Math.round(PL.cw * e), x = Math.round(X - PL.ax * e), y = Math.round(Y - PL.gy * e) + dy;
+  const y0 = Math.round(de * e), h = Math.round(lignes * e) - y0;
+  if (h <= 0) return;
+  if (miroir) {
+    ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1);
+    ctx.drawImage(src, sx * m, (sy + de) * m, PL.cw * m, (lignes - de) * m, 0, y + y0 - haut, l, h + haut);
+    ctx.restore();
+  } else ctx.drawImage(src, sx * m, (sy + de) * m, PL.cw * m, (lignes - de) * m, x, y + y0 - haut, l, h + haut);
+}
+
+/**
+ * Le canvas où dessiner. Si l'hôte n'est pas un canvas, on en crée un dedans : le rendu de la page (morph) remet
+ * les attributs d'un élément à ceux du gabarit à chaque passe — il effacerait donc la taille d'un canvas réglée ici,
+ * et avec elle tout le dessin. Un canvas créé à l'intérieur d'un hôte « data-fige » n'est jamais touché.
+ */
+function toileDe(hote) {
+  if (hote instanceof HTMLCanvasElement) return hote;
+  let c = hote.querySelector(":scope > canvas");
+  if (!c) {
+    c = document.createElement("canvas");
+    c.setAttribute("aria-hidden", "true");
+    c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:inherit";
+    hote.appendChild(c);
+  }
   return c;
 }
-const L_PERSO = 14, H_PERSO = 20;
 
-function dessinerPerso(ctx, perso, pose, pas) {
-  const peau = perso?.peau || "#E8B98A", cheveux = perso?.cheveux || "#5A3A22";
-  const vet = perso?.vetements || "#5AA9E6", acc = perso?.accessoire || "aucun";
-  const px = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); };
-  const cx = 4;
-  px(cx + 1, 16, 2, 4, "#2b2f3b"); px(cx + 5, 16, 2, 4, "#2b2f3b");
-  if (pose === "cote") { px(cx + 3, 16 + (pas ? 1 : 0), 2, 4 - (pas ? 1 : 0), "#2b2f3b"); }
-  px(cx, 10, 8, 7, vet);
-  if (pose === "assis") { px(cx - 1, 11, 2, 3 + (pas ? 1 : 0), vet); px(cx + 7, 11, 2, 3 + (pas ? 0 : 1), vet); }
-  else { px(cx - 1, 11, 2, 4, vet); px(cx + 7, 11, 2, 4, vet); }
-  px(cx + 1, 3, 6, 7, peau);
-  px(cx + 1, 2, 6, 3, cheveux); if (pose !== "haut") px(cx + 1, 3, 1, 3, cheveux), px(cx + 6, 3, 1, 3, cheveux);
-  if (pose === "bas" || pose === "assis") { px(cx + 2, 6, 1, 1, "#20222e"); px(cx + 5, 6, 1, 1, "#20222e"); }
-  else if (pose === "cote") px(cx + 5, 6, 1, 1, "#20222e");
-  if (acc === "lunettes" && (pose === "bas" || pose === "assis")) { px(cx + 1, 6, 2, 1, "#101018"); px(cx + 4, 6, 2, 1, "#101018"); px(cx + 3, 6, 1, 1, "#101018"); }
-  if (acc === "casquette") { px(cx, 2, 8, 2, vet); px(cx + 5, 3, 4, 1, vet); }
-  if (acc === "casque") { px(cx, 4, 1, 3, "#20222e"); px(cx + 7, 4, 1, 3, "#20222e"); px(cx + 1, 1, 6, 1, "#20222e"); }
+// ------------------------------------------------------------------------------------ petits outils
+const sansMouvement = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const borne = (v, a, b) => Math.max(a, Math.min(b, v));
+const hasard = (a, b) => a + Math.random() * (b - a);
+const auHasard = (t) => t[Math.floor(Math.random() * t.length)];
+const hacher = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const couleurSure = (c, defaut = "#5AA9E6") => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : defaut);
+const melange = (c, vers, t) => {
+  const a = parseInt(c.slice(1), 16), b = parseInt(vers.slice(1), 16);
+  const k = (d) => Math.round(((a >> d) & 255) * (1 - t) + ((b >> d) & 255) * t);
+  return `rgb(${k(16)},${k(8)},${k(0)})`;
+};
+const POINTS = {     // petits dessins des bulles, en « pixels » comme le reste
+  "?": ["01110", "10001", "00001", "00110", "00100", "00000", "00100"],
+  "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
+  ok: ["0000001", "0000011", "1000110", "1101100", "0111000", "0010000"],
+  note: ["00111", "00101", "00100", "00100", "01100", "11100", "01000"],
+  z: ["11110", "00010", "00100", "01000", "11110"],
+  goutte: ["00100", "00100", "01110", "11111", "11111", "01110"],
+};
+const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z: "#6A7390", goutte: "#2E97CC", "…": "#4A4F60" };
+
+// ------------------------------------------------------------------------------------ le monde (partagé)
+// L'état de la scène vit ici, pas dans le canvas : la page « agents » de l'écran tourne avec d'autres pages,
+// et à chaque retour un canvas neuf est créé. Le bureau, lui, reprend là où il en était.
+const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
+  aideur: null, bloque: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
+
+function nouveauPerso(o) {
+  return { id: "", nom: "", couleur: "#5AA9E6", sprite: 0, equipe: true, bureau: -1, etat: "en_attente", etatVu: undefined, prog: 0,
+    x: 0, y: 0, dir: "bas", pose: "debout", assise: 0, chemin: null, ic: 0, noeud: -1, marche: 0, allure: 1, attente: 0,
+    file: [], bulle: null, saut: -99, secoue: -99, tourne: null, frappe: hasard(0, 9), prochainTour: 0, poste: null, mission: null,
+    part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, ...o };
+}
+const siegeDe = (p) => SIEGES[p.bureau];
+const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
+const quitter = (p) => { if (p.poste && monde.occupe[p.poste] === p.id) delete monde.occupe[p.poste]; p.poste = null; };
+const occuper = (p, nom) => { quitter(p); if (nom) { monde.occupe[nom] = p.id; p.poste = nom; } };
+const libre = (nom) => !monde.occupe[nom];
+const poser = (p, nom) => { const n = G.noeuds[G.idx[nom]]; p.x = n.x; p.y = n.y; p.noeud = G.idx[nom]; p.chemin = null; };
+
+/** Assis, on ne reste pas figé : un coup d'œil à l'écran (il est à droite), ou autour de soi quand on n'a rien à faire. */
+function regardAssis(p, t) {
+  if (p.tourne) return p.tourne;
+  const u = t + p.frappe * 7.3;
+  if (p.etat === "travaille") return u % 9.5 > 7.3 ? "droite" : "haut";
+  if (monde.nuit || (p.etat !== "en_attente" && p.etat !== "termine")) return "haut";
+  const v = u % 19;
+  return v > 12.4 && v < 13.9 ? "droite" : v > 16 && v < 17.2 ? "gauche" : "haut";
 }
 
-const POSES = ["bas", "haut", "cote", "cote1", "assis", "assis1"];
-function construireSprites(perso) {
-  const out = {};
-  for (const p of POSES) {
-    const c = spriteCanvas(L_PERSO, H_PERSO), x = c.getContext("2d");
-    const base = p.replace("1", "");
-    dessinerPerso(x, perso, base, p.endsWith("1") ? 1 : 0);
-    out[p] = c;
-  }
-  return out;
+// --- actions : chaque personnage déroule une petite file d'actions, l'une après l'autre
+const A = {
+  aller: (vers, allure = 1) => ({ a: "aller", vers, allure }),
+  pause: (d) => ({ a: "pause", d }),
+  tourner: (dir) => ({ a: "tourner", dir }),
+  asseoir: () => ({ a: "pose", pose: "assis" }),
+  lever: () => ({ a: "pose", pose: "debout" }),
+  bulle: (icone, d = 2.4) => ({ a: "bulle", icone, d }),
+  fn: (fn) => ({ a: "fn", fn }),
+};
+const dire = (p, icone, d = 2.4) => { p.bulle = { icone, t0: monde.t, d }; };
+
+function executer(p, t) {
+  const act = p.file[0];
+  if (!act) return;
+  if (act.t0 === undefined) act.t0 = t;
+  let fini = false;
+  if (act.a === "aller") {
+    if (!act.parti) {
+      if (p.chemin) return;                                  // finit d'abord le tronçon en cours
+      const but = G.idx[act.vers];
+      if (p.noeud === but) fini = true;
+      else { p.chemin = tracer(p.noeud, but); p.ic = 0; p.allure = act.allure; act.parti = true; if (!p.chemin.length) { p.chemin = null; fini = true; } }
+    } else if (!p.chemin) fini = true;
+  } else if (act.a === "pause") fini = t - act.t0 >= act.d;
+  else if (act.a === "tourner") { p.dir = act.dir; fini = true; }
+  else if (act.a === "pose") { p.pose = act.pose; if (act.pose === "assis") p.dir = "haut"; fini = true; }
+  else if (act.a === "bulle") { dire(p, act.icone, act.d); fini = true; }
+  else if (act.a === "fn") { if (act.fn(p, t) === "stop") return; fini = true; }      // "stop" : la fonction a remplacé la file
+  if (fini) { p.file.shift(); if (p.file.length) executer(p, t); }
 }
 
-// Aperçu en direct d'un seul personnage (éditeur de personnalisation dans l'app).
-export function apercuPerso(canvas) {
-  const ctx = canvas.getContext("2d"); ctx.imageSmoothingEnabled = false;
-  const L = 32, H = 40; canvas.width = L; canvas.height = H;
-  let sprites = null, sig = "", t = 0, timer = null;
-  function img() {
-    if (!timer) return;
-    t++;
-    ctx.clearRect(0, 0, L, H);
-    ctx.fillStyle = "#2a2d3a"; ctx.fillRect(0, 0, L, H);
-    ctx.fillStyle = "#1d6b4f"; for (let k = 0; k < 4; k++) ctx.fillRect(6, 26 + ((Math.floor(t / 6) + k) % 7) - 2, 3 + (k * 2) % 9, 1);
-    if (sprites) { const pose = Math.floor(t / 8) % 2 ? "assis1" : "assis"; ctx.drawImage(sprites[pose], (L - L_PERSO) / 2, H - H_PERSO - 2); }
-    timer = requestAnimationFrame(img);
-  }
-  return {
-    maj(perso) { const s = JSON.stringify(perso); if (s !== sig) { sprites = construireSprites(perso); sig = s; } },
-    demarrer() { if (!timer) timer = requestAnimationFrame(img); },
-    arreter() { if (timer) { cancelAnimationFrame(timer); timer = null; } },
-  };
+/** On laisse tomber ce qu'on faisait : le trajet en cours s'arrête au prochain point, le poste occupé est rendu. */
+function interrompre(p) {
+  quitter(p);
+  p.file = []; p.tourne = null; p.discute = 0;
+  if (p.bulle && p.bulle.d > 1e6) p.bulle = null;
+  if (p.chemin) { p.chemin = [p.chemin[Math.min(p.ic, p.chemin.length - 1)]]; p.ic = 0; }
 }
 
-// ------------------------------------------------------------------- un agent animé (avec un corps)
-class Pion {
-  constructor(id, directeur = false) {
-    this.id = id; this.directeur = directeur;
-    this.pos = { x: directeur ? 340 : 112, y: directeur ? 150 : 66 };
-    this.chemin = null; this.etape = 0; this.pose = "bas"; this.pas = 0;
-    this.action = "idle";            // idle | versMur | versFait | versPoste | versCafe | boit | reunion | tape
-    this.bulle = null; this.carte = false; this.minuteur = 0; this.sprites = null;
-    this.apparence = ""; this.ecran = 0; this.r = 5;        // r = rayon du corps (collision)
-    this.coince = 0; this.attente = 0; this.but = null;     // anti-blocage : cession de passage
-    this.cafeCd = 60 + (Math.random() * 300 | 0);           // délai avant la (première) pause café
-  }
-  majApparence(perso) {
-    const sig = JSON.stringify(perso || {}) + (this.directeur ? "D" : "");
-    if (sig !== this.apparence) { this.sprites = construireSprites(this.directeur ? { peau: "#F0D0B0", cheveux: "#3a3a44", vetements: "#2b2f3b", accessoire: "lunettes" } : perso); this.apparence = sig; }
-  }
-  versPixel(cible, bloque) { this.but = { x: cible.x, y: cible.y }; this.chemin = astar(bloque, enCase(this.pos), enCase(cible)); this.etape = 1; }
-  avancer(v = 2.0) {
-    if (!this.chemin || this.etape >= this.chemin.length) { this.chemin = null; return true; }
-    const c = this.chemin[this.etape];
-    const dx = c.x - this.pos.x, dy = c.y - this.pos.y, d = Math.hypot(dx, dy);
-    if (d <= v) { this.pos.x = c.x; this.pos.y = c.y; this.etape++; }
-    else { this.pos.x += (dx / d) * v; this.pos.y += (dy / d) * v; }
-    this.pose = Math.abs(dx) > Math.abs(dy) ? "cote" : dy < 0 ? "haut" : "bas";
-    return this.etape >= this.chemin.length;
-  }
+/** Retour au bureau, toutes affaires cessantes ; on s'y assoit (ou on y reste debout : assis = false). */
+function rentrer(p, allure = 1, assis = true) {
+  interrompre(p);
+  if (!auSiege(p)) { p.pose = "debout"; p.file.push(A.aller("siege" + p.bureau, allure)); }
+  if (assis) { if (p.pose !== "assis" || p.file.length) p.file.push(A.asseoir()); }
+  else p.file.push(A.lever());
 }
 
-// ------------------------------------------------------------------- la scène
-export function creerScene(canvas) {
+function feter(p, t) {
+  p.saut = t; dire(p, "ok", 3.2);
+  const s = siegeDe(p), tons = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#F6D34A", couleurSure(p.couleur)];
+  for (let i = 0; i < 44; i++) monde.confettis.push({ x: (s ? s.x : p.x) + hasard(-14, 14), y: p.y - 118 + hasard(-8, 8), vx: hasard(-95, 95), vy: hasard(-250, -90), c: auHasard(tons), t0: t, d: hasard(1.2, 2), l: auHasard([5, 6, 7]) });
+}
+function collerPostit(p, t) {
+  const m = monde;
+  if (m.postits.length >= POSTIT.places.length) m.postits.shift();
+  const prises = new Set(m.postits.map((q) => q.place));
+  let place = 0;
+  while (prises.has(place)) place++;
+  m.postits.push({ place, ton: hacher(p.id + p.nom) % POSTIT.tons.length, t0: t });
+}
+
+/** Une petite occupation pour un agent qui n'a rien à faire. */
+function occupation(p) {
+  const m = monde, choix = [];
+  if (libre("fontaine")) choix.push("fontaine", "fontaine");
+  const tab = ["tableau0", "tableau1", "tableau2", "tableau3"].filter(libre);
+  if (tab.length) choix.push("tableau");
+  if (libre("biblio")) choix.push("biblio");
+  if (libre("imprimante")) choix.push("imprimante");
+  const fen = ["fenetreG", "fenetreD"].filter(libre);
+  if (fen.length) choix.push("fenetre");
+  const collegues = [...m.persos.values()].filter((q) => q.equipe && q !== p && !q.part && q.pose === "assis" && q.assise === 1 && !q.file.length && !q.discute
+    && (q.etat === "en_attente" || q.etat === "termine") && libre("aide" + q.bureau));
+  if (collegues.length) choix.push("visite", "visite");
+  if (!choix.length) return;
+  const quoi = auHasard(choix), retour = [A.fn(quitter), A.aller("siege" + p.bureau), A.asseoir()];
+  const f = [A.lever(), A.pause(0.35)];
+  if (quoi === "fontaine") {
+    occuper(p, "fontaine");
+    f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); }), A.pause(3.4), A.tourner("bas"), A.pause(0.8));
+  } else if (quoi === "tableau") {
+    const poste = auHasard(tab); occuper(p, poste);
+    f.push(A.aller(poste), A.tourner("haut"), A.pause(1.2), A.bulle("…", 2), A.pause(3));
+  } else if (quoi === "biblio") {
+    occuper(p, "biblio");
+    f.push(A.aller("biblio"), A.tourner(regard("biblio")), A.pause(1), A.bulle("note", 2.2), A.pause(3.2));
+  } else if (quoi === "imprimante") {
+    occuper(p, "imprimante");
+    m.impression = m.t;                                     // on lance l'impression de sa place, puis on va chercher la feuille
+    f.push(A.aller("imprimante"), A.tourner("haut"), A.pause(0.9), A.fn(() => { m.impression = -99; }), A.pause(0.9));
+  } else if (quoi === "fenetre") {
+    const poste = auHasard(fen); occuper(p, poste);
+    f.push(A.aller(poste), A.tourner("haut"), A.pause(2), A.bulle("note", 2.4), A.pause(3.6));
+  } else {
+    const q = auHasard(collegues), poste = "aide" + q.bureau; occuper(p, poste);
+    const libreDeParler = () => q.pose === "assis" && !q.file.length && !q.part && (q.etat === "en_attente" || q.etat === "termine");
+    const versLui = siegeDe(q).gauche ? "gauche" : "droite", versMoi = siegeDe(q).gauche ? "droite" : "gauche";     // on se fait face
+    q.discute = m.t + 30;                                     // il m'attend : il ne part pas se promener entre-temps
+    f.push(A.aller(poste), A.tourner(versLui),
+      A.fn((moi, tt) => {
+        if (!libreDeParler()) { rentrer(moi); return "stop"; }      // il a été appelé ailleurs : je rentre
+        q.tourne = versMoi; q.discute = tt + 7.5; moi.discute = tt + 7.5;
+      }),
+      A.bulle("…", 1.6), A.pause(1.9), A.fn(() => { if (q.tourne) dire(q, "…", 1.6); }), A.pause(1.9), A.bulle("note", 1.6), A.pause(1.9),
+      A.fn(() => { if (q.tourne) dire(q, "ok", 1.4); }), A.pause(1.6), A.fn((moi) => { q.tourne = null; q.discute = 0; moi.discute = 0; }));
+  }
+  p.file = f.concat(retour);
+}
+
+function reagir(p, avant, apres, t) {
+  if (apres === "travaille") rentrer(p, 1.35);
+  else if (apres === "termine" && avant === "travaille") {
+    rentrer(p, 1.25, false);                                  // debout à sa place, face à nous : c'est fini !
+    p.file.push(A.tourner("bas"), A.pause(0.15), A.fn(feter), A.pause(1.9));
+    const tab = ["tableau1", "tableau2", "tableau0", "tableau3"].filter(libre);
+    if (tab.length) {                                         // puis on va coller un post-it au tableau
+      p.file.push(A.fn((q) => occuper(q, libre(tab[0]) ? tab[0] : null)), A.aller(tab[0]), A.tourner("haut"), A.pause(0.5),
+        A.fn(collerPostit), A.pause(1.3), A.fn(quitter), A.aller("siege" + p.bureau));
+    }
+    p.file.push(A.asseoir());
+  } else if (apres === "besoin_aide" || apres === "erreur") {
+    rentrer(p, 1.3, false);
+    p.file.push(A.tourner("bas"));
+  } else rentrer(p);
+  p.prochainTour = t + hasard(14, 40);
+}
+
+function piloter(p, t) {
+  const m = monde;
+  if (p.part) return;
+  if (!p.equipe) { if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) dire(p, "…", 2.2); return; }
+  if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
+  const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
+  const tour = Math.floor(t / 8), u = t % 8;                  // à deux : 3 s face à face, puis 5 s devant l'écran
+  if (m.aideur === p.id && m.bloque !== null) {              // un collègue est coincé : j'y vais
+    const cible = "aide" + m.bloque;
+    if (p.mission !== cible) {
+      interrompre(p);
+      p.mission = cible;
+      p.file = [A.lever(), A.pause(0.3), A.fn((q) => occuper(q, cible)), A.aller(cible, 1.3), A.tourner("haut")];
+    } else if (!p.file.length && !p.chemin) {
+      p.dir = u < 3.2 ? (SIEGES[m.bloque].gauche ? "gauche" : "droite") : "haut";
+      if (u > 3.8 && p.tourVu !== tour) { p.tourVu = tour; dire(p, "…", 2.6); }
+    }
+    return;
+  }
+  if (p.mission) { p.mission = null; rentrer(p); return; }
+  if (p.file.length || p.chemin) return;
+  if (bloque) {
+    if (p.pose === "assis") { p.file.push(A.lever(), A.tourner("bas")); return; }
+    const aide = m.aideur && m.bloque === p.bureau ? m.persos.get(m.aideur) : null;
+    const signe = p.etat === "erreur" ? "!" : "?";
+    if (aide && !aide.chemin && aide.noeud === G.idx["aide" + p.bureau]) {
+      if (p.bulle && p.bulle.d > 1e6) p.bulle = null;
+      p.dir = u < 3.2 ? (siegeDe(p).gauche ? "droite" : "gauche") : "haut";
+      if (u < 3.2 && p.tourVu !== tour) { p.tourVu = tour; dire(p, signe, 2.6); }
+    } else {                                                  // seul : on fait signe, face à nous
+      p.dir = "bas";
+      if (!p.bulle || p.bulle.icone !== signe) dire(p, signe, 1e7);
+      if (p.etat === "erreur" && t - p.secoue > 2.4) p.secoue = t;
+    }
+    return;
+  }
+  if (p.pose !== "assis" || !auSiege(p)) { rentrer(p); return; }
+  if (p.discute && t > p.discute) { p.discute = 0; p.tourne = null; }
+  if ((p.etat === "en_attente" || p.etat === "termine") && t >= p.prochainTour && !p.discute) {
+    const dehors = [...m.persos.values()].filter((q) => q.equipe && (q.pose !== "assis" || q.chemin) && q.etat !== "besoin_aide" && q.etat !== "erreur").length;
+    p.prochainTour = t + hasard(26, 70) * (m.nuit ? 2.2 : 1);
+    if (dehors < 2) occupation(p);
+  }
+  if (m.nuit && p.etat === "en_attente" && !p.bulle && !p.file.length && Math.random() < 0.0016) dire(p, "z", 3);
+}
+
+// --- synchronisation avec les vraies données
+// Les listes viennent du serveur (et, pour les agents distants, d'événements extérieurs signés) : on ne fait confiance
+// à rien — entrées non-objets ignorées, textes tronqués, nombres bornés, effectif plafonné. « anime » = la scène
+// tourne : sinon personne ne marche (les arrivées sont posées à leur place, les départs retirés tout de suite), si
+// bien que rien ne peut s'accumuler pendant que la page est cachée.
+const MAX_PERSOS = 24;
+const objets = (t) => (Array.isArray(t) ? t.filter((x) => x && typeof x === "object") : []);
+const texte = (v, max, defaut) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : defaut);
+
+function synchroniser(equipe, distants, anime = true) {
+  const m = monde, t = m.t, direct = !m.amorce || !anime;
+  const vus = new Set();
+  equipe = objets(equipe).slice(0, 6);
+  distants = objets(distants).slice(0, 8);
+  const cle = (a, i) => "e:" + String(a.id ?? i).slice(0, 48);
+  equipe.forEach((a, i) => {
+    const id = cle(a, i);
+    if (vus.has(id)) return;
+    vus.add(id);
+    let p = m.persos.get(id);
+    const etat = ["travaille", "termine", "besoin_aide", "erreur"].includes(a.run?.etat) ? a.run.etat : "en_attente";
+    if (!p) {
+      if (m.persos.size >= MAX_PERSOS) return;
+      p = nouveauPerso({ id, equipe: true, bureau: i, etat, etatVu: etat, prochainTour: t + hasard(5, 14) + i * hasard(5, 9) });
+      m.persos.set(id, p);
+      if (direct) {                                           // à l'ouverture : chacun déjà à sa place
+        poser(p, "siege" + i);
+        if (etat === "besoin_aide" || etat === "erreur") { p.pose = "debout"; p.dir = "bas"; } else { p.pose = "assis"; p.assise = 1; p.dir = "haut"; }
+      } else { poser(p, "dehors"); p.file = [A.aller("siege" + i), A.asseoir()]; }      // une recrue : elle entre par la porte
+    } else if (p.bureau !== i) { p.bureau = i; p.mission = null; rentrer(p); }
+    if (p.part) { p.part = false; p.alpha = 1; rentrer(p); }
+    p.nom = texte(a.nom, 24, "Agent"); p.couleur = couleurSure(a.couleur);
+    p.sprite = personnageDe(a.perso, i); p.etat = etat; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
+  });
+  const pris = new Set([...m.persos.values()].filter((p) => p.equipe).map((p) => p.sprite));
+  distants.forEach((d) => {
+    const nom = texte(d.nom, 24, "Claude"), id = "d:" + nom;
+    if (vus.has(id)) return;
+    vus.add(id);
+    let p = m.persos.get(id);
+    if (!p) {
+      if (d.termine || m.persos.size >= MAX_PERSOS) return;
+      const poste = POSTES_VISITEURS.find(libre);
+      if (!poste) return;
+      let sprite = hacher(id) % PERSOS.length;
+      for (let k = 0; k < PERSOS.length && (pris.has(sprite) || [...m.persos.values()].some((q) => !q.equipe && q.sprite === sprite)); k++) sprite = (sprite + 7) % PERSOS.length;
+      p = nouveauPerso({ id, equipe: false, sprite, slot: poste });
+      m.persos.set(id, p); occuper(p, poste);
+      if (direct) { poser(p, poste); p.dir = regard(poste); }
+      else { poser(p, "dehors"); p.file = [A.aller(poste), A.tourner(regard(poste))]; }
+    }
+    if (!d.termine && p.fini) {                               // il avait fini, il reprend une tâche : il revient
+      const poste = POSTES_VISITEURS.find(libre);
+      if (!poste) return;
+      const parti = p.alpha === 0;
+      interrompre(p);
+      Object.assign(p, { fini: false, part: false, alpha: 1, slot: poste });
+      occuper(p, poste);
+      if (parti) poser(p, direct ? poste : "dehors");
+      if (parti && direct) p.dir = regard(poste); else p.file = [A.aller(poste), A.tourner(regard(poste))];
+    }
+    p.nom = nom; p.couleur = couleurSure(d.couleur, "#B57BE0");
+    p.prog = borne(Number(d.progression) || 0, 0, 100);
+    if (d.termine && !p.fini && !p.part) {                    // terminé : un salut, puis il repart
+      interrompre(p);
+      p.fini = true;
+      p.file = [A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; dire(q, "ok", 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
+    }
+  });
+  for (const [id, p] of m.persos) {
+    if (vus.has(id)) continue;
+    if (!anime || (p.part && p.alpha === 0 && !p.file.length && !p.chemin)) { quitter(p); m.persos.delete(id); continue; }
+    if (p.part || p.fini) continue;
+    interrompre(p);                                           // il s'en va par la porte
+    p.part = true; p.pose = "debout"; p.bulle = null; p.mission = null;
+    p.file = [A.aller("dehors"), A.fn((q) => { q.alpha = 0; })];
+  }
+  if (!anime) for (const [id, p] of m.persos) if (!p.equipe && p.fini) { quitter(p); m.persos.delete(id); }
+  // qui est coincé, et qui vient l'aider (le « Docteur » d'abord, sinon un collègue libre)
+  const e = entraide(equipe);
+  m.bloque = e.bloque >= 0 ? e.bloque : null;
+  m.aideur = e.aideur >= 0 ? cle(equipe[e.aideur], e.aideur) : null;
+  m.amorce = true;
+}
+
+/** Après une longue pause (page cachée), chacun reprend sa place : on ne rejoue pas ce qui a été manqué. */
+function remettreEnPlace() {
+  const m = monde;
+  m.occupe = {};
+  for (const [id, p] of m.persos) {
+    if (p.part || (!p.equipe && p.fini)) { m.persos.delete(id); continue; }
+    p.file = []; p.chemin = null; p.bulle = null; p.tourne = null; p.discute = 0; p.mission = null; p.saut = -99; p.poste = null; p.attente = 0;
+    if (p.equipe) {
+      poser(p, "siege" + p.bureau); p.etatVu = p.etat;
+      const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
+      p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
+      p.prochainTour = m.t + hasard(6, 30);
+    } else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
+  }
+  m.confettis = []; m.porte = 0;
+}
+
+// --- un pas de simulation
+function gene(p) {
+  const fx = p.dir === "droite" ? 1 : p.dir === "gauche" ? -1 : 0, fy = p.dir === "bas" ? 1 : p.dir === "haut" ? -1 : 0;
+  for (const q of monde.persos.values()) {
+    if (q === p || !q.chemin || q.dir !== p.dir || q.alpha === 0) continue;       // seulement derrière quelqu'un qui marche dans le même sens
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const devant = dx * fx + dy * fy, cote = Math.abs(dx * fy - dy * fx);
+    if (devant > 4 && devant < 36 && cote < 15) return true;
+  }
+  return false;
+}
+
+function avancer(dt) {
+  const m = monde;
+  m.t += dt;
+  const t = m.t;
+  let bouge = false;
+  for (const p of m.persos.values()) {
+    piloter(p, t);
+    executer(p, t);
+    if (p.chemin) {
+      bouge = true;
+      p.cede = gene(p) && p.attente < 1.3;                    // on ne double pas : on laisse un pas d'écart
+      p.attente = p.cede ? p.attente + dt : Math.max(0, p.attente - dt * 2);
+      let reste = p.cede ? 0 : 108 * persp(p.y) * p.allure * dt;
+      while (reste > 0 && p.chemin) {
+        const c = p.chemin[p.ic], dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy);
+        if (d > 5) p.dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "droite" : "gauche") : (dy > 0 ? "bas" : "haut");
+        if (d <= reste) {
+          p.x = c.x; p.y = c.y; reste -= d; p.marche += d;
+          if (c.n !== undefined) p.noeud = c.n;
+          if (++p.ic >= p.chemin.length) { p.chemin = null; p.allure = 1; p.cede = false; }
+        } else { p.x += dx / d * reste; p.y += dy / d * reste; p.marche += reste; reste = 0; }
+      }
+    }
+    const cible = p.pose === "assis" && !p.chemin ? 1 : 0;      // s'asseoir / se lever en un quart de seconde
+    if (p.assise !== cible) { p.assise = borne(p.assise + Math.sign(cible - p.assise) * dt * 4.5, 0, 1); bouge = true; }
+    if (p.bulle && t - p.bulle.t0 > p.bulle.d) p.bulle = null;
+    if (t - p.saut < 1.1 || t - p.secoue < 0.5) bouge = true;
+  }
+  // la porte s'ouvre quand quelqu'un s'en approche
+  let pres = false;
+  for (const p of m.persos.values()) {
+    if (p.alpha === 0 || !p.chemin || Math.abs(p.x - PORTE.axe) > 70 || p.y < 690 || p.y > 1010) continue;
+    if (p.y > 800 || p.chemin[p.chemin.length - 1].y > 800) pres = true;      // il sort, ou il vient d'entrer
+  }
+  const avant = m.porte;
+  m.porte = borne(m.porte + (pres ? dt * 3.2 : -dt * 2.2), 0, 1);
+  if (m.porte !== avant) bouge = true;
+  if (m.confettis.length) { m.confettis = m.confettis.filter((c) => t - c.t0 < c.d); bouge = true; }
+  if (t - m.impression < 2 || t - m.glouglou < 3) bouge = true;
+  return bouge;
+}
+
+// ------------------------------------------------------------------------------------ ambiance (jour, nuit, saison)
+function ambiance(reglages) {
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+  const theme = reglages?.theme;
+  let mode = h >= 20 || h < 6.5 ? "nuit" : h < 8.5 ? "aube" : h >= 18 ? "soir" : "jour";
+  if (theme === "jour") mode = "jour"; else if (theme === "nuit") mode = "nuit";
+  return { mode, neige: d.getMonth() === 11 };
+}
+
+// ------------------------------------------------------------------------------------ la scène (un canvas)
+// Où se trouve le décor dans la section (il garde ses proportions : il peut y avoir des marges), en variables CSS.
+// La boîte de dialogue et le panneau « Équipe » s'alignent dessus (ydz.css). Rien que des nombres calculés ici.
+let placeDecor = "";
+/** Style à poser sur la <section class="bureaux"> : le gabarit de la page le remet tel quel à chaque rendu. */
+export const styleDecor = () => placeDecor;
+
+/**
+ * Scène des bureaux dans un élément hôte (un <div data-fige>, ou directement un <canvas>).
+ * maj(equipe, distants, reglages) à chaque nouvel état ; demarrer() / arreter() selon que la page est affichée ou non.
+ */
+export function creerScene(hote) {
+  const canvas = toileDe(hote);
   const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  const fond = spriteCanvas(LARGEUR, HAUTEUR);
-  const fctx = fond.getContext("2d");
-  let disp = disposition(3), bloque = grilleObstacles(disp), thm = null, fondSig = "";
-  const pions = new Map();          // id -> Pion
-  let directeur = new Pion("__dir__", true);
-  directeur.majApparence();   // le directeur (Claude) : apparence fixe, pour qu'il soit bien dessiné
-  let flocons = [], confettis = [], fileCafe = [], chat = null, reunion = null;
-  let derniereData = { equipe: [], distants: [], reglages: {} };
+  let cam = null, fond = null, avant = null, voile = null, vitres = null, amb = { mode: "jour", neige: false }, cleFond = "";
+  let raf = 0, actif = false, dernier = 0, derniereImage = 0, pret = false, detruit = false, vif = true;
+  let finesse = 1, lentes = 0;                                // 1 = un pixel de canvas par pixel d'écran
+  const etiquettes = new Map();
+  const police = () => (typeof getComputedStyle === "function" && getComputedStyle(canvas).fontFamily) || "system-ui, sans-serif";
 
-  // --- décor fixe (recalculé seulement si le thème ou la disposition changent) ---
-  function dessinerFond() {
-    const t = thm;
-    const px = (x, y, w, h, c) => { fctx.fillStyle = c; fctx.fillRect(x, y, w, h); };
-    // --- sol carrelé clair (damier) ---
-    px(0, 0, LARGEUR, HAUTEUR, t.tuileA);
-    for (let y = 44; y < 202; y += 16) for (let x = 0; x < LARGEUR; x += 16) {
-      if ((((x / 16) | 0) + ((y / 16) | 0)) % 2 === 0) px(x, y, 16, 16, t.tuileB);
+  // ---- mise en page : le décor entier, sans déformation, dans la place laissée par le panneau « Équipe »
+  function disposer() {
+    const r = canvas.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * finesse;
+    const W = Math.round(r.width * dpr), Ht = Math.round(r.height * dpr);
+    let large = r.width;
+    const pan = (hote.closest?.(".bureaux") || hote.parentElement)?.querySelector(".bureaux-equipe");
+    if (pan && pan.offsetParent !== null) {
+      const pr = pan.getBoundingClientRect();
+      if (pr.width > 0 && pr.left > r.left + r.width * 0.45) large = Math.max(r.width * 0.45, pr.left - r.left - 14);
     }
-    fctx.globalAlpha = 0.5;
-    for (let y = 44; y <= 202; y += 16) px(0, y, LARGEUR, 1, t.grout);
-    for (let x = 0; x <= LARGEUR; x += 16) px(x, 44, 1, 158, t.grout);
-    fctx.globalAlpha = 1;
-    // --- rais de lumière des fenêtres (jour) ---
-    if (t.jour) {
-      fctx.fillStyle = "#fff6d8"; fctx.globalAlpha = 0.09;
-      for (const f of disp.fenetres) {
-        fctx.beginPath();
-        fctx.moveTo(f.x + 6, 44); fctx.lineTo(f.x + f.l - 6, 44);
-        fctx.lineTo(f.x + f.l + 26, 150); fctx.lineTo(f.x + 32, 150);
-        fctx.closePath(); fctx.fill();
+    const k = Math.min(large / L, r.height / H) * dpr;
+    const c = { k, ox: Math.round((large * dpr - L * k) / 2), oy: Math.round((Ht - H * k) / 2), W, H: Ht, dpr };
+    const change = !cam || cam.W !== W || cam.H !== Ht || Math.abs(cam.k - k) > 1e-6 || cam.ox !== c.ox;
+    if (canvas.width !== W) canvas.width = W;
+    if (canvas.height !== Ht) canvas.height = Ht;
+    cam = c;
+    if (change) { fond = avant = voile = vitres = null; etiquettes.clear(); }
+    const section = hote.closest?.(".bureaux");
+    if (section) {
+      const sr = section.getBoundingClientRect(), px = (v) => Math.round(v) + "px";
+      const v = `--bur-x:${px(r.left - sr.left + c.ox / dpr)};--bur-y:${px(r.top - sr.top + c.oy / dpr)};--bur-l:${px(L * k / dpr)};--bur-h:${px(H * k / dpr)}`;
+      if (v !== placeDecor || section.getAttribute("style") !== v) { placeDecor = v; section.setAttribute("style", v); }
+    }
+    return true;
+  }
+  const ex = (x) => cam.ox + x * cam.k, ey = (y) => cam.oy + y * cam.k;
+  /** Rectangle plein, bords calés sur les pixels de l'écran (net). */
+  function rect(c, x, y, l, h, couleur) {
+    const x0 = Math.round(ex(x)), y0 = Math.round(ey(y));
+    c.fillStyle = couleur;
+    c.fillRect(x0, y0, Math.max(1, Math.round(ex(x + l)) - x0), Math.max(1, Math.round(ey(y + h)) - y0));
+  }
+  function toile(l, h) { const c = document.createElement("canvas"); c.width = Math.max(1, l); c.height = Math.max(1, h); return c; }
+  function cadre(c, x, y, l, h, r) {
+    c.beginPath();
+    if (c.roundRect) c.roundRect(x, y, l, h, r); else c.rect(x, y, l, h);
+    c.fill();
+  }
+
+  // ---- le fond : le décor de Justin, mis à l'échelle une seule fois (+ ce qui ne bouge pas : nuit dans les vitres, cadran)
+  function construireFond() {
+    const { k, ox, oy, W, H: Ht } = cam;
+    fond = toile(W, Ht);
+    const f = fond.getContext("2d");
+    f.imageSmoothingEnabled = true; f.imageSmoothingQuality = "high";
+    f.drawImage(IM.decor, ox, oy, L * k, H * k);
+    vitres = toile(W, Math.ceil(oy + 180 * k));               // le masque des vitres, à la taille de l'écran
+    const mv = vitres.getContext("2d");
+    mv.imageSmoothingEnabled = true; mv.imageSmoothingQuality = "high";
+    mv.drawImage(IM.mVitres, ox, oy, L * k, H * k);
+    avant = toile(W, Ht);                                     // les bureaux seuls, pour repasser devant les personnages
+    const a = avant.getContext("2d");
+    a.imageSmoothingEnabled = true; a.imageSmoothingQuality = "high";
+    a.drawImage(IM.decor, ox, oy, L * k, H * k);
+    a.globalCompositeOperation = "destination-in";
+    a.drawImage(IM.mBureaux, ox, oy, L * k, H * k);
+    if (amb.mode !== "jour") {                                 // le dehors : nuit, aube ou soir, seulement dans les vitres
+      const v = toile(W, Math.ceil(oy + 180 * k));
+      const x = v.getContext("2d");
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+      x.drawImage(IM.decor, ox, oy, L * k, H * k);
+      x.globalCompositeOperation = "multiply";
+      const g = x.createLinearGradient(0, oy, 0, oy + 170 * k);
+      if (amb.mode === "nuit") { g.addColorStop(0, "#141c46"); g.addColorStop(1, "#2a3566"); }
+      else if (amb.mode === "soir") { g.addColorStop(0, "#8a6bb0"); g.addColorStop(1, "#ffab7a"); }
+      else { g.addColorStop(0, "#9fb4e8"); g.addColorStop(1, "#ffcf9e"); }
+      x.fillStyle = g; x.fillRect(0, 0, v.width, v.height);
+      x.globalCompositeOperation = "source-over";
+      if (amb.mode === "nuit") {
+        x.fillStyle = "#e9ecff";
+        const c = Math.max(1, Math.round(3 * k));
+        for (const [sx, sy] of ETOILES) x.fillRect(Math.round(ox + sx * k), Math.round(oy + sy * k), c, c);
+        x.fillStyle = "#f4f1dc"; x.beginPath(); x.arc(ox + 1302 * k, oy + 50 * k, 13 * k, 0, 7); x.fill();
+        x.fillStyle = "#1b2452"; x.beginPath(); x.arc(ox + 1296 * k, oy + 46 * k, 11 * k, 0, 7); x.fill();
       }
-      fctx.globalAlpha = 1;
-    }
-    // --- coin réunion (tapis discret) ---
-    const r = disp.tapis;
-    fctx.globalAlpha = t.jour ? 0.45 : 0.65;
-    px(r.x + 4, r.y, r.l - 8, r.h, t.nuit ? "#4a3626" : "#cdb48c");
-    px(r.x, r.y + 4, r.l, r.h - 8, t.nuit ? "#4a3626" : "#cdb48c");
-    fctx.globalAlpha = 1;
-    const mx = r.x + r.l / 2, my = r.y + r.h / 2;
-    fctx.fillStyle = t.nuit ? "#5a4230" : "#bda074";
-    for (let i = -6; i <= 6; i++) { const w = 6 - Math.abs(i); fctx.fillRect(mx - w, my + i, w * 2, 1); }
-    // --- mur du fond ---
-    px(0, 0, LARGEUR, 44, t.mur);
-    px(0, 38, LARGEUR, 2, t.murOmbre);
-    px(0, 42, LARGEUR, 2, "#00000022");
-    fctx.globalAlpha = 0.4;
-    for (let x = 8; x < LARGEUR; x += 48) px(x, 6, 1, 30, t.murOmbre);
-    fctx.globalAlpha = 1;
-    // --- bibliothèque (haut-gauche) ---
-    const bb = disp.bibliotheque;
-    px(bb.x - 2, bb.y - 2, bb.l + 4, bb.h + 4, "#5a4026");
-    px(bb.x, bb.y, bb.l, bb.h, "#3f2d1b");
-    const livres = ["#c0564e", "#d9a441", "#5a9e6a", "#4f8fd0", "#b07bd0", "#d98a4a"];
-    for (let row = 0; row < 3; row++) {
-      const yy = bb.y + 2 + row * 8;
-      for (let i = 0; i < 6; i++) px(bb.x + 2 + i * 4, yy, 3, 7 - (i % 2), livres[(i + row) % livres.length]);
-      px(bb.x, yy + 7, bb.l, 1, "#2a1d12");
-    }
-    // --- fenêtres (ciel + rais diagonaux + croisillons) ---
-    for (const f of disp.fenetres) {
-      px(f.x - 3, f.y - 2, f.l + 6, f.h + 5, "#5a4026");
-      const grd = fctx.createLinearGradient(0, f.y, 0, f.y + f.h);
-      if (t.nuit) { grd.addColorStop(0, "#0b1228"); grd.addColorStop(1, "#16254a"); }
-      else { grd.addColorStop(0, "#9cccf0"); grd.addColorStop(1, "#cfe8f6"); }
-      fctx.fillStyle = grd; fctx.fillRect(f.x, f.y, f.l, f.h);
-      fctx.save(); fctx.beginPath(); fctx.rect(f.x, f.y, f.l, f.h); fctx.clip();
-      if (t.nuit) {
-        fctx.fillStyle = "#cfe0ff";
-        for (const [ex, ey] of [[8, 6], [20, 12], [30, 5], [16, 20], [48, 9], [40, 18], [54, 22]]) fctx.fillRect(f.x + ex, f.y + ey, 1, 1);
-      } else {
-        fctx.fillStyle = "#ffffff44";
-        for (let d = -f.h; d < f.l; d += 16) for (let sy = 0; sy < f.h; sy++) fctx.fillRect(f.x + d + sy, f.y + sy, 7, 1);
+      x.globalCompositeOperation = "destination-in";
+      x.drawImage(vitres, 0, 0);
+      f.drawImage(v, 0, 0);
+      f.globalCompositeOperation = "multiply";                 // les deux vitres de la porte donnent aussi sur dehors
+      f.fillStyle = amb.mode === "nuit" ? "#27306a" : amb.mode === "soir" ? "#f0a98c" : "#e9c9b6";
+      for (const [vx, vl] of [[PORTE.x0, 94], [PORTE.x1 - 94, 94]]) {
+        const X0 = Math.round(ox + vx * k), Y0 = Math.round(oy + PORTE.y0 * k);
+        f.fillRect(X0, Y0, Math.round(ox + (vx + vl) * k) - X0, Math.round(oy + PORTE.y1 * k) - Y0);
       }
-      fctx.restore();
-      px(f.x + f.l / 2 - 1, f.y, 2, f.h, "#5a4026");
-      px(f.x, f.y + f.h / 2 - 1, f.l, 2, "#5a4026");
-      px(f.x - 4, f.y + f.h + 2, f.l + 8, 2, "#6b4f34");
+      f.globalCompositeOperation = "source-over";
     }
-    // --- tableau d'équipe : EN COURS (ambre) / FAIT (vert), cadres colorés + post-it fantômes ---
-    const board = (b, ton) => {
-      const c = ton === "fait" ? "#7FBF8E" : "#E8A33D";
-      px(b.x - 3, b.y - 3, b.l + 6, b.h + 6, c);
-      px(b.x, b.y, b.l, b.h, "#f3f1ea");
-      fctx.globalAlpha = 0.22;
-      for (let i = 0; i < 8; i++) { const cx = b.x + 3 + (i % 4) * 13, cy = b.y + 5 + Math.floor(i / 4) * 11; if (cy + 9 <= b.y + b.h) px(cx, cy, 12, 9, "#cfc9b8"); }
-      fctx.globalAlpha = 1;
-    };
-    board(disp.mur.tache, "tache"); board(disp.mur.fait, "fait");
-    // --- horloge (coin haut-droit) ---
-    const hl = disp.horloge;
-    px(hl.x, hl.y, 12, 12, "#f0ece0"); px(hl.x - 1, hl.y - 1, 14, 1, "#8a8f98"); px(hl.x - 1, hl.y + 12, 14, 1, "#8a8f98");
-    px(hl.x + 5, hl.y + 2, 1, 5, "#2a2d3a"); px(hl.x + 6, hl.y + 5, 3, 1, "#2a2d3a");
-    // --- affiche YDZ (mur gauche) ---
-    const po = disp.poster;
-    px(po.x, po.y, 6, 34, "#2a2d3a"); px(po.x, po.y, 6, 2, "#c8732e");
-    px(po.x + 1, po.y + 14, 4, 4, "#c8732e"); px(po.x + 2, po.y + 15, 2, 2, "#1b0c04");
-    // --- fontaine à eau ---
-    const fo = disp.fontaine;
-    px(fo.x, fo.y + 6, 12, 10, "#e3e8ec"); px(fo.x, fo.y + 6, 12, 1, "#f2f5f7");
-    px(fo.x + 2, fo.y + 10, 3, 2, "#6fbfe0"); px(fo.x + 7, fo.y + 10, 3, 2, "#e07a6a");
-    px(fo.x + 2, fo.y - 6, 8, 12, "#bfe2ee"); px(fo.x + 3, fo.y - 4, 6, 9, "#8fd0e8");
-    // --- imprimante ---
-    const im = disp.imprimante;
-    px(im.x, im.y, 16, 12, "#d7dadf"); px(im.x, im.y, 16, 3, "#b7bcc2");
-    px(im.x + 2, im.y + 6, 12, 2, "#2a2d3a"); px(im.x + 3, im.y - 3, 10, 4, "#eef0f2"); px(im.x + 12, im.y + 2, 2, 2, "#7FBF8E");
-    // --- cloisons (dividers clairs, open space) ---
-    for (const c of disp.cloisons) {
-      px(c.x, c.y, c.l, c.h, "#c9bfa6");
-      px(c.x, c.y, c.l, 1, "#ddd3ba");
-      px(c.x + c.l - 1, c.y, 1, c.h, "#00000018");
-    }
-    // --- bureaux + écrans + mug + papiers ---
-    for (const p of disp.postes) {
-      px(p.x - 11, p.y - 2, 30, 9, t.bois);
-      px(p.x - 11, p.y + 6, 30, 2, t.bois2);
-      px(p.x - 11, p.y - 2, 30, 1, "#ffffff18");
-      px(p.x, p.y - 13, 16, 11, "#101219");        // écran
-      px(p.x + 1, p.y - 12, 14, 9, "#15171f");      // dalle
-      px(p.x + 7, p.y - 2, 2, 2, "#2a2d3a");        // pied
-      px(p.x + 12, p.y, 4, 4, "#c0564e"); px(p.x + 13, p.y - 1, 2, 1, "#8a3a34");   // mug rouge
-      px(p.x - 9, p.y, 6, 4, "#e9e4d6");            // pile de papiers
-    }
-    // --- salle serveur (la tour) ---
-    const s = disp.serveur;
-    px(s.x - 1, s.y - 4, s.l + 2, 3, "#c8732e");
-    px(s.x, s.y, s.l, s.h, "#14161e");
-    for (let y = s.y + 4; y < s.y + s.h - 4; y += 13) px(s.x + 3, y, s.l - 6, 10, "#0c0d13");
-    // --- machine à café ---
-    const cf = disp.cafe;
-    px(cf.x, cf.y, 14, 18, "#2a2d3a"); px(cf.x + 2, cf.y + 4, 10, 6, "#15171f");
-    px(cf.x + 4, cf.y + 12, 6, 3, "#6b4f34"); px(cf.x + 1, cf.y + 1, 12, 1, "#c8732e");
-    // --- bureau vitré du directeur (= Claude) ---
-    const db = disp.directeur.bureau;
-    fctx.fillStyle = t.nuit ? "#1c2740" : "#bfe6ec"; fctx.globalAlpha = 0.32; fctx.fillRect(db.x, db.y, db.l, db.h); fctx.globalAlpha = 1;
-    fctx.strokeStyle = "#8fd3dd"; fctx.lineWidth = 1; fctx.strokeRect(db.x + 0.5, db.y + 0.5, db.l - 1, db.h - 1);
-    px(disp.directeur.poste.x - 12, disp.directeur.poste.y - 2, 24, 8, t.bois);
-    px(disp.directeur.poste.x - 4, disp.directeur.poste.y - 13, 14, 10, "#101219");
-    px(db.x + 6, db.y + 3, 22, 3, "#c8732e");      // plaque
-    // --- plantes (pots blancs) ---
-    for (const pl of disp.plantes) {
-      px(pl.x, pl.y + 8, 7, 6, "#e8e4da"); px(pl.x, pl.y + 8, 7, 1, "#cfcabc");
-      fctx.fillStyle = t.noel ? "#3a8f4a" : "#4f9e5a"; fctx.fillRect(pl.x - 1, pl.y, 9, 9);
-      px(pl.x + 1, pl.y + 1, 2, 3, "#3f8049"); px(pl.x + 5, pl.y + 2, 2, 3, "#3f8049");
-      if (t.noel) { px(pl.x + 1, pl.y + 2, 1, 1, "#e5484d"); px(pl.x + 5, pl.y + 4, 1, 1, "#e8c33d"); }
-    }
-    // --- mur du bas + double porte vitrée + paillasson ---
-    const pr = disp.porte;
-    px(0, 202, LARGEUR, 14, t.murOmbre); px(0, 200, LARGEUR, 2, t.mur);
-    px(pr.x + 10, pr.y - 6, pr.l - 20, 6, t.nuit ? "#3a3326" : "#b9a884");   // paillasson
-    px(pr.x - 4, pr.y - 2, pr.l + 8, 2, "#5a4026");                          // linteau
-    fctx.fillStyle = t.nuit ? "#1c2740" : "#bfe6ec"; fctx.globalAlpha = 0.5; fctx.fillRect(pr.x, pr.y, pr.l, pr.h - 2); fctx.globalAlpha = 1;
-    px(pr.x + pr.l / 2 - 1, pr.y, 2, pr.h - 2, "#5a4026");
-    px(pr.x, pr.y, 1, pr.h - 2, "#5a4026"); px(pr.x + pr.l - 1, pr.y, 1, pr.h - 2, "#5a4026");
-    // --- meuble bas-gauche + poubelle ---
-    const mb = disp.meuble;
-    px(mb.x, mb.y, 22, 8, "#2a2d3a"); px(mb.x, mb.y, 22, 2, "#39414f");
-    px(mb.x + 3, mb.y + 3, 6, 4, "#c8732e"); px(mb.x + 12, mb.y + 3, 6, 4, "#5aa9e6");
-    const pb = disp.poubelle;
-    px(pb.x, pb.y, 7, 10, "#8a8f98"); px(pb.x, pb.y, 7, 1, "#b9bfc8"); px(pb.x + 2, pb.y + 2, 3, 6, "#6a6f78");
+    // le cadran de l'horloge, vidé de ses aiguilles dessinées (les vraies sont tracées à chaque image)
+    f.fillStyle = "#EEEEF4";
+    f.beginPath(); f.ellipse(ox + (HORLOGE.x - 0.5) * k, oy + HORLOGE.y * k, (HORLOGE.rx - 3.2) * k, (HORLOGE.ry - 4.5) * k, 0, 0, 7); f.fill();
+    cleFond = amb.mode;
   }
 
-  function majFond() {
-    const sig = `${thm.tuileA}|${thm.saison}|${disp.postes.length}|${thm.nuit}`;
-    if (sig !== fondSig) { dessinerFond(); fondSig = sig; }
+  // ---- éléments animés du décor
+  function horloge() {
+    const d = new Date(), k = cam.k;
+    const hm = (d.getHours() % 12 + d.getMinutes() / 60) / 12 * Math.PI * 2, mn = (d.getMinutes() + d.getSeconds() / 60) / 60 * Math.PI * 2;
+    ctx.save();
+    ctx.translate(ex(HORLOGE.x - 0.5), ey(HORLOGE.y));
+    ctx.scale((HORLOGE.rx / HORLOGE.ry) * k, k);              // le mur est vu de biais : le cadran est un cercle écrasé
+    const R = HORLOGE.ry - 5;
+    ctx.fillStyle = "#3a3a44";
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.fillRect(Math.sin(a) * (R - 2.5) - 1.6, -Math.cos(a) * (R - 2.5) - 1.6, 3.2, 3.2); }
+    ctx.strokeStyle = "#1e1e26"; ctx.lineCap = "round";
+    ctx.lineWidth = 3.6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(hm) * R * 0.52, -Math.cos(hm) * R * 0.52); ctx.stroke();
+    ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(mn) * R * 0.82, -Math.cos(mn) * R * 0.82); ctx.stroke();
+    ctx.fillStyle = "#1e1e26"; ctx.beginPath(); ctx.arc(0, 0, 2.4, 0, 7); ctx.fill();
+    ctx.restore();
   }
 
-  // --- état des agents -> comportement des pions ---
-  function majAgents(equipe, distants) {
-    const vus = new Set();
-    equipe.forEach((a, i) => {
-      vus.add(a.id);
-      let p = pions.get(a.id);
-      if (!p) { p = new Pion(a.id); p.poste = disp.postes[i % disp.postes.length]; p.pos = { ...(p.poste || { x: 112, y: 66 }) }; pions.set(a.id, p); }
-      p.poste = disp.postes[i % disp.postes.length] || p.poste;
-      p.majApparence(a.perso);
-      p.couleur = a.couleur; p.nom = a.nom;
-      reagir(p, a.run || {});
-    });
-    distants.forEach((a, i) => {
-      const id = "d:" + a.nom;
-      vus.add(id);
-      let p = pions.get(id);
-      if (!p) { p = new Pion(id); p.distant = true; p.poste = disp.postes[(equipe.length + i) % disp.postes.length]; p.pos = { x: 298, y: 150 }; pions.set(id, p); }
-      p.majApparence({ peau: "#F0D0B0", cheveux: "#43384f", vetements: a.couleur || "#B57BE0", accessoire: "casque" });
-      p.couleur = a.couleur; p.nom = a.nom; p.distant = true;
-      reagirDistant(p, a);
-    });
-    for (const id of [...pions.keys()]) if (!vus.has(id)) { pions.delete(id); fileCafe = fileCafe.filter((x) => x !== id); }
+  function points(c, nom, cx, cy, taille, couleur) {
+    const g = POINTS[nom];
+    if (!g) return;
+    const l = g[0].length * taille, h = g.length * taille;
+    for (let r = 0; r < g.length; r++) for (let q = 0; q < g[r].length; q++) if (g[r][q] === "1") rect(c, cx - l / 2 + q * taille, cy - h / 2 + r * taille, taille, taille, couleur);
   }
 
-  function reagir(p, run) {
-    const e = run.etat || "en_attente";
-    if (e !== p.dernierEtat) {
-      p.dernierEtat = e;
-      fileCafe = fileCafe.filter((x) => x !== p.id);   // tout changement d'état sort l'agent de la file café (sinon il la bloque)
-      if (e === "travaille") { p.action = "versMur"; p.versPixel({ x: disp.mur.tache.x + 30, y: 40 }, bloque); p.bulle = "…"; }
-      else if (e === "termine") { p.action = "versFait"; p.carte = true; p.versPixel({ x: disp.mur.fait.x + 30, y: 40 }, bloque); p.bulle = "✓"; lancerConfettis(p); }
-      else if (e === "besoin_aide") { p.bulle = "?"; p.action = "tape"; }
-      else if (e === "erreur") { p.bulle = "!"; p.action = "tape"; }
-      else { p.bulle = null; p.carte = false; if (atPoste(p)) p.action = "idle"; else { p.action = "retour"; p.versPixel(p.poste, bloque); } }
-    }
-    p.progression = run.progression || 0;
-  }
-  function reagirDistant(p, a) {
-    if (!p.poste) return;
-    if (a.termine) { p.bulle = "✓"; p.action = "idle"; }
-    else { p.bulle = "…"; if (p.action === "idle") { p.action = "versPoste"; p.versPixel(p.poste, bloque); } }
-  }
-
-  // --- café : vraie file d'attente (les agents se mettent en file sous la machine) ---
-  function slotCafe(i) { return { x: disp.cafe.x + 10, y: disp.cafe.y + 26 + i * 14 }; }
-  const atPoste = (p) => p.poste && dist(p.pos, p.poste) < 5 && !p.chemin;
-  function gererCafe() {
-    // purge de sécurité : on retire de la file tout pion disparu ou qui n'est plus en train d'y aller / de boire
-    fileCafe = fileCafe.filter((id) => { const p = pions.get(id); return p && (p.action === "versCafe" || p.action === "boit"); });
-    // un agent oisif rejoint parfois la file
-    if (tic % 85 === 0 && fileCafe.length < 4) {
-      const libre = [...pions.values()].find((p) => !p.distant && p.action === "idle" && p.cafeCd <= 0 && !fileCafe.includes(p.id) && atPoste(p));
-      if (libre && Math.random() < 0.5) { fileCafe.push(libre.id); libre.action = "versCafe"; libre.bulle = "☕"; libre.versPixel(slotCafe(fileCafe.length - 1), bloque); }
-    }
-    fileCafe.forEach((id, i) => {
-      const p = pions.get(id); if (!p) return;
-      const slot = slotCafe(i);
-      if (p.action === "versCafe") {
-        const d = dist(p.pos, slot);
-        if (!p.chemin && p.attente <= 0 && d > 14) p.versPixel(slot, bloque);         // re-cible seulement si vraiment loin (évite la gigue de collision) et pas en cession de passage
-        if (i === 0 && d < 15) { p.action = "boit"; p.minuteur = 45; p.pose = "bas"; p.chemin = null; } // le 1er boit dès qu'il est proche ; on coupe le chemin pour qu'il ne reparte pas
-      } else if (p.action === "boit") {
-        p.pose = "bas";
-        if (--p.minuteur <= 0) { p.action = "retour"; p.bulle = "☕"; p.carte = false; p.cafeCd = 600 + (Math.random() * 600 | 0); p.versPixel(p.poste, bloque); fileCafe = fileCafe.filter((x) => x !== id); } // délai avant de pouvoir reprendre un café
+  /** L'écran du bureau i, selon l'état de son agent. */
+  function ecran(i, p, t) {
+    const [x, y, l, h] = BUREAUX[i].ecran;
+    if (!p) return;                                           // bureau libre : écran éteint, tel que dessiné
+    const c = couleurSure(p.couleur), etat = p.etat;
+    if (etat === "travaille" && p.pose === "assis" && auSiege(p)) {
+      rect(ctx, x, y, l, h, "#0E1626");
+      const n = 5, pas = 5, u = t * 2.2 + p.frappe * 3, def = Math.floor(u);
+      for (let r = 0; r < n; r++) {                            // des lignes de code qui défilent, la dernière s'écrit
+        const g = hacher(p.id + (def + r)), retrait = (g % 3) * 4, lg = 12 + (g >> 3) % Math.max(4, l - 26 - retrait);
+        const part = r === n - 1 ? u % 1 : 1;
+        rect(ctx, x + 3 + retrait, y + 3 + r * pas, Math.max(2, lg * part * 0.5), 3, r % 2 ? "#8FA3C4" : melange(c, "#ffffff", 0.25));
+        if (part === 1 && lg > 18) rect(ctx, x + 5 + retrait + lg * 0.5, y + 3 + r * pas, lg * 0.38, 3, "#55688A");
       }
-    });
-  }
-
-  function lancerConfettis(p) {
-    if (!timer || sansMouvement()) return;   // sans boucle d'animation, rien ne purgerait les confettis : on n'en lance pas
-    for (let k = 0; k < 16; k++) confettis.push({ x: p.pos.x, y: p.pos.y - 14, vx: (Math.random() - 0.5) * 2.2, vy: -Math.random() * 2.2 - 0.5, c: ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0"][k % 5], vie: 28 });
-    if (confettis.length > 160) confettis.splice(0, confettis.length - 160);   // plafond de sécurité
-  }
-  function majConfettis() {
-    for (const c of confettis) { c.x += c.vx; c.y += c.vy; c.vy += 0.16; c.vie--; }
-    confettis = confettis.filter((c) => c.vie > 0 && c.y < HAUTEUR);
-  }
-
-  // --- le chat (mascotte) : se balade, s'assoit parfois ---
-  function majChat() {
-    if (!chat) { if (tic % 300 === 0 && Math.random() < 0.6) chat = { x: 40, y: 150, cible: null, repos: 0, pas: 0 }; return; }
-    if (chat.repos > 0) { chat.repos--; if (chat.repos === 0) chat.cible = null; return; }
-    if (!chat.cible || dist(chat, chat.cible) < 2) {
-      if (Math.random() < 0.4) { chat.repos = 60 + (Math.random() * 120 | 0); return; }
-      chat.cible = { x: 30 + Math.random() * (LARGEUR - 60), y: 70 + Math.random() * (HAUTEUR - 90) };
-      if (Math.random() < 0.15) { chat = null; return; }                              // il sort de scène
+      rect(ctx, x + 2, y + h - 4, l - 4, 2, "#27344F");
+      rect(ctx, x + 2, y + h - 4, Math.max(2, (l - 4) * p.prog / 100), 2, c);
+    } else if (etat === "travaille") {
+      rect(ctx, x, y, l, h, "#0E1626"); rect(ctx, x + 3, y + 3, 14, 3, melange(c, "#ffffff", 0.25));
+      if (t % 1 < 0.5) rect(ctx, x + 19, y + 3, 3, 3, "#8FA3C4");
+    } else if (etat === "termine") {
+      rect(ctx, x, y, l, h, "#0F2B1C"); points(ctx, "ok", x + l / 2, y + h / 2, 3.6, "#57D98A");
+    } else if (etat === "besoin_aide") {
+      rect(ctx, x, y, l, h, "#2B2209"); if (t % 1.2 < 0.85) points(ctx, "?", x + l / 2, y + h / 2, 3.4, "#F5B83D");
+    } else if (etat === "erreur") {
+      rect(ctx, x, y, l, h, t % 0.9 < 0.45 ? "#3A0D12" : "#2A0A0E"); points(ctx, "!", x + l / 2, y + h / 2, 3.4, "#FF6B6B");
+    } else {                                                   // veille : un petit carré qui rebondit
+      rect(ctx, x, y, l, h, "#0B0F18");
+      const u = t * 9 + p.frappe * 11, bx = Math.abs((u % ((l - 10) * 2)) - (l - 10)), by = Math.abs(((u * 0.63) % ((h - 10) * 2)) - (h - 10));
+      rect(ctx, x + 2 + bx, y + 2 + by, 6, 6, melange(c, "#0B0F18", 0.25));
     }
-    const dx = chat.cible.x - chat.x, dy = chat.cible.y - chat.y, d = Math.hypot(dx, dy) || 1;
-    chat.x += (dx / d) * 1.1; chat.y += (dy / d) * 1.1; if (tic % 4 === 0) chat.pas ^= 1;
-  }
-  function dessinerChat() {
-    if (!chat) return;
-    const x = Math.round(chat.x), y = Math.round(chat.y);
-    ctx.fillStyle = "#00000040"; ctx.fillRect(x - 3, y + 2, 8, 2);
-    ctx.fillStyle = "#3a3330";
-    ctx.fillRect(x - 3, y - 2, 7, 4); ctx.fillRect(x + 3, y - 4, 3, 3);       // corps + tête
-    ctx.fillRect(x - 4, y - 4, 1, 2); ctx.fillRect(x - 3, y - 4, 1, 1);        // queue
-    ctx.fillRect(x + 3, y - 5, 1, 1); ctx.fillRect(x + 5, y - 5, 1, 1);        // oreilles
-    ctx.fillStyle = "#8fd36a"; ctx.fillRect(x + 4, y - 3, 1, 1);               // œil
-    if (chat.repos === 0) { ctx.fillStyle = "#3a3330"; ctx.fillRect(x - 2, y + 2, 1, 1 + (chat.pas ? 1 : 0)); ctx.fillRect(x + 2, y + 2, 1, 2 - (chat.pas ? 1 : 0)); }
+    rect(ctx, x, y, l, 1.5, "rgba(255,255,255,0.10)");        // reflet de la vitre
   }
 
-  // --- réunion : de temps en temps, les oisifs se regroupent sur le tapis ---
-  function gererReunion() {
-    if (!reunion) {
-      if (tic % 520 === 0 && Math.random() < 0.5) {
-        const oisifs = [...pions.values()].filter((p) => !p.distant && p.action === "idle" && atPoste(p));
-        if (oisifs.length >= 2) {
-          reunion = { minuteur: 150, membres: oisifs.slice(0, 5).map((p) => p.id) };
-          const cx = disp.tapis.x + disp.tapis.l / 2, cy = disp.tapis.y + disp.tapis.h / 2;
-          reunion.membres.forEach((id, i, arr) => {
-            const p = pions.get(id); if (!p) return;
-            const ang = (i / arr.length) * Math.PI * 2;
-            p.action = "reunion"; p.bulle = null; p.versPixel({ x: cx + Math.cos(ang) * 26, y: cy + Math.sin(ang) * 16 }, bloque);
-          });
-        }
+  function chaise(i) {
+    const s = SIEGES[i], e = CHAISE.echelle * persp(s.y) * cam.k;
+    const l = Math.round(CHAISE.l * e), h = Math.round(CHAISE.h * e);
+    ctx.drawImage(IM.chaise, Math.round(ex(s.x) - l / 2), Math.round(ey(s.y)) - h, l, h);
+  }
+
+  function ombre(p, e) {
+    ctx.fillStyle = "rgba(70,52,22,0.20)";
+    ctx.beginPath(); ctx.ellipse(ex(p.x), ey(p.y) - 1.5 * e, 27 * e, 7 * e, 0, 0, 7); ctx.fill();
+  }
+
+  /** Un personnage, selon sa pose : assis de dos derrière le dossier, debout, ou en marche. */
+  function perso(p, t) {
+    if (p.alpha === 0) return;
+    const s = ECHELLE * persp(p.y), e = s * cam.k;
+    let dir = p.dir, img = IMAGE[dir], dy = 0, dx = 0, souffle = 0;
+    const X = ex(p.x);
+    if (p.assise > 0.02 && p.bureau >= 0 && !p.chemin) {
+      // sur la chaise : on remonte un peu, et le dossier (dessiné après) cache le bas du corps
+      const sg = SIEGES[p.bureau], pc = persp(sg.y);
+      if (p.assise > 0.5) dir = regardAssis(p, t);
+      img = IMAGE[dir];
+      const yDebout = sg.y - 8, yAssis = sg.y - 27 * pc, y = yDebout + (yAssis - yDebout) * p.assise;
+      const hautDossier = sg.y - CHAISE.h * CHAISE.echelle * pc;
+      if (p.assise === 1) {
+        const pix = Math.max(1, Math.round(1.2 * cam.k));
+        if (dir !== "haut") dy = 0;
+        else if (p.etat === "travaille") { if ((t * 1.1 + p.frappe) % 3.2 < 2.3 && Math.floor(t * 7 + p.frappe) % 2) dy = pix; }    // on tape, par rafales
+        else if (Math.floor(t / 1.7 + p.frappe) % 2) dy = pix;                                                                 // on respire
       }
+      const lignes = p.assise > 0.5 ? borne(PL.gy - (y - (hautDossier + 9)) / s, 30, PL.ch) : PL.ch;
+      tirer(ctx, p.sprite, img, X, ey(y), e, dir === "gauche", lignes, dy);
       return;
     }
-    reunion.minuteur--;
-    for (const id of reunion.membres) { const p = pions.get(id); if (p && !p.chemin && p.action === "reunion") p.pose = "bas"; }
-    if (reunion.minuteur <= 0) {
-      for (const id of reunion.membres) { const p = pions.get(id); if (p && p.action === "reunion") { p.action = "retour"; p.versPixel(p.poste, bloque); } }
-      reunion = null;
+    if (p.chemin && !p.cede) {                                 // marche : pas, arrêt, pas, arrêt — le corps rebondit
+      const ph = Math.floor(p.marche / 13) % 4;
+      img += ph === 0 ? 1 : ph === 2 ? 2 : 0;
+      if (ph % 2) dy = -Math.max(1, Math.round(2 * e));
+    } else if (!p.chemin) {
+      if (t - p.saut < 1.1) dy = -Math.round(Math.sin((((t - p.saut) % 0.55) / 0.55) * Math.PI) * 15 * e);
+      else if (Math.floor(t / 1.5 + p.frappe) % 2) souffle = 1;  // respiration : le haut du corps monte d'un pixel
+      if (t - p.secoue < 0.5) dx = Math.round(Math.sin((t - p.secoue) * 42) * 2.4 * e);
+    }
+    ombre(p, e);
+    const Y = ey(p.y);
+    if (souffle) {
+      const coupe = PL.gy - PERSOS[p.sprite][1];               // seul le buste respire, les pieds restent au sol
+      tirer(ctx, p.sprite, img, X + dx, Y, e, dir === "gauche", PL.ch, 0, coupe);
+      tirer(ctx, p.sprite, img, X + dx, Y, e, dir === "gauche", coupe, 0, 0, souffle);
+    } else tirer(ctx, p.sprite, img, X + dx, Y, e, dir === "gauche", PL.ch, dy);
+  }
+
+  /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
+  function sommet(p) {
+    const s = ECHELLE * persp(p.y);
+    if (p.assise > 0.5 && p.bureau >= 0 && !p.chemin) { const sg = SIEGES[p.bureau]; return sg.y - 27 * persp(sg.y) - PERSOS[p.sprite][regardAssis(p, monde.t) === "haut" ? 3 : 4] * s; }
+    return p.y - PERSOS[p.sprite][p.dir === "bas" ? 2 : p.dir === "haut" ? 3 : 4] * s;
+  }
+
+  function bulle(p, t) {
+    const b = p.bulle;
+    if (!b || p.alpha === 0) return;
+    const age = t - b.t0, k = cam.k;
+    const ech = age < 0.22 ? 0.4 + (age / 0.22) * 0.75 : age < 0.32 ? 1.15 - ((age - 0.22) / 0.1) * 0.15 : 1;
+    const l = 38 * ech, h = 34 * ech, cx = p.x + 22, cy = sommet(p) - 10 + Math.sin(t * 2.6) * 1.5 - h / 2;
+    ctx.globalAlpha = b.d - age < 0.18 ? Math.max(0, (b.d - age) / 0.18) : 1;
+    ctx.fillStyle = "#17171d";
+    cadre(ctx, ex(cx - l / 2) - 2, ey(cy - h / 2) - 2, l * k + 4, h * k + 4, 7 * k * ech + 2);
+    ctx.beginPath(); ctx.moveTo(ex(cx - 11 * ech), ey(cy + h / 2 - 1)); ctx.lineTo(ex(cx - 16 * ech), ey(cy + h / 2 + 9 * ech) + 2); ctx.lineTo(ex(cx - 1 * ech) + 2, ey(cy + h / 2 - 1)); ctx.fill();
+    ctx.fillStyle = "#FDFDF8";
+    cadre(ctx, ex(cx - l / 2), ey(cy - h / 2), l * k, h * k, 7 * k * ech);
+    ctx.beginPath(); ctx.moveTo(ex(cx - 9.5 * ech), ey(cy + h / 2 - 2)); ctx.lineTo(ex(cx - 14 * ech), ey(cy + h / 2 + 6 * ech)); ctx.lineTo(ex(cx - 3 * ech), ey(cy + h / 2 - 2)); ctx.fill();
+    if (ech > 0.9) {
+      if (b.icone === "…") { for (let i = 0; i < 3; i++) if ((age * 3) % 4 > i) rect(ctx, cx - 11 + i * 9, cy - 2.5, 5, 5, TONS["…"]); }
+      else points(ctx, b.icone, cx, cy, 3.3, TONS[b.icone] || "#333");
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Étiquette du nom : rendue une fois dans un petit canvas, puis recopiée. */
+  function etiquette(p) {
+    const taille = Math.round(borne(15.5 * cam.k, 9 * cam.dpr, 15 * cam.dpr));
+    const cle = `${p.nom}|${p.couleur}|${taille}|${p.equipe ? 1 : 0}`;
+    let c = etiquettes.get(cle);
+    if (!c) {
+      ctx.save(); ctx.font = `600 ${taille}px ${police()}`;
+      const lt = Math.ceil(ctx.measureText(p.nom).width); ctx.restore();
+      const py = Math.round(taille * 0.34), px = Math.round(taille * 0.6), pastille = Math.round(taille * 0.62), ecart = Math.round(taille * 0.45);
+      c = toile(lt + px * 2 + pastille + ecart, taille + py * 2);
+      const x = c.getContext("2d");
+      x.fillStyle = "rgba(16,18,26,0.80)"; cadre(x, 0, 0, c.width, c.height, c.height / 2);
+      x.fillStyle = p.couleur;
+      if (p.equipe) cadre(x, px, (c.height - pastille) / 2, pastille, pastille, pastille * 0.3);
+      else { x.beginPath(); x.arc(px + pastille / 2, c.height / 2, pastille / 2, 0, 7); x.fill(); }
+      x.font = `600 ${taille}px ${police()}`; x.textBaseline = "middle"; x.fillStyle = "#F4F5F8";
+      x.fillText(p.nom, px + pastille + ecart, c.height / 2 + 1);
+      if (etiquettes.size > 60) etiquettes.clear();
+      etiquettes.set(cle, c);
+    }
+    return c;
+  }
+  function noms() {
+    const poses = [];
+    const liste = [...monde.persos.values()].filter((p) => p.alpha !== 0 && p.nom && p.y <= 1000).sort((u, v) => v.y - u.y);
+    for (const p of liste) {
+      const c = etiquette(p);
+      const x = Math.round(ex(p.x) - c.width / 2);
+      let y = Math.round(ey(sommet(p) - (p.bulle ? 50 : 6))) - c.height;
+      for (let essai = 0; essai < 4; essai++) {                // une étiquette déjà posée au même endroit : on monte d'un cran
+        const gene = poses.find((q) => x < q.x + q.l + 2 && x + c.width + 2 > q.x && y < q.y + q.h + 1 && y + c.height + 1 > q.y);
+        if (!gene) break;
+        y = gene.y - c.height - 2;
+      }
+      poses.push({ x, y, l: c.width, h: c.height });
+      ctx.drawImage(c, x, y);
+      if (!p.equipe && !p.fini) {                              // un agent de l'appli Claude : sa progression sous le nom
+        const l = c.width - 12, h = Math.max(2, Math.round(2.5 * cam.dpr));
+        ctx.fillStyle = "rgba(16,18,26,0.80)"; ctx.fillRect(x + 5, y + c.height + 1, l + 2, h + 2);
+        ctx.fillStyle = p.couleur; ctx.fillRect(x + 6, y + c.height + 2, Math.round(l * p.prog / 100), h);
+      }
     }
   }
 
-  // --- collision : les corps ne se traversent pas ---
-  function resoudreCollisions() {
-    const liste = [...pions.values(), directeur];
-    for (let i = 0; i < liste.length; i++) for (let j = i + 1; j < liste.length; j++) {
-      const a = liste[i], b = liste[j];
-      const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y;
-      const d = Math.hypot(dx, dy) || 0.001, min = a.r + b.r;
-      if (d < min) {
-        const ux = dx / d, uy = dy / d, chev = min - d;
-        const aFixe = (a.pose === "assis" && !a.chemin), bFixe = (b.pose === "assis" && !b.chemin);
-        if (aFixe && !bFixe) { b.pos.x += ux * chev; b.pos.y += uy * chev; }
-        else if (bFixe && !aFixe) { a.pos.x -= ux * chev; a.pos.y -= uy * chev; }
-        else if (!aFixe && !bFixe) { a.pos.x -= ux * chev / 2; a.pos.y -= uy * chev / 2; b.pos.x += ux * chev / 2; b.pos.y += uy * chev / 2; }
-      }
-    }
-    for (const p of liste) { p.pos.x = Math.max(8, Math.min(LARGEUR - 8, p.pos.x)); p.pos.y = Math.max(46, Math.min(HAUTEUR - 18, p.pos.y)); }
+  // ---- la porte vitrée : les deux battants glissent dans le mur
+  function porteDessous() {
+    if (monde.porte <= 0) return;
+    const { x0, x1, y0, y1 } = PORTE;
+    rect(ctx, x0, y0, x1 - x0, y1 - y0, SOL);
+    const g = ctx.createLinearGradient(0, ey(y0), 0, ey(y0 + 46));
+    g.addColorStop(0, "rgba(60,44,30,0.42)"); g.addColorStop(1, "rgba(60,44,30,0)");
+    ctx.fillStyle = g; ctx.fillRect(Math.round(ex(x0)), Math.round(ey(y0)), Math.round((x1 - x0) * cam.k), Math.round(46 * cam.k));
+  }
+  function porteDessus() {
+    if (monde.porte <= 0) return;
+    const { x0, x1, y0, y1, axe } = PORTE;
+    const o = monde.porte * monde.porte * (3 - 2 * monde.porte) * 88;      // ouverture en douceur
+    const X0 = Math.round(ex(x0)), X1 = Math.round(ex(x1)), Y0 = Math.round(ey(y0)), Y1 = Math.round(ey(y1)), XA = Math.round(ex(axe));
+    ctx.save(); ctx.beginPath(); ctx.rect(X0, Y0, X1 - X0, Y1 - Y0); ctx.clip();
+    const d = Math.round(o * cam.k);
+    ctx.drawImage(fond, X0, Y0, XA - X0, Y1 - Y0, X0 - d, Y0, XA - X0, Y1 - Y0);
+    ctx.drawImage(fond, XA, Y0, X1 - XA, Y1 - Y0, XA + d, Y0, X1 - XA, Y1 - Y0);
+    ctx.restore();
   }
 
-  // --- une image ---
-  let tic = 0;
-  function pas() {
-    tic++;
-    const bougeOk = !sansMouvement();
-    const bloqueAgent = [...pions.values()].find((p) => !p.distant && (p.bulle === "?" || p.bulle === "!"));
-    gererDirecteur(bloqueAgent, bougeOk);
-    for (const p of pions.values()) {
-      if (!bougeOk) { p.pas = 0; continue; }
-      if (p.cafeCd > 0) p.cafeCd--;
-      if (p.attente > 0) { p.attente--; p.pose = "bas"; if (p.attente === 0 && p.but) p.versPixel(p.but, bloque); continue; }
-      if (p.chemin) {
-        const ax = p.pos.x, ay = p.pos.y;
-        const fini = p.avancer();
-        if (fini) { terminerDeplacement(p); p.coince = 0; }
-        else if (Math.hypot(p.pos.x - ax, p.pos.y - ay) < 0.5) { if (++p.coince > 12) { p.coince = 0; p.attente = 5 + (Math.random() * 10 | 0); p.chemin = null; } } // coincé : il cède le passage un instant
-        else p.coince = 0;
-        if (tic % 3 === 0) p.pas ^= 1;
-      } else if (p.action === "tape" || p.action === "idle" && atPoste(p)) {
-        p.pose = "assis"; if (tic % 4 === 0) { p.pas ^= 1; p.ecran = (p.ecran + 1) % 6; }
-      } else if (p.action === "reunion" || p.action === "boit") {
-        p.pose = "bas";
+  // ---- neige de décembre, derrière les vitres
+  function neige(t) {
+    const m = monde;
+    if (!m.flocons) m.flocons = Array.from({ length: 46 }, () => ({ v: Math.floor(Math.random() * 2), x: Math.random(), y: Math.random(), s: hasard(9, 22), d: hasard(0, 7) }));
+    const k = cam.k, h = vitres.height;
+    if (!voile || voile.width !== cam.W || voile.height !== h) voile = toile(cam.W, h);
+    const x = voile.getContext("2d");
+    x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, voile.width, h);
+    x.fillStyle = "rgba(255,255,255,0.92)";
+    const c = Math.max(1, Math.round(3 * k));
+    for (const f of m.flocons) {
+      const [vx, vy, vl, vh] = VITRES[f.v];
+      const fy = (f.y + t * f.s / vh) % 1, fx = f.x + Math.sin(t * 0.8 + f.d) * 0.012;
+      x.fillRect(Math.round(cam.ox + (vx + fx * vl) * k), Math.round(cam.oy + (vy + fy * vh) * k), c, c);
+    }
+    x.globalCompositeOperation = "destination-in";
+    x.drawImage(vitres, 0, 0);
+    ctx.drawImage(voile, 0, 0);
+  }
+
+  // ---- une image
+  function dessiner() {
+    if (!cam && !disposer()) return;
+    const m = monde, t = m.t, k = cam.k;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, cam.W, cam.H);
+    if (!pret) return;
+    const a = ambiance(m.reglages);
+    m.nuit = a.mode === "nuit";
+    if (!fond || a.mode !== cleFond) { amb = a; construireFond(); }
+    amb = a;
+    const X = cam.ox, Y = cam.oy, LW = Math.round(L * k), LH = Math.round(H * k);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(X, Y, LW, LH); ctx.clip();        // rien ne dépasse du décor (un clip droit ne coûte rien)
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "medium";
+    ctx.drawImage(fond, 0, 0);
+    if (amb.neige) neige(t);
+    horloge();
+    // fontaine : des bulles montent dans la bonbonne (surtout quand on se sert)
+    const sert = t - m.glouglou < 3;
+    for (let i = 0; i < (sert ? 5 : 1); i++) {
+      const u = (t * (sert ? 0.9 : 0.22) + i * 0.37) % 1;
+      if (!sert && u > 0.5) continue;
+      rect(ctx, FONTAINE.x0 + 6 + ((i * 53) % (FONTAINE.x1 - FONTAINE.x0 - 12)), FONTAINE.y1 - 6 - u * (FONTAINE.y1 - FONTAINE.y0 - 12), 3, 3, "rgba(255,255,255,0.85)");
+    }
+    // imprimante : une feuille sort
+    if (m.impression > 0 && t - m.impression < 40) {
+      const u = borne((t - m.impression) / 1.6, 0, 1);
+      rect(ctx, IMPRIMANTE.x - IMPRIMANTE.l / 2, IMPRIMANTE.y, IMPRIMANTE.l, 2 + u * 11, "#FFFFFF");
+      rect(ctx, IMPRIMANTE.x - IMPRIMANTE.l / 2 + 4, IMPRIMANTE.y + 2 + u * 5, IMPRIMANTE.l - 8, 1.5, "#B9BDCB");
+    }
+    // post-it des tâches terminées
+    for (const q of m.postits) {
+      const [px, py] = POSTIT.places[q.place], [clair, fonce] = POSTIT.tons[q.ton], c = POSTIT.c;
+      const u = borne((t - q.t0) / 0.25, 0, 1), z = u < 1 ? 0.5 + u * 0.62 : 1, d = (c - c * z) / 2;
+      rect(ctx, px + d, py + d, c * z, c * z, fonce); rect(ctx, px + d + 3 * z, py + d + 3 * z, (c - 6) * z, (c - 6) * z, clair);
+      rect(ctx, px + d + 6 * z, py + d + 7 * z, (c - 12) * z, 2.5 * z, fonce); rect(ctx, px + d + 6 * z, py + d + 12.5 * z, (c - 12) * z, 2.5 * z, fonce);
+    }
+    porteDessous();
+    // tout ce qui a une profondeur, trié du fond vers l'avant
+    const titulaire = new Array(6).fill(null);
+    for (const p of m.persos.values()) if (p.equipe && !p.part && p.bureau >= 0) titulaire[p.bureau] = p;
+    const liste = [];
+    BUREAUX.forEach((b, i) => liste.push({ y: b.boite[3], f: () => {
+      const [x0, y0, x1, y1] = b.boite, bx = Math.floor(ex(x0)) - 1, by = Math.floor(ey(y0)) - 1, bl = Math.ceil((x1 - x0) * k) + 3, bh = Math.ceil((y1 - y0) * k) + 3;
+      ctx.drawImage(avant, bx, by, bl, bh, bx, by, bl, bh);
+      ecran(i, titulaire[i], t);
+    } }));
+    SIEGES.forEach((s, i) => liste.push({ y: s.y, f: () => chaise(i) }));
+    for (const p of m.persos.values()) liste.push({ y: p.assise > 0.02 && !p.chemin && p.bureau >= 0 ? SIEGES[p.bureau].y - 1 : p.y, f: () => perso(p, t) });
+    liste.push({ y: PORTE.y0, f: porteDessus });               // les battants : derrière quiconque est sur le seuil ou dehors
+    liste.sort((u, v) => u.y - v.y);
+    for (const d of liste) d.f();
+    // confettis
+    for (const c of m.confettis) {
+      const u = t - c.t0;
+      ctx.globalAlpha = borne((c.d - u) / 0.4, 0, 1);
+      rect(ctx, c.x + c.vx * u, c.y + c.vy * u + 230 * u * u, c.l, Math.floor(u * 9) % 2 ? c.l : c.l * 0.55, c.c);
+    }
+    ctx.globalAlpha = 1;
+    // la nuit : tout s'assombrit, puis les écrans allumés éclairent autour d'eux
+    if (amb.mode !== "jour") {
+      ctx.globalCompositeOperation = "multiply";
+      ctx.fillStyle = amb.mode === "nuit" ? "#5f6db2" : amb.mode === "soir" ? "#f3cdb0" : "#e9dcd6";
+      ctx.fillRect(X, Y, LW, LH);
+      ctx.globalCompositeOperation = "source-over";
+      if (amb.mode === "nuit") {
+        BUREAUX.forEach((b, i) => {
+          const p = titulaire[i];
+          if (!p) return;
+          const [x, y, l, h] = b.ecran, cx = ex(x + l / 2), cy = ey(y + h / 2);
+          const ton = p.etat === "erreur" ? "255,90,90" : p.etat === "besoin_aide" ? "255,190,70" : p.etat === "termine" ? "90,230,140" : "140,180,255";
+          ctx.globalCompositeOperation = "lighter";
+          const g = ctx.createRadialGradient(cx, cy + 14 * k, 4 * k, cx, cy + 14 * k, 120 * k);
+          g.addColorStop(0, `rgba(${ton},${p.etat === "en_attente" ? 0.10 : 0.26})`); g.addColorStop(1, `rgba(${ton},0)`);
+          ctx.fillStyle = g; ctx.fillRect(cx - 130 * k, cy - 110 * k, 260 * k, 250 * k);
+          ctx.globalCompositeOperation = "source-over";
+          ecran(i, p, t);
+        });
       }
     }
-    if (bougeOk) { gererCafe(); gererReunion(); majChat(); resoudreCollisions(); }
-    majConfettis();
-    if (thm.noel && bougeOk) majFlocons();
+    for (const p of m.persos.values()) bulle(p, t);
+    // coins arrondis : on gomme quatre petits angles plutôt que de découper toute l'image en arrondi à chaque fois
+    const rc = Math.round(12 * cam.dpr);
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "#000";
+    for (const [cx, cy, sx, sy] of [[X, Y, 1, 1], [X + LW, Y, -1, 1], [X, Y + LH, 1, -1], [X + LW, Y + LH, -1, -1]]) {
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + sx * rc, cy); ctx.arcTo(cx, cy, cx, cy + sy * rc, rc); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.restore();
+    noms();
+  }
+
+  // ---- boucle
+  function boucle(maintenant) {
+    raf = 0;
+    if (!actif || detruit) return;
+    raf = requestAnimationFrame(boucle);
+    if (!pret) { dernier = maintenant; return; }
+    if (maintenant - derniereImage < (vif ? 30 : 78)) return;   // ~30 images/s en mouvement, ~12 au calme
+    derniereImage = maintenant;
+    const dt = Math.min(0.1, Math.max(0.001, (maintenant - dernier) / 1000));
+    // Si la machine ne tient pas la cadence en mouvement (moins de ~17 images/s sur la durée), on dessine un cran
+    // moins fin plutôt que de saccader : c'est à peine visible, et les agents continuent de marcher sans à-coups.
+    if (vif && maintenant - dernier < 500) { lentes = Math.max(0, lentes + (maintenant - dernier > 58 ? 1 : -0.5)); if (lentes > 45 && finesse > 0.6) { finesse = Math.max(0.6, finesse - 0.2); lentes = 0; disposer(); } }
+    dernier = maintenant;
+    vif = avancer(dt);
+    if (!vif) for (const p of monde.persos.values()) if (p.bulle && monde.t - p.bulle.t0 < 0.4) { vif = true; break; }
+    dessiner();
+  }
+  function fixe() {                                             // sans animation : chacun à sa place, une image
+    remettreEnPlace();
+    for (const p of monde.persos.values()) if (p.equipe && (p.etat === "besoin_aide" || p.etat === "erreur")) { dire(p, p.etat === "erreur" ? "!" : "?", 1e7); p.bulle.t0 = monde.t - 1; }
     dessiner();
   }
 
-  function terminerDeplacement(p) {
-    if (p.action === "versMur") { p.carte = true; p.action = "versPoste"; p.versPixel(p.poste, bloque); }
-    else if (p.action === "versPoste") { p.action = "tape"; }
-    else if (p.action === "versFait") { p.carte = false; p.action = "versPoste"; p.versPixel(p.poste, bloque); }
-    else if (p.action === "retour") { p.action = "idle"; p.bulle = null; }
-    else if (p.action === "reunion") { /* reste sur place */ }
-    else if (p.action === "versCafe" || p.action === "boit") { /* géré par gererCafe */ }
-    else if (p.action === "idle") { /* un oisif qui finit un petit déplacement reste oisif (pas "tape") */ }
-    else p.action = "tape";
+  if (typeof document !== "undefined") document.fonts?.ready?.then(() => etiquettes.clear()).catch(() => {});
+  let observateur = null;
+  if (typeof ResizeObserver === "function") {
+    observateur = new ResizeObserver(() => { if (disposer() && pret && (!actif || sansMouvement())) dessiner(); });
+    observateur.observe(hote);
   }
+  chargerScene().then(() => {
+    pret = true;
+    if (detruit) return;
+    disposer();
+    if (sansMouvement()) fixe(); else if (!actif) dessiner();
+  }).catch(() => {});
 
-  function gererDirecteur(cible, bougeOk) {
-    const d = directeur;
-    if (!bougeOk) return;
-    if (cible && d.etat !== "versAgent" && d.etat !== "parle") {
-      d.etat = "versAgent"; d.cible = cible;
-      d.versPixel({ x: cible.pos.x - 14, y: cible.pos.y }, bloque);
-    }
-    if (d.chemin) { if (d.avancer()) { if (d.etat === "versAgent") { d.etat = "parle"; d.minuteur = 40; } else if (d.etat === "retour") { d.etat = "idle"; d.pose = "assis"; } } if (tic % 3 === 0) d.pas ^= 1; return; }
-    if (d.etat === "parle") { d.pose = "cote"; if (--d.minuteur <= 0 || !cible) { d.etat = "retour"; d.versPixel(disp.directeur.poste, bloque); } }
-    else if (d.etat === "idle" || !d.etat) { d.pose = "assis"; }
-  }
-
-  function majFlocons() {
-    if (flocons.length < 40 && tic % 2 === 0) flocons.push({ x: Math.random() * LARGEUR, y: -2, v: 0.3 + Math.random() * 0.5 });
-    for (const f of flocons) { f.y += f.v; f.x += Math.sin(f.y / 18) * 0.3; }
-    flocons = flocons.filter((f) => f.y < HAUTEUR);
-  }
-
-  // --- dessin d'une image ---
-  function dessiner() {
-    if (!thm) return;   // garde-fou : rien à dessiner tant qu'un maj() n'a pas fixé le thème
-    ctx.drawImage(fond, 0, 0);
-    // cartes sur les tableaux
-    const enCours = derniereData.equipe.filter((a) => a.run && a.run.etat && a.run.etat !== "en_attente" && a.run.etat !== "termine");
-    const faits = derniereData.equipe.filter((a) => a.run && a.run.etat === "termine");
-    enCours.forEach((a, i) => carteMur(disp.mur.tache, i, a.couleur));
-    faits.forEach((a, i) => carteMur(disp.mur.fait, i, a.couleur));
-    // LEDs du serveur
-    const s = disp.serveur;
-    for (let y = s.y + 4, k = 0; y < s.y + s.h - 4; y += 13, k++) {
-      ctx.fillStyle = (tic + k * 3) % 7 < 4 ? "#7FBF8E" : "#2a4a34"; ctx.fillRect(s.x + s.l - 6, y + 3, 2, 2);
-      ctx.fillStyle = (tic + k) % 11 < 3 ? "#E8A33D" : "#3a3020"; ctx.fillRect(s.x + s.l - 10, y + 3, 2, 2);
-    }
-    // lueur chaude de la lampe
-    const lp = disp.lampe;
-    const g = ctx.createRadialGradient(lp.x, lp.y, 2, lp.x, lp.y, 46);
-    g.addColorStop(0, "#ffd98a55"); g.addColorStop(1, "#ffd98a00");
-    ctx.fillStyle = g; ctx.fillRect(lp.x - 46, lp.y - 46, 92, 92);
-    ctx.fillStyle = "#3a2d1e"; ctx.fillRect(lp.x - 1, lp.y, 2, 10);
-    ctx.fillStyle = "#f0c27a"; ctx.fillRect(lp.x - 4, lp.y - 5, 8, 5);
-    // le chat (sous les pions pour la profondeur si plus haut)
-    dessinerChat();
-    // pions (triés par y : profondeur)
-    const tous = [...pions.values(), directeur].sort((a, b) => a.pos.y - b.pos.y);
-    for (const p of tous) dessinerPion(p);
-    // confettis
-    for (const c of confettis) { ctx.fillStyle = c.c; ctx.fillRect(c.x | 0, c.y | 0, 2, 2); }
-    // flocons de Noël
-    if (thm.noel) { ctx.fillStyle = "#eef3ff"; for (const f of flocons) ctx.fillRect(f.x | 0, f.y | 0, 1, 1); }
-    // teinte d'ambiance (nuit)
-    if (thm.nuit) { ctx.fillStyle = thm.ambiance; ctx.globalAlpha = 0.16; ctx.fillRect(0, 0, LARGEUR, HAUTEUR); ctx.globalAlpha = 1; }
-  }
-
-  function carteMur(r, i, couleur) {
-    const cols = 4, cw = 12, ch = 9;
-    const x = r.x + 3 + (i % cols) * (cw + 1), y = r.y + 5 + Math.floor(i / cols) * (ch + 2);
-    if (y > r.y + r.h - ch) return;
-    ctx.fillStyle = "#00000030"; ctx.fillRect(x + 1, y + 1, cw, ch);
-    ctx.fillStyle = couleur || "#5AA9E6"; ctx.fillRect(x, y, cw, ch);
-    ctx.fillStyle = "#ffffff55"; ctx.fillRect(x + 2, y + 2, cw - 4, 1); ctx.fillRect(x + 2, y + 4, cw - 6, 1);
-  }
-
-  function dessinerPion(p) {
-    if (!p.sprites) return;
-    const x = Math.round(p.pos.x - L_PERSO / 2), y = Math.round(p.pos.y - H_PERSO + 4);
-    ctx.fillStyle = "#00000040"; ctx.fillRect(x + 3, y + H_PERSO - 2, 8, 2);
-    if (p.pose === "assis" && p.poste && Math.hypot(p.pos.x - p.poste.x, p.pos.y - p.poste.y) < 6) {
-      const sx = p.poste.x + 1, sy = p.poste.y - 11;
-      ctx.fillStyle = "#1d6b4f"; for (let k = 0; k < 4; k++) ctx.fillRect(sx, sy + ((p.ecran + k) % 7), 3 + (k * 2) % 9, 1);
-    }
-    let pose = p.pose;
-    if (pose === "cote" && p.pas) pose = "cote1";
-    if (pose === "assis" && p.pas) pose = "assis1";
-    ctx.drawImage(p.sprites[pose] || p.sprites.bas, x, y);
-    if (p.carte) { ctx.fillStyle = p.couleur || "#5AA9E6"; ctx.fillRect(x + (pose.startsWith("cote") ? -2 : 10), y + 10, 5, 4); }
-    if (p.distant) { ctx.fillStyle = "#B57BE0"; ctx.fillRect(x + 10, y + 1, 3, 3); ctx.fillStyle = "#fff"; ctx.fillRect(x + 11, y + 2, 1, 1); }
-    if (p.bulle) bulle(x + 6, y - 2, p.bulle);
-  }
-
-  function bulle(x, y, txt) {
-    const col = { "…": "#cfd6e6", "?": "#E8A33D", "!": "#E5484D", "✓": "#7FBF8E", "☕": "#caa36b" }[txt] || "#cfd6e6";
-    ctx.fillStyle = "#1a1d27"; ctx.fillRect(x - 1, y - 9, 12, 10); ctx.fillRect(x + 3, y + 1, 2, 2);
-    ctx.fillStyle = col;
-    if (txt === "…") { ctx.fillRect(x + 1, y - 4, 1, 1); ctx.fillRect(x + 4, y - 4, 1, 1); ctx.fillRect(x + 7, y - 4, 1, 1); }
-    else if (txt === "?") { ctx.fillRect(x + 3, y - 7, 3, 1); ctx.fillRect(x + 6, y - 6, 1, 2); ctx.fillRect(x + 4, y - 4, 2, 1); ctx.fillRect(x + 4, y - 2, 1, 1); }
-    else if (txt === "!") { ctx.fillRect(x + 4, y - 7, 2, 4); ctx.fillRect(x + 4, y - 2, 2, 1); }
-    else if (txt === "✓") { ctx.fillRect(x + 3, y - 4, 1, 2); ctx.fillRect(x + 4, y - 3, 1, 2); ctx.fillRect(x + 5, y - 5, 1, 2); ctx.fillRect(x + 6, y - 7, 1, 2); }
-    else { ctx.fillRect(x + 2, y - 6, 5, 4); ctx.fillRect(x + 7, y - 5, 1, 2); }
-  }
-
-  // --- boucle ---
-  let timer = null, dernier = 0;
-  function image(ts) {
-    if (!timer) return;
-    if (ts - dernier >= 1000 / IPS) { dernier = ts; try { pas(); } catch { /* une image ratée n'arrête pas tout */ } }
-    timer = requestAnimationFrame(image);
-  }
   return {
     maj(equipe, distants, reglages) {
-      // garde-fou : on borne le nombre d'agents traités (robustesse face à une donnée serveur aberrante :
-      // des milliers d'agents feraient exploser la collision O(n²) et l'A*). L'écran n'a que 6 postes.
-      equipe = (Array.isArray(equipe) ? equipe : []).slice(0, 12).filter((a) => a && typeof a === "object");
-      distants = (Array.isArray(distants) ? distants : []).slice(0, 12).filter((a) => a && typeof a === "object");
-      thm = theme(reglages); disp = disposition(equipe.length || 1); bloque = grilleObstacles(disp);
-      derniereData = { equipe, distants, reglages: reglages || {} };
-      majFond(); majAgents(equipe, distants);
-      if (!timer) dessiner();
+      monde.reglages = reglages || {};
+      synchroniser(equipe, distants, actif && !sansMouvement());
+      disposer();
+      if (pret && sansMouvement()) fixe();
     },
-    demarrer() { if (!timer && !sansMouvement()) { timer = requestAnimationFrame(image); } else { dessiner(); } },
-    arreter() { if (timer) { cancelAnimationFrame(timer); timer = null; } },
-    get actif() { return Boolean(timer); },
+    demarrer() {
+      if (actif || detruit) return;
+      if (sansMouvement()) { if (pret) fixe(); return; }
+      const maintenant = performance.now();
+      if (monde.vu && maintenant - monde.vu > 4000) remettreEnPlace();
+      actif = true; dernier = maintenant; derniereImage = 0; vif = true;
+      raf = requestAnimationFrame(boucle);
+    },
+    arreter() {
+      if (actif) monde.vu = performance.now();
+      actif = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    },
+    /** Redessine tout de suite (utile hors animation). */
+    dessiner() { if (pret) dessiner(); },
+    detruire() { this.arreter(); detruit = true; observateur?.disconnect(); },
+    get actif() { return actif; },
   };
 }
+
+// ------------------------------------------------------------------------------------ aperçu (éditeur d'agent)
+/** Petit aperçu d'un personnage qui marche sur place et tourne sur lui-même. maj({ sprite }) pour en changer. */
+export function apercuPerso(hote) {
+  const canvas = toileDe(hote);
+  const ctx = canvas.getContext("2d");
+  let sprite = 0, raf = 0, actif = false, t0 = 0, pret = false, derniere = 0;
+  function dessiner(t) {
+    const r = canvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(8, Math.round((r.width || 128) * dpr)), Ht = Math.max(8, Math.round((r.height || 160) * dpr));
+    if (canvas.width !== W) canvas.width = W;
+    if (canvas.height !== Ht) canvas.height = Ht;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = SOL; ctx.fillRect(0, 0, W, Ht);
+    const pas = Math.round(Ht / 5.2), trait = Math.max(1, Math.round(dpr));       // le carrelage du bureau
+    ctx.fillStyle = "rgba(196,178,128,0.55)";
+    for (let x = Math.round(W / 2) % pas; x < W; x += pas) ctx.fillRect(x, 0, trait, Ht);
+    for (let y = Math.round(Ht * 0.9) % pas; y < Ht; y += pas) ctx.fillRect(0, y, W, trait);
+    if (!pret) return;
+    const e = Math.min(Ht * 0.74 / 150, W * 0.84 / 100);
+    const fige = sansMouvement();
+    const dir = fige ? "bas" : ["bas", "droite", "haut", "gauche"][Math.floor(t / 2.6) % 4];
+    const ph = fige ? 1 : Math.floor(t * 7.2) % 4;
+    const X = W / 2, Y = Ht * 0.86;
+    ctx.fillStyle = "rgba(70,52,22,0.20)";
+    ctx.beginPath(); ctx.ellipse(X, Y - 1.5 * e, 27 * e, 7 * e, 0, 0, 7); ctx.fill();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    tirer(ctx, sprite, IMAGE[dir] + (ph === 0 ? 1 : ph === 2 ? 2 : 0), X, Y, e, dir === "gauche", PL.ch, !fige && ph % 2 ? -Math.max(1, Math.round(2 * e)) : 0);
+  }
+  function boucle(maintenant) {
+    raf = 0;
+    if (!actif) return;
+    raf = requestAnimationFrame(boucle);
+    if (maintenant - derniere < 33) return;
+    derniere = maintenant;
+    dessiner((maintenant - t0) / 1000);
+  }
+  chargerPlanche().then(() => { pret = true; if (!actif) dessiner(0); }).catch(() => {});
+  return {
+    maj(p) { sprite = personnageDe(p, 0); if (!actif) dessiner(0); },
+    demarrer() { if (actif) return; if (sansMouvement()) { dessiner(0); return; } actif = true; t0 = performance.now(); raf = requestAnimationFrame(boucle); },
+    arreter() { actif = false; if (raf) cancelAnimationFrame(raf); raf = 0; },
+  };
+}
+
+/**
+ * Banc d'essai — pour les tests de régression (securite/regression/1.0.38-bureaux-scene.mjs) : accès à l'état du
+ * monde, avance du temps à la main, remise à zéro. L'interface ne s'en sert pas.
+ */
+export const _banc = {
+  monde, avancer, remettreEnPlace, G, tracer, BUREAUX,
+  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, aideur: null, bloque: null, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
+};

@@ -4,7 +4,7 @@ import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialog
 import { etatCommun, heure, jour } from "../cadre.js";
 import { agir } from "../api.js";
 import { iconeAppareil, grapheDebits, grapheControle, quandDebit, mbit, NIVEAU_WIFI, bande, CONSEIL_WIFI_COURT } from "./reseau.js";
-import { creerScene } from "../bureaux.js";
+import { creerScene, personnageDe, entraide, styleDecor } from "../bureaux.js";
 import { vueIphoneEcran } from "./iphone.js";
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
@@ -432,13 +432,15 @@ const TON_AGENT = { en_attente: "", travaille: "cours", besoin_aide: "warn", err
 function panneauEquipe(ag) {
   if (ag.bureaux?.panneau === false) return "";
   const equipe = ag.equipe || [], distants = ag.distants || [];
-  const ligne = (nom, couleur, etat, prog, distant) => `<li data-cle="bag-${esc(nom)}">
-    <span class="bag-pastille" style="--c:${esc(couleur || "#5AA9E6")}"></span>
+  // 1.0.38 : chaque agent de l'équipe est montré avec le portrait de SON personnage (celui qu'on voit dans la scène).
+  const ligne = (nom, couleur, etat, prog, distant, sprite) => `<li data-cle="bag-${esc(nom)}">
+    ${sprite === undefined ? `<span class="bag-pastille" style="--c:${esc(couleur || "#5AA9E6")}"></span>`
+      : `<span class="bag-portrait" style="--c:${esc(couleur || "#5AA9E6")};--pc:${sprite % 6};--pl:${Math.floor(sprite / 6)}"></span>`}
     <span class="bag-txt"><b>${esc(nom)}</b><small class="${TON_AGENT[etat] || ""}">${distant ? "appli Claude" : esc(ETAT_AGENT[etat] || "en attente")}</small></span>
     <span class="bag-barre"><i style="width:${Math.max(0, Math.min(100, prog || 0))}%;background:${esc(couleur || "#5AA9E6")}"></i></span></li>`;
   return `<aside class="bureaux-equipe" data-cle="bur-equipe">
     <h2>${ic("users")}Équipe d'agents</h2>
-    <ul>${equipe.map((a) => ligne(a.nom, a.couleur, a.run?.etat, a.run?.progression)).join("")}
+    <ul>${equipe.map((a, i) => ligne(a.nom, a.couleur, a.run?.etat, a.run?.progression, false, personnageDe(a.perso, i))).join("")}
     ${distants.map((d) => ligne(d.nom, d.couleur, d.termine ? "termine" : "travaille", d.progression, true)).join("")}</ul>
   </aside>`;
 }
@@ -452,9 +454,13 @@ function boiteDialogue(ag) {
 
 export function dialoguePhrase(e) {
   const ag = e.agents || {};
-  const eq = ag.equipe || [];
-  const bloque = eq.find((a) => a.run?.etat === "erreur") || eq.find((a) => a.run?.etat === "besoin_aide");
-  if (bloque) return ["Docteur", `${bloque.nom} a besoin d'un coup de main… j'arrive !`];
+  const eq = (ag.equipe || []).filter((a) => a && typeof a === "object").slice(0, 6);
+  // 1.0.38 : c'est celui qu'on voit se lever dans la scène qui parle (le Docteur s'il est libre, sinon un collègue).
+  const { bloque, aideur } = entraide(eq);
+  if (bloque >= 0) {
+    if (aideur >= 0) return [eq[aideur].nom, `${eq[bloque].nom} a besoin d'un coup de main… j'arrive !`];
+    return [eq[bloque].nom, eq[bloque].run?.etat === "erreur" ? "Aïe, ça coince… quelqu'un a une minute ?" : "J'ai une question… quelqu'un a une minute ?"];
+  }
   const fini = eq.find((a) => a.run?.etat === "termine" && a.run?.resultat);
   if (fini) return [fini.nom, fini.run.resultat];
   const bosse = eq.find((a) => a.run?.etat === "travaille");
@@ -467,8 +473,9 @@ export function dialoguePhrase(e) {
 
 function vueBureaux(e) {
   const ag = e.agents || { equipe: [], distants: [] };
-  return `<section class="bureaux" data-cle="p-bureaux">
-    <canvas class="bureaux-canvas" width="384" height="216" data-cle="bureaux-canvas" data-fige aria-label="Les bureaux de Claude"></canvas>
+  // le style (place du décor, calculée par la scène) est repris tel quel : la boîte de dialogue et le panneau s'y alignent
+  return `<section class="bureaux" data-cle="p-bureaux"${styleDecor() ? ` style="${esc(styleDecor())}"` : ""}>
+    <div class="bureaux-canvas" data-cle="bureaux-canvas" data-fige role="img" aria-label="Les bureaux de Claude : les agents à leur poste"></div>
     ${panneauEquipe(ag)}
     ${boiteDialogue(ag)}
   </section>`;
@@ -477,9 +484,9 @@ function vueBureaux(e) {
 // --- cycle de vie de la scène : créée quand le canvas apparaît, animée seulement quand la page est affichée.
 let scene = null, sceneCanvas = null, diaTexte = "", diaPos = 0, diaMinuteur = null;
 function majBureaux() {
-  const canvas = document.querySelector('canvas[data-cle="bureaux-canvas"]');
+  const canvas = document.querySelector('[data-cle="bureaux-canvas"]');     // l'hôte : la scène y crée son propre canvas
   if (!canvas || !S.etat?.agents) { if (scene) { scene.arreter(); } return; }
-  if (canvas !== sceneCanvas) { if (scene) scene.arreter(); scene = creerScene(canvas); sceneCanvas = canvas; }
+  if (canvas !== sceneCanvas) { if (scene) scene.detruire(); scene = creerScene(canvas); sceneCanvas = canvas; }
   const ag = S.etat.agents;
   scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {});
   if (!document.hidden && !S.veille) scene.demarrer(); else scene.arreter();

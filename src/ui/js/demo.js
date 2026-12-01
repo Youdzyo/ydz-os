@@ -1167,11 +1167,11 @@ function nomDemo(c) {
 // --------------------------------------------------------------------- Agents + Bureaux de Claude (1.0.19)
 const MASQUE_AG = "••••••";
 let AGENTS = [
-  { id: "ag1", nom: "Docteur", couleur: "#7FBF8E", perso: { peau: "#E8B98A", cheveux: "#5A3A22", vetements: "#7FBF8E", accessoire: "lunettes" }, bureau: { decor: "ecran" }, personnalite: "rassurant, méthodique", phrases: [],
+  { id: "ag1", nom: "Docteur", couleur: "#7FBF8E", perso: { peau: "#E8B98A", cheveux: "#5A3A22", vetements: "#7FBF8E", accessoire: "lunettes", sprite: 11 }, bureau: { decor: "ecran" }, personnalite: "rassurant, méthodique", phrases: [],
     run: { etat: "travaille", tache: "Vérifie la température de la tour et dis-moi si tout va bien.", progression: 55, resultat: null, etapes: ["consulte : état actuel de la tour"], fin: null } },
-  { id: "ag2", nom: "Scout", couleur: "#5AA9E6", perso: { peau: "#C68642", cheveux: "#2b2f3b", vetements: "#5AA9E6", accessoire: "casquette" }, bureau: { decor: "plante" }, personnalite: "curieux", phrases: [],
+  { id: "ag2", nom: "Scout", couleur: "#5AA9E6", perso: { peau: "#C68642", cheveux: "#2b2f3b", vetements: "#5AA9E6", accessoire: "casquette", sprite: 0 }, bureau: { decor: "plante" }, personnalite: "curieux", phrases: [],
     run: { etat: "besoin_aide", tache: "Faut-il mettre à jour les applications maintenant ?", progression: 100, resultat: "3 mises à jour sont disponibles. Faut-il les installer tout de suite ou attendre la nuit ? À toi de décider.", etapes: ["consulte : applications installées"], fin: maintenant() - 40 } },
-  { id: "ag3", nom: "Pixel", couleur: "#E8A33D", perso: { peau: "#F2D2B6", cheveux: "#C9A24B", vetements: "#E8A33D", accessoire: "casque" }, bureau: { decor: "ecran" }, personnalite: "taquin", phrases: ["Au boulot !"],
+  { id: "ag3", nom: "Pixel", couleur: "#E8A33D", perso: { peau: "#F2D2B6", cheveux: "#C9A24B", vetements: "#E8A33D", accessoire: "casque", sprite: 15 }, bureau: { decor: "ecran" }, personnalite: "taquin", phrases: ["Au boulot !"],
     run: { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null } },
 ];
 const AGENTS_CERVEAU = { mode: "local", modele: "llama3.2:3b", online_base: "", online_cle_definie: false, online_actif: false, ollama_installe: true };
@@ -1509,7 +1509,10 @@ function router(methode, chemin, corps) {
       if (AGENTS.length >= 6) return err(409, "trop", "L'équipe est au complet (6 agents au plus).");
       const nom = String(corps.nom || "Agent").slice(0, 24) || "Agent";
       const couleur = ["#E5484D", "#4FC3C7", "#EC6FA0", "#8FBF3F"][AGENTS.length % 4];
-      const ag = { id: "ag" + id8(), nom, couleur, perso: { peau: "#E8B98A", cheveux: "#5A3A22", vetements: couleur, accessoire: "aucun" }, bureau: { decor: "ecran" }, personnalite: "", phrases: [], run: { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null } };
+      // 1.0.38 : comme le vrai serveur, chaque recrue reçoit un personnage que personne n'a encore (numéro 0 à 23)
+      const pris = new Set(AGENTS.map((x) => x.perso?.sprite)), defauts = [11, 0, 15, 6, 17, 21];
+      const sprite = [defauts[AGENTS.length % 6], ...defauts, ...Array(24).keys()].find((n) => !pris.has(n)) ?? 0;
+      const ag = { id: "ag" + id8(), nom, couleur, perso: { peau: "#E8B98A", cheveux: "#5A3A22", vetements: couleur, accessoire: "aucun", sprite }, bureau: { decor: "ecran" }, personnalite: "", phrases: [], run: { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null } };
       AGENTS.push(ag);
       return ok({ agent: agentPublic(ag) });
     }
@@ -1520,7 +1523,10 @@ function router(methode, chemin, corps) {
       if (/^#[0-9A-Fa-f]{6}$/.test(corps.couleur || "")) ag.couleur = corps.couleur;
       if (typeof corps.personnalite === "string") ag.personnalite = corps.personnalite.slice(0, 280);
       if (Array.isArray(corps.phrases)) ag.phrases = corps.phrases.slice(0, 8).map((p) => String(p).slice(0, 80));
-      if (corps.perso && typeof corps.perso === "object") ag.perso = { ...ag.perso, ...corps.perso };
+      if (corps.perso && typeof corps.perso === "object") {
+        const n = corps.perso.sprite, avant = ag.perso?.sprite;
+        ag.perso = { ...ag.perso, ...corps.perso, sprite: Number.isInteger(n) && n >= 0 && n < 24 ? n : avant };
+      }
       if (corps.bureau && typeof corps.bureau === "object") ag.bureau = { ...ag.bureau, ...corps.bureau };
       return ok({ agent: agentPublic(ag) });
     }

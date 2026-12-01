@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.37 — Favoris d'apps + barre du bas épurée",
-  "version": "1.0.37",
-  "description": "Épingle tes applications préférées : une étoile sur chaque carte du catalogue les remonte en tête (choix propre à l'appareil). L'étoile s'adapte : toujours visible sur téléphone (tactile), affichée au survol sur PC. La barre de navigation du bas sur téléphone est allégée (Accueil, Apps, Stockage, Réseau, Réglages ; les autres pages restent à portée via la loupe/palette). Ce paquet contient aussi l'Historique au menu (1.0.36), les bureaux revus (1.0.35), la palette (1.0.32), les raccourcis (1.0.33) et la couleur d'accent (1.0.34)."
+  "nom": "YDZ OS 1.0.38 — Les Bureaux de Claude sur tes dessins",
+  "version": "1.0.38",
+  "description": "L'écran Agents est refait sur tes dessins : ton décor au pixel près et tes 24 personnages, détourés et animés. Les agents s'assoient à leur écran, marchent dans les allées sans traverser les bureaux, s'entraident, fêtent une tâche finie et collent un post-it ; les agents de l'appli Claude entrent par la porte vitrée. Nuit, aube et soir dans les fenêtres, horloge à l'heure. Chaque agent a son portrait dans le panneau Équipe et sur la page Agents. Interface uniquement : le service de la tour ne redémarre pas. Ce paquet contient les nouveautés depuis la 1.0.31 (palette, raccourcis, couleur d'accent, Historique au menu, favoris d'apps)."
 }
