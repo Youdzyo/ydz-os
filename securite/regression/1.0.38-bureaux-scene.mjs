@@ -39,7 +39,8 @@ const surUnBureau = (p) => BUREAUX.some(({ boite: [x0, , x1, y1] }) => p.x > x0 
 const fini = (p) => Number.isFinite(p.x) && Number.isFinite(p.y);
 // 1.0.39 : le patron (caché dans son bureau) et le chat (dans son panier) sont toujours là ; les effectifs se comptent
 // sans eux. Le chat a le droit de se poser sur un bureau : il n'entre pas dans le relevé « sur un bureau ».
-const effectif = () => [...monde.persos.values()].filter((p) => !p.patron && !p.chat).length;
+// l'homme de ménage (1.0.41) est de passage : il ne compte pas dans l'effectif
+const effectif = () => [...monde.persos.values()].filter((p) => !p.patron && !p.chat && !p.menage).length;
 // une scène prête : on rend la main une fois pour que le « chargement » des fausses images aboutisse
 const scene = async () => { const s = creerScene(new HTMLCanvasElement()); await new Promise((r) => setTimeout(r, 0)); return s; };
 

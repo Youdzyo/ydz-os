@@ -125,14 +125,16 @@ const OUTILS_SOL = ["balai", "serpilliere", "aspirateur"];      // ceux qu'il po
 // gamelles.png (dessinée par design/agents-scene/outils/gamelles.py — pas un dessin de Justin) : eau0..eau3 puis
 // croq0..croq3, des cases de 48 × 80 ancrées en bas au milieu. Le chat y boit et y mange : les niveaux baissent ;
 // l'homme de ménage les remplit et les nettoie quand il passe (et il passe quand l'un des deux est vide).
-const GAMELLES = { eau: 1295, croq: 1325, y: 268, cw: 48, ch: 80, echelle: 0.62, part: 0.25 };
+const GAMELLES = { eau: 1297, croq: 1333, y: 269, cw: 48, ch: 80, echelle: 0.74, part: 0.25 };
 // 1.0.41 — la saleté : traces de pas, flaque devant la fontaine, papier par terre. Chaque endroit est à côté d'un nœud du
 // réseau (le ménage s'y tient, tourné vers la tache : son outil tombe dessus). Bornée : une tache par endroit.
 const SALE = {
   max: 6, seuil: 3,
   pas: [["c2", 34, 6], ["c3", -34, 4], ["c1", 34, 6], ["h-tab0", -30, 9], ["h-tab3", 30, 9], ["h-centre", 30, 12]],
-  flaque: [["h-font", -27, -4], ["h-font", 23, -5]],
-  papier: [["h-impr", -33, -4], ["h-impr", 31, -3], ["h-tab2", 28, 10]],
+  // devant la fontaine, la poubelle et l'imprimante, le sol visible est une bande étroite au pied du mur (plus bas, c'est
+  // le dos des bureaux) : ces taches-là sont à côté des postes, pas du couloir
+  flaque: [["fontaine", -34, -8], ["fontaine", 30, -7]],
+  papier: [["poubelle", -26, -17], ["imprimante", 44, -9], ["h-tab2", 28, 10]],
 };
 const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
 // Où le chat se pose sur chaque bureau (ses pattes) : une place libre du plateau, à droite de l'écran — souvent sur la feuille.
@@ -167,7 +169,7 @@ const G = (() => {
   for (let i = 1; i < haut.length; i++) lier(haut[i - 1][0], haut[i][0], 7);
   [["fenetreG", "h-fenG", 277], ["biblio", "h-biblio", 278], ["tableau0", "h-tab0", 276], ["tableau1", "h-tab1", 276],
     ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281], ["poubelle", "h-impr", 292, 1194],
-    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280, 1360]].forEach(([nom, acces, y, x]) => { N(nom, x ?? noeuds[idx[acces]].x, y); lier(acces, nom); });
+    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280, 1366]].forEach(([nom, acces, y, x]) => { N(nom, x ?? noeuds[idx[acces]].x, y); lier(acces, nom); });
   ["g", "c"].forEach((cote) => {
     const x = cote === "g" ? 150 : 770, voie = cote === "g" ? 11 : 24;
     let prec = cote === "g" ? "h-gauche" : "h-centre";
@@ -202,8 +204,8 @@ const G = (() => {
   // le chat : le pied de son panier, et quatre coins tranquilles du sol (entre l'allée centrale et les bureaux) où s'asseoir
   N("chat-panier", 1410, SIEGES[5].y + 2); lier("d3", "chat-panier");
   // 1.0.41 — où il se met pour boire (à gauche de l'eau, tourné vers elle) et pour manger (à droite des croquettes)
-  N("chat-eau", 1247, 281); lier("h-impr", "chat-eau");
-  N("chat-croq", 1374, 281); lier("h-fenD", "chat-croq");
+  N("chat-eau", 1244, 282); lier("h-impr", "chat-eau");
+  N("chat-croq", 1386, 282); lier("h-fenD", "chat-croq");
   [["chat-a", 662, 506, "c1", "c2"], ["chat-b", 880, 506, "c1", "c2"], ["chat-c", 662, 684, "c2", "c3"], ["chat-d", 880, 684, "c2", "c3"]]
     .forEach(([nom, x, y, a, b]) => { N(nom, x, y); lier(nom, a); lier(nom, b); });
   return { noeuds, idx };
@@ -937,10 +939,11 @@ function prochaineSalete(p) {
 function nettoyer(s) {
   const outil = s.type === "papier" ? "aspirateur" : "serpilliere", n = G.noeuds[G.idx[s.noeud]];
   const dit = { pas: PAROLES.menage.pas, flaque: PAROLES.menage.flaque, papier: PAROLES.menage.papier }[s.type];
-  return [A.fn((q) => { q.outil = null; }), A.aller(s.noeud), A.tourner(s.x < n.x ? "gauche" : "droite"), A.pause(0.25),
+  const poste = Object.prototype.hasOwnProperty.call(REGARD, s.noeud) ? [A.attendre(s.noeud, 20)] : [];      // un poste : il attend qu'il soit libre
+  return [A.fn((q) => { q.outil = null; }), ...poste, A.aller(s.noeud), A.tourner(s.x < n.x ? "gauche" : "droite"), A.pause(0.25),
     A.fn((q, t) => { q.outil = outil; q.frotteA = t; if (!q.dejaDit[s.type]) { q.dejaDit[s.type] = true; parler(q, dit, 2.4); } }), A.pause(2.6),
     A.fn((q, t) => {
-      q.outil = null; q.frotteA = 0;
+      q.outil = null; q.frotteA = 0; quitter(q);
       monde.saletes = monde.saletes.filter((x) => x !== s);
       for (let i = 0; i < 3; i++) eclat(s.x + hasard(-14, 14), s.y + hasard(-6, 6), t + i * 0.12, 1.5);
     }), A.pause(0.3)];
@@ -1500,8 +1503,8 @@ export function creerScene(hote) {
     if (s.cache) return;
     if (s.type === "pas") {
       for (let i = 0; i < 4; i++) {                             // quatre empreintes, gauche-droite, en biais
-        const x = s.x - 15 + i * 10, y = s.y - 3 + (i % 2 ? 5 : -4);
-        rect(ctx, x, y, 6, 4, "rgba(104,74,44,0.55)"); rect(ctx, x - 4, y + 0.5, 3, 3, "rgba(104,74,44,0.5)");
+        const x = s.x - 18 + i * 12, y = s.y - 3 + (i % 2 ? 5 : -4);
+        rect(ctx, x, y, 7, 5, "rgba(92,62,34,0.72)"); rect(ctx, x - 5, y + 0.5, 4, 4, "rgba(92,62,34,0.66)");
       }
     } else if (s.type === "flaque") {
       rect(ctx, s.x - 15, s.y - 2, 30, 6, "rgba(96,176,238,0.5)"); rect(ctx, s.x - 10, s.y - 5, 22, 11, "rgba(96,176,238,0.5)");
