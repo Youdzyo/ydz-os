@@ -4,7 +4,7 @@ import { esc, ic } from "../outils.js";
 import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
-import { apercuPerso, personnageDe, PERSONNAGES, PATRON } from "../bureaux.js";
+import { apercuPerso, personnageDe, PERSONNAGES, PATRON, styleDecor } from "../bureaux.js";
 
 const ETAT = { en_attente: ["En attente", ""], travaille: ["Travaille", "cours"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Erreur", "crit"], termine: ["Terminé", "ok"] };
 const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F"];
@@ -111,6 +111,18 @@ function majApercu(d, demarrer) {
   apercu.maj({ sprite: d.donnees.sprite });
 }
 
+// --- la scène des Bureaux, en direct, en haut de la page (1.0.40) ---
+// Même scène que sur l'écran de la tour : l'hôte « bureaux-canvas » est pris en charge par le cycle de vie unique de
+// vues/accueil.js (créée quand l'hôte apparaît, arrêtée quand il disparaît ou que la page est cachée). Ici, pas de
+// panneau « Équipe » ni de boîte de dialogue : les cartes sont juste en dessous. Le bouton l'agrandit à tout l'écran.
+function sceneBureaux() {
+  const place = styleDecor();
+  return `<section class="bureaux ag-scene${vue.plein ? " plein" : ""}" data-cle="ag-scene"${place ? ` style="${esc(place)}"` : ""}>
+    <div class="bureaux-canvas" data-cle="bureaux-canvas" data-fige role="img" aria-label="Les bureaux de Claude : les agents à leur poste"></div>
+    ${btn("ag-plein", "", { icone: vue.plein ? "reduire" : "agrandir", classe: "rond ag-scene-bouton", titre: vue.plein ? "Réduire les bureaux" : "Agrandir les bureaux" })}
+  </section>`;
+}
+
 // --- réglages des bureaux (thème, dialogue, panneau) ---
 function reglagesBureaux(d) {
   const b = d?.bureaux || S.etat?.agents?.bureaux || {};
@@ -123,13 +135,14 @@ function reglagesBureaux(d) {
       <input type="range" min="10" max="100" step="5" value="${b.dialogue_vitesse || 45}" data-fin="bu-vitesse" aria-label="Vitesse du texte"></div>
     <div class="reglage-groupe"><span class="libelle-champ">Taille du texte : ${b.dialogue_taille || 20} px</span>
       <input type="range" min="14" max="36" step="2" value="${b.dialogue_taille || 20}" data-fin="bu-taille" aria-label="Taille du texte"></div>
-    <p class="note-fine">${ic("info")}Les Bureaux de Claude s'affichent sur l'écran de la tour (page qui tourne avec les autres).</p>
+    <p class="note-fine">${ic("info")}Les Bureaux de Claude s'affichent en haut de cette page et sur l'écran de la tour (page qui tourne avec les autres).</p>
   </div>`;
 }
 
 const vue = {
   donnees: {},
   agents: null,
+  plein: false,                      // la scène des bureaux agrandie à tout l'écran
   async charger() {
     this.agents = await lire("/api/agents").catch(() => this.agents);
     rendre();
@@ -141,6 +154,7 @@ const vue = {
     const distants = (d?.distants || ag.distants || []);
     return `${entete("Agents", { sous: "Une petite équipe de mini-Claude à qui confier une tâche.", droite: `<a class="btn discret etroit-cache" href="#/reglages/agents">${ic("settings")}<span>Réglages</span></a>` })}
     <div class="agents-vue">
+      ${sceneBureaux()}
       ${banniereCerveau(d || ag)}
       <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i)).join("")}
         ${equipe.length < 6 ? `<button type="button" class="carte ag-ajouter" data-action="ag-ajouter">${ic("plus")}<span>Ajouter un agent</span></button>` : ""}</div>
@@ -171,6 +185,7 @@ const vue = {
       await agir("/api/agents", { action: "supprimer", id });
       await this.charger();
     },
+    "ag-plein"() { this.plein = !this.plein; rendre(); },
     "ag-perso"({ id }) { const a = (this.agents?.equipe || []).find((x) => x.id === id) || (S.etat.agents?.equipe || []).find((x) => x.id === id); if (a) ouvrirPerso(a); },
     async "bu-theme"({ v }) { await this.bureaux({ theme: v }); },
     async "bu-panneau"() { await this.bureaux({ panneau: !(this.bur()?.panneau !== false) }); },
@@ -186,5 +201,11 @@ const vue = {
     rendre();
   },
 };
+
+// La scène agrandie ne survit ni à un changement de page ni à la touche Échap.
+if (typeof window !== "undefined") {
+  window.addEventListener("hashchange", () => { vue.plein = false; });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && vue.plein) { vue.plein = false; rendre(); } });
+}
 
 export default vue;

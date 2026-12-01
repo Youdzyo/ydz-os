@@ -1,3 +1,4 @@
+// OBSOLÈTE depuis la 1.0.38 (moteur réécrit, modules séparés) : remplacé par 1.0.38-bureaux-scene.mjs, qui reprend ses familles de tests.
 // DEPUIS 1.0.38 : le moteur des Bureaux a été réécrit (plus de « pions », de file café ni de directeur). Ce fichier
 // vise le moteur des versions 1.0.29 à 1.0.37 ; pour la scène actuelle, lancer 1.0.38-bureaux-scene.mjs.
 // Tests de régression audit 1.0.29 — conteneur uniquement, aucun réseau, source lue seule

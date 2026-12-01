@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.40] — 2026-12-01 — À chaque agent son personnage, et l'écran qui se recharge tout seul
+
+### Ajouté
+- **Choix du personnage de chaque agent** : `perso.sprite` (entier 0–23, jamais 20, le patron) accepté par `Agents.configurer`, renvoyé dans `/api/etat`. Le sélecteur de l'éditeur (page Agents, bouton palette), en place mais masqué depuis la 1.0.38, s'affiche. Migration au démarrage : les agents existants reçoivent le personnage de leur bureau (`PERSONNAGES_DEFAUT`), un nouvel agent un personnage libre (`personnage_libre`).
+- **Rechargement automatique de l'écran de la tour** (`ui/js/veille-version.js`) : quand la version annoncée par `/api/etat` change, l'écran attend 12 s, interroge `/api/ping` et vérifie que la nouvelle interface est servie, puis se recharge — une fois par version, quatre fois par heure au plus, en attendant qu'aucune fenêtre ne soit ouverte et qu'on ne touche plus l'écran (dix minutes au plus ; sans attendre en mode affichage).
+- **`apres.sh`** : script d'après-installation (root, unité systemd détachée). En venant d'une version < 1.0.40, il programme `systemctl try-restart ydz-kiosk.service` 25 s plus tard — l'ancienne interface ne sait pas se recharger. `outils/paquet.py` ne l'accepte que s'il est identique à `src/apres.sh` et affiche son empreinte.
+- Tests : `securite/regression/1.0.40-demon.py`, `1.0.40-apres.py`, `1.0.40-veille-version.mjs`, `1.0.40-bout-en-bout.cjs`.
+
+### Corrigé
+- **`Agents.configurer` n'écrivait pas sur le disque** : `State.get` rend l'objet vivant, et `State.set` ne sauvegarde que si la valeur diffère — modifiée en place, elle ne différait jamais. `creer`, `configurer`, `supprimer` travaillent sur des copies, sous un verrou d'équipe (`verrou_equipe`) : deux modifications simultanées ne s'écrasent plus.
+- **Demi-caractère (substitut isolé) dans un nom** : `State._save` et les réponses HTTP/SSE levaient `UnicodeEncodeError`, ce qui bloquait l'enregistrement et coupait le flux d'état. Retiré à l'entrée (`INTERDITS`), refusé en 400 par `_api`, et l'écriture comme l'envoi ont un repli.
+- **Démarrage** : `assurer_roster()` tolère un état abîmé (fiches qui ne sont pas des objets, identifiants vides) et une écriture impossible ; `annuler` sur un agent inconnu répond 404 ; `CanalClaude.verifier` ne laisse plus sortir d'exception.
+
+### Sécurité
+- Audit indépendant (lecture seule sur une copie, preuves en bac à sable) : feu vert sous réserve de cinq constats (A40-01 à A40-05), tous corrigés et couverts par les tests ci-dessus. Aucune nouvelle route, aucun port, CSP inchangée. `apres.sh` ne lit que `manifeste.json` posé par l'installeur (version validée par motif strict), fixe son `PATH`, sort toujours en 0.
+
 ## [1.0.39] — 2026-12-01 — Le patron, le chat et des bulles qui parlent
 
 ### Ajouté
@@ -24,7 +40,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - **Vitres le soir et la nuit** : la bonbonne de la fontaine était retirée du masque des vitres par un rectangle (la vitre autour restait « de jour ») et les coins de ciel enfermés derrière la plante de la bibliothèque n'étaient pas atteints. `decor.py` délimite la bonbonne par son contour et reconnaît ces coins à leur couleur.
 
 ### Connu
-- L'écran de la tour ne se recharge pas tout seul après une mise à jour d'interface, et `Agents.configurer` n'écrit pas tout de suite sur le disque : inchangé, prévu avec la partie démon (choix du personnage), après son audit indépendant.
+- L'écran de la tour ne se recharge pas tout seul après une mise à jour d'interface, et `Agents.configurer` n'écrit pas tout de suite sur le disque : corrigé en 1.0.40.
 
 ### Sécurité
 - Interface uniquement : aucun fichier de `lib/` ni de `bin/` dans le paquet, aucune nouvelle route, CSP inchangée. Les textes venus du démon passent par `propre()` / `court()` (chaîne seulement, caractères de contrôle et marques invisibles retirés, 70 caractères au plus) et sont dessinés avec `fillText` — jamais insérés dans le DOM ; cache des bulles borné (40). Le patron et le chat ont des identifiants que les données ne peuvent pas porter (`e:…`, `d:…`). Auto-audit rigoureux + tests de régression au vert.

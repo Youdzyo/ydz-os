@@ -69,6 +69,24 @@ const verifier = (id, ok, texte, detail = '') => { console.log(`${ok ? 'OK   ' :
   verifier('R6', eq[2].perso.sprite === rousse, 'choisir « Rousse » dans l\'interface l\'enregistre dans le service', `${eq[2].nom} : ${eq[2].perso.sprite}`);
   await p.screenshot({ path: QA + 'r40_agents.png' });
 
+  // --- la scène des Bureaux en haut de la page Agents : une seule, animée, agrandie puis réduite sans être recréée ---
+  await p.waitForTimeout(2500);
+  const mesure = () => p.evaluate(() => { const s = document.querySelector('.ag-scene'), r = s?.getBoundingClientRect(); return { nb: document.querySelectorAll('.ag-scene canvas').length, l: Math.round(r?.width || 0), h: Math.round(r?.height || 0), plein: !!s?.classList.contains('plein'), deborde: document.documentElement.scrollWidth - innerWidth }; });
+  const empreinte = () => p.evaluate(() => { const c = document.querySelector('.ag-scene canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) >>> 0; return h; });
+  const s0 = await mesure(); const e1 = await empreinte(); await p.waitForTimeout(4000); const e2 = await empreinte();
+  await p.evaluate(() => { window.__toile = document.querySelector('.ag-scene canvas'); });
+  await p.click('[data-action="ag-plein"]'); await p.waitForTimeout(900); const s1 = await mesure();
+  await p.screenshot({ path: QA + 'r40_scene_plein.png' });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(900); const s2 = await mesure();
+  await p.click('[data-action="ag-plein"]'); await p.waitForTimeout(400);
+  await p.evaluate(() => { location.hash = '#/apps'; }); await p.waitForTimeout(900);
+  const hors = await p.evaluate(() => document.querySelectorAll('.ag-scene, .bureaux-canvas').length);
+  await p.evaluate(() => { location.hash = '#/agents'; }); await p.waitForTimeout(1800); const s3 = await mesure();
+  const memeToile = await p.evaluate(() => window.__toile === document.querySelector('.ag-scene canvas'));
+  verifier('RD', s0.nb === 1 && Math.abs(s0.l / s0.h - 1.5) < 0.02 && s0.deborde <= 0 && e1 !== e2, 'page Agents : la scène des Bureaux est là, aux proportions du décor, et elle bouge', `${s0.l}×${s0.h}`);
+  verifier('RE', s1.plein && s1.l === 1280 && s1.h === 860 && s1.nb === 1 && !s2.plein && s2.l === s0.l && hors === 0 && !s3.plein && s3.nb === 1 && !memeToile, 'agrandie à tout l\'écran, réduite par Échap ; quitter la page l\'enlève, y revenir la recrée, réduite', `plein ${s1.l}×${s1.h}, ailleurs ${hors}`);
+  await p.screenshot({ path: QA + 'r40_agents_scene.png' });
+
   // --- l'écran de la tour : il montre le personnage choisi, et se recharge quand la version change ---
   const k = await ctx.newPage(); await k.setViewportSize({ width: 1920, height: 1080 });
   k.on('pageerror', (x) => errs.push('kiosque PAGEERROR ' + x.message)); k.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errs.push('kiosque ' + m.text()); });

@@ -63,6 +63,8 @@ avec 4, 3, 3 et 4 vues : face, dos, profil, éventuellement un second profil), p
 Le personnage n° 20 (« Chapeau ») est celui du patron — Claude — depuis la 1.0.39 : il sort de son bureau, par la
 porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`).
 
-En 1.0.38, chaque agent a le personnage de son bureau (`PAR_DEFAUT` dans `bureaux.js`). Le choix du
-personnage par agent (`perso.sprite`, enregistré par le démon) arrivera avec la partie démon, après son audit :
-le démon devra alors connaître lui aussi le nombre de personnages (24) et réserver celui du patron.
+Depuis la 1.0.40, chaque agent a le personnage qu'on lui choisit (page Agents, bouton palette) : `perso.sprite`,
+enregistré par le démon. Sans choix, il a celui de son bureau (`PAR_DEFAUT` dans `bureaux.js`,
+`PERSONNAGES_DEFAUT` dans `lib/ydz/agents.py`). Le démon connaît lui aussi le nombre de personnages
+(`NB_PERSONNAGES` = 24) et réserve celui du patron (`PERSONNAGE_PATRON` = 20) : ajouter un personnage à la
+planche demande de mettre à jour ces deux constantes.
