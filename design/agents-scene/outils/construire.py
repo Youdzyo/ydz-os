@@ -39,8 +39,7 @@ def main():
         pl, infos = planche.construire(tmp)
     Image.fromarray(pl, "RGBA").save(os.path.join(DEST, "agents.png"), optimize=True)
     Image.fromarray(portraits(pl, infos), "RGBA").save(os.path.join(DEST, "portraits.png"), optimize=True)
-    logo = os.path.normpath(os.path.join(DEST, "..", "icone-512.png"))      # le logo de l'appli, pour l'affiche du mur de gauche
-    mes = decor.construire(os.path.join(SRC, "decor.png"), os.path.join(SRC, "reference-avec-personnages.png"), DEST, logo)
+    mes = decor.construire(os.path.join(SRC, "decor.png"), os.path.join(SRC, "reference-avec-personnages.png"), DEST)
     Image.fromarray(chat.planche(), "RGBA").save(os.path.join(DEST, "chat.png"), optimize=True)      # le chat et son panier (dessinés par chat.py)
     mes["planche"] = {"cw": planche.CW, "ch": planche.CH, "ax": planche.AX, "gy": planche.GY, "cols": planche.COLS,
                       "l": pl.shape[1], "h": pl.shape[0]}
