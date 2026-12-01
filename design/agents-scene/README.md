@@ -33,10 +33,10 @@ python3 construire.py
   une cellule de 120 × 164, ancrée au centre des pieds ;
 - `portraits.png` — 24 vignettes (tête et épaules) pour le panneau « Équipe » et le choix du personnage ;
 - `chaise.png` — la chaise de bureau ;
-- `chat.png` — le chat du bureau et son panier (1.0.39). **Ce n'est pas un dessin de Justin** : sa planche n'avait pas de
-  chat, il est dessiné pixel par pixel dans `outils/chat.py`. Pour mettre le sien, refaire `chat.png` avec les mêmes cases.
-  1.0.41 : de profil (debout, marche) et endormi, il est redessiné à la taille du chat assis, que Justin préfère ; le
-  panier est agrandi d'autant ; cases de 128 × 80 (`CHAT` dans `bureaux.js`) ;
+- `chat.png` — le chat du bureau et son panier. 1.0.39 : dessiné pixel par pixel dans `outils/chat.py` (la planche de
+  Justin n'avait pas de chat). 1.0.41 : **c'est le chat de Justin** — il a retouché la planche (chat plus gros partout,
+  à la taille du chat assis ; panier agrandi) et l'a envoyée : `sources/chat-justin.png`. `chat.py` en contient la copie
+  case par case (cases de 128 × 80, `CHAT` dans `bureaux.js`) ;
 - `gamelles.png` — les distributeurs du chat (1.0.41) : eau et croquettes, quatre niveaux chacun, posés à droite de
   l'imprimante. **Pas des dessins de Justin** : `outils/gamelles.py`. Le chat y boit et y mange (les niveaux baissent),
   l'homme de ménage les remplit ;
