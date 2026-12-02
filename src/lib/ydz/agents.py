@@ -19,6 +19,9 @@ Deux parties, et la SÉCURITÉ est la règle n°1 :
 
 Rien ne part sur le réseau en simulation ni dans les tests (le fil ntfy et les appels au modèle ne
 tournent que sur le vrai système).
+
+1.0.47 : le modèle local se télécharge depuis l'interface (ModeleLocal : progression, reprise après coupure). Le nom
+téléchargé est toujours celui des réglages du cerveau, et on ne parle qu'à OLLAMA_URL (bouclage IPv4).
 """
 import sys
 import hashlib

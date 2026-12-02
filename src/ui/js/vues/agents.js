@@ -1,7 +1,7 @@
 // Vue « Agents » : l'équipe de mini-Claude, les tâches, et l'éditeur de personnalisation des Bureaux
 // (aperçu en direct). Le cerveau (Ollama local / API en ligne) et le Canal Claude se règlent dans Réglages.
-import { esc, ic } from "../outils.js";
-import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
+import { esc, ic, octets } from "../outils.js";
+import { S, NOM, btn, champ, interrupteur, pastille, vide, jauge, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
 import { apercuPerso, personnageDe, PERSONNAGES, PATRON, styleDecor } from "../bureaux.js";
@@ -41,8 +41,74 @@ function carteAgent(a, rang) {
   </article>`;
 }
 
+// --- le modèle local : présent ? sinon, le télécharger avec la progression (1.0.47) ---
+// Partagé avec Réglages > Agents. L'état du téléchargement vient de /api/etat (flux d'événements) : il vit dans le
+// démon, en mémoire. Après un redémarrage du service il repart à « inactif » et le bouton revient (Ollama reprend où
+// il en était). Tout texte venu du démon passe par esc.
+const TAILLES = { "llama3.2:3b": "environ 2 Go", "llama3.2:1b": "environ 1,3 Go", "llama3.2": "environ 2 Go" };
+
+// Le cerveau tel qu'on le montre : les réglages (de /api/agents) complétés par l'état en direct (/api/etat).
+export function cerveauDirect(c) {
+  const vif = S.etat?.agents?.cerveau || {};
+  const out = { ...(c || {}) };
+  for (const k of ["ollama_installe", "modele_present", "telechargement"]) if (k in vif) out[k] = vif[k];
+  return out;
+}
+
+export function blocModele(c) {
+  if (!c || c.mode !== "local" || !c.ollama_installe) return "";
+  const t = c.telechargement || {};
+  const nom = esc(c.modele || "llama3.2:3b");
+  const enCoursAutre = t.etat === "en_cours" && t.modele && t.modele !== c.modele;
+  if (t.etat === "en_cours") {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(t.pct) || 0)));
+    const total = Number(t.total) || 0;
+    const detail = total > 0 ? `${octets(Math.min(Number(t.octets) || 0, total))} sur ${octets(total)}` : "Préparation…";
+    return `<div class="mo-bloc" data-cle="mo-bloc">
+      <div class="mo-tete"><span>${ic("download")}<span>Téléchargement de <b>${esc(t.modele || c.modele)}</b></span></span><b class="mo-pct">${pct} %</b></div>
+      <div class="mo-jauge" role="progressbar" aria-label="Téléchargement du modèle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">${jauge(pct, "accent")}</div>
+      <p class="mo-detail">${detail}${t.message && !t.reprise ? ` · ${esc(t.message)}` : ""}</p>
+      ${t.reprise ? `<p class="mo-reprise">${ic("wifi-off")}<span>${esc(t.message || "Connexion coupée, nouvel essai…")}${t.essais > 1 ? ` (essai ${Number(t.essais) || 0} sur ${Number(t.essais_max) || 30})` : ""}</span></p>` : ""}
+      ${enCoursAutre ? `<p class="note-fine">${ic("info")}Le modèle des réglages a changé : celui-ci finit d'abord.</p>` : ""}
+      <div class="actions">${btn("mo-annuler", "Annuler", { icone: "x", classe: "discret" })}</div>
+    </div>`;
+  }
+  if (t.etat === "erreur") {
+    return `<div class="mo-bloc" data-cle="mo-bloc">
+      <p class="bandeau crit">${ic("circle-x")}${esc(t.message || "Le téléchargement a échoué.")}</p>
+      <div class="actions">${btn("mo-telecharger", "Réessayer", { icone: "rotate-ccw", classe: "plein" })}</div>
+      <p class="note-fine">${ic("info")}Ollama reprend où il en était : rien n'est perdu.</p>
+    </div>`;
+  }
+  if (c.modele_present === true) {
+    return `<p class="bandeau ok mo-pret" data-cle="mo-bloc">${ic("circle-check")}Modèle prêt : <b>${nom}</b>.</p>`;
+  }
+  const taille = TAILLES[c.modele] || "plusieurs Go selon le modèle";
+  const phrase = c.modele_present === false
+    ? `Le modèle <b>${nom}</b> n'est pas encore téléchargé (${taille}).`
+    : `Impossible de savoir pour l'instant si le modèle <b>${nom}</b> est téléchargé (Ollama ne répond pas encore).`;
+  return `<div class="mo-bloc" data-cle="mo-bloc">
+    <p class="texte">${ic("hard-drive-download")}<span>${phrase}${t.etat === "annule" ? " Téléchargement annulé : il reprendra où il en était." : ""}</span></p>
+    <div class="actions">${btn("mo-telecharger", t.etat === "annule" ? "Reprendre le téléchargement" : "Télécharger le modèle", { icone: "download", classe: c.modele_present === false ? "plein" : "" })}</div>
+  </div>`;
+}
+
+export const actionsModele = {
+  async "mo-telecharger"() { await agirModele("telecharger"); },
+  async "mo-annuler"() { await agirModele("annuler"); },
+};
+async function agirModele(action) {
+  const r = await agir("/api/agents/modele", { action });
+  const c = S.etat?.agents?.cerveau;
+  if (c && r.telechargement) {             // sans attendre le prochain instantané
+    c.telechargement = r.telechargement;
+    if ("modele_present" in r) c.modele_present = r.modele_present;
+  }
+  rendre();
+}
+
 function banniereCerveau(d) {
-  const c = d.cerveau || {};
+  const c = cerveauDirect(d.cerveau);
   if (c.mode === "online" && c.online_actif) {
     return `<div class="carte bloc ag-cerveau en-ligne"><h2 class="bloc-titre">${ic("cloud")}Cerveau : API en ligne</h2>
       <p class="texte">Les agents réfléchissent via une API externe (modèle ${esc(c.modele || "?")}). Les données de tes questions sortent vers ce fournisseur.</p>
@@ -52,6 +118,7 @@ function banniereCerveau(d) {
   return `<div class="carte bloc ag-cerveau ${ok ? "" : "attention"}"><h2 class="bloc-titre">${ic("brain")}Cerveau : Ollama (local)</h2>
     <p class="texte">${ok ? `Modèle local <b>${esc(c.modele || "llama3.2:3b")}</b>. Tout reste sur ta tour, rien ne part chez un fournisseur.`
       : "Pour faire réfléchir les agents en local, installe l'app <b>Ollama</b> depuis le catalogue, puis télécharge un petit modèle (par ex. llama3.2:3b). Sinon, active une API en ligne dans Réglages."}</p>
+    ${blocModele(c)}
     <div class="actions">${ok ? "" : `<a class="btn plein" href="#/apps/ollama">${ic("download")}<span>Installer Ollama</span></a>`}
       <a class="btn discret" href="#/reglages/agents">${ic("settings")}<span>Réglages du cerveau</span></a></div></div>`;
 }
@@ -165,6 +232,7 @@ const vue = {
     </div>`;
   },
   actions: {
+    ...actionsModele,
     async "ag-donner"({ id }) {
       const tache = (this.donnees["tache_" + id] || "").trim();
       if (!tache) { toast("Écris une tâche pour l'agent.", "erreur"); return; }
