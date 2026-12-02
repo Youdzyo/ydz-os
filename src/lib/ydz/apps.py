@@ -42,6 +42,7 @@ def load_catalog(sys, base):
         # 1.0.17 : fiche détaillée optionnelle (details.json) et drapeaux calculés.
         app["details"] = read_details(sys.read("%s/%s/details.json" % (base, name)), app)
         app["drapeaux"] = flags(app, compose)
+        app["hote"] = touche_hote(app, compose)     # 1.0.45 : installer ou régler cette app demande le code PIN
         cat[name] = app
     return cat, errs
 
@@ -96,6 +97,33 @@ def flags(app, compose):
     if etendu and not socket:                              # droits étendus distincts du socket Docker
         out.append("privilegie")
     return out
+
+
+# 1.0.45 (A45-01) : ce qui, dans un compose, sort le conteneur de ses propres données. Les seuls montages sans
+# conséquence sont les variables du fichier .env (données de l'app, dossiers sous /srv/ydz validés par
+# check_settings), les volumes nommés et l'horloge en lecture seule.
+RE_HOTE = re.compile(r"(privileged:\s*[\"']?true|cap_add:|security_opt:|devices:|device_cgroup_rules:|volumes_from:|"
+                     r"sysctls:|(?:network_mode|pid|ipc|uts|userns_mode|cgroup):\s*[\"']?host)")
+RE_MONTAGE = re.compile(r"^\s*-\s*[\"']?(?P<src>[/~.][^:\"'\s]*)\s*:(?P<reste>[^\"'\s]*)", re.M)
+RE_SOURCE = re.compile(r"^\s*source:\s*[\"']?(?P<src>[/~.][^\"'\s]*)", re.M)
+MONTAGES_ANODINS = ("/etc/localtime", "/etc/timezone")
+
+
+def touche_hote(app, compose):
+    """Vrai si l'app obtient autre chose que ses propres données : socket Docker, droits étendus, réseau ou
+    périphérique de l'hôte, ou montage d'un chemin de l'hôte écrit en dur dans le compose (bus système, /proc,
+    disque entier…). Installer ou régler une telle app peut mener à du code en administrateur sur la tour : la
+    décision ne repose pas sur les seuls drapeaux d'avertissement."""
+    c = compose or ""
+    if set(flags(app, c)) & {"socket_docker", "privilegie", "reseau_hote", "usb"}:
+        return True
+    if RE_HOTE.search(c):
+        return True
+    for m in RE_MONTAGE.finditer(c):
+        lecture_seule = m.group("reste").split(":")[-1] == "ro"
+        if not (m.group("src") in MONTAGES_ANODINS and lecture_seule):
+            return True
+    return bool(RE_SOURCE.search(c))
 
 
 def validate_app(app, dirname):
@@ -172,6 +200,11 @@ def check_settings(app, given, previous=None):
             norm = _os.path.normpath(v)
             if v != norm or ".." in v.split("/") or not (norm == "/srv/ydz" or norm.startswith("/srv/ydz/")):
                 raise ApiError(400, "« %s » doit être un dossier sous /srv/ydz, sans « .. »." % nom, "reglages", cle=k)
+        # 1.0.45 : un périphérique (/dev/…) se donne sans détour : pas de « .. » ni de « . » qui en sortirait.
+        if v.startswith("/dev/"):
+            import os as _os
+            if v != _os.path.normpath(v) or ".." in v.split("/"):
+                raise ApiError(400, "« %s » doit être un périphérique sous /dev, sans « .. »." % nom, "reglages", cle=k)
         if v and typ == "secret" and len(v) < s.get("min", 0):
             raise ApiError(400, "« %s » : %d caractères au minimum." % (nom, s["min"]), "reglages", cle=k)
         out[k] = v

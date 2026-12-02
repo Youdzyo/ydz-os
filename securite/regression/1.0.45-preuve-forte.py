@@ -307,6 +307,71 @@ try:
     code, r = http("POST", "/api/apps/portainer/installer", {"noeud": "forge"}, AVEC_PIN)
     verifier("D5", code == 200 and r.get("tache"), "Portainer avec la session PIN : accepté", (code, r.get("erreur")))
 
+    # ------------------------------------------------------------------------ A45-01 : au-delà des drapeaux
+    from ydz import apps as appsmod
+    refus = {}
+    for i in ("homeassistant", "music-assistant", "zigbee2mqtt", "wg-easy", "node-exporter"):
+        refus[i] = http("POST", "/api/apps/%s/installer" % i, {"noeud": "forge"}, ECRAN)[0]
+    verifier("D6", all(c == 401 for c in refus.values()),
+             "écran seul : réseau de l'hôte, bus système, périphérique, modules du noyau, disque entier → refusés", refus)
+    code, r = http("POST", "/api/agent/apps/homeassistant/reglages", {}, ECRAN)
+    verifier("D7", code == 401 and r.get("preuve_forte"), "… réglages compris, route d'agent comprise", (code, r.get("code")))
+    code, r = http("POST", "/api/apps/app-qui-n-existe-pas/installer", {"noeud": "forge"}, ECRAN)
+    verifier("D8", code in (401, 404), "app inconnue du catalogue : jamais acceptée sans code", code)
+    gabarit = "services:\n  x:\n    image: x\n    ports:\n      - \"8128:8080/tcp\"\n    volumes:\n      - ${YDZ_DATA}/d:/d\n%s"
+    cas = {
+        "données seules": ("", False),
+        "volume nommé": ("      - donnees:/var/lib/x\n", False),
+        "horloge en lecture seule": ("      - /etc/localtime:/etc/localtime:ro\n", False),
+        "horloge en écriture": ("      - /etc/localtime:/etc/localtime\n", True),
+        "bus système": ("      - /run/dbus:/run/dbus:ro\n", True),
+        "disque entier": ("      - /:/host:ro\n", True),
+        "entre guillemets": ("      - \"/etc:/etc-hote\"\n", True),
+        "chemin relatif": ("      - ./x:/x\n", True),
+        "dossier personnel": ("      - ~/.ssh:/cles\n", True),
+        "forme longue": ("      - type: bind\n        source: /var/lib/ydz\n        target: /y\n", True),
+        "réseau de l'hôte": ("    network_mode: \"host\"\n", True),
+        "espace de processus": ("    pid: host\n", True),
+        "ipc de l'hôte": ("    ipc: host\n", True),
+        "périphérique": ("    devices:\n      - ${PERIPH}:/dev/x\n", True),
+        "capacités": ("    cap_add:\n      - NET_ADMIN\n", True),
+        "privilégié": ("    privileged: true\n", True),
+        "socket Docker": ("      - /var/run/docker.sock:/var/run/docker.sock:ro\n", True),
+        "volumes d'un autre": ("    volumes_from:\n      - autre\n", True),
+    }
+    faux = {n: appsmod.touche_hote({}, gabarit % c) for n, (c, attendu) in cas.items()
+            if appsmod.touche_hote({}, gabarit % c) != attendu}
+    verifier("D9", not faux, "touche_hote : %d formes de compose classées (montages de l'hôte, espaces de l'hôte, "
+             "périphériques) sans confondre ports, volumes nommés ni données de l'app" % len(cas), faux)
+    import re as _re
+    oublies = []
+    for i, a in sorted(node.apps.catalog.items()):
+        c = open(os.path.join(BASE, "apps", i, "compose.yml"), encoding="utf-8").read()
+        durs = [m for m in _re.findall(r"^\s*-\s*[\"']?(/[^:\"'\s]*):", c, _re.M) if m != "/etc/localtime"]
+        if (durs or _re.search(r"(network_mode|pid|ipc):\s*[\"']?host|devices:|cap_add:|privileged:|security_opt:", c)) \
+                and not a.get("hote"):
+            oublies.append(i)
+    sensibles = sorted(i for i, a in node.apps.catalog.items() if a.get("hote"))
+    verifier("D10", not oublies and "uptime-kuma" not in sensibles and "ollama" not in sensibles
+             and "jellyfin" not in sensibles and 8 <= len(sensibles) <= 20,
+             "catalogue entier : toute app qui sort de ses données est marquée, les apps ordinaires ne le sont pas",
+             (oublies, sensibles))
+    z = node.apps.catalog["zigbee2mqtt"]
+    def regler(v):
+        try:
+            appsmod.check_settings(z, {"PERIPH": v, "MQTT_PASSWORD": "motdepasse-assez-long"})
+            return True
+        except Exception:
+            return False
+    verifier("D11", regler("/dev/ttyUSB0") and regler("/dev/serial/by-id/usb-x") and not regler("/dev/../etc/shadow")
+             and not regler("/dev/./sda") and not regler("/etc/shadow"),
+             "réglage « périphérique » : sous /dev, sans détour par « .. »")
+    avant = len(node.hub.auth.sessions)
+    code, r = http("POST", "/api/auth/pin", {"pin": "123456", "ancien": PIN}, ECRAN)
+    verifier("D12", code == 400 and len(node.hub.auth.sessions) == avant,
+             "changement de code refusé (nouveau code trop simple) : aucune session ne reste ouverte (A45-03)",
+             (code, avant, len(node.hub.auth.sessions)))
+
     # ======================================================================== 12. actions ordinaires : inchangées
     code, _ = http("POST", "/api/ventilo", {"mode": "silence"}, ECRAN)
     code2, _ = http("POST", "/api/maj/ydz/verifier", {}, ECRAN)

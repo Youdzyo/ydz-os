@@ -175,6 +175,16 @@ node4.hub.acces.appliquer(NOEUDS)
 verifier("M5", 3001 not in ts4.regles and not [c for c in ts4.commandes if "--bg" in c],
          "option éteinte : l'ancienne règle est retirée, aucune nouvelle n'est créée", ts4.regles)
 
+# (A45-02) la reconnaissance « à la forme » ne sert qu'une fois : une règle de cette forme faite à la main PLUS TARD reste
+ts3.regles[8096] = "http://127.0.0.1:8096"
+ts3.commandes.clear()
+node3.hub.acces.appliquer([{"nom": "forge", "en_ligne": True, "apps": [{"id": "uptime-kuma"}, {"id": "portainer"}]},
+                           NOEUDS[1]])
+verifier("M6", ts3.regles.get(8096) == "http://127.0.0.1:8096" and not [c for c in ts3.commandes if c[-1] == "off"]
+         and node3.state.get("acces_migre_145") is True,
+         "migration faite une seule fois : une règle « même port » créée à la main ensuite n'est jamais retirée",
+         [c for c in ts3.commandes if c[-1] == "off"])
+
 # ---------------------------------------------------------------------------------------- 4. désactivation
 node2.hub.acces.regler(False)
 verifier("D1", not ts2.regles, "désactiver l'option retire TOUTES les règles que YDZ avait posées", ts2.regles)

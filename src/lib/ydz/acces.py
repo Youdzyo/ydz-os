@@ -495,10 +495,14 @@ class Acces:
             # les a perdues, on les reconnaît à leur forme exacte — port publié par une app du catalogue, relayé
             # vers 127.0.0.1 sur CE MÊME port ou vers un relais YDZ (47100+) — et on les retire aussi : ce sont elles
             # qui empêchaient Docker de démarrer l'app. Toute autre règle faite à la main reste en place.
+            # (A45-02) Cette reconnaissance « à la forme » ne sert qu'UNE fois, au premier passage réussi après la
+            # mise à jour : une règle de cette forme créée à la main plus tard n'est jamais retirée par YDZ.
             relais_ydz = {p for p in (self.state.get("acces_relais") or {}).values() if port_valide(p)}
-            anciennes = {p for p, c in courant.items()
-                         if p in interdits and p != PORT_YDZ and p not in PORTS_SYSTEME
-                         and port_cible(c) is not None and (port_cible(c) == p or port_cible(c) in relais_ydz)}
+            anciennes = set()
+            if r.ok and not self.state.get("acces_migre_145"):
+                anciennes = {p for p, c in courant.items()
+                             if p in interdits and p != PORT_YDZ and p not in PORTS_SYSTEME
+                             and port_cible(c) is not None and (port_cible(c) == p or port_cible(c) in relais_ydz)}
             retires = []
             for port in sorted(geres | anciennes):
                 if port not in cibles and port in courant:
@@ -507,6 +511,8 @@ class Acces:
                     n += 1
                     if port in interdits:
                         retires.append(port)
+            if r.ok and not self.state.get("acces_migre_145"):
+                self.state.set("acces_migre_145", True)
             if retires:
                 self.migration = {"ports": retires, "t": int(self.sys.now())}
                 try:

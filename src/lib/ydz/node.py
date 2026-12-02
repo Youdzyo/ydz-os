@@ -73,13 +73,14 @@ def exiger_preuve_forte(node, ctx, quoi):
         raise ApiError(code, corps["erreur"], corps["code"], **extra)
 
 
-# Drapeaux d'app (apps.flags) qui donnent la main sur Docker ou des droits étendus : installer ou régler une telle
-# app revient à pouvoir lancer des conteneurs privilégiés, donc du code en root sur l'hôte.
-DRAPEAUX_ROOT = ("socket_docker", "privilegie")
-
-
+# Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
+# 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
+# toute app dont le compose sort de ses propres données (apps.touche_hote : réseau de l'hôte, périphérique,
+# montage d'un chemin de l'hôte comme le bus système…). Une app inconnue du catalogue est traitée comme telle.
 def app_donne_root(app):
-    return bool(set((app or {}).get("drapeaux") or []) & set(DRAPEAUX_ROOT))
+    if not app:
+        return True
+    return bool(app.get("hote", True))
 
 
 class Req:
@@ -383,7 +384,7 @@ def a_app_action(n, r):
     # tient le socket Docker ou des droits étendus = du code en root : preuve forte (le hub l'a déjà exigée quand
     # il relaie, d'où « interne » / ordre signé).
     if a in ("installer", "reglages") and app_donne_root(n.apps.catalog.get(i)):
-        exiger_preuve_forte(n, r.ctx, "installer ou régler une app qui pilote Docker")
+        exiger_preuve_forte(n, r.ctx, "installer ou régler une app qui a des droits sur la tour")
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
@@ -629,6 +630,7 @@ def h_set_pin(n, r):
         if not tok:
             raise ApiError(429 if wait else 401, "Ancien code incorrect." if not wait else msg,
                            "trop_d_essais" if wait else "pin_incorrect", attente_s=wait)
+        a.logout(tok)             # la vérification de l'ancien code ne laisse aucune session derrière elle (A45-03)
     try:
         a.set_pin(r.b.get("pin"))
     except ValueError as ex:
@@ -739,8 +741,10 @@ def h_app(n, r):
 def h_app_action(n, r):
     app = n.apps.catalog.get(r.p["id"], {})
     if r.p["action"] in ("installer", "reglages") and app_donne_root(app):
-        # Portainer, Dockge, Dozzle… : qui les installe (ou en change les réglages) a la main sur Docker, donc root.
-        exiger_preuve_forte(n, r.ctx, "installer ou régler %s (cette app pilote Docker)" % app.get("nom", r.p["id"]))
+        # Portainer, Home Assistant, Netdata… : qui les installe (ou en change les réglages) obtient des droits sur
+        # la tour elle-même (Docker, réseau, périphériques, fichiers de l'hôte), donc un chemin vers root.
+        exiger_preuve_forte(n, r.ctx, "installer ou régler %s (cette app a des droits sur la tour)"
+                            % app.get("nom", r.p["id"]))
     body ={k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
