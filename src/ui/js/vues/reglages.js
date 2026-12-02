@@ -831,6 +831,7 @@ function blocAgents(vue) {
         ${blocModele(cerveauDirect(c))}
         <p class="note-fine">${ic("info")}Les petits modèles (1 à 4 milliards de paramètres) tournent sur le Pi 5, à quelques mots par seconde. Aussi possible dans le terminal de la tour : <code>sudo docker exec ydz-ollama-ollama-1 ollama pull ${esc(c.modele || "llama3.2:3b")}</code>.</p>`
       : `<div class="ag-online">
+        ${blocModele(cerveauDirect(c))}
         <div class="ligne-champ"><span class="libelle-champ">Adresse de l'API</span>${champ("online_base", vue.donnees.online_base ?? c.online_base ?? "", { placeholder: "https://api.exemple.com/v1", max: 160, entree: "ce-online", label: "Adresse API" })}</div>
         <div class="ligne-champ">${champ("online_cle", vue.donnees.online_cle ?? "", { type: "secret", placeholder: c.online_cle_definie ? "•••••• (déjà enregistrée)" : "Clé d'API", max: 200, label: "Clé d'API", entree: "ce-online" })}${btn("ce-online", "Enregistrer", { icone: "check" })}</div>
         <div class="ligne-champ"><span class="libelle-champ">Modèle</span>${champ("modele", vue.donnees.modele ?? c.modele ?? "", { placeholder: "gpt-4o-mini", max: 60, entree: "ce-modele", label: "Modèle API" })}${btn("ce-modele", "", { icone: "check", classe: "rond", titre: "Enregistrer le modèle" })}</div>

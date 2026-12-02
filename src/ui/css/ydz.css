@@ -1455,7 +1455,8 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .mo-bloc > .texte > span { min-width: 0; }
 .mo-bloc > .texte > .ic { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--accent); }
 .mo-bloc .bandeau, .mo-pret { overflow-wrap: anywhere; }
-.mo-pret { margin: 12px 0 4px; }
+.mo-pret, .mo-note { margin: 12px 0 4px; }
+.mo-note { overflow-wrap: break-word; }
 .mo-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--texte-2); font-size: 16px; min-width: 0; }
 .mo-tete > span { display: flex; gap: 8px; align-items: flex-start; min-width: 0; overflow-wrap: break-word; }
 .mo-tete > span > .ic { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--accent); }

@@ -43,52 +43,68 @@ function carteAgent(a, rang) {
 
 // --- le modèle local : présent ? sinon, le télécharger avec la progression (1.0.47) ---
 // Partagé avec Réglages > Agents. L'état du téléchargement vient de /api/etat (flux d'événements) : il vit dans le
-// démon, en mémoire. Après un redémarrage du service il repart à « inactif » et le bouton revient (Ollama reprend où
-// il en était). Tout texte venu du démon passe par esc.
+// démon, en mémoire. Après un redémarrage du service il repart à « inactif » et le bouton revient (Ollama reprend en
+// général où il en était). Tout texte venu du démon passe par esc.
 const TAILLES = { "llama3.2:3b": "environ 2 Go", "llama3.2:1b": "environ 1,3 Go", "llama3.2": "environ 2 Go" };
+const REPRISE = "Ollama reprend en général où il en était.";
 
 // Le cerveau tel qu'on le montre : les réglages (de /api/agents) complétés par l'état en direct (/api/etat).
 export function cerveauDirect(c) {
   const vif = S.etat?.agents?.cerveau || {};
   const out = { ...(c || {}) };
-  for (const k of ["ollama_installe", "modele_present", "telechargement"]) if (k in vif) out[k] = vif[k];
+  for (const k of ["ollama_installe", "ollama_hub", "modele_bibliotheque", "modele_present", "telechargement"]) if (k in vif) out[k] = vif[k];
   return out;
 }
 
+// Taille du modèle : celle qu'Ollama a annoncée si on la connaît, sinon une estimation pour les modèles courants.
+function tailleModele(c, t) {
+  if (t.modele === c.modele && Number(t.total) > 0) return `${octets(Number(t.total))} annoncés par Ollama`;
+  return Object.hasOwn(TAILLES, c.modele || "") ? TAILLES[c.modele] : "plusieurs Go selon le modèle";
+}
+
 export function blocModele(c) {
-  if (!c || c.mode !== "local" || !c.ollama_installe) return "";
+  if (!c) return "";
   const t = c.telechargement || {};
-  const nom = esc(c.modele || "llama3.2:3b");
-  const enCoursAutre = t.etat === "en_cours" && t.modele && t.modele !== c.modele;
+  // Un téléchargement en cours reste TOUJOURS visible (avec « Annuler »), même si le cerveau vient de changer.
   if (t.etat === "en_cours") {
     const pct = Math.max(0, Math.min(100, Math.round(Number(t.pct) || 0)));
     const total = Number(t.total) || 0;
-    const detail = total > 0 ? `${octets(Math.min(Number(t.octets) || 0, total))} sur ${octets(total)}` : "Préparation…";
+    const detail = total > 0 ? `${octets(Math.min(Math.max(0, Number(t.octets) || 0), total))} sur ${octets(total)}` : "Préparation…";
+    const essais = Number(t.essais) || 0;
     return `<div class="mo-bloc" data-cle="mo-bloc">
       <div class="mo-tete"><span>${ic("download")}<span>Téléchargement de <b>${esc(t.modele || c.modele)}</b></span></span><b class="mo-pct">${pct} %</b></div>
       <div class="mo-jauge" role="progressbar" aria-label="Téléchargement du modèle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">${jauge(pct, "accent")}</div>
       <p class="mo-detail">${detail}${t.message && !t.reprise ? ` · ${esc(t.message)}` : ""}</p>
-      ${t.reprise ? `<p class="mo-reprise">${ic("wifi-off")}<span>${esc(t.message || "Connexion coupée, nouvel essai…")}${t.essais > 1 ? ` (essai ${Number(t.essais) || 0} sur ${Number(t.essais_max) || 30})` : ""}</span></p>` : ""}
-      ${enCoursAutre ? `<p class="note-fine">${ic("info")}Le modèle des réglages a changé : celui-ci finit d'abord.</p>` : ""}
+      ${t.reprise ? `<p class="mo-reprise">${ic("wifi-off")}<span>${esc(t.message || "Connexion coupée, nouvel essai…")}${essais > 1 ? ` (${essais} essais de suite sans progrès, ${Number(t.essais_max) || 30} au plus)` : ""}</span></p>` : ""}
+      ${t.modele && t.modele !== c.modele ? `<p class="note-fine">${ic("info")}Les réglages du cerveau ont changé : ce téléchargement continue tant que tu ne l'annules pas.</p>` : ""}
       <div class="actions">${btn("mo-annuler", "Annuler", { icone: "x", classe: "discret" })}</div>
     </div>`;
+  }
+  if (c.mode !== "local" || !c.ollama_installe) return "";
+  const nom = esc(c.modele || "llama3.2:3b");
+  if (c.ollama_hub === false) {
+    return `<p class="note-fine mo-note" data-cle="mo-bloc">${ic("info")}Ollama est installée sur un autre nœud : le téléchargement depuis ce bouton n'est possible que sur la tour principale. Utilise le terminal du nœud qui porte Ollama.</p>`;
+  }
+  if (c.modele_present === true) {
+    return `<p class="bandeau ok mo-pret" data-cle="mo-bloc">${ic("circle-check")}Modèle prêt : <b>${nom}</b>.</p>`;
+  }
+  if (c.modele_bibliotheque === false) {
+    return `<p class="note-fine mo-note" data-cle="mo-bloc">${ic("info")}Le modèle <b>${nom}</b> ne vient pas de la bibliothèque d'Ollama : ce bouton ne télécharge que depuis elle. Pour celui-ci, utilise la commande du terminal (dans Réglages > Agents).</p>`;
   }
   if (t.etat === "erreur") {
     return `<div class="mo-bloc" data-cle="mo-bloc">
       <p class="bandeau crit">${ic("circle-x")}${esc(t.message || "Le téléchargement a échoué.")}</p>
       <div class="actions">${btn("mo-telecharger", "Réessayer", { icone: "rotate-ccw", classe: "plein" })}</div>
-      <p class="note-fine">${ic("info")}Ollama reprend où il en était : rien n'est perdu.</p>
+      <p class="note-fine">${ic("info")}${REPRISE}</p>
     </div>`;
   }
-  if (c.modele_present === true) {
-    return `<p class="bandeau ok mo-pret" data-cle="mo-bloc">${ic("circle-check")}Modèle prêt : <b>${nom}</b>.</p>`;
-  }
-  const taille = TAILLES[c.modele] || "plusieurs Go selon le modèle";
+  const taille = tailleModele(c, t);
   const phrase = c.modele_present === false
-    ? `Le modèle <b>${nom}</b> n'est pas encore téléchargé (${taille}).`
+    ? `Le modèle <b>${nom}</b> n'est pas encore téléchargé (${esc(taille)}).`
     : `Impossible de savoir pour l'instant si le modèle <b>${nom}</b> est téléchargé (Ollama ne répond pas encore).`;
+  const annule = t.etat === "annule" ? ` ${esc(t.message || "Téléchargement annulé.")} ${REPRISE}` : "";
   return `<div class="mo-bloc" data-cle="mo-bloc">
-    <p class="texte">${ic("hard-drive-download")}<span>${phrase}${t.etat === "annule" ? " Téléchargement annulé : il reprendra où il en était." : ""}</span></p>
+    <p class="texte">${ic("hard-drive-download")}<span>${phrase}${annule}</span></p>
     <div class="actions">${btn("mo-telecharger", t.etat === "annule" ? "Reprendre le téléchargement" : "Télécharger le modèle", { icone: "download", classe: c.modele_present === false ? "plein" : "" })}</div>
   </div>`;
 }
@@ -112,6 +128,7 @@ function banniereCerveau(d) {
   if (c.mode === "online" && c.online_actif) {
     return `<div class="carte bloc ag-cerveau en-ligne"><h2 class="bloc-titre">${ic("cloud")}Cerveau : API en ligne</h2>
       <p class="texte">Les agents réfléchissent via une API externe (modèle ${esc(c.modele || "?")}). Les données de tes questions sortent vers ce fournisseur.</p>
+      ${blocModele(c)}
       <a class="btn discret" href="#/reglages/agents">${ic("settings")}<span>Changer dans Réglages</span></a></div>`;
   }
   const ok = c.ollama_installe;

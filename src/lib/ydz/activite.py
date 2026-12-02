@@ -259,6 +259,10 @@ class Activite:
         # 1.0.45 : l'écran de la tour redit ce qu'il joue (toutes les 20 s au plus) : ce n'est pas une action
         if path == "/api/musique" and isinstance(body, dict) and body.get("action") == "rapport":
             return None
+        # 1.0.47 (A47-07) : « déjà en cours » / « trop tôt » sur le téléchargement du modèle : rien n'a été fait, et
+        # annuler / relancer en boucle ne doit pas remplir le journal
+        if path == "/api/agents/modele" and code in (409, 429):
+            return None
         err = None
         if code >= 400:
             c = (data or {}).get("code") if isinstance(data, dict) else None
