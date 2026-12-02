@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.40 | À chaque agent son personnage, et l'écran qui se recharge tout seul | [PDF](1.0.40/YDZ-OS-1.0.40.pdf) |
 | 1.0.39 | Le patron, le chat et des bulles qui parlent | [PDF](1.0.39/YDZ-OS-1.0.39.pdf) |
 | 1.0.38 | Les Bureaux de Claude sur tes dessins | [PDF](1.0.38/YDZ-OS-1.0.38.pdf) |
 | 1.0.37 | Favoris d'apps + barre du bas épurée | [PDF](1.0.37/YDZ-OS-1.0.37.pdf) |

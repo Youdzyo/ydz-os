@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.39 — Le patron, le chat et des bulles qui parlent",
-  "version": "1.0.39",
-  "description": "Les Bureaux de Claude prennent vie. Le patron (Claude, ton personnage au chapeau noir) sort de son bureau, par la porte sous l'horloge, pour aider l'agent coincé. Les bulles montrent du texte : la question de l'agent, son étape en cours, « Terminé ! ». Un chat dort dans son panier, se promène, saute sur un bureau se faire caresser. Corrigé : on passe sous le cadre de la porte vitrée ; deux morceaux de vitre restaient « de jour » la nuit. Interface uniquement : le service de la tour ne redémarre pas. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.40 — À chaque agent son personnage, et l'écran qui se recharge tout seul",
+  "version": "1.0.40",
+  "description": "Tu choisis le personnage de chaque agent parmi tes 23 dessins (le chapeau noir reste celui du patron) : page Agents, bouton palette. La page Agents montre les bureaux en direct, avec un bouton pour les agrandir. L'écran de la tour se recharge tout seul après une mise à jour : plus besoin de le relancer à la main. Corrigé : la personnalisation d'un agent pouvait se perdre au redémarrage ; deux modifications de l'équipe en même temps pouvaient s'effacer ; un caractère invalide dans un nom pouvait bloquer l'enregistrement des réglages. Le service de la tour redémarre (quelques secondes) et l'écran se relance une fois. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

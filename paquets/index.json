@@ -273,6 +273,14 @@
    "taille": 3325037,
    "sha256": "4aa06ec551acf163d316a369d597a454facd2b9fdfac447118f9d541bb83e505",
    "notes": "notes/1.0.39.md"
+  },
+  {
+   "version": "1.0.40",
+   "titre": "YDZ OS 1.0.40 — À chaque agent son personnage, et l'écran qui se recharge tout seul",
+   "fichier": "ydz-1.0.40.zip",
+   "taille": 3354530,
+   "sha256": "2c9840d9d9737b6594c5dd2f20fdd58a957cf95671ec75f848cbed84b4a7f4cc",
+   "notes": "notes/1.0.40.md"
   }
  ]
 }

@@ -53,7 +53,12 @@ def main():
     sys.path.insert(0, os.path.join(SRC, "lib"))
     from ydz import paquet
     lu_infos, lus, apres = paquet.lire(brut)
-    assert lu_infos.get("version") == version and apres is None
+    assert lu_infos.get("version") == version
+    # apres.sh (script lancé en root sur la tour après la copie) : il n'entre dans le paquet que s'il est dans src/,
+    # et ce doit être exactement ce fichier-là, octet pour octet.
+    chemin_apres = os.path.join(SRC, "apres.sh")
+    attendu = open(chemin_apres, "rb").read() if "apres.sh" in fichiers() else None
+    assert apres == attendu, "apres.sh du paquet différent de src/apres.sh"
     empreinte = hashlib.sha256(brut).hexdigest()
     with open(os.path.join(RACINE, "paquets", nom), "wb") as f:
         f.write(brut)
@@ -76,6 +81,7 @@ def main():
     for rel, data, exe in lus:
         print("  %-40s %8d%s" % (rel, len(data), "  (exécutable)" if exe else ""))
     print("démon redémarré à l'installation :", any(rel.startswith(("lib/", "bin/")) for rel, _, _ in lus))
+    print("script root apres.sh :", "oui, %d octets, sha256 %s" % (len(apres), hashlib.sha256(apres).hexdigest()) if apres is not None else "non")
 
 
 if __name__ == "__main__":

@@ -62,7 +62,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
         if isinstance(body, (dict, list)):
-            body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+            # 1.0.40 : « replace » — un demi-codet UTF-16 isolé dans une valeur (il ne s'encode pas en UTF-8) devient
+            # « ? » au lieu de faire échouer toute la réponse.
+            body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -122,7 +124,10 @@ class Handler(BaseHTTPRequestHandler):
         elif raw:
             try:
                 body = json.loads(raw.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+                # Audit A40-05 : un demi-codet UTF-16 isolé (écrit échappé dans le JSON) ne s'encode pas en UTF-8 ;
+                # on le refuse ici, pour toutes les routes, plutôt que de le laisser entrer dans l'état.
+                json.dumps(body, ensure_ascii=False).encode("utf-8")
+            except (ValueError, UnicodeDecodeError, UnicodeEncodeError, RecursionError):      # P-02 : JSON trop imbriqué
                 return self._send(400, {"erreur": "Corps JSON illisible.", "code": "json"})
             if not isinstance(body, dict):
                 return self._send(400, {"erreur": "Un objet JSON est attendu.", "code": "json"})
@@ -173,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _event(self, kind, data):
         self.wfile.write(("event: %s\ndata: %s\n\n" % (
-            kind, json.dumps(data, ensure_ascii=False, separators=(",", ":")))).encode())
+            kind, json.dumps(data, ensure_ascii=False, separators=(",", ":")))).encode("utf-8", "replace"))
         self.wfile.flush()
 
     def _ticket(self):
