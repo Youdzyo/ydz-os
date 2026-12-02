@@ -313,7 +313,9 @@ function images(n, maj, obs) {
   etats = ids.map(() => "en_attente");
   // le calme : tout le monde assis ET plus rien en attente (un agent sans tâche peut lancer une petite activité à tout
   // moment : on attend l'instant où aucune file n'est en cours — une file bloquée, elle, ne se viderait jamais)
-  images(1800, maj, () => !menage() && ids.every((i) => assisASaPlace(perso(i))) && dansSonBureau(patron())
+  // 1.0.47 : 1800 images ne suffisaient pas toujours (jusqu'à 3700 observées sur 40 scènes à tirages fixés, sans aucune
+  // file bloquée) : l'essai échouait une fois sur cinq sans défaut réel. 8000 images au plus.
+  images(8000, maj, () => !menage() && ids.every((i) => assisASaPlace(perso(i))) && dansSonBureau(patron())
     && [...monde.persos.values()].every((q) => q.chat || !q.file.length));
   const fileBloquee = [...monde.persos.values()].filter((q) => !q.chat && q.file.length);
   verif("PI8b retour au calme : chacun assis à sa place sans post-it, le patron rentré, plus de ménage, aucune file en cours",
