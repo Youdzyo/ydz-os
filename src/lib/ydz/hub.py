@@ -372,6 +372,7 @@ class Hub:
         self.agenda.stop.set()
         self.iphone.stop.set()
         self.agents.canal.stop.set()
+        self.agents.modele.arreter()      # 1.0.47 : un téléchargement de modèle en cours referme sa connexion
         self.historique.sauver(force=True)
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------

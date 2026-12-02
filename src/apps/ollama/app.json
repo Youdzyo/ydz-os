@@ -44,7 +44,7 @@
   "notes": [
     "Ollama télécharge et fait tourner des modèles d'IA sur ton propre matériel : aucune donnée ne part chez un fournisseur. Sur Raspberry Pi, les petits modèles répondent lentement mais correctement.",
     "Ollama n'a pas d'interface : utilise l'app Open WebUI pour discuter, ou l'adresse http://adresse-du-nœud:11434 dans d'autres programmes.",
-    "Télécharge un modèle avec : docker exec ydz-ollama-ollama-1 ollama pull llama3.2:3b (les petits modèles de 1 à 4 milliards de paramètres marchent bien sur Pi 5, à quelques mots par seconde).",
+    "Télécharge le modèle des agents depuis la page Agents (bouton « Télécharger le modèle », avec la progression), ou dans le terminal : sudo docker exec ydz-ollama-ollama-1 ollama pull llama3.2:3b (les petits modèles de 1 à 4 milliards de paramètres marchent bien sur Pi 5, à quelques mots par seconde).",
     "Le port 11434 est le port réservé aux outils IA de YDZ OS.",
     "Pas d'accélération graphique sur Raspberry Pi : tout se fait sur le processeur."
   ]
