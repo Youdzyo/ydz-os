@@ -101,6 +101,21 @@ verifier("C3", run["etat"] == "termine" and appels == [] and len(m.vus) == 1, "r
 run, m = lancer(["AIDE: faut-il redémarrer la tour ?"])
 verifier("C4", run["etat"] == "besoin_aide" and "redémarrer" in run["resultat"], "demande d'aide : transmise telle quelle")
 
+# ------------------------------------------------------------------------------------------ 3b. réponse vide
+run, m = lancer(["", "Oui, tout va bien sur la tour."], "Est-ce que tout va bien sur la tour ?")
+verifier("V1", run["etat"] == "termine" and run["resultat"].startswith("Oui") and len(m.vus) == 2
+         and AG.REPONSE_VIDE in m.vus[1][-1]["content"] and "réponse vide : nouvel essai" in run["etapes"],
+         "réponse vide : ce n'est pas une réponse, le modèle est relancé et répond", (run["etat"], run["resultat"]))
+run, m = lancer(["  \n ", "", "\u200b", ""])
+verifier("V2", run["etat"] == "besoin_aide" and "rien répondu" in run["resultat"] and len(m.vus) == AG.MAX_ITER,
+         "toujours vide : %d tours au plus, puis un message clair (plus de « Terminé. » sans rien)" % AG.MAX_ITER,
+         (run["etat"], len(m.vus)))
+run, m = lancer(["OUTIL: noeuds", "", "Trois nœuds en ligne."])
+verifier("V3", run["etat"] == "termine" and appels == ["noeuds"] and run["resultat"] == "Trois nœuds en ligne.",
+         "vide après une consultation : relancé, la réponse arrive")
+verifier("V4", all(msg["content"].strip() for tour in m.vus for msg in tour),
+         "aucun message vide n'est renvoyé au modèle")
+
 # ------------------------------------------------------------------------------------------ 4. bornes
 run, m = lancer(["OUTIL: noeuds", "OUTIL: alertes", "OUTIL: apps", "x" * 50000])
 verifier("D1", run["etat"] == "termine" and len(run["resultat"]) <= AG.RESULTAT_MAX, "réponse énorme : bornée", len(run["resultat"]))

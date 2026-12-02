@@ -279,6 +279,7 @@ SYSTEME = (
 # 1.0.46 : ajouté au dernier résultat transmis, pour que le modèle conclue au lieu de consulter encore.
 CONCLURE = ("C'est ta dernière consultation. Réponds maintenant à Justin avec ce que tu as lu, en français, en cinq "
             "phrases au plus, sans écrire « OUTIL ».")
+REPONSE_VIDE = "Ta réponse était vide. Réponds à la demande de Justin en une à cinq phrases."
 DEJA_LU = "Tu as déjà reçu le résultat de « %s » plus haut : ne le redemande pas."
 
 
@@ -680,8 +681,20 @@ class Agents:
                 reponse = brain.interroger(messages, reg)
                 messages.append({"role": "assistant", "content": reponse})
                 acte = analyser_reponse(reponse)
+                if acte["type"] == "final" and not acte["texte"].strip():
+                    # 1.0.46 : un petit modèle renvoie parfois une réponse vide. Ce n'est pas une réponse : on le
+                    # relance (ce tour est compté), et au dernier tour on le dit clairement.
+                    if dernier:
+                        return self._fin(agent_id, "besoin_aide",
+                                         resultat="Le modèle n'a rien répondu, malgré plusieurs essais. Repose ta question, "
+                                                  "ou choisis un modèle plus capable dans les réglages du cerveau.")
+                    self._poser_run(agent_id, etape="réponse vide : nouvel essai")
+                    messages[-1] = {"role": "assistant", "content": "(réponse vide)"}
+                    messages.append({"role": "user", "content": REPONSE_VIDE
+                                     + ("\n\n" + CONCLURE if i >= MAX_ITER - 2 else "")})
+                    continue
                 if acte["type"] == "final":
-                    return self._fin(agent_id, "termine", resultat=acte["texte"] or "Terminé.")
+                    return self._fin(agent_id, "termine", resultat=acte["texte"])
                 if acte["type"] == "aide":
                     return self._fin(agent_id, "besoin_aide", resultat=acte["texte"])
                 # type == "outil" : le nom DOIT être dans la liste blanche, sinon refus (jamais exécuté)
