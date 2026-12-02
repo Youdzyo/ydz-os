@@ -16,6 +16,15 @@ function barre(prog, couleur) {
 // Portrait d'un personnage (planche img/bureaux/portraits.png : 6 colonnes × 4 rangées).
 const portrait = (n) => `--pc:${n % 6};--pl:${Math.floor(n / 6)}`;
 
+// 1.0.47 : des questions toutes prêtes. Un petit modèle local répond bien mieux à une question précise ; un appui
+// envoie la question telle quelle. Elles correspondent chacune à une capacité que l'agent sait consulter.
+const IDEES = [
+  ["Tout va bien ?", "Est-ce que tout va bien sur la tour ?"],
+  ["Des mises à jour ?", "Est-ce qu'il y a des mises à jour à installer ?"],
+  ["Quelles apps ?", "Quelles applications sont installées, et sont-elles toutes en marche ?"],
+  ["Des alertes ?", "Y a-t-il des alertes ou des notifications récentes à regarder ?"],
+];
+
 function carteAgent(a, rang) {
   const run = a.run || {};
   const [nom, ton] = ETAT[run.etat] || ETAT.en_attente;
@@ -28,12 +37,13 @@ function carteAgent(a, rang) {
     </header>
     ${occupe ? barre(run.progression, a.couleur) : ""}
     ${run.tache ? `<p class="ag-tache">${ic("clipboard-list")}${esc(run.tache)}</p>` : ""}
-    ${run.etapes?.length ? `<ul class="ag-etapes">${run.etapes.slice(-3).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
+    ${run.etapes?.length ? `<ul class="ag-etapes">${run.etapes.slice(-5).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
     ${run.resultat ? `<div class="ag-resultat ${ton}">${ic(run.etat === "termine" ? "circle-check" : run.etat === "erreur" ? "circle-x" : "circle-help")}<p>${esc(run.resultat)}</p></div>` : ""}
     <div class="ligne-champ ag-tache-champ">
       ${champ("tache_" + a.id, "", { placeholder: "Donner une tâche à " + a.nom + "…", max: 600, entree: "ag-donner", label: "Tâche" })}
       ${btn("ag-donner", "", { icone: "send", classe: "rond", d: { id: a.id }, off: occupe, titre: "Lancer" })}
     </div>
+    ${occupe ? "" : `<div class="puces ag-idees" role="group" aria-label="Questions toutes prêtes">${IDEES.map(([court], i) => `<button type="button" class="puce mini" data-action="ag-idee" data-id="${esc(a.id)}" data-i="${i}">${esc(court)}</button>`).join("")}</div>`}
     <footer class="ag-pied">
       ${run.etat && run.etat !== "en_attente" ? btn("ag-annuler", "Réinitialiser", { icone: "rotate-ccw", classe: "discret petit", d: { id: a.id } }) : ""}
       ${btn("ag-supprimer", "Retirer", { icone: "trash-2", classe: "discret petit danger-texte", d: { id: a.id } })}
@@ -255,6 +265,13 @@ const vue = {
       if (!tache) { toast("Écris une tâche pour l'agent.", "erreur"); return; }
       this.donnees["tache_" + id] = "";
       try { await agir("/api/agents", { action: "tache", id, tache }); }
+      catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
+    async "ag-idee"({ id, i }) {
+      const idee = IDEES[Number(i)];
+      if (!idee) return;
+      try { await agir("/api/agents", { action: "tache", id, tache: idee[1] }); }
       catch (e) { toast(e.message, "erreur"); }
       await this.charger();
     },
