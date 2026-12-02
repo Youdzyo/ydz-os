@@ -20,7 +20,12 @@
 //   - le chat du bureau (1.0.39) : il dort dans son panier, se balade, saute sur un bureau se faire caresser, se frotte
 //     aux jambes ;
 //   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée, travaillent debout, repartent ;
-//   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre.
+//   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre ;
+//   - le post-it de chaque tâche (1.0.41) : une tâche confiée à un agent, le patron va coller au tableau un post-it de la
+//     couleur de l'agent ; l'agent vient le prendre, le colle sur son bureau, et alors seulement il se met au travail.
+//     Tâche finie : il le jette dans la poubelle (la corbeille dessinée par Justin, posée entre la fontaine et
+//     l'imprimante). Poubelle pleine (4 ou 5 post-it) : un homme de ménage passe — l'un des 24 personnages de Justin,
+//     que personne ne porte à ce moment —, la vide, balaie les allées, fait la poussière, puis s'en va.
 //
 // Perf (Pi 5) : le décor est mis à l'échelle UNE fois dans un canvas hors écran et recopié tel quel ; ~30 images/s
 // quand quelqu'un bouge, ~12 sinon ; en pause quand la page n'est pas affichée. prefers-reduced-motion : image fixe.
@@ -30,7 +35,7 @@
 import { propre, dureeLecture, PAROLES } from "./bureaux-paroles.js";
 
 const L = 1536, H = 1024;
-const VERSION_IMAGES = "2";
+const VERSION_IMAGES = "3";
 const url = (nom) => new URL(`../img/bureaux/${nom}?v=${VERSION_IMAGES}`, import.meta.url).href;
 
 // ------------------------------------------------------------------------------------ personnages
@@ -70,9 +75,10 @@ export function entraide(equipe) {
   if (bloque < 0) bloque = liste.findIndex((a) => etat(a) === "besoin_aide");
   return { bloque };
 }
-// Le chat du bureau. Planche img/bureaux/chat.png : des cases de 96 × 64, ancrées en bas au milieu (dessinées par
+// Le chat du bureau. Planche img/bureaux/chat.png : des cases de 128 × 80, ancrées en bas au milieu (1.0.41 : de profil et
+// endormi, il est redessiné à la taille du chat assis, que Justin préfère ; son panier est agrandi d'autant — dessinées par
 // design/agents-scene/outils/chat.py — ce n'est pas un dessin de Justin : sa planche n'avait pas de chat).
-const CHAT = { id: "chat", cw: 96, ch: 64, echelle: 0.66, img: { marcheA: 0, marcheB: 1, assis: 2, content: 3, dort: 4, panier: 5, panierDevant: 6, debout: 7 } };
+const CHAT = { id: "chat", cw: 128, ch: 80, echelle: 0.66, img: { marcheA: 0, marcheB: 1, assis: 2, content: 3, dort: 4, panier: 5, panierDevant: 6, debout: 7 } };
 const PANIER = { x: 1468, y: 772 };              // son panier : dans le coin en bas à droite, à l'écart des allées
 const ECHELLE = 0.83;                             // taille des personnages dans le décor
 const persp = (y) => 1 + 0.00017 * (y - 345);    // le décor est en légère perspective : plus grand vers le bas
@@ -94,8 +100,44 @@ const PORTE = { x0: 667, x1: 873, y0: 797, y1: 905, axe: 770 };
 const LINTEAU = [632, 775, 907, 798];
 const FONTAINE = { x0: 1032, x1: 1068, y0: 138, y1: 182 };
 const IMPRIMANTE = { x: 1241, y: 203, l: 30 };
-const POSTIT = { c: 22, places: [[809, 68], [640, 72], [791, 175], [912, 141], [834, 77], [681, 175], [879, 175], [719, 96], [684, 63], [728, 175], [859, 71], [684, 147]],
-  tons: [["#F8B4D0", "#D25F9A"], ["#FBEE8A", "#DDBF3F"], ["#8FD4F2", "#2E97CC"], ["#A9E28C", "#4FA748"]] };
+// Le tableau est VIDE dans le décor (1.0.41, à la demande de Justin : decor.py en a retiré les post-it dessinés) : seuls
+// y apparaissent les post-it que le patron colle, un par tâche confiée, de la couleur de l'agent. Douze places sur deux
+// rangées, dans le haut du tableau (au-dessus des têtes de ceux qui se tiennent devant), à peine désalignées.
+const POSTIT = { c: 22, places: [[618, 74], [674, 77], [730, 72], [786, 76], [842, 73], [898, 77],
+  [621, 110], [677, 107], [733, 111], [789, 108], [845, 110], [901, 106]] };
+// 1.0.41 — le post-it d'une tâche, collé sur le bureau de l'agent : contre le bord droit du cadre de son écran, en haut
+// (la vitre reste dégagée ; ni l'agent assis, à gauche de l'écran, ni le chat, posé plus bas sur le plateau, ne le cachent).
+const POSTIT_BUREAU = { c: 15, places: BUREAUX.map(({ ecran: [x, y, l] }) => [x + l + 1, y - 4]) };
+const POSTIT_MAIN = 11;                           // dans la main de celui qui le porte
+// La poubelle : la corbeille que Justin a dessinée en bas à droite de son décor (corbeille.png, détourée par decor.py,
+// rien de redessiné), réduite et posée contre le mur du fond, entre la fontaine et l'imprimante. (x, y) : le milieu de
+// sa base ; l, h : taille de l'image ; bord : haut du rebord avant (ligne de l'image) — les post-it jetés dépassent au-dessus.
+const CORBEILLE = { x: 1142, y: 262, l: 65, h: 96, echelle: 0.54, bord: 35 };
+const POUBELLE_MAX = 8;                           // ce qu'elle garde au plus (on n'en voit que 5)
+const DEPASSE = [[-6, -1], [6, 0], [0, -6], [9, -5], [-10, -4]];     // où dépassent les boules de papier (du milieu du bord haut)
+// L'homme de ménage : l'un des 24 personnages de Justin (pas de nouveau dessin), choisi parmi ceux que personne ne porte.
+// Ses outils — balai, plumeau, étincelles, serpillière, aspirateur, chiffon — sont dessinés par design/agents-scene/outils/menage.py (pas des dessins de
+// Justin) : planche menage.png, cases de 96 × 96 ancrées en bas au milieu.
+const MENAGE = { id: "menage", nom: "Ménage", couleur: "#A9B0BE", preferes: [10, 9, 19, 14, 22, 23], pause: 40, cw: 96, ch: 96,
+  img: { balaiA: 0, balaiB: 1, plumeauA: 2, plumeauB: 3, eclat1: 4, eclat2: 5, eclat3: 6, serpilliereA: 7, serpilliereB: 8, aspirateurA: 9, aspirateurB: 10, chiffonA: 11, chiffonB: 12 } };
+const OUTILS_SOL = ["balai", "serpilliere", "aspirateur"];      // ceux qu'il pousse devant lui (le chat s'en méfie)
+// 1.0.41 — les distributeurs du chat (eau, croquettes), à droite de l'imprimante, contre le mur du fond. Planche
+// gamelles.png (dessinée par design/agents-scene/outils/gamelles.py — pas un dessin de Justin) : eau0..eau3 puis
+// croq0..croq3, des cases de 48 × 80 ancrées en bas au milieu. Le chat y boit et y mange : les niveaux baissent ;
+// l'homme de ménage les remplit et les nettoie quand il passe (et il passe quand l'un des deux est vide).
+const GAMELLES = { eau: 1297, croq: 1333, y: 269, cw: 48, ch: 80, echelle: 0.74, part: 0.25 };
+// 1.0.41 — la saleté : traces de pas, flaque devant la fontaine, papier par terre, taches sur les vitres. Chaque endroit est à côté d'un nœud du
+// réseau (le ménage s'y tient, tourné vers la tache : son outil tombe dessus). Bornée : une tache par endroit.
+const SALE = {
+  max: 6, seuil: 3,
+  pas: [["c2", 34, 6], ["c3", -34, 4], ["c1", 34, 6], ["h-tab0", -30, 9], ["h-tab3", 30, 9], ["h-centre", 30, 12]],
+  // devant la fontaine, la poubelle et l'imprimante, le sol visible est une bande étroite au pied du mur (plus bas, c'est
+  // le dos des bureaux) : ces taches-là sont à côté des postes, pas du couloir
+  flaque: [["fontaine", -34, -8], ["fontaine", 30, -7]],
+  papier: [["poubelle", -26, -17], ["imprimante", 44, -9], ["h-tab2", 28, 10]],
+  // les taches sur les vitres : dans le bas du carreau, au-dessus de la tête (et de l'étiquette) de celui qui se tient devant
+  vitre: [["fenetreG", -30, -160], ["fenetreG", 30, -168], ["fenetreD", -30, -162], ["fenetreD", -62, -170]],
+};
 const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
 // Où le chat se pose sur chaque bureau (ses pattes) : une place libre du plateau, à droite de l'écran — souvent sur la feuille.
 const CHAT_BUREAU = [[482, 359], [1226, 360], [466, 519], [1235, 520], [478, 691], [1255, 691]];
@@ -128,8 +170,8 @@ const G = (() => {
   haut.forEach(([n, x]) => N(n, x, Y0));
   for (let i = 1; i < haut.length; i++) lier(haut[i - 1][0], haut[i][0], 7);
   [["fenetreG", "h-fenG", 277], ["biblio", "h-biblio", 278], ["tableau0", "h-tab0", 276], ["tableau1", "h-tab1", 276],
-    ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281],
-    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280]].forEach(([nom, acces, y]) => { N(nom, noeuds[idx[acces]].x, y); lier(acces, nom); });
+    ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281], ["poubelle", "h-impr", 292, 1194],
+    ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280, 1366]].forEach(([nom, acces, y, x]) => { N(nom, x ?? noeuds[idx[acces]].x, y); lier(acces, nom); });
   ["g", "c"].forEach((cote) => {
     const x = cote === "g" ? 150 : 770, voie = cote === "g" ? 11 : 24;
     let prec = cote === "g" ? "h-gauche" : "h-centre";
@@ -162,14 +204,21 @@ const G = (() => {
     N("patron" + (i - 1), g.x + 132, g.y + 2); lier("c" + (r + 1), "patron" + (i - 1));
   }
   // le chat : le pied de son panier, et quatre coins tranquilles du sol (entre l'allée centrale et les bureaux) où s'asseoir
-  N("chat-panier", 1425, SIEGES[5].y + 2); lier("d3", "chat-panier");
+  N("chat-panier", 1410, SIEGES[5].y + 2); lier("d3", "chat-panier");
+  // 1.0.41 — où il se met pour boire (à gauche de l'eau, tourné vers elle) et pour manger (à droite des croquettes)
+  N("chat-eau", 1244, 282); lier("h-impr", "chat-eau");
+  N("chat-croq", 1386, 282); lier("h-fenD", "chat-croq");
   [["chat-a", 662, 506, "c1", "c2"], ["chat-b", 880, 506, "c1", "c2"], ["chat-c", 662, 684, "c2", "c3"], ["chat-d", 880, 684, "c2", "c3"]]
     .forEach(([nom, x, y, a, b]) => { N(nom, x, y); lier(nom, a); lier(nom, b); });
   return { noeuds, idx };
 })();
 const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
 // De quel côté on regarde une fois au poste : fontaine, imprimante et bibliothèque se prennent de côté (on les voit encore).
-const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite" };
+// La poubelle (1.0.41) se prend de côté, depuis sa droite, au pied de l'imprimante : on la voit encore, et le post-it
+// lancé avec. Ce poste et celui de l'imprimante se recouvrent : l'un pris, l'autre ne l'est pas (VOISINS).
+const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite", poubelle: "gauche" };
+const VOISINS = { poubelle: "imprimante", imprimante: "poubelle" };
+const POSTES_TABLEAU = ["tableau0", "tableau1", "tableau2", "tableau3"];
 const regard = (poste) => REGARD[poste] || "haut";
 
 /** Plus court chemin dans le réseau (Dijkstra, une quarantaine de nœuds). On ne traverse jamais une impasse. */
@@ -247,7 +296,8 @@ function chargerPlanche() {
 function chargerScene() {
   if (!chargementScene) {
     chargementScene = Promise.all([chargerPlanche(), image("decor", "decor.png"), image("chaise", "chaise.png"),
-      image("mBureaux", "masque-bureaux.png"), image("mVitres", "masque-vitres.png"), image("chat", "chat.png")]).then(() => { IM.pret = true; });
+      image("mBureaux", "masque-bureaux.png"), image("mVitres", "masque-vitres.png"), image("chat", "chat.png"),
+      image("corbeille", "corbeille.png"), image("menage", "menage.png"), image("gamelles", "gamelles.png")]).then(() => { IM.pret = true; });
     chargementScene.catch(() => { chargementScene = null; });
   }
   return chargementScene;
@@ -320,22 +370,36 @@ const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z
 // ------------------------------------------------------------------------------------ le monde (partagé)
 // L'état de la scène vit ici, pas dans le canvas : la page « agents » de l'écran tourne avec d'autres pages,
 // et à chaque retour un canvas neuf est créé. Le bureau, lui, reprend là où il en était.
+// 1.0.41 — postits : les post-it des tâches collés au tableau (un par agent au plus) ; commandes : les agents dont le
+// patron doit coller le post-it, dans l'ordre ; poubelle : les couleurs jetées (bornée) ; seuil : 4 ou 5, tiré à chaque
+// vidage ; jets : les post-it en vol vers la poubelle ; eclats : les étincelles du ménage ; menageApres : pas de
+// nouveau passage avant ; eau, croq : niveaux des distributeurs du chat (0 à 1) ; repasApres : pas de repas avant ;
+// saletes : les taches au sol (bornées) ; salirApres : pas de nouvelles traces de pas avant.
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
-  bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false };
+  bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false,
+  commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
+  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45 };
+const nouveauSeuil = () => (Math.random() < 0.5 ? 4 : 5);
+monde.seuil = nouveauSeuil();
 
+// pi : où en est le post-it de sa tâche — null (aucun), "attente" (le patron doit le coller), "tableau", "main" (il le
+// porte), "bureau" (collé sur son bureau). piCouleur : sa couleur, fixée quand la tâche est confiée.
 function nouveauPerso(o) {
   return { id: "", nom: "", couleur: "#5AA9E6", sprite: 0, equipe: true, bureau: -1, etat: "en_attente", etatVu: undefined, prog: 0,
     x: 0, y: 0, dir: "bas", pose: "debout", assise: 0, chemin: null, ic: 0, noeud: -1, marche: 0, allure: 1, attente: 0,
     file: [], bulle: null, saut: -99, secoue: -99, tourne: null, frappe: hasard(0, 9), prochainTour: 0, poste: null, mission: null,
     part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
-    sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, ...o };
+    sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
+    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
+/** Au travail pour de bon (1.0.41) : sa tâche est en cours ET son post-it est sur son bureau (avant, il l'attend). */
+const auTravail = (p) => p.etat === "travaille" && (p.pi === "bureau" || p.pi === null);
 const quitter = (p) => { if (p.poste && monde.occupe[p.poste] === p.id) delete monde.occupe[p.poste]; p.poste = null; };
 const occuper = (p, nom) => { quitter(p); if (nom) { monde.occupe[nom] = p.id; p.poste = nom; } };
-const libre = (nom) => !monde.occupe[nom];
+const libre = (nom) => !monde.occupe[nom] && !(VOISINS[nom] && monde.occupe[VOISINS[nom]]);
 const poser = (p, nom) => { const n = G.noeuds[G.idx[nom]]; p.x = n.x; p.y = n.y; p.noeud = G.idx[nom]; p.chemin = null; };
 
 /** Assis, on ne reste pas figé : un coup d'œil à l'écran (il est à droite), ou autour de soi quand on n'a rien à faire. */
@@ -358,6 +422,7 @@ const A = {
   bulle: (icone, d = 2.4) => ({ a: "bulle", icone, d }),
   fn: (fn) => ({ a: "fn", fn }),
   sauter: (x, y, h = 30, d = 0.42) => ({ a: "saut", x, y, h, d }),      // un bond jusqu'à (x, y), hors du réseau (le chat)
+  attendre: (poste, max = 12) => ({ a: "attendre", poste, max }),       // attendre qu'un poste se libère (au plus max s), puis le prendre
 };
 const dire = (p, icone, d = 2.4) => { p.bulle = { icone, t0: monde.t, d }; };
 /** Dit une phrase : la bulle montre le texte, le temps de le lire (1.0.39 — avant, trois petits points). */
@@ -366,8 +431,8 @@ const alea = () => Math.floor(Math.random() * 1e6);
 /** Ce qui se passe au bureau en ce moment : les conversations en tiennent compte. */
 function contexte() {
   const m = monde, a = ambiance(m.reglages);
-  return { nuit: a.mode === "nuit", neige: a.neige, postits: m.postits.length, tour: m.contexte.tour,
-    distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.fini && q.alpha !== 0).length };
+  return { nuit: a.mode === "nuit", neige: a.neige, postits: m.postits.length, tour: m.contexte.tour, poubelle: m.poubelle.length, sale: m.saletes.length,
+    distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.menage && !q.fini && q.alpha !== 0).length };
 }
 
 function executer(p, t) {
@@ -387,6 +452,10 @@ function executer(p, t) {
   else if (act.a === "pose") { p.pose = act.pose; if (act.pose === "assis") p.dir = "haut"; fini = true; }
   else if (act.a === "bulle") { dire(p, act.icone, act.d); fini = true; }
   else if (act.a === "fn") { if (act.fn(p, t) === "stop") return; fini = true; }      // "stop" : la fonction a remplacé la file
+  else if (act.a === "attendre") {
+    if (libre(act.poste) || monde.occupe[act.poste] === p.id) { occuper(p, act.poste); fini = true; }
+    else if (t - act.t0 > act.max) fini = true;               // trop long : on y va quand même (on ne reste jamais bloqué)
+  }
   else if (act.a === "saut") {
     if (!act.parti) { p.vol = { x0: p.x, y0: p.y, x1: act.x, y1: act.y, h: act.h, t0: t, d: act.d }; act.parti = true; }
     else if (!p.vol) fini = true;
@@ -397,7 +466,7 @@ function executer(p, t) {
 /** On laisse tomber ce qu'on faisait : le trajet en cours s'arrête au prochain point, le poste occupé est rendu. */
 function interrompre(p) {
   quitter(p);
-  p.file = []; p.tourne = null; p.discute = 0;
+  p.file = []; p.tourne = null; p.discute = 0; p.tient = null; p.outil = null;
   if (p.bulle && p.bulle.d > 1e6) p.bulle = null;
   if (p.chemin) { p.chemin = [p.chemin[Math.min(p.ic, p.chemin.length - 1)]]; p.ic = 0; }
 }
@@ -415,14 +484,120 @@ function feter(p, t) {
   const s = siegeDe(p), tons = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#F6D34A", couleurSure(p.couleur)];
   for (let i = 0; i < 44; i++) monde.confettis.push({ x: (s ? s.x : p.x) + hasard(-14, 14), y: p.y - 118 + hasard(-8, 8), vx: hasard(-95, 95), vy: hasard(-250, -90), c: auHasard(tons), t0: t, d: hasard(1.2, 2), l: auHasard([5, 6, 7]) });
 }
-function collerPostit(p, t) {
+
+// ------------------------------------------------------------------------------------ le post-it de chaque tâche (1.0.41)
+const ACTIFS = ["travaille", "besoin_aide", "erreur"];
+const postitDe = (id) => monde.postits.find((e) => e.id === id) || null;
+const xPoste = (nom) => G.noeuds[G.idx[nom]].x;
+const centrePlace = (i) => [POSTIT.places[i][0] + POSTIT.c / 2, POSTIT.places[i][1] + POSTIT.c / 2];
+/** Son post-it n'est plus ni à coller ni au tableau. */
+function retirerPostit(p) {
   const m = monde;
-  if (m.postits.length >= POSTIT.places.length) m.postits.shift();
-  const prises = new Set(m.postits.map((q) => q.place));
-  let place = 0;
-  while (prises.has(place)) place++;
-  m.postits.push({ place, ton: hacher(p.id + p.nom) % POSTIT.tons.length, t0: t });
-  parler(p, PAROLES.postit(p));
+  if (m.commandes.includes(p.id)) m.commandes = m.commandes.filter((id) => id !== p.id);
+  if (m.postits.some((e) => e.id === p.id)) m.postits = m.postits.filter((e) => e.id !== p.id);
+}
+/** Sans cérémonie (chargement, page cachée, image fixe) : le post-it est déjà où il doit être — sur le bureau de celui
+ *  qui a une tâche en cours, nulle part sinon. */
+function regler(p) {
+  retirerPostit(p);
+  p.pi = p.equipe && ACTIFS.includes(p.etat) ? "bureau" : null;
+  p.piCouleur = couleurSure(p.couleur);
+}
+/** Une tâche vient de lui être confiée : le patron devra coller son post-it au tableau. */
+function commander(p, t) {
+  retirerPostit(p);
+  p.pi = "attente"; p.piT0 = t; p.piCouleur = couleurSure(p.couleur);
+  monde.commandes.push(p.id);
+  if (monde.commandes.length > 6) monde.commandes = monde.commandes.slice(-6);
+}
+function jeterDans(couleur) {
+  const m = monde;
+  m.poubelle.push(couleurSure(couleur));
+  if (m.poubelle.length > POUBELLE_MAX) m.poubelle.splice(0, m.poubelle.length - POUBELLE_MAX);
+}
+/** Une étincelle de propreté en (x, y) ; prof : sa profondeur (par défaut, posée au sol là où elle est). */
+function eclat(x, y, t, d, prof = y) {
+  monde.eclats.push({ x, y, t0: t, d, prof });
+  if (monde.eclats.length > 48) monde.eclats.shift();
+}
+/** Une tache de plus, à un endroit encore propre de ce genre-là (rien si tout est pris, ou s'il y en a déjà trop). */
+function salir(type, couleur) {
+  const m = monde;
+  if (m.saletes.length >= SALE.max) return false;
+  const libres = SALE[type].map((e, i) => i).filter((i) => !m.saletes.some((s) => s.type === type && s.place === i));
+  if (!libres.length) return false;
+  const place = auHasard(libres), [noeud, dx, dy] = SALE[type][place], n = G.noeuds[G.idx[noeud]];
+  m.saletes.push({ type, place, noeud, x: n.x + dx, y: n.y + dy, c: couleur ? couleurSure(couleur) : null, essais: 0 });
+  return true;
+}
+/** Les post-it encore en vol tombent tout de suite dans la poubelle (on ne rejoue pas ce qu'on n'a pas vu). */
+function atterrirTout() { for (const j of monde.jets) { if (j.rate) j.rate.cache = false; else jeterDans(j.c); } monde.jets = []; }
+/** Où se tient celui qui tient un post-it (sa main), en pixels du décor. */
+function main(p) {
+  const s = ECHELLE * persp(p.y), cote = p.dir === "gauche" ? -1 : 1;
+  return { x: p.x + cote * (p.dir === "haut" || p.dir === "bas" ? 25 : 21) * s, y: p.y - 52 * s };
+}
+/** Un poste libre devant le tableau, le plus proche de x (null : tous pris). */
+function posteVers(x, aussi = null) {
+  const libres = POSTES_TABLEAU.filter((n) => libre(n) || monde.occupe[n] === aussi);
+  libres.sort((a, b) => Math.abs(xPoste(a) - x) - Math.abs(xPoste(b) - x));
+  return libres[0] || null;
+}
+/** Où le patron va coller le prochain post-it : une place libre du tableau, et le poste libre qui en est le plus près. */
+function planCollage() {
+  const prises = new Set(monde.postits.map((e) => e.place)), postes = POSTES_TABLEAU.filter(libre);
+  let mieux = null;
+  POSTIT.places.forEach((_, place) => {
+    if (prises.has(place)) return;
+    const [cx, cy] = centrePlace(place);
+    for (const poste of postes) {
+      const cout = Math.abs(cx - xPoste(poste)) + (cy > 130 ? 30 : 0);      // de préférence en haut : on le voit mieux
+      if (!mieux || cout < mieux.cout) mieux = { place, poste, cout };
+    }
+  });
+  return mieux;
+}
+/** Il va au tableau prendre son post-it (il disparaît du tableau, il l'a en main). */
+function chercher(p, poste) {
+  return [A.lever(), A.pause(0.3), A.attendre(poste, 10), A.aller(poste, 1.3), A.tourner("haut"), A.pause(0.5),
+    A.fn((q) => {
+      const e = postitDe(q.id);
+      if (e) { monde.postits = monde.postits.filter((x) => x !== e); q.pi = "main"; q.piCouleur = couleurSure(e.couleur); }
+    }),
+    A.pause(0.35), A.fn(quitter)];
+}
+/** Il le froisse et le lance dans la poubelle : la boule fait un petit vol en cloche. Une fois sur cinq, raté : elle
+ *  tombe par terre (du papier à ramasser pour le ménage), s'il reste un endroit propre près de la poubelle. */
+function lancer(q, t) {
+  if (q.pi === "main") {
+    const h = main(q), m = monde;
+    const rate = Math.random() < 0.2 && salir("papier", q.piCouleur) ? m.saletes[m.saletes.length - 1] : null;
+    if (rate) rate.cache = true;                              // elle n'est par terre qu'une fois tombée
+    m.jets.push(rate ? { x0: h.x, y0: h.y, x1: rate.x, y1: rate.y - 3, t0: t, d: 0.7, c: q.piCouleur, rate }
+      : { x0: h.x, y0: h.y, x1: CORBEILLE.x + hasard(-4, 4), y1: CORBEILLE.y - CORBEILLE.h * CORBEILLE.echelle + 9, t0: t, d: 0.55, c: q.piCouleur });
+    if (m.jets.length > 12) { const j = m.jets.shift(); if (j.rate) j.rate.cache = false; else jeterDans(j.c); }
+  }
+  q.pi = null;
+}
+/** Il décolle son post-it, va le jeter dans la poubelle (fete : en disant ce qu'il a fait), puis rentre s'asseoir. */
+function versPoubelle(p, fete) {
+  return [A.fn((q) => { if (q.pi === "bureau") q.pi = "main"; }), A.attendre("poubelle", 25), A.aller("poubelle", 1.05), A.tourner(regard("poubelle")),
+    A.pause(0.35), A.fn(lancer), A.pause(0.75),
+    ...(fete ? [A.fn((q) => parler(q, PAROLES.postit(q))), A.pause(2.4)] : [A.pause(0.3)]),
+    A.fn(quitter), A.aller("siege" + p.bureau), A.asseoir()];
+}
+/** Ce qu'il fait de son post-it quand sa tâche n'est plus en cours : il le jette (en allant d'abord le prendre au
+ *  tableau s'il y est encore) ; s'il n'était pas encore collé, la commande est annulée. Renvoie la suite d'actions. */
+function debarrasser(p, fete) {
+  if (p.pi === "attente") { retirerPostit(p); p.pi = null; }
+  if (p.pi === "tableau") {
+    const e = postitDe(p.id);
+    if (!e) { p.pi = null; return []; }
+    const x = centrePlace(e.place)[0];
+    const poste = posteVers(x, p.id) || [...POSTES_TABLEAU].sort((a, b) => Math.abs(xPoste(a) - x) - Math.abs(xPoste(b) - x))[0];      // pris : il attendra
+    return [...chercher(p, poste), ...versPoubelle(p, fete)];
+  }
+  return p.pi === "bureau" || p.pi === "main" ? versPoubelle(p, fete) : [];
 }
 
 /** Une petite occupation pour un agent qui n'a rien à faire. */
@@ -443,7 +618,7 @@ function occupation(p) {
   const f = [A.lever(), A.pause(0.35)];
   if (quoi === "fontaine") {
     occuper(p, "fontaine");
-    f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); }), A.pause(3.4), A.tourner("bas"), A.pause(0.8));
+    f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); }), A.pause(3.4), A.fn(() => { if (Math.random() < 0.5) salir("flaque"); }), A.tourner("bas"), A.pause(0.8));
   } else if (quoi === "tableau") {
     const poste = auHasard(tab); occuper(p, poste);
     f.push(A.aller(poste), A.tourner("haut"), A.pause(1.2), A.fn((q) => parler(q, PAROLES.tableau(contexte(), alea()))), A.pause(3.6));
@@ -453,7 +628,7 @@ function occupation(p) {
   } else if (quoi === "imprimante") {
     occuper(p, "imprimante");
     m.impression = m.t;                                     // on lance l'impression de sa place, puis on va chercher la feuille
-    f.push(A.aller("imprimante"), A.tourner("haut"), A.pause(0.9), A.fn(() => { m.impression = -99; }), A.pause(0.9));
+    f.push(A.aller("imprimante"), A.tourner("haut"), A.pause(0.9), A.fn(() => { m.impression = -99; if (Math.random() < 0.25) salir("papier"); }), A.pause(0.9));
   } else if (quoi === "fenetre") {
     const poste = auHasard(fen); occuper(p, poste);
     f.push(A.aller(poste), A.tourner("haut"), A.pause(2), A.bulle("note", 2.4), A.pause(3.6));
@@ -478,16 +653,25 @@ function occupation(p) {
 
 function reagir(p, avant, apres, t) {
   p.nRep = 0; p.repA = 0;
-  if (apres === "travaille") rentrer(p, 1.35);
-  else if (apres === "termine" && avant === "travaille") {
-    rentrer(p, 1.25, false);                                  // debout à sa place, face à nous : c'est fini !
-    p.file.push(A.tourner("bas"), A.pause(0.15), A.fn(feter), A.pause(1.9));
-    const tab = ["tableau1", "tableau2", "tableau0", "tableau3"].filter(libre);
-    if (tab.length) {                                         // puis on va coller un post-it au tableau
-      p.file.push(A.fn((q) => occuper(q, libre(tab[0]) ? tab[0] : null)), A.aller(tab[0]), A.tourner("haut"), A.pause(0.5),
-        A.fn(collerPostit), A.pause(2.6), A.fn(quitter), A.aller("siege" + p.bureau));
+  if (apres === "travaille") {
+    rentrer(p, 1.35);
+    // 1.0.41 — une nouvelle tâche : le patron va coller son post-it au tableau. Une tâche relancée après une erreur ou
+    // une question garde le sien (il est déjà sur le bureau, ou en route) ; un post-it d'une tâche précédente qu'il
+    // n'avait pas encore jeté part à la poubelle.
+    const reprise = avant === "besoin_aide" || avant === "erreur";
+    if (!(p.pi === "attente" || p.pi === "tableau" || (reprise && p.pi))) {
+      if (p.pi === "bureau" || p.pi === "main") jeterDans(p.piCouleur);
+      commander(p, t);
     }
-    p.file.push(A.asseoir());
+  } else if (apres === "termine" || apres === "en_attente") {
+    // Fini : debout à sa place, face à nous, la fête ; puis il jette son post-it (à la place du post-it « Fait » qu'on
+    // collait au tableau avant la 1.0.41). Remise à zéro : il le jette aussi, sans fête.
+    const fete = apres === "termine" && avant === "travaille";
+    const suite = debarrasser(p, fete);
+    rentrer(p, 1.25, !(fete || suite.length));
+    if (fete) p.file.push(A.tourner("bas"), A.pause(0.15), A.fn(feter), A.pause(1.9));
+    p.file.push(...suite);
+    if (fete && !suite.length) p.file.push(A.asseoir());
   } else if (apres === "besoin_aide" || apres === "erreur") {
     rentrer(p, 1.3, false);
     p.file.push(A.tourner("bas"));
@@ -516,8 +700,19 @@ function piloterChat(p, t) {
     const q = titulaireDe(p.sur);
     if (!q || q.pose !== "assis" || q.chemin || m.bloque === p.sur) { interrompre(p); p.file = descendre(p).concat(A.fn((c, tt) => { c.prochain = tt + hasard(1, 3); })); return; }
   }
+  // 1.0.41 — le balai approche : le chat file dans son panier (et n'en sort pas tant que le ménage est là)
+  const balai = m.persos.get(MENAGE.id);
+  if (balai && OUTILS_SOL.includes(balai.outil) && !p.dodo && p.sur < 0 && !p.vol && !p.fuite && Math.hypot(balai.x - p.x, balai.y - p.y) < (balai.outil === "aspirateur" ? 250 : 190)) {
+    interrompre(p);
+    if (p.frotte) { p.x = p.frotte.x0; p.y = p.frotte.y0; p.frotte = null; }
+    p.pose = "debout"; p.fuite = true; p.mange = 0; quitter(p); dire(p, "!", 1.2);
+    p.file = [A.aller("chat-panier", 1.6), A.sauter(PANIER.x, PANIER.y - 6, 18),
+      A.fn((c, tt) => { c.dodo = true; c.fuite = false; c.pose = "debout"; c.prochain = tt + hasard(20, 45); })];
+    return;
+  }
   if (p.file.length || p.chemin || p.vol || p.frotte || t < p.prochain) return;
   if (p.dodo) {                                               // dans son panier
+    if (balai) { p.prochain = t + hasard(6, 12); return; }
     if (!m.envie && Math.random() < (m.nuit ? 0.9 : 0.4)) { p.prochain = t + hasard(12, 30); if (Math.random() < 0.5) dire(p, "z", 3); return; }
     const n = G.noeuds[G.idx["chat-panier"]];
     p.file = [A.fn((c) => { c.dodo = false; c.pose = "debout"; c.cote = "gauche"; }), A.sauter(n.x, n.y, 18), A.pause(0.5)];
@@ -527,14 +722,28 @@ function piloterChat(p, t) {
   const fin = A.fn((c, tt) => { c.prochain = tt + hasard(1.5, 5); });
   const assis = [...m.persos.values()].filter((q) => q.equipe && !q.part && q.pose === "assis" && q.assise === 1 && !q.file.length && !q.discute && !q.tourne
     && q.etat !== "besoin_aide" && q.etat !== "erreur" && libre("aide" + q.bureau) && libre("patron" + q.bureau));
-  const debout = [...m.persos.values()].filter((q) => !q.chat && q.alpha !== 0 && !q.chemin && !q.part && !q.fini && q.assise === 0 && q.noeud >= 0 && !G.noeuds[q.noeud].impasse
+  const debout = [...m.persos.values()].filter((q) => !q.chat && !q.menage && q.alpha !== 0 && !q.chemin && !q.part && !q.fini && q.assise === 0 && q.noeud >= 0 && !G.noeuds[q.noeud].impasse
     && G.noeuds[q.noeud].nom !== "patron-seuil" && q.y > 260 && q.y < 790);
   const choix = ["balade", "balade", m.nuit ? "panier" : "balade", "panier"];
   if (assis.length) choix.push("bureau", "bureau", "bureau");
   if (debout.length) choix.push("frotte", "frotte");
+  // 1.0.41 — il a faim ou soif : pas plus d'un repas par minute ou deux ; devant une gamelle vide, il réclame
+  const repas = t >= m.repasApres && !balai ? ["eau", ...(libre("fenetreD") ? ["croq"] : [])] : [];
+  if (repas.length) choix.push("repas", "repas", "repas");
   const quoi = choix.includes(m.envie) ? m.envie : auHasard(choix);      // m.envie : pour les essais (on lui souffle quoi faire)
   m.envie = null;
-  if (quoi === "bureau") {
+  if (quoi === "repas" && repas.length) {
+    const quel = m.envieRepas && repas.includes(m.envieRepas) ? m.envieRepas : auHasard(repas), croq = quel === "croq";
+    m.envieRepas = null;
+    m.repasApres = t + hasard(60, 130);
+    if (croq) occuper(p, "fenetreD");                          // sa place, à droite des croquettes : personne à la fenêtre pendant ce temps
+    p.file = [A.aller(croq ? "chat-croq" : "chat-eau", 0.9), A.fn((c) => { c.pose = "debout"; c.cote = croq ? "gauche" : "droite"; }), A.pause(0.4),
+      A.fn((c, tt) => {
+        if (m[quel] <= 0) { parler(c, auHasard(["Miaou ?!", "Miaou… c'est vide !"]), 2.4); return; }
+        c.mange = tt; parler(c, croq ? "Crounch crounch…" : "Lap lap lap…", 3.2);
+      }), A.pause(3.6),
+      A.fn((c) => { if (c.mange) { m[quel] = Math.max(0, Math.round((m[quel] - GAMELLES.part) * 100) / 100); c.mange = 0; } quitter(c); }), A.pause(0.5), fin];
+  } else if (quoi === "bureau") {
     const q = auHasard(assis), i = q.bureau, poste = "patron" + i, [bx, by] = CHAT_BUREAU[i];
     const toujours = () => q.pose === "assis" && !q.chemin && !q.part && q.etat !== "besoin_aide" && q.etat !== "erreur" && m.bloque !== i;
     occuper(p, poste);
@@ -562,6 +771,40 @@ function piloterChat(p, t) {
 /** Où le patron se tient pour aider l'agent du bureau i : à sa droite, devant le bureau. */
 const posteAide = (i) => "patron" + i;
 
+/** Le prochain agent dont le patron doit coller le post-it (null : aucun). */
+function prochaineCommande() {
+  const m = monde;
+  m.commandes = m.commandes.filter((id) => { const q = m.persos.get(id); return Boolean(q && q.equipe && !q.part && q.pi === "attente"); });
+  return m.commandes.length ? m.persos.get(m.commandes[0]) : null;
+}
+/**
+ * Le patron colle au tableau le post-it de l'agent q (1.0.41) : il sort s'il le faut, le post-it à la main, va au poste
+ * le plus proche de la place choisie, se tourne vers le tableau, le colle, dit pour qui c'est — et ce n'est qu'après
+ * qu'il s'écarte (pret) que l'agent vient le chercher.
+ */
+function coller(p, q, plan) {
+  const cache = p.alpha === 0;
+  interrompre(p);
+  p.mission = "postit";
+  occuper(p, plan.poste);
+  const couleur = q.piCouleur;
+  p.file = cache ? [A.pause(0.45), A.fn((s) => { s.alpha = 1; s.dir = "gauche"; })] : [];      // le temps que la porte s'ouvre
+  p.file.push(A.fn((s) => { s.tient = couleur; }), A.aller(plan.poste, 1.4), A.tourner("haut"), A.pause(0.45),
+    A.fn((s, tt) => {
+      const m = monde;
+      s.tient = null;
+      m.commandes = m.commandes.filter((id) => id !== q.id);
+      if (q.pi !== "attente" || m.persos.get(q.id) !== q) return;      // entre-temps : annulée, ou déjà sur son bureau
+      let place = plan.place;
+      if (m.postits.some((e) => e.place === place)) place = POSTIT.places.findIndex((_, i) => !m.postits.some((e) => e.place === i));
+      if (place < 0) { q.pi = "bureau"; return; }
+      m.postits.push({ id: q.id, couleur, place, t0: tt, pret: false });
+      q.pi = "tableau"; q.piT0 = tt;
+      parler(s, PAROLES.commande(q), 2.6);
+    }),
+    A.pause(1.7), A.fn((s) => { const e = postitDe(q.id); if (e) e.pret = true; quitter(s); }));
+}
+
 /**
  * Le patron (Claude). Tant que personne n'a besoin de lui, il est dans son bureau, porte fermée. Un agent est coincé :
  * la porte s'ouvre, il sort et va se tenir à sa droite ; ils se parlent, il regarde son écran. Plus personne à aider :
@@ -569,6 +812,7 @@ const posteAide = (i) => "patron" + i;
  */
 function piloterPatron(p, t) {
   const m = monde;
+  if (p.mission === "postit" && (p.file.length || p.chemin)) return;      // il finit de coller son post-it, puis il verra
   const cible = m.bloque !== null ? posteAide(m.bloque) : null;
   if (cible) {
     if (p.mission !== cible) {                                // quelqu'un est coincé : j'y vais
@@ -584,6 +828,9 @@ function piloterPatron(p, t) {
     }
     return;                                                   // une fois à côté de lui, c'est l'agent qui mène la conversation (piloter)
   }
+  // 1.0.41 — personne à aider, mais une tâche vient d'être confiée : il va coller son post-it au tableau, puis le suivant
+  const q = prochaineCommande(), plan = q && planCollage();
+  if (q && plan) { coller(p, q, plan); return; }
   if (p.mission) {                                            // plus personne à aider : retour au bureau
     p.mission = null;
     interrompre(p);
@@ -595,14 +842,21 @@ function piloter(p, t) {
   const m = monde;
   if (p.patron) { piloterPatron(p, t); return; }
   if (p.chat) { piloterChat(p, t); return; }
+  if (p.menage) { piloterMenage(p, t); return; }
   if (p.part) return;
   if (!p.equipe) {                                            // un agent de l'appli : de temps en temps, il dit ce qu'il fait
     if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) { const ph = PAROLES.distant(p); if (ph) parler(p, ph); else dire(p, "…", 2.2); }
     return;
   }
   if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
+  // garde-fous du post-it (1.0.41) : la scène ne reste jamais bloquée
+  if (p.pi === "attente" && (t - p.piT0 > 30 || !ACTIFS.includes(p.etat))) {      // le patron n'a pas pu le coller : directement sur le bureau
+    retirerPostit(p); p.pi = ACTIFS.includes(p.etat) ? "bureau" : null;
+  }
   const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
   if (p.file.length || p.chemin) return;
+  if (p.pi === "main" && auSiege(p)) p.pi = "bureau";         // rappelé à sa place avec son post-it en main : il le colle
+  if (p.pi === "tableau" && !postitDe(p.id)) p.pi = ACTIFS.includes(p.etat) ? "bureau" : null;
   if (bloque) {
     if (p.pose === "assis") { p.file.push(A.lever(), A.tourner("bas")); return; }
     const patron = m.bloque === p.bureau ? m.persos.get(PATRON.id) : null;
@@ -627,6 +881,22 @@ function piloter(p, t) {
     return;
   }
   if (p.pose !== "assis" || !auSiege(p)) { rentrer(p); return; }
+  // son post-it est au tableau (et le patron a fini de le coller) : il va le prendre, revient, le colle sur son bureau
+  if (p.etat === "travaille" && p.pi === "tableau") {
+    const e = postitDe(p.id), x = centrePlace(e.place)[0];
+    const poste = (e.pret || t - e.t0 > 20) && posteVers(x);
+    if (poste) {
+      interrompre(p); occuper(p, poste);
+      p.file = [...chercher(p, poste), A.aller("siege" + p.bureau, 1.25), A.asseoir(), A.fn((q) => { if (q.pi === "main") q.pi = "bureau"; })];
+      return;
+    }
+    if (t - e.t0 > 40) { retirerPostit(p); p.pi = "bureau"; }      // aucun poste ne se libère : on n'attend pas indéfiniment
+  }
+  // un post-it qui traîne alors qu'il n'a plus de tâche en cours : à la poubelle
+  if ((p.etat === "en_attente" || p.etat === "termine") && p.pi) {
+    const suite = debarrasser(p, false);
+    if (suite.length) { p.file = suite; return; }
+  }
   if (p.discute && t > p.discute) { p.discute = 0; p.tourne = null; }
   if ((p.etat === "en_attente" || p.etat === "termine") && t >= p.prochainTour && !p.discute) {
     const dehors = [...m.persos.values()].filter((q) => q.equipe && (q.pose !== "assis" || q.chemin) && q.etat !== "besoin_aide" && q.etat !== "erreur").length;
@@ -635,7 +905,84 @@ function piloter(p, t) {
   }
   if (m.nuit && p.etat === "en_attente" && !p.bulle && !p.file.length && Math.random() < 0.0016) dire(p, "z", 3);
   // au travail : quand il passe à une nouvelle étape, il la dit (pas plus d'une bulle toutes les 6 secondes)
-  if (p.etat === "travaille" && p.etape !== p.etapeDite && p.assise === 1 && !p.bulle && t - p.parleA > 6) { p.etapeDite = p.etape; parler(p, PAROLES.etape(p), 3.2); }
+  if (auTravail(p) && p.etape !== p.etapeDite && p.assise === 1 && !p.bulle && t - p.parleA > 6) { p.etapeDite = p.etape; parler(p, PAROLES.etape(p), 3.2); }
+}
+
+// ------------------------------------------------------------------------------------ l'homme de ménage (1.0.41)
+/** Les sprites que personne d'autre ne porte en ce moment (ni l'équipe, ni les agents de l'appli, ni le patron). */
+function spriteLibre() {
+  const pris = new Set([...monde.persos.values()].filter((q) => !q.chat && !q.menage).map((q) => q.sprite)).add(PATRON.sprite);
+  return [...MENAGE.preferes, ...PERSOS.keys()].find((n) => !pris.has(n));
+}
+function lancerMenage() {
+  const m = monde, sprite = spriteLibre();
+  if (sprite === undefined || m.persos.size >= MAX_PERSOS) return;
+  const p = nouveauPerso({ id: MENAGE.id, nom: MENAGE.nom, couleur: MENAGE.couleur, sprite, equipe: false, menage: true, dejaDit: {} });
+  poser(p, "dehors");
+  m.persos.set(p.id, p);
+}
+/** Faire la poussière à un poste (s'il est libre) : il y va, se tourne, agite son plumeau. */
+const epousseter = (poste, dit) => () => {
+  if (!libre(poste)) return null;                             // quelqu'un y est : il passe au suivant
+  return [A.fn((q) => { q.outil = null; occuper(q, poste); }), A.aller(poste), A.tourner(regard(poste)), A.pause(0.3),
+    A.fn((q, t) => { q.outil = "plumeau"; q.eclatT = t; if (dit) parler(q, dit, 2.4); }), A.pause(2.8), A.fn((q) => { q.outil = null; quitter(q); })];
+};
+/** La tache la plus proche de lui (à vol d'oiseau), parmi celles qui sont bien par terre. */
+function prochaineSalete(p) {
+  let mieux = null;
+  for (const s of monde.saletes) {
+    if (s.cache) continue;
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (!mieux || d < mieux.d) mieux = { s, d };
+  }
+  return mieux ? mieux.s : null;
+}
+/** Nettoyer une tache : il se place à côté, tourné vers elle, et passe la serpillière (traces, flaque), l'aspirateur
+ *  (papier) ou le chiffon (vitre : il est devant la fenêtre, de dos, le chiffon sur le carreau). */
+function nettoyer(s) {
+  const vitre = s.type === "vitre", outil = vitre ? "chiffon" : s.type === "papier" ? "aspirateur" : "serpilliere", n = G.noeuds[G.idx[s.noeud]];
+  const dit = PAROLES.menage[s.type];
+  const poste = Object.prototype.hasOwnProperty.call(REGARD, s.noeud) ? [A.attendre(s.noeud, 20)] : [];      // un poste : il attend qu'il soit libre
+  return [A.fn((q) => { q.outil = null; }), ...poste, A.aller(s.noeud), A.tourner(vitre ? "haut" : s.x < n.x ? "gauche" : "droite"), A.pause(0.25),
+    A.fn((q, t) => { q.outil = outil; q.frotteA = t; q.cible = vitre ? s : null; if (!q.dejaDit[s.type]) { q.dejaDit[s.type] = true; parler(q, dit, 2.4); } }), A.pause(2.6),
+    A.fn((q, t) => {
+      q.outil = null; q.frotteA = 0; q.cible = null; quitter(q);
+      monde.saletes = monde.saletes.filter((x) => x !== s);
+      for (let i = 0; i < 3; i++) eclat(s.x + hasard(-14, 14), s.y + hasard(-6, 6), t + i * 0.12, 1.5, vitre ? n.y + 1 : undefined);
+    }), A.pause(0.3)];
+}
+// Son passage, étape par étape (chaque étape rend une suite d'actions, ou null pour passer à la suivante).
+const ETAPES_MENAGE = [
+  // la poubelle, si elle n'est pas vide
+  () => (monde.poubelle.length ? [A.aller("h-impr"), A.attendre("poubelle", 30), A.aller("poubelle"), A.tourner(regard("poubelle")), A.pause(0.5),
+    A.fn((q) => { monde.poubelle = []; monde.seuil = nouveauSeuil(); parler(q, PAROLES.menage.vide, 2.6); }), A.pause(2.6), A.fn(quitter)] : null),
+  // les gamelles du chat : il les remplit et les nettoie (si elles ne sont pas pleines)
+  () => (monde.eau < 1 || monde.croq < 1 ? [A.aller("h-fenD"), A.attendre("fenetreD", 30), A.aller("fenetreD"), A.tourner("gauche"), A.pause(0.5),
+    A.fn((q, t) => {
+      monde.eau = 1; monde.croq = 1; parler(q, PAROLES.menage.gamelles, 2.6);
+      for (let i = 0; i < 4; i++) eclat((GAMELLES.eau + GAMELLES.croq) / 2 + hasard(-26, 26), GAMELLES.y - hasard(4, 40), t + i * 0.25, 1.5, GAMELLES.y + 1);
+    }), A.pause(2.8), A.fn(quitter)] : null),
+  // les taches, une par une, de proche en proche (l'étape se rejoue tant qu'il en reste)
+  (p) => {
+    const s = prochaineSalete(p);
+    if (!s) return null;
+    if (++s.essais > 2) { monde.saletes = monde.saletes.filter((x) => x !== s); p.ie--; return [A.pause(0.1)]; }      // jamais bloqué sur une tache
+    p.ie--;
+    return nettoyer(s);
+  },
+  // un coup de plumeau
+  epousseter("biblio", PAROLES.menage.poussiere),
+  () => { const poste = POSTES_TABLEAU.find(libre); return poste ? epousseter(poste)() : null; },
+  // puis le balai dans l'allée centrale, jusqu'à la porte
+  () => [A.fn((q) => { q.outil = null; }), A.aller("h-centre"), A.fn((q) => { q.outil = "balai"; }), A.aller("c3", 0.55)],
+  () => [A.fn((q) => { q.outil = null; }), A.tourner("bas"), A.fn((q) => parler(q, PAROLES.menage.propre, 2.6)), A.pause(2.6),
+    A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })],
+];
+function piloterMenage(p, t) {
+  for (let n = 0; n < ETAPES_MENAGE.length && !p.part && !p.file.length && !p.chemin && p.ie < ETAPES_MENAGE.length; n++) {
+    const f = ETAPES_MENAGE[p.ie++](p, t);
+    if (f) p.file = f;
+  }
 }
 
 // --- synchronisation avec les vraies données
@@ -688,6 +1035,9 @@ function synchroniser(equipe, distants, anime = true) {
     p.tache = propre(a.run?.tache, 200); p.resultat = propre(a.run?.resultat, 300);
     p.etape = propre(Array.isArray(etapes) && etapes.length ? etapes[etapes.length - 1] : "", 200);
     if (neuf && direct) p.etapeDite = p.etape;                // déjà au travail à l'ouverture : on n'annonce que les étapes suivantes
+    // post-it (1.0.41) : à l'ouverture ou page cachée, pas de cérémonie — il est déjà sur le bureau (ou nulle part), et
+    // ce changement d'état ne sera pas rejoué au retour
+    if (direct) { regler(p); p.etatVu = p.etat; }
   });
   const pris = new Set([...m.persos.values()].filter((p) => p.equipe).map((p) => p.sprite)).add(PATRON.sprite);
   distants.forEach((d) => {
@@ -727,13 +1077,25 @@ function synchroniser(equipe, distants, anime = true) {
   });
   for (const [id, p] of m.persos) {
     if (vus.has(id)) continue;
-    if (!anime || (p.part && p.alpha === 0 && !p.file.length && !p.chemin)) { quitter(p); m.persos.delete(id); continue; }
+    if (p.menage) {                                           // l'homme de ménage n'est pas dans les données : il vit sa vie
+      if (!anime) { quitter(p); m.persos.delete(id); }        // page cachée : il n'est jamais passé
+      else if (pris.has(p.sprite) || [...m.persos.values()].some((q) => q !== p && !q.chat && q.sprite === p.sprite)) {
+        const n = spriteLibre(); if (n !== undefined) p.sprite = n;      // quelqu'un vient de prendre son personnage : il en change
+      }
+      continue;
+    }
+    if (!anime || (p.part && p.alpha === 0 && !p.file.length && !p.chemin)) { quitter(p); retirerPostit(p); m.persos.delete(id); continue; }
     if (p.part || p.fini) continue;
     interrompre(p);                                           // il s'en va par la porte
-    p.part = true; p.pose = "debout"; p.bulle = null; p.mission = null;
+    p.part = true; p.pose = "debout"; p.bulle = null; p.mission = null; p.pi = null; retirerPostit(p);
     p.file = [A.aller("dehors"), A.fn((q) => { q.alpha = 0; })];
   }
   if (!anime) for (const [id, p] of m.persos) if (!p.equipe && p.fini) { quitter(p); m.persos.delete(id); }
+  // post-it et commandes : seulement ceux d'agents de l'équipe encore là ; page cachée, ceux en vol sont déjà tombés
+  const present = (id) => { const q = m.persos.get(id); return Boolean(q && q.equipe && !q.part); };
+  if (m.postits.some((e) => !present(e.id))) m.postits = m.postits.filter((e) => present(e.id));
+  if (m.commandes.some((id) => !present(id))) m.commandes = m.commandes.filter(present);
+  if (!anime) atterrirTout();
   // qui est coincé ? Une erreur d'abord, sinon une question, dans l'ordre des bureaux (comme entraide()) : c'est lui
   // que le patron va aider. On part de ceux qui sont réellement là, pas de la liste reçue.
   const coinces = [...m.persos.values()].filter((p) => p.equipe && !p.part && p.bureau >= 0 && (p.etat === "erreur" || p.etat === "besoin_aide"))
@@ -750,23 +1112,25 @@ function remettreEnPlace(fige = false) {
   const m = monde;
   m.occupe = {};
   for (const [id, p] of m.persos) {
-    if (p.part || (!p.equipe && p.fini)) { m.persos.delete(id); continue; }
+    if (p.part || p.menage || (!p.equipe && p.fini)) { m.persos.delete(id); continue; }      // le ménage : il repassera
     p.file = []; p.chemin = null; p.bulle = null; p.tourne = null; p.discute = 0; p.mission = null; p.saut = -99; p.poste = null; p.attente = 0;
+    p.tient = null; p.outil = null;
     if (p.chat) {                                             // dans son panier
       poser(p, "chat-panier"); p.x = PANIER.x; p.y = PANIER.y - 6;
-      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, pose: "debout", prochain: m.t + hasard(4, 14) });
+      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, fuite: false, pose: "debout", prochain: m.t + hasard(4, 14) });
     } else if (p.patron) {                                    // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
       const cible = fige === true && m.bloque !== null ? posteAide(m.bloque) : null;
       if (cible) { poser(p, cible); occuper(p, cible); p.mission = cible; p.alpha = 1; p.dir = "gauche"; }
       else { poser(p, "patron-dedans"); p.alpha = 0; }
     } else if (p.equipe) {
-      poser(p, "siege" + p.bureau); p.etatVu = p.etat;
+      poser(p, "siege" + p.bureau); p.etatVu = p.etat; regler(p);      // son post-it : sur son bureau s'il a une tâche en cours
       const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
       p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
       p.prochainTour = m.t + hasard(6, 30);
     } else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
   }
   m.confettis = []; m.porte = 0; m.porteP = 0;
+  m.postits = []; m.commandes = []; m.eclats = []; atterrirTout();
 }
 
 // --- un pas de simulation
@@ -822,7 +1186,34 @@ function avancer(dt) {
     if (p.assise !== cible) { p.assise = borne(p.assise + Math.sign(cible - p.assise) * dt * 4.5, 0, 1); bouge = true; }
     if (p.bulle && t - p.bulle.t0 > p.bulle.d) p.bulle = null;
     if (t - p.saut < 1.1 || t - p.secoue < 0.5) bouge = true;
+    if (p.menage && p.alpha !== 0) {                          // le ménage : des étincelles là où il est passé
+      bouge = true;
+      if (p.frotteA && t - p.eclatT > 0.5) {
+        p.eclatT = t;
+        const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : 1;
+        if (p.outil === "chiffon" && p.cible) eclat(p.cible.x + hasard(-16, 16), p.cible.y + hasard(-12, 10), t, 1.1, p.y + 1);
+        else eclat(p.x + d * 30 * s + hasard(-12, 12), p.y + 4 + hasard(-5, 6), t, 1.3);
+      } else if (p.outil === "balai" && p.chemin && p.marche - p.eclatA > 17) {
+        p.eclatA = p.marche;
+        const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : p.dir === "droite" ? 1 : 0;
+        eclat(p.x + d * 22 * s + hasard(-10, 10), p.y + (p.dir === "bas" ? 8 : p.dir === "haut" ? -6 : 0) + hasard(-5, 6), t, 1.9);
+      } else if (p.outil === "plumeau" && !p.chemin && t - p.eclatT > 0.42) {
+        p.eclatT = t;
+        const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : p.dir === "droite" ? 1 : 0;
+        eclat(p.x + d * 58 * s + hasard(-24, 24), p.y - hasard(70, 140) * s, t, 1.1, p.y + 1);
+      }
+    }
   }
+  // 1.0.41 — les post-it lancés tombent dans la poubelle ; les étincelles s'éteignent ; le ménage passe quand elle est pleine
+  if (m.jets.length) { bouge = true; m.jets = m.jets.filter((j) => { if (t - j.t0 < j.d) return true; if (j.rate) j.rate.cache = false; else jeterDans(j.c); return false; }); }
+  if (m.eclats.length) { bouge = true; m.eclats = m.eclats.filter((e) => t - e.t0 < e.d); }
+  const men = m.persos.get(MENAGE.id);
+  if (men && men.part && men.alpha === 0) { quitter(men); m.persos.delete(MENAGE.id); m.menageApres = t + MENAGE.pause; }
+  else if (!men && m.amorce && t >= m.menageApres
+    && (m.poubelle.length >= m.seuil || m.saletes.length >= SALE.seuil || m.eau <= 0 || m.croq <= 0)) lancerMenage();
+  // des traces de pas ou une tache sur une vitre, de temps en temps (jamais plus de trois traces ni deux vitres à la fois,
+  // et pas pendant que le ménage est là)
+  if (m.amorce && t >= m.salirApres) { m.salirApres = t + hasard(55, 120); if (!men) { const n = (g) => m.saletes.filter((s) => s.type === g).length, vitre = Math.random() < 0.4; if (vitre && n("vitre") < 2) salir("vitre"); else if (n("pas") < 3) salir("pas"); } }
   // la porte s'ouvre quand quelqu'un s'en approche
   let pres = false;
   for (const p of m.persos.values()) {
@@ -996,7 +1387,7 @@ export function creerScene(hote) {
     const [x, y, l, h] = BUREAUX[i].ecran;
     if (!p) return;                                           // bureau libre : écran éteint, tel que dessiné
     const c = couleurSure(p.couleur), etat = p.etat;
-    if (etat === "travaille" && p.pose === "assis" && auSiege(p)) {
+    if (etat === "travaille" && p.pose === "assis" && auSiege(p) && auTravail(p)) {
       rect(ctx, x, y, l, h, "#0E1626");
       const n = 5, pas = 5, u = t * 2.2 + p.frappe * 3, def = Math.floor(u);
       for (let r = 0; r < n; r++) {                            // des lignes de code qui défilent, la dernière s'écrit
@@ -1050,7 +1441,7 @@ export function creerScene(hote) {
       if (p.assise === 1) {
         const pix = Math.max(1, Math.round(1.2 * cam.k));
         if (dir !== "haut") dy = 0;
-        else if (p.etat === "travaille") { if ((t * 1.1 + p.frappe) % 3.2 < 2.3 && Math.floor(t * 7 + p.frappe) % 2) dy = pix; }    // on tape, par rafales
+        else if (auTravail(p)) { if ((t * 1.1 + p.frappe) % 3.2 < 2.3 && Math.floor(t * 7 + p.frappe) % 2) dy = pix; }    // on tape, par rafales
         else if (Math.floor(t / 1.7 + p.frappe) % 2) dy = pix;                                                                 // on respire
       }
       const lignes = p.assise > 0.5 ? borne(PL.gy - (y - (hautDossier + 9)) / s, 30, PL.ch) : PL.ch;
@@ -1075,10 +1466,124 @@ export function creerScene(hote) {
     } else tirer(ctx, p.sprite, img, X + dx, Y, e, dir === "gauche", PL.ch, dy);
   }
 
+  // ---- les post-it (1.0.41) : comme ceux que Justin a dessinés au tableau — un carré de la couleur de l'agent, bordé
+  // plus sombre, deux petites lignes. Couleurs déjà validées (couleurSure) ; les teintes sont gardées en cache (borné).
+  const teintes = new Map();
+  function teinte(c) {
+    let v = teintes.get(c);
+    if (!v) {
+      const s = couleurSure(c);
+      v = [melange(s, "#ffffff", 0.14), melange(s, "#000000", 0.42), melange(s, "#000000", 0.3)];
+      if (teintes.size > 40) teintes.clear();
+      teintes.set(c, v);
+    }
+    return v;
+  }
+  /** Un post-it de côté c (pixels du décor), coin haut-gauche en (x, y). */
+  function postit(x, y, c, couleur) {
+    const [clair, fonce, trait] = teinte(couleur), b = Math.max(1.2, c * 0.13);
+    rect(ctx, x, y, c, c, fonce); rect(ctx, x + b, y + b, c - 2 * b, c - 2 * b, clair);
+    if (c >= 8) {
+      const lx = x + c * 0.27, ll = c * 0.46, lh = Math.max(1, c * 0.11);
+      rect(ctx, lx, y + c * 0.32, ll, lh, trait); rect(ctx, lx, y + c * 0.57, ll, lh, trait);
+    }
+  }
+  /** Une boule de papier froissé (un post-it jeté), de rayon r, centrée en (cx, cy) — en pixels du décor. */
+  function boule(cx, cy, r, couleur) {
+    const [clair, fonce, trait] = teinte(couleur), u = r / 4;
+    rect(ctx, cx - 2 * u, cy - 4 * u, 4 * u, 8 * u, trait); rect(ctx, cx - 4 * u, cy - 2 * u, 8 * u, 4 * u, trait); rect(ctx, cx - 3 * u, cy - 3 * u, 6 * u, 6 * u, trait);
+    rect(ctx, cx - 2 * u, cy - 3 * u, 4 * u, 6 * u, clair); rect(ctx, cx - 3 * u, cy - 2 * u, 6 * u, 4 * u, clair);
+    rect(ctx, cx - 2 * u, cy - u, 2 * u, u, fonce); rect(ctx, cx, cy + 0.5 * u, 2 * u, u, fonce); rect(ctx, cx - 0.5 * u, cy - 2.5 * u, u, 1.5 * u, fonce);      // les plis
+  }
+  /** Les distributeurs du chat : la bonbonne d'eau et la trémie de croquettes, au niveau où elles en sont. */
+  function gamelles() {
+    if (!IM.gamelles) return;
+    const g = GAMELLES, l = g.cw * g.echelle, h = g.ch * g.echelle, niveau = (v) => Math.max(0, Math.min(3, Math.ceil(v * 3 - 1e-6)));
+    [[g.eau, niveau(monde.eau)], [g.croq, 4 + niveau(monde.croq)]].forEach(([x, img]) => {
+      ctx.drawImage(IM.gamelles, img * g.cw, 0, g.cw, g.ch, Math.round(ex(x - l / 2)), Math.round(ey(g.y - h)), Math.round(l * cam.k), Math.round(h * cam.k));
+    });
+  }
+  /** Une tache : traces de pas boueuses, flaque d'eau, papier (boule de la couleur du post-it, ou feuille blanche), ou
+   *  traces sur une vitre. */
+  function salete(s) {
+    if (s.cache) return;
+    if (s.type === "pas") {
+      for (let i = 0; i < 4; i++) {                             // quatre empreintes, gauche-droite, en biais
+        const x = s.x - 18 + i * 12, y = s.y - 3 + (i % 2 ? 5 : -4);
+        rect(ctx, x, y, 7, 5, "rgba(92,62,34,0.72)"); rect(ctx, x - 5, y + 0.5, 4, 4, "rgba(92,62,34,0.66)");
+      }
+    } else if (s.type === "vitre") {                          // des traces de doigts et de poussière sur le carreau
+      rect(ctx, s.x - 11, s.y - 7, 15, 3, "rgba(255,255,255,0.55)"); rect(ctx, s.x - 6, s.y - 2, 18, 3, "rgba(255,255,255,0.46)");
+      rect(ctx, s.x - 12, s.y + 3, 12, 3, "rgba(255,255,255,0.5)"); rect(ctx, s.x + 3, s.y + 7, 8, 2, "rgba(255,255,255,0.4)");
+      rect(ctx, s.x + 6, s.y - 8, 3, 3, "rgba(120,108,84,0.45)"); rect(ctx, s.x - 3, s.y + 8, 3, 2, "rgba(120,108,84,0.4)"); rect(ctx, s.x - 14, s.y - 2, 2, 2, "rgba(120,108,84,0.4)");
+    } else if (s.type === "flaque") {
+      rect(ctx, s.x - 15, s.y - 2, 30, 6, "rgba(96,176,238,0.5)"); rect(ctx, s.x - 10, s.y - 5, 22, 11, "rgba(96,176,238,0.5)");
+      rect(ctx, s.x - 6, s.y - 3, 7, 2, "rgba(255,255,255,0.75)"); rect(ctx, s.x + 16, s.y + 4, 4, 3, "rgba(96,176,238,0.55)");
+    } else if (s.c) boule(s.x, s.y, 5, s.c);
+    else { rect(ctx, s.x - 8, s.y - 5, 16, 11, "#8E93A3"); rect(ctx, s.x - 7, s.y - 4, 14, 9, "#FFFFFF"); rect(ctx, s.x - 5, s.y - 2, 9, 1.4, "#B9BDCB"); rect(ctx, s.x - 5, s.y + 1, 7, 1.4, "#B9BDCB"); }
+  }
+  /** Le post-it qu'il a en main (le patron qui va le coller, l'agent qui le rapporte ou va le jeter). */
+  function enMain(p) {
+    const c = p.tient || (p.equipe && p.pi === "main" ? p.piCouleur : null);
+    if (!c || (p.assise > 0.5 && !p.chemin)) return;
+    const h = main(p), z = POSTIT_MAIN * persp(p.y);
+    postit(h.x - z / 2, h.y - z / 2, z, c);
+  }
+  /** Une case de la planche du ménage, posée par le bas au milieu en (X, Y) pixels d'écran. */
+  function caseMenage(img, X, Y, e, miroir = false) {
+    if (!IM.menage) return;
+    const l = Math.round(MENAGE.cw * e), h = Math.round(MENAGE.ch * e), x = Math.round(X - l / 2), y = Math.round(Y) - h;
+    if (miroir) { ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1); ctx.drawImage(IM.menage, img * MENAGE.cw, 0, MENAGE.cw, MENAGE.ch, 0, y, l, h); ctx.restore(); }
+    else ctx.drawImage(IM.menage, img * MENAGE.cw, 0, MENAGE.cw, MENAGE.ch, x, y, l, h);
+  }
+  /** Son outil : balai, serpillière ou aspirateur poussé devant lui (deux temps), plumeau qui s'agite au-dessus de l'épaule,
+   *  ou chiffon sur la vitre. */
+  function outil(p, t, devant) {
+    if (!p.outil) return;
+    const s = ECHELLE * persp(p.y), e = s * cam.k, I = MENAGE.img;
+    if (OUTILS_SOL.includes(p.outil)) {
+      const derriere = p.dir === "haut";
+      if (derriere === devant) return;
+      // deux temps : au rythme des pas quand il avance, tout seul quand il frotte sur place
+      const pas = p.chemin ? Math.floor(p.marche / 11) % 2 : Math.floor(t * 3.4) % 2, va = (pas ? 1 : -1) * (p.chemin ? 2.5 : 5) * s;
+      const gauche = p.dir === "gauche", d = gauche ? -1 : 1;
+      const X = p.x + d * (p.dir === "bas" || p.dir === "haut" ? 20 : 30) * s + va, Y = p.y + (p.dir === "bas" ? 7 : p.dir === "haut" ? -5 : 2);
+      caseMenage(I[p.outil + (pas ? "B" : "A")], ex(X), ey(Y), e, gauche);
+    } else if (p.outil === "plumeau" && devant) {
+      const v = Math.floor(t * 6) % 2, d = p.dir === "gauche" ? -1 : 1;
+      caseMenage(v ? I.plumeauB : I.plumeauA, ex(p.x + d * (44 + v * 4) * s), ey(p.y - (46 + v * 3) * s), e * 0.9, d < 0);
+    } else if (p.outil === "chiffon" && p.cible && devant) {
+      const a = t * 5.5;                                        // le chiffon tourne sur la tache
+      caseMenage(Math.floor(t * 4) % 2 ? I.chiffonB : I.chiffonA, ex(p.cible.x + Math.cos(a) * 8), ey(p.cible.y + 11 + Math.sin(a) * 5), e * 1.15);
+    }
+  }
+  /** La poubelle (la corbeille de Justin) et ce qu'elle contient : les dernières boules de papier dépassent du bord. */
+  function poubelle() {
+    if (!IM.corbeille) return;
+    const C = CORBEILLE, e = C.echelle, l = C.l * e, h = C.h * e, x0 = C.x - l / 2, y0 = C.y - h;
+    ctx.drawImage(IM.corbeille, Math.round(ex(x0)), Math.round(ey(y0)), Math.round(l * cam.k), Math.round(h * cam.k));
+    const dedans = monde.poubelle.slice(-DEPASSE.length);
+    if (!dedans.length) return;
+    const rebord = y0 + C.bord * e;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(Math.round(ex(x0 - 10)), Math.round(ey(y0 - 20)), Math.round((l + 20) * cam.k), Math.round(ey(rebord)) - Math.round(ey(y0 - 20))); ctx.clip();
+    dedans.forEach((couleur, i) => { const [dx, dy] = DEPASSE[i]; boule(C.x + dx, y0 + dy + 6, 5, couleur); });
+    ctx.restore();
+  }
+  /** Une étincelle de propreté : elle naît, grandit, puis s'éteint. */
+  function etincelle(e, t) {
+    const u = (t - e.t0) / e.d, I = MENAGE.img;
+    const img = u < 0.2 ? I.eclat1 : u < 0.55 ? I.eclat3 : I.eclat2;
+    ctx.globalAlpha = borne((1 - u) / 0.3, 0, 1);
+    caseMenage(img, ex(e.x), ey(e.y + 8), 0.75 * cam.k);
+    ctx.globalAlpha = 1;
+  }
+
   function perso(p, t) {
     if (p.alpha === 0) return;
     if (p.chat) { chat(p, t); return; }
-    if (!(p.patron && p.x > PP.seuil)) { corps(p, t); return; }
+    if (p.menage) { outil(p, t, false); corps(p, t); outil(p, t, true); return; }
+    if (!(p.patron && p.x > PP.seuil)) { corps(p, t); enMain(p); return; }
     // Le patron est encore dans l'embrasure de sa porte : on ne voit de lui que ce qui passe par l'ouverture — de
     // plus en plus à mesure qu'il avance vers la pièce — et le battant, tant qu'il glisse, passe devant lui.
     ctx.save(); tracePorte(40 * borne((PP.seuil + 30 - p.x) / 30, 0, 1)); ctx.clip();
@@ -1101,7 +1606,7 @@ export function creerScene(hote) {
     const minou = monde.persos.get(CHAT.id);
     if (minou && minou.dodo && !minou.vol) {                  // il dort dedans : en boule, le bord du panier passe devant lui
       const souffle = Math.floor(t / 1.6) % 2 ? Math.max(1, Math.round(1.2 * cam.k)) : 0;
-      caseChat(CHAT.img.dort, X, Y - 13 * e - souffle, e);
+      caseChat(CHAT.img.dort, X, Y - 17 * e - souffle, e);
       caseChat(CHAT.img.panierDevant, X, Y, e);
     }
   }
@@ -1112,13 +1617,14 @@ export function creerScene(hote) {
     if (p.vol) img = CHAT.img.marcheA;
     else if (p.chemin || p.frotte) img = Math.floor(p.marche / 9) % 2 ? CHAT.img.marcheA : CHAT.img.marcheB;
     else if (p.pose === "assis") { img = t < p.contentA ? CHAT.img.content : CHAT.img.assis; miroir = false; }
-    if (p.sur < 0) { ctx.fillStyle = "rgba(70,52,22,0.20)"; ctx.beginPath(); ctx.ellipse(ex(p.x), ey(p.y) - 1.5 * e, 30 * e, 8 * e, 0, 0, 7); ctx.fill(); }
-    caseChat(img, ex(p.x), ey(p.y - p.haut), e, miroir);
+    if (p.sur < 0) { ctx.fillStyle = "rgba(70,52,22,0.20)"; ctx.beginPath(); ctx.ellipse(ex(p.x), ey(p.y) - 1.5 * e, (p.pose === "assis" && !p.chemin ? 30 : 42) * e, 8 * e, 0, 0, 7); ctx.fill(); }
+    const croque = p.mange && Math.floor(t * 5) % 2 ? 2 * e : 0;      // il mange, il boit : la tête qui plonge
+    caseChat(img, ex(p.x), ey(p.y - p.haut) + croque, e, miroir);
   }
 
   /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
   function sommet(p) {
-    if (p.chat) return p.y - p.haut - (p.dodo ? 30 : p.pose === "assis" && !p.chemin ? 64 : 52) * CHAT.echelle * persp(p.y);
+    if (p.chat) return p.y - p.haut - (p.dodo ? 46 : p.pose === "assis" && !p.chemin ? 64 : 68) * CHAT.echelle * persp(p.y);
     const s = ECHELLE * persp(p.y);
     if (p.assise > 0.5 && p.bureau >= 0 && !p.chemin) { const sg = SIEGES[p.bureau]; return sg.y - 27 * persp(sg.y) - PERSOS[p.sprite][regardAssis(p, monde.t) === "haut" ? 3 : 4] * s; }
     return p.y - PERSOS[p.sprite][p.dir === "bas" ? 2 : p.dir === "haut" ? 3 : 4] * s;
@@ -1239,7 +1745,7 @@ export function creerScene(hote) {
       }
       poses.push({ x, y, l: c.width, h: c.height });
       ctx.drawImage(c, x, y);
-      if (!p.equipe && !p.fini && !p.patron) {                 // un agent de l'appli Claude : sa progression sous le nom
+      if (!p.equipe && !p.fini && !p.patron && !p.menage) {    // un agent de l'appli Claude : sa progression sous le nom
         const l = c.width - 12, h = Math.max(2, Math.round(2.5 * cam.dpr));
         ctx.fillStyle = "rgba(16,18,26,0.80)"; ctx.fillRect(x + 5, y + c.height + 1, l + 2, h + 2);
         ctx.fillStyle = p.couleur; ctx.fillRect(x + 6, y + c.height + 2, Math.round(l * p.prog / 100), h);
@@ -1352,13 +1858,14 @@ export function creerScene(hote) {
       rect(ctx, IMPRIMANTE.x - IMPRIMANTE.l / 2, IMPRIMANTE.y, IMPRIMANTE.l, 2 + u * 11, "#FFFFFF");
       rect(ctx, IMPRIMANTE.x - IMPRIMANTE.l / 2 + 4, IMPRIMANTE.y + 2 + u * 5, IMPRIMANTE.l - 8, 1.5, "#B9BDCB");
     }
-    // post-it des tâches terminées
+    // les post-it des tâches confiées, collés au tableau par le patron (1.0.41) : de la couleur de l'agent
     for (const q of m.postits) {
-      const [px, py] = POSTIT.places[q.place], [clair, fonce] = POSTIT.tons[q.ton], c = POSTIT.c;
-      const u = borne((t - q.t0) / 0.25, 0, 1), z = u < 1 ? 0.5 + u * 0.62 : 1, d = (c - c * z) / 2;
-      rect(ctx, px + d, py + d, c * z, c * z, fonce); rect(ctx, px + d + 3 * z, py + d + 3 * z, (c - 6) * z, (c - 6) * z, clair);
-      rect(ctx, px + d + 6 * z, py + d + 7 * z, (c - 12) * z, 2.5 * z, fonce); rect(ctx, px + d + 6 * z, py + d + 12.5 * z, (c - 12) * z, 2.5 * z, fonce);
+      const pl = POSTIT.places[q.place];
+      if (!pl) continue;
+      const u = borne((t - q.t0) / 0.25, 0, 1), z = u < 1 ? 0.5 + u * 0.62 : 1, c = POSTIT.c * z, d = (POSTIT.c - c) / 2;
+      postit(pl[0] + d, pl[1] + d, c, q.couleur);
     }
+    for (const sa of m.saletes) salete(sa);                      // la saleté est au sol ou sur les vitres : tout le monde passe devant
     porteDessous();
     portePatron();
     // tout ce qui a une profondeur, trié du fond vers l'avant
@@ -1369,7 +1876,12 @@ export function creerScene(hote) {
       const [x0, y0, x1, y1] = b.boite, bx = Math.floor(ex(x0)) - 1, by = Math.floor(ey(y0)) - 1, bl = Math.ceil((x1 - x0) * k) + 3, bh = Math.ceil((y1 - y0) * k) + 3;
       ctx.drawImage(avant, bx, by, bl, bh, bx, by, bl, bh);
       ecran(i, titulaire[i], t);
+      const q = titulaire[i];                                   // le post-it de sa tâche, collé au cadre de l'écran
+      if (q && q.pi === "bureau") postit(POSTIT_BUREAU.places[i][0], POSTIT_BUREAU.places[i][1], POSTIT_BUREAU.c, q.piCouleur);
     } }));
+    liste.push({ y: CORBEILLE.y, f: poubelle });                // la poubelle, entre la fontaine et l'imprimante
+    liste.push({ y: GAMELLES.y, f: gamelles });                 // les distributeurs du chat, à droite de l'imprimante
+    for (const e of m.eclats) liste.push({ y: e.prof, f: () => etincelle(e, t) });
     SIEGES.forEach((s, i) => liste.push({ y: s.y, f: () => chaise(i) }));
     for (const p of m.persos.values()) {
       // profondeur : assis, juste devant sa chaise ; le chat sur un bureau ou en plein bond, juste devant le meuble
@@ -1387,6 +1899,11 @@ export function creerScene(hote) {
       const lx = Math.floor(ex(LINTEAU[0])), ly = Math.floor(ey(LINTEAU[1])), ll = Math.ceil((LINTEAU[2] - LINTEAU[0]) * k), lh = Math.ceil((LINTEAU[3] - LINTEAU[1]) * k);
       ctx.drawImage(fond, lx, ly, ll, lh, lx, ly, ll, lh);
       break;
+    }
+    // les boules de papier lancées vers la poubelle : un petit vol en cloche
+    for (const j of m.jets) {
+      const u = borne((t - j.t0) / j.d, 0, 1);
+      boule(j.x0 + (j.x1 - j.x0) * u, j.y0 + (j.y1 - j.y0) * u - Math.sin(u * Math.PI) * 26, 5, j.c);
     }
     // confettis
     for (const c of m.confettis) {
@@ -1543,6 +2060,11 @@ export function apercuPerso(hote) {
  * monde, avance du temps à la main, remise à zéro. L'interface ne s'en sert pas.
  */
 export const _banc = {
-  monde, avancer, remettreEnPlace, G, tracer, BUREAUX, CHAT_BUREAU, PANIER,
-  vider() { Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0 }); monde.persos.clear(); },
+  monde, avancer, remettreEnPlace, G, tracer, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
+  vider() {
+    Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0,
+      commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
+      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, envieRepas: null });
+    monde.persos.clear();
+  },
 };

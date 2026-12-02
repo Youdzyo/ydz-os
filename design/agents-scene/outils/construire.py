@@ -5,12 +5,14 @@
     python3 construire.py --controle -> écrit aussi des planches de contrôle dans ../controle/
 
 Rien n'est redessiné : les personnages et le décor sont ceux de Justin. Le script détoure (decoupe.py),
-fabrique les images de marche en ne déplaçant que les jambes (planche.py) et isole les calques du décor (decor.py).
+fabrique les images de marche en ne déplaçant que les jambes (planche.py) et isole les calques du décor (decor.py),
+dont la corbeille de son décor (1.0.41). Seuls le chat (chat.py), les outils du ménage (menage.py) et les distributeurs du
+chat (gamelles.py) sont dessinés ici ; le tableau du décor est vidé de ses post-it (decor.tableau_vide, 1.0.41).
 """
 import os, sys, json, tempfile
 import numpy as np
 from PIL import Image
-import decoupe, planche, decor, chat
+import decoupe, planche, decor, chat, menage, gamelles
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ICI, "..", "sources")
@@ -41,6 +43,8 @@ def main():
     Image.fromarray(portraits(pl, infos), "RGBA").save(os.path.join(DEST, "portraits.png"), optimize=True)
     mes = decor.construire(os.path.join(SRC, "decor.png"), os.path.join(SRC, "reference-avec-personnages.png"), DEST)
     Image.fromarray(chat.planche(), "RGBA").save(os.path.join(DEST, "chat.png"), optimize=True)      # le chat et son panier (dessinés par chat.py)
+    Image.fromarray(menage.planche(), "RGBA").save(os.path.join(DEST, "menage.png"), optimize=True)  # balai, plumeau, étincelles, serpillière, aspirateur (menage.py)
+    Image.fromarray(gamelles.planche(), "RGBA").save(os.path.join(DEST, "gamelles.png"), optimize=True)  # eau et croquettes du chat (gamelles.py)
     mes["planche"] = {"cw": planche.CW, "ch": planche.CH, "ax": planche.AX, "gy": planche.GY, "cols": planche.COLS,
                       "l": pl.shape[1], "h": pl.shape[0]}
     mes["persos"] = infos

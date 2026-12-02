@@ -281,6 +281,14 @@
    "taille": 3354530,
    "sha256": "2c9840d9d9737b6594c5dd2f20fdd58a957cf95671ec75f848cbed84b4a7f4cc",
    "notes": "notes/1.0.40.md"
+  },
+  {
+   "version": "1.0.41",
+   "titre": "YDZ OS 1.0.41 — Post-it, poubelle, ménage et gamelles : les Bureaux s'animent",
+   "fichier": "ydz-1.0.41.zip",
+   "taille": 3349508,
+   "sha256": "ed2b273ef926a6fefd91d7701f6200326b7bd1216655d9a6ccb255cc33a69c1f",
+   "notes": "notes/1.0.41.md"
   }
  ]
 }

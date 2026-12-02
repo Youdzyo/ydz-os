@@ -1193,12 +1193,16 @@ function agentsStatus(avecSecret) {
 // Petite tâche simulée : l'agent « travaille » puis « termine » (comme le vrai, mais sans modèle).
 function lancerTacheAgent(a, tache) {
   a.run = { etat: "travaille", tache, progression: 10, resultat: null, etapes: [], fin: null };
-  const etapes = ["consulte : état actuel de la tour", "consulte : alertes et notifications récentes"];
-  etapes.forEach((e, i) => setTimeout(() => { if (a.run.etat === "travaille") { a.run.etapes.push(e); a.run.progression = 30 + i * 30; diffuser("surEtat", etat()); } }, 900 * (i + 1)));
+  // 1.0.41 — une demi-minute, comme une vraie tâche : la scène a le temps de montrer le post-it collé au tableau
+  // par le patron, l'agent qui vient le prendre puis travaille (avant : 3 s, la tâche finissait avant qu'il l'ait).
+  const etapes = ["consulte : état actuel de la tour", "consulte : alertes et notifications récentes", "rédige : la réponse"];
+  const run = a.run;
+  etapes.forEach((e, i) => setTimeout(() => { if (a.run === run) { a.run.etapes.push(e); a.run.progression = 25 + i * 25; diffuser("surEtat", etat()); } }, 9000 * (i + 1)));
   setTimeout(() => {
-    a.run = { etat: "termine", tache, progression: 100, resultat: "D'après l'état de la tour, tout va bien : température correcte, aucun disque plein, aucune alerte en cours.", etapes, fin: maintenant() };
+    if (a.run !== run) return;                                // annulée ou relancée entre-temps
+    a.run = { etat: "termine", tache, progression: 100, resultat: "D'après l'état de la tour, tout va bien : température correcte, aucun disque plein, aucune alerte en cours.", etapes: [...run.etapes], fin: maintenant() };
     notifier(`${a.nom} a terminé sa tâche.`, "ok"); diffuser("surEtat", etat());
-  }, 3200);
+  }, 34000);
 }
 
 function router(methode, chemin, corps) {
