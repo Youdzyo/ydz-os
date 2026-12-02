@@ -40,8 +40,9 @@ OLLAMA_URL = "http://127.0.0.1:11434"
 
 # Bornes d'une tâche (un agent ne doit jamais tourner sans fin ni gonfler la mémoire).
 MAX_AGENTS = 6                 # agents de l'équipe
-MAX_ITER = 4                   # tours modèle -> capacité -> modèle au plus
-TACHE_TIMEOUT = 90             # secondes au total pour une tâche
+MAX_ITER = 4                   # tours de modèle au plus : jusqu'à 3 consultations, puis la réponse
+TACHE_TIMEOUT = 240            # secondes au total pour une tâche (1.0.46 : un petit modèle local écrit lentement)
+MODELE_TIMEOUT = 120           # secondes pour UNE réponse du modèle
 PROMPT_MAX = 4000              # caractères envoyés au modèle (la tâche de Justin)
 SORTIE_MODELE_MAX = 2000       # caractères gardés d'une réponse du modèle
 CAPACITE_MAX = 1800            # caractères gardés d'une capacité (contexte au modèle)
@@ -109,6 +110,17 @@ def nettoyer(texte, maxlen=200):
     if not isinstance(texte, str):
         return ""
     return RE_CTRL.sub("", texte[:maxlen]).translate(REMPLACE).strip()
+
+
+def nettoyer_lignes(texte, maxlen=200):
+    """Comme nettoyer, mais garde les retours à la ligne (1.0.46). Le texte échangé avec le modèle en a besoin :
+    sans eux, « Je regarde.\\nOUTIL: noeuds » devenait « Je regarde.OUTIL: noeuds » (demande non reconnue, prise pour
+    la réponse), et les listes rendues par les capacités arrivaient collées. Chaque ligne passe par nettoyer ; les
+    lignes vides sont retirées ; une tabulation vaut une espace."""
+    if not isinstance(texte, str):
+        return ""
+    lignes = texte[:maxlen].replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ").split("\n")
+    return "\n".join(l for l in (nettoyer(x, maxlen) for x in lignes) if l)
 
 
 def sujet_aleatoire():
@@ -206,6 +218,38 @@ def _cap_journal(hub):
         "- " + nettoyer(e.get("texte"), 160) for e in entrees[:12])
 
 
+def _cap_maj(hub):
+    """1.0.46 : ce que la tour sait déjà des mises à jour (YDZ OS et apps). Lecture de l'état en mémoire : aucune
+    vérification n'est lancée, rien n'est téléchargé ni installé."""
+    out = []
+    try:
+        st = hub.majydz.status()
+    except Exception:
+        st = None
+    if st:
+        out.append("YDZ OS installé : version %s." % nettoyer(st.get("version_installee"), 20))
+        dispo = [nettoyer(d.get("version"), 20) for d in (st.get("disponibles") or [])[:8] if d.get("version")]
+        if st.get("en_cours"):
+            out.append("Une mise à jour de YDZ OS est en cours d'installation.")
+        elif dispo:
+            out.append("Mise à jour de YDZ OS disponible : %s (à installer dans Réglages > Mises à jour)." % ", ".join(dispo))
+        else:
+            out.append("YDZ OS est à jour.")
+        if st.get("erreur"):
+            out.append("La dernière vérification a échoué : %s" % nettoyer(st.get("erreur"), 120))
+        out.append("Installation automatique la nuit : %s." % ("activée" if st.get("auto_nuit") else "désactivée"))
+    try:
+        apps = hub.maj_apps(hub.nodes(hub.node.status()))
+    except Exception:
+        apps = None
+    if apps:
+        out.append("Apps avec une nouvelle version :")
+        out += ["- %s sur %s" % (nettoyer(a.get("nom"), 40), nettoyer(a.get("noeud"), 20)) for a in apps[:20]]
+    elif apps is not None:
+        out.append("Aucune app n'a de nouvelle version connue.")
+    return "\n".join(out) or "État des mises à jour indisponible."
+
+
 def _cap_agenda(hub):
     try:
         ag = hub.agenda.status()
@@ -229,6 +273,7 @@ CAPACITES = {
     "reseau": ("réseau de la maison et dernier test de débit", _cap_reseau),
     "journal": ("dernières actions enregistrées", _cap_journal),
     "agenda": ("rendez-vous du jour", _cap_agenda),
+    "mises_a_jour": ("mises à jour de YDZ OS et des apps", _cap_maj),
 }
 
 
@@ -237,7 +282,9 @@ def liste_capacites():
 
 
 # Jeton que le modèle écrit pour demander une capacité : « OUTIL: <nom> ». Le reste est la réponse.
-RE_OUTIL = re.compile(r"(?:^|\n)\s*OUTIL\s*[:=]\s*([A-Za-z0-9_]{1,40})", re.IGNORECASE)
+# 1.0.46 : tolère la mise en forme des petits modèles (« **OUTIL:** noeuds », « - OUTIL : noeuds »). Le nom reste
+# vérifié contre la liste blanche avant toute exécution.
+RE_OUTIL = re.compile(r"(?:^|\n)[\s*_ˋ«”-]*OUTIL\s*[*_]*\s*[:=]\s*[*_ˋ«”\s]*([A-Za-z0-9_]{1,40})", re.IGNORECASE)
 RE_AIDE = re.compile(r"(?:^|\n)\s*AIDE\s*[:=]\s*(.*)", re.IGNORECASE)
 
 
@@ -254,7 +301,15 @@ def analyser_reponse(texte):
     a = RE_AIDE.search(t)
     if a:
         return {"type": "aide", "texte": nettoyer(a.group(1), 400) or "L'agent a besoin d'une décision."}
-    return {"type": "final", "texte": nettoyer(t, RESULTAT_MAX)}
+    return {"type": "final", "texte": nettoyer_lignes(t, RESULTAT_MAX)}
+
+
+def sans_outil(texte):
+    """Ce que le modèle a écrit en dehors de ses lignes « OUTIL: … » (1.0.46) : sert de réponse quand il redemande
+    une capacité alors qu'on lui a demandé de conclure. Texte nettoyé, vide s'il n'a rien écrit d'utile."""
+    lignes = [l for l in (texte or "").split("\n") if not RE_OUTIL.match("\n" + l)]
+    t = nettoyer_lignes("\n".join(lignes), RESULTAT_MAX)
+    return t if len(t) >= 20 else ""
 
 
 SYSTEME = (
@@ -262,9 +317,25 @@ SYSTEME = (
     "concret. Tu ne peux RIEN modifier : tu n'exécutes aucune commande, tu n'installes rien, tu n'écris aucun "
     "fichier. Pour t'appuyer sur des faits réels, tu peux demander UNE capacité en lecture seule parmi :\n%s\n"
     "Pour l'utiliser, écris une ligne « OUTIL: <nom> » (et rien d'autre). Tu recevras le résultat puis tu "
-    "pourras en demander un autre ou répondre. Quand tu as la réponse, donne-la directement. Si tu ne peux pas "
-    "répondre ou qu'une décision humaine est nécessaire, écris « AIDE: <ce qu'il faut décider> »."
+    "pourras en demander un autre ou répondre. Quand tu as la réponse, donne-la directement, en cinq phrases au "
+    "plus. Ne demande jamais deux fois la même capacité. Si la demande est un simple essai ou une salutation, "
+    "réponds tout de suite, sans capacité. C'est toi qui consultes et qui réponds : personne d'autre ne vérifiera "
+    "à ta place, ne renvoie pas la question à Justin ni à quelqu'un d'autre quand une capacité peut y répondre.\n"
+    "Exemple. Justin : « Est-ce que tout va bien sur la tour ? » Toi : « OUTIL: etat_tour ». Tu reçois les chiffres. "
+    "Toi : une phrase qui dit si tout va bien, avec les chiffres reçus. Ne donne jamais un chiffre que tu n'as pas "
+    "reçu.\n"
+    "Seulement si aucune capacité ne peut répondre, ou qu'une décision humaine est nécessaire, écris "
+    "« AIDE: <ce qu'il faut décider> »."
 )
+# 1.0.46 : ajouté au dernier résultat transmis, pour que le modèle conclue au lieu de consulter encore.
+CONCLURE = ("C'est ta dernière consultation. Réponds maintenant à Justin avec ce que tu as lu, en français, en cinq "
+            "phrases au plus, sans écrire « OUTIL ».")
+REPONSE_VIDE = "Ta réponse était vide. Réponds à la demande de Justin en une à cinq phrases."
+# 1.0.46 : le modèle demande de l'aide sans avoir rien regardé : on le renvoie une fois vers ses capacités.
+REGARDE_DABORD = ("Tu n'as encore rien consulté. Regarde d'abord par toi-même : écris « OUTIL: etat_tour » (ou une "
+                  "autre capacité de la liste), puis réponds à Justin. N'écris « AIDE » que si aucune capacité ne "
+                  "peut répondre.")
+DEJA_LU = "Tu as déjà reçu le résultat de « %s » plus haut : ne le redemande pas."
 
 
 def invite_systeme():
@@ -291,16 +362,20 @@ class Cerveau:
         url = OLLAMA_URL + "/api/chat"
         corps = {"model": reglages.get("modele") or "llama3.2:3b", "messages": messages, "stream": False,
                  "options": {"num_predict": JETONS_MAX, "temperature": 0.4}}
-        code, d = self.sys.http("POST", url, corps, {"Content-Type": "application/json"}, timeout=60)
+        code, d = self.sys.http("POST", url, corps, {"Content-Type": "application/json"}, timeout=MODELE_TIMEOUT)
         if code == 0:
-            raise ApiError(503, "Ollama ne répond pas sur ce nœud. Installe l'app Ollama et télécharge un modèle, "
-                                "ou bascule sur une API en ligne dans Réglages.", "ollama_absent")
+            raise ApiError(503, "Ollama ne répond pas sur ce nœud, ou met trop de temps à répondre. Vérifie que l'app "
+                                "Ollama est démarrée (Apps), ou bascule sur une API en ligne dans Réglages.",
+                           "ollama_absent")
         if code == 404:
-            raise ApiError(409, "Le modèle « %s » n'est pas téléchargé. Lance « ollama pull %s » sur la tour."
-                           % (reglages.get("modele"), reglages.get("modele")), "modele_absent")
+            # 1.0.46 : Ollama tourne dans un conteneur ; « ollama pull » tout seul ne marche pas sur la tour.
+            modele = reglages.get("modele") or "llama3.2:3b"
+            raise ApiError(409, "Le modèle « %s » n'est pas encore téléchargé. Dans le terminal de la tour : "
+                                "sudo docker exec ydz-ollama-ollama-1 ollama pull %s" % (modele, modele),
+                           "modele_absent")
         if code >= 400 or not isinstance(d, dict):
             raise ApiError(502, "Le modèle local a renvoyé une erreur (code %d)." % code, "modele")
-        return nettoyer((d.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+        return nettoyer_lignes((d.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
 
     def _online(self, messages, reglages):
         base = (reglages.get("online_base") or "").rstrip("/")
@@ -323,7 +398,7 @@ class Cerveau:
         if code >= 400 or not isinstance(d, dict):
             raise ApiError(502, "L'API en ligne a renvoyé une erreur (code %d)." % code, "api")
         choix = (d.get("choices") or [{}])[0]
-        return nettoyer((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+        return nettoyer_lignes((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
 
 
 # =====================================================================================================
@@ -620,7 +695,7 @@ class Agents:
         if cap is None:
             return None
         try:
-            return nettoyer(cap[1](self.hub), CAPACITE_MAX)
+            return nettoyer_lignes(cap[1](self.hub), CAPACITE_MAX)
         except Exception:
             return "(capacité momentanément indisponible)"
 
@@ -634,8 +709,8 @@ class Agents:
         return run
 
     def executer_tache(self, agent_id, prompt, cerveau=None):
-        """Boucle bornée : le modèle réfléchit, demande au plus MAX_ITER capacités (lecture seule), puis
-        répond. Met à jour l'état de l'agent (travaille -> termine / besoin_aide / erreur). Rend le run.
+        """Boucle bornée : le modèle réfléchit, demande au plus MAX_ITER - 1 capacités (lecture seule), puis
+        répond (1.0.46 : le dernier tour est réservé à la réponse ; une capacité déjà lue n'est pas relancée). Met à jour l'état de l'agent (travaille -> termine / besoin_aide / erreur). Rend le run.
         `cerveau` : injectable pour les tests (objet avec .interroger(messages, reglages))."""
         agent = self._trouver(agent_id)
         if not agent:
@@ -650,33 +725,68 @@ class Agents:
                         etapes=[], outils=[], debut=int(self.sys.now()), fin=None, erreur=None)
         messages = [{"role": "system", "content": invite_systeme()}, {"role": "user", "content": prompt}]
         try:
+            vus, relance = [], False
             for i in range(MAX_ITER):
                 if self.sys.monotonic() - debut > TACHE_TIMEOUT:
                     return self._fin(agent_id, "erreur", resultat="La tâche a pris trop de temps : arrêtée.")
+                dernier = i == MAX_ITER - 1
                 self._poser_run(agent_id, progression=min(90, 20 + i * 20))
+                if dernier:
+                    self._poser_run(agent_id, etape="rédige sa réponse")
                 reponse = brain.interroger(messages, reg)
                 messages.append({"role": "assistant", "content": reponse})
                 acte = analyser_reponse(reponse)
+                if acte["type"] == "final" and not acte["texte"].strip():
+                    # 1.0.46 : un petit modèle renvoie parfois une réponse vide. Ce n'est pas une réponse : on le
+                    # relance (ce tour est compté), et au dernier tour on le dit clairement.
+                    if dernier:
+                        return self._fin(agent_id, "besoin_aide",
+                                         resultat="Le modèle n'a rien répondu, malgré plusieurs essais. Repose ta question, "
+                                                  "ou choisis un modèle plus capable dans les réglages du cerveau.")
+                    self._poser_run(agent_id, etape="réponse vide : nouvel essai")
+                    messages[-1] = {"role": "assistant", "content": "(réponse vide)"}
+                    messages.append({"role": "user", "content": REPONSE_VIDE
+                                     + ("\n\n" + CONCLURE if i >= MAX_ITER - 2 else "")})
+                    continue
                 if acte["type"] == "final":
-                    return self._fin(agent_id, "termine", resultat=acte["texte"] or "Terminé.")
+                    return self._fin(agent_id, "termine", resultat=acte["texte"])
+                if acte["type"] == "aide" and not vus and not relance and not dernier:
+                    relance = True                      # une seule fois : ensuite sa demande d'aide est transmise
+                    self._poser_run(agent_id, etape="invité à vérifier lui-même")
+                    messages.append({"role": "user", "content": REGARDE_DABORD})
+                    continue
                 if acte["type"] == "aide":
                     return self._fin(agent_id, "besoin_aide", resultat=acte["texte"])
                 # type == "outil" : le nom DOIT être dans la liste blanche, sinon refus (jamais exécuté)
                 nom = acte["nom"]
-                resultat = self.executer_capacite(nom)
-                if resultat is None:
+                if nom not in CAPACITES:
                     with self.lock:
                         self.runs.setdefault(agent_id, {}).setdefault("outils", []).append({"nom": nom, "refuse": True})
                     self._poser_run(agent_id, etape="outil refusé : « %s »" % nom)
                     return self._fin(agent_id, "besoin_aide",
                                      resultat="L'agent a demandé un outil non autorisé (« %s ») : refusé. "
                                               "Une décision humaine est nécessaire." % nettoyer(nom, 40))
+                if dernier:
+                    # On lui a demandé de conclure et il redemande une capacité : rien n'est exécuté. S'il a écrit
+                    # autre chose que sa demande, c'est sa réponse ; sinon on dit clairement quoi faire.
+                    texte = sans_outil(reponse)
+                    if texte:
+                        return self._fin(agent_id, "termine", resultat=texte)
+                    break
+                suite = "\n\n" + CONCLURE if i >= MAX_ITER - 2 else ""
+                if nom in vus:                          # déjà lu : on ne relance pas la capacité
+                    messages.append({"role": "user", "content": DEJA_LU % nom + suite})
+                    continue
+                resultat = self.executer_capacite(nom)
+                vus.append(nom)
                 with self.lock:
                     self.runs.setdefault(agent_id, {}).setdefault("outils", []).append({"nom": nom, "refuse": False})
                 self._poser_run(agent_id, etape="consulte : %s" % CAPACITES[nom][0])
-                messages.append({"role": "user", "content": "Résultat de « %s » :\n%s" % (nom, resultat)})
+                messages.append({"role": "user", "content": "Résultat de « %s » :\n%s%s" % (nom, resultat, suite)})
             return self._fin(agent_id, "besoin_aide",
-                             resultat="L'agent n'a pas abouti après plusieurs essais : à toi de décider.")
+                             resultat="L'agent a consulté ce qu'il fallait mais n'a pas su conclure. Pose-lui une "
+                                      "question plus précise (par exemple « Est-ce que tout va bien sur la tour ? »), "
+                                      "ou choisis un modèle plus capable dans les réglages du cerveau.")
         except ApiError as ex:
             return self._fin(agent_id, "erreur", resultat=ex.message)
         except Exception as ex:
@@ -684,7 +794,7 @@ class Agents:
 
     def _fin(self, agent_id, etat, resultat):
         return self._poser_run(agent_id, etat=etat, progression=100 if etat == "termine" else 100,
-                               resultat=nettoyer(resultat, RESULTAT_MAX), fin=int(self.sys.now()))
+                               resultat=nettoyer_lignes(resultat, RESULTAT_MAX), fin=int(self.sys.now()))
 
     def assigner(self, agent_id, prompt):
         """Lance la tâche. Sur le vrai système, dans un fil (l'appel au modèle est lent) ; sinon tout de
