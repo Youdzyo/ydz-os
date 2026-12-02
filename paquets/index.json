@@ -313,6 +313,14 @@
    "taille": 3369581,
    "sha256": "ca814a6a4a517d0f7a7f1b370b86ce64eaea2d94a6af1f4b4d2044719f533937",
    "notes": "notes/1.0.44.md"
+  },
+  {
+   "version": "1.0.45",
+   "titre": "YDZ OS 1.0.45 — Le code PIN protège la tour, la musique se pilote du téléphone",
+   "fichier": "ydz-1.0.45.zip",
+   "taille": 3443478,
+   "sha256": "cf021b07762ffa47ffb7176e24bc38d8306a1df3078663036bc9019c1703f2af",
+   "notes": "notes/1.0.45.md"
   }
  ]
 }
