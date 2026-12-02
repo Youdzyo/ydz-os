@@ -6,7 +6,7 @@ services:
     ports:
       - "8182:81/tcp"
       - "8880:80/tcp"
-      - "8443:443/tcp"
+      - "8843:443/tcp"
     environment:
       TZ: ${YDZ_TZ}
       DISABLE_IPV6: "true"
