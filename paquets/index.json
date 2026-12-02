@@ -297,6 +297,14 @@
    "taille": 3368919,
    "sha256": "a9bc16727f802291ce1f90c90992e66e0b21d9fa6277204b46bc5a3d71702c67",
    "notes": "notes/1.0.42.md"
+  },
+  {
+   "version": "1.0.43",
+   "titre": "YDZ OS 1.0.43 — Les agents de l'appli Claude travaillent dans le bureau du patron",
+   "fichier": "ydz-1.0.43.zip",
+   "taille": 3369523,
+   "sha256": "b20bdcc28f3cbf80e8b2c5a56391401dddbd78a78cab3a028b379fd6c022491f",
+   "notes": "notes/1.0.43.md"
   }
  ]
 }

@@ -19,7 +19,8 @@
 //     (bureaux-paroles.js) ;
 //   - le chat du bureau (1.0.39) : il dort dans son panier, se balade, saute sur un bureau se faire caresser, se frotte
 //     aux jambes ;
-//   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée, travaillent debout, repartent ;
+//   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée et vont travailler dans le bureau du patron
+//     (1.0.43 : avant, debout devant le tableau) : une bulle sort de sa porte ; puis ils ressortent et repartent ;
 //   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre ;
 //   - le post-it de chaque tâche (1.0.41) : une tâche confiée à un agent, le patron va coller au tableau un post-it de la
 //     couleur de l'agent ; l'agent vient le prendre, le colle sur son bureau, et alors seulement il se met au travail.
@@ -212,7 +213,15 @@ const G = (() => {
     .forEach(([nom, x, y, a, b]) => { N(nom, x, y); lier(nom, a); lier(nom, b); });
   return { noeuds, idx };
 })();
-const POSTES_VISITEURS = ["tableau1", "tableau2", "tableau0", "tableau3", "biblio", "fenetreD", "fenetreG", "imprimante"];
+// 1.0.43 — les agents de l'appli Claude (« distants ») travaillent DANS le bureau du patron, derrière sa porte (demande de
+// Justin : avant, ils restaient debout devant le tableau). Ils y entrent et disparaissent ; tant qu'ils y sont, une bulle sort
+// de la porte (« Travail en cours… », puis ce qu'ils font) ; la tâche finie, ils ressortent, saluent et repartent.
+const BULLE_PORTE = { x: PORTE_PATRON.x - 6, y: 300 };         // la pointe de la bulle : sur la porte, sous l'horloge
+/** Il va au bureau du patron et y entre. */
+const entrerAuCabinet = () => [A.aller("patron-dedans", 1.05), A.fn((q, tt) => { q.alpha = 0; q.cabinet = true; q.sort = false; q.bulle = null; q.ditApres = tt + 0.9; q.ditQuoi = 0; })];
+/** Il en ressort : la porte s'ouvre, il apparaît dans l'embrasure et fait deux pas dans la pièce. */
+const sortirDuCabinet = () => [A.fn((q) => { q.sort = true; q.bulle = null; }), A.pause(0.5), A.fn((q) => { q.alpha = 1; q.cabinet = false; q.dir = "gauche"; }),
+  A.aller("d0", 1.05), A.fn((q) => { q.sort = false; })];
 // De quel côté on regarde une fois au poste : fontaine, imprimante et bibliothèque se prennent de côté (on les voit encore).
 // La poubelle (1.0.41) se prend de côté, depuis sa droite, au pied de l'imprimante : on la voit encore, et le post-it
 // lancé avec. Ce poste et celui de l'imprimante se recouvrent : l'un pris, l'autre ne l'est pas (VOISINS).
@@ -378,7 +387,7 @@ const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
   bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false,
   commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
-  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45 };
+  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0 };
 const nouveauSeuil = () => (Math.random() < 0.5 ? 4 : 5);
 monde.seuil = nouveauSeuil();
 
@@ -391,7 +400,7 @@ function nouveauPerso(o) {
     part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
     sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
-    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, ...o };
+    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -844,8 +853,12 @@ function piloter(p, t) {
   if (p.chat) { piloterChat(p, t); return; }
   if (p.menage) { piloterMenage(p, t); return; }
   if (p.part) return;
-  if (!p.equipe) {                                            // un agent de l'appli : de temps en temps, il dit ce qu'il fait
-    if (!p.file.length && !p.chemin && !p.fini && !p.bulle && Math.random() < 0.002) { const ph = PAROLES.distant(p); if (ph) parler(p, ph); else dire(p, "…", 2.2); }
+  if (!p.equipe) {                                            // un agent de l'appli, dans le bureau du patron : sa bulle sort de la porte
+    if (p.cabinet && !p.file.length && !p.fini && !p.bulle && t >= p.ditApres && t >= m.portePris) {
+      const ph = p.ditQuoi++ % 2 ? PAROLES.distant(p) : null;      // une fois « Travail en cours… », une fois ce qu'il fait
+      parler(p, ph ? `${p.nom} : ${ph}` : "Travail en cours…", ph ? undefined : 3.2);
+      p.ditApres = t + hasard(7, 12); m.portePris = t + (p.bulle?.d || 3.2) + 1;      // une seule bulle à la fois à la porte
+    }
     return;
   }
   if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
@@ -1047,24 +1060,19 @@ function synchroniser(equipe, distants, anime = true) {
     let p = m.persos.get(id);
     if (!p) {
       if (d.termine || m.persos.size >= MAX_PERSOS) return;
-      const poste = POSTES_VISITEURS.find(libre);
-      if (!poste) return;
       let sprite = hacher(id) % PERSOS.length;
       for (let k = 0; k < PERSOS.length && (pris.has(sprite) || [...m.persos.values()].some((q) => !q.equipe && q.sprite === sprite)); k++) sprite = (sprite + 7) % PERSOS.length;
-      p = nouveauPerso({ id, equipe: false, sprite, slot: poste });
-      m.persos.set(id, p); occuper(p, poste);
-      if (direct) { poser(p, poste); p.dir = regard(poste); }
-      else { poser(p, "dehors"); p.file = [A.aller(poste), A.tourner(regard(poste))]; }
+      p = nouveauPerso({ id, equipe: false, sprite, visite: true });
+      m.persos.set(id, p);
+      if (direct) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; }
+      else { poser(p, "dehors"); p.file = entrerAuCabinet(); }
     }
-    if (!d.termine && p.fini) {                               // il avait fini, il reprend une tâche : il revient
-      const poste = POSTES_VISITEURS.find(libre);
-      if (!poste) return;
-      const parti = p.alpha === 0;
+    if (!d.termine && p.fini) {                               // il avait fini, il reprend une tâche : il retourne au bureau du patron
+      const parti = p.alpha === 0 && !p.cabinet;
       interrompre(p);
-      Object.assign(p, { fini: false, part: false, alpha: 1, slot: poste });
-      occuper(p, poste);
-      if (parti) poser(p, direct ? poste : "dehors");
-      if (parti && direct) p.dir = regard(poste); else p.file = [A.aller(poste), A.tourner(regard(poste))];
+      Object.assign(p, { fini: false, part: false, sort: false });
+      if (direct) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; }
+      else if (!p.cabinet) { if (parti) poser(p, "dehors"); p.alpha = 1; p.file = entrerAuCabinet(); }
     }
     p.nom = nom; p.couleur = couleurSure(d.couleur, "#B57BE0");
     p.tache = propre(d.tache, 200); p.etape = propre(d.etape, 200);
@@ -1072,7 +1080,9 @@ function synchroniser(equipe, distants, anime = true) {
     if (d.termine && !p.fini && !p.part) {                    // terminé : un salut, puis il repart
       interrompre(p);
       p.fini = true;
-      p.file = [A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; parler(q, PAROLES.fini(q), 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
+      // terminé : il ressort du bureau du patron (s'il y était), un salut, puis il repart par la porte vitrée
+      p.file = [...(p.cabinet ? sortirDuCabinet() : [A.fn((q) => { q.alpha = 1; q.sort = false; })]),
+        A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; parler(q, PAROLES.fini(q), 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
     }
   });
   for (const [id, p] of m.persos) {
@@ -1088,7 +1098,7 @@ function synchroniser(equipe, distants, anime = true) {
     if (p.part || p.fini) continue;
     interrompre(p);                                           // il s'en va par la porte
     p.part = true; p.pose = "debout"; p.bulle = null; p.mission = null; p.pi = null; retirerPostit(p);
-    p.file = [A.aller("dehors"), A.fn((q) => { q.alpha = 0; })];
+    p.file = [...(p.cabinet ? sortirDuCabinet() : []), A.aller("dehors"), A.fn((q) => { q.alpha = 0; })];
   }
   if (!anime) for (const [id, p] of m.persos) if (!p.equipe && p.fini) { quitter(p); m.persos.delete(id); }
   // post-it et commandes : seulement ceux d'agents de l'équipe encore là ; page cachée, ceux en vol sont déjà tombés
@@ -1127,7 +1137,8 @@ function remettreEnPlace(fige = false) {
       const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
       p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
       p.prochainTour = m.t + hasard(6, 30);
-    } else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
+    } else if (p.visite) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; p.sort = false; }      // dans le bureau du patron
+    else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
   }
   m.confettis = []; m.porte = 0; m.porteP = 0;
   m.postits = []; m.commandes = []; m.eclats = []; atterrirTout();
@@ -1223,9 +1234,12 @@ function avancer(dt) {
   const avant = m.porte;
   m.porte = borne(m.porte + (pres ? dt * 3.2 : -dt * 2.2), 0, 1);
   if (m.porte !== avant) bouge = true;
-  // la porte du patron : ouverte quand il s'apprête à sortir de son bureau, et tant qu'il est à deux pas d'elle
+  // la porte du patron : ouverte quand il s'apprête à sortir de son bureau, et tant qu'il est à deux pas d'elle ; pareil pour
+  // un agent de l'appli Claude qui y entre ou en sort
   const pat = m.persos.get(PATRON.id);
-  const ouverte = Boolean(pat) && (pat.alpha === 0 ? Boolean(pat.mission) : Math.abs(pat.x - PORTE_PATRON.x) < 78 && Math.abs(pat.y - PORTE_PATRON.y) < 34);
+  const presPorte = (q) => Math.abs(q.x - PORTE_PATRON.x) < 78 && Math.abs(q.y - PORTE_PATRON.y) < 34;
+  let ouverte = Boolean(pat) && (pat.alpha === 0 ? Boolean(pat.mission) : presPorte(pat));
+  if (!ouverte) for (const q of m.persos.values()) if (q.visite && (q.sort || (q.alpha !== 0 && presPorte(q)))) { ouverte = true; break; }      // … et pour ses visiteurs (1.0.43)
   const avantP = m.porteP;
   m.porteP = borne(m.porteP + (ouverte ? dt * 3 : -dt * 2.4), 0, 1);
   if (m.porteP !== avantP) bouge = true;
@@ -1583,8 +1597,8 @@ export function creerScene(hote) {
     if (p.alpha === 0) return;
     if (p.chat) { chat(p, t); return; }
     if (p.menage) { outil(p, t, false); corps(p, t); outil(p, t, true); return; }
-    if (!(p.patron && p.x > PP.seuil)) { corps(p, t); enMain(p); return; }
-    // Le patron est encore dans l'embrasure de sa porte : on ne voit de lui que ce qui passe par l'ouverture — de
+    if (!((p.patron || p.visite) && p.x > PP.seuil)) { corps(p, t); enMain(p); return; }
+    // Le patron (ou un agent de l'appli qui entre ou sort de son bureau) est encore dans l'embrasure de sa porte : on ne voit de lui que ce qui passe par l'ouverture — de
     // plus en plus à mesure qu'il avance vers la pièce — et le battant, tant qu'il glisse, passe devant lui.
     ctx.save(); tracePorte(40 * borne((PP.seuil + 30 - p.x) / 30, 0, 1)); ctx.clip();
     corps(p, t);
@@ -1666,7 +1680,8 @@ export function creerScene(hote) {
     const c = phrase(b.texte), age = t - b.t0, k = cam.k, bord = Math.max(2, Math.round(1.6 * cam.dpr));
     const ech = age < 0.18 ? 0.6 + (age / 0.18) * 0.45 : age < 0.26 ? 1.05 - ((age - 0.18) / 0.08) * 0.05 : 1;
     const l = Math.round(c.width * ech), h = Math.round(c.height * ech), queue = Math.round(10 * k * ech);
-    const ax = ex(p.x), ay = ey(sommet(p) - 8);                 // la pointe : juste au-dessus de la tête de celui qui parle
+    // la pointe : juste au-dessus de la tête de celui qui parle — ou sur la porte du patron, s'il travaille derrière (1.0.43)
+    const ax = ex(p.cabinet ? BULLE_PORTE.x : p.x), ay = ey(p.cabinet ? BULLE_PORTE.y : sommet(p) - 8);
     const X0 = cam.ox + 5 * cam.dpr, X1 = cam.ox + L * k - 5 * cam.dpr;
     const x = Math.round(borne(ax - l / 2, X0, Math.max(X0, X1 - l)));
     const y = Math.round(Math.max(cam.oy + 4 * cam.dpr, ay - queue - h));
@@ -1684,7 +1699,7 @@ export function creerScene(hote) {
 
   function bulle(p, t) {
     const b = p.bulle;
-    if (!b || p.alpha === 0) return;
+    if (!b || (p.alpha === 0 && !(p.cabinet && b.texte))) return;
     if (b.texte) { bulleTexte(p, b, t); return; }
     const age = t - b.t0, k = cam.k;
     const ech = age < 0.22 ? 0.4 + (age / 0.22) * 0.75 : age < 0.32 ? 1.15 - ((age - 0.22) / 0.1) * 0.15 : 1;
@@ -2060,11 +2075,11 @@ export function apercuPerso(hote) {
  * monde, avance du temps à la main, remise à zéro. L'interface ne s'en sert pas.
  */
 export const _banc = {
-  monde, avancer, remettreEnPlace, G, tracer, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
+  monde, avancer, remettreEnPlace, G, tracer, PORTE_PATRON, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
   vider() {
     Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0,
       commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
-      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, envieRepas: null });
+      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null });
     monde.persos.clear();
   },
 };
