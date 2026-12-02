@@ -4,6 +4,13 @@ Niveaux d'accès d'une route :
   libre   lecture pour tout le réseau local ;
   action  écran local (127.0.0.1) OU session PIN (hub) OU ordre signé du hub ;
   agent   écran/CLI local OU ordre signé du hub (routes internes /api/agent/…).
+
+1.0.45 (audit P-01) — « preuve forte ». Le compte de l'écran (ydz-kiosk) n'est pas root : la confiance locale
+seule ne doit jamais suffire à faire exécuter du code choisi par l'appelant en root, ni à changer ce qui le sera.
+Les quelques actions concernées (voir exiger_preuve_forte) demandent EN PLUS une session ouverte par le code PIN
+— le même mécanisme que pour l'accès à distance, avec la même limitation des essais — ou la CLI root (jeton
+maître). L'installation OTA officielle n'en fait pas partie : sa source, son contenu et son empreinte ne
+dépendent pas de l'appelant (dépôt lu dans /etc/ydz/ydz.conf, index HTTPS, SHA-256 de l'index).
 """
 import ipaddress
 import re
@@ -32,6 +39,49 @@ def route(method, pattern, acces="libre", hub=False):
     return deco
 
 
+def preuve_forte(node, ctx, activite=True):
+    """Vrai si l'appelant a prouvé plus que « je suis l'écran local » :
+      - ctx « interne » : appel du démon à lui-même (Hub.agent -> dispatch_local), APRÈS que la route du hub a
+        elle-même exigé la preuve ; jamais posé par une requête HTTP (server._ctx construit le dict à la main) ;
+      - ctx « racine » : jeton maître (root seul) présenté depuis 127.0.0.1, sans relais ;
+      - ordre signé du hub, sur un nœud qui n'est pas le hub (le hub a exigé la preuve avant de signer) ;
+      - session PIN valide sur le hub (une action repousse le verrou d'inactivité, comme pour « action »)."""
+    if ctx.get("interne") or ctx.get("racine"):
+        return True
+    if not node.hub:
+        return bool(ctx.get("sig"))
+    return node.hub.auth.valid(ctx.get("token"), activite=activite)
+
+
+def refus_preuve_forte(node, quoi):
+    """(statut HTTP, corps) du refus. Le code « pin_requis » fait ouvrir le pavé PIN par l'interface."""
+    if not node.hub:
+        return 401, {"erreur": "Accès refusé : %s demande un ordre signé du hub." % quoi, "code": "signature"}
+    if not node.hub.auth.pin_set:
+        return 403, {"erreur": "Pour %s, choisis d'abord un code PIN (Réglages > Code PIN) : cette action le "
+                               "demande même sur l'écran de la tour." % quoi, "code": "pin_non_defini",
+                     "preuve_forte": True}
+    return 401, {"erreur": "Code PIN demandé pour %s : cette action touche à ce qui tourne en administrateur "
+                           "sur la tour, l'écran seul ne suffit pas." % quoi, "code": "pin_requis",
+                 "preuve_forte": True}
+
+
+def exiger_preuve_forte(node, ctx, quoi):
+    if not preuve_forte(node, ctx):
+        code, corps = refus_preuve_forte(node, quoi)
+        extra = {k: v for k, v in corps.items() if k not in ("erreur", "code")}
+        raise ApiError(code, corps["erreur"], corps["code"], **extra)
+
+
+# Drapeaux d'app (apps.flags) qui donnent la main sur Docker ou des droits étendus : installer ou régler une telle
+# app revient à pouvoir lancer des conteneurs privilégiés, donc du code en root sur l'hôte.
+DRAPEAUX_ROOT = ("socket_docker", "privilegie")
+
+
+def app_donne_root(app):
+    return bool(set((app or {}).get("drapeaux") or []) & set(DRAPEAUX_ROOT))
+
+
 class Req:
     def __init__(self, params, query, body, ctx):
         self.p, self.q, self.b, self.ctx = params, query, body, ctx
@@ -52,6 +102,10 @@ class Node:
         conf.vals["role"] = self.role     # métriques, CLI : même rôle partout, même après un renommage
         self.net_only = net_only          # --sim-reseau : 127.0.0.1 traité comme le réseau
         self.local = authmod.LocalToken(sys)
+        if self.local.renouvele and getattr(sys, "spawn", None):
+            # 1.0.45 : jeton maître tiré à nouveau (séparation écran/root) -> le cookie du kiosque a changé ;
+            # l'écran se relance pour en obtenir un neuf (sinon il passerait en « mode réseau »).
+            sys.spawn(["systemctl", "--no-block", "try-restart", "ydz-kiosk.service"])
         self.rejeu = authmod.AntiRejeu()  # 1.0.15 : nonces déjà vus (anti-rejeu des ordres signés)
         self.events = Events()
         self.tasks = Tasks(sys, self.name, self._task_changed, sync=sync_tasks)
@@ -196,7 +250,8 @@ class Node:
             from urllib.parse import parse_qsl
             path, qs = path.split("?", 1)
             q = dict(parse_qsl(qs))
-        code, data = self.dispatch(method, path, q, body or {}, {"local": True, "client": "interne"})
+        # « interne » : appel du démon à lui-même (Hub.agent), après les contrôles de la route du hub appelante
+        code, data = self.dispatch(method, path, q, body or {}, {"local": True, "interne": True, "client": "interne"})
         if code >= 400:
             extra = {k: v for k, v in data.items() if k not in ("erreur", "code")}
             raise ApiError(code, data.get("erreur", "Erreur."), data.get("code", "erreur"), **extra)
@@ -324,6 +379,11 @@ def a_apps(n, r):
                "mettre-a-jour|desinstaller|reglages)", "agent")
 def a_app_action(n, r):
     a, i = r.p["action"], r.p["id"]
+    # 1.0.45 (P-01) : cette route d'agent répond aussi sur le hub, à l'écran local. Installer ou régler une app qui
+    # tient le socket Docker ou des droits étendus = du code en root : preuve forte (le hub l'a déjà exigée quand
+    # il relaie, d'où « interne » / ordre signé).
+    if a in ("installer", "reglages") and app_donne_root(n.apps.catalog.get(i)):
+        exiger_preuve_forte(n, r.ctx, "installer ou régler une app qui pilote Docker")
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
@@ -508,6 +568,8 @@ def h_auth(n, r):
     return {"pin_defini": a.pin_set, "pin_court": a.pin_court, "pin_min": authmod.PIN_MIN,
             "local": bool(r.ctx.get("local")),
             "connecte": bool(r.ctx.get("local")) or a.valid(tok),
+            # 1.0.45 : session ouverte par le code (la « preuve forte » des actions qui touchent au code root)
+            "session_pin": a.valid(tok),
             "reste_s": a.reste(tok) if a.valid(tok) else 0, "verrou": a.verrou(),
             "attente_s": a.attente(r.ctx.get("client"))}
 
@@ -548,11 +610,17 @@ def h_logout(n, r):
 
 @route("POST", "/api/auth/pin", hub=True)
 def h_set_pin(n, r):
+    """Choisir ou changer le code PIN.
+    1.0.45 (P-01) : le code PIN est la preuve forte qui protège les paquets ; l'écran local ne peut donc plus le
+    CHANGER sans donner l'ancien (sinon : changer le code, puis s'en servir). Le PREMIER code se choisit toujours
+    sur l'écran ; la CLI root (`sudo ydz pin`, jeton maître) peut toujours le remplacer (code oublié)."""
     a = n.hub.auth
-    if not r.ctx.get("local"):
+    if r.ctx.get("racine"):
+        pass
+    elif not r.ctx.get("local") or a.pin_set:
         if not a.pin_set:
             raise ApiError(403, "Le premier code PIN se choisit sur l'écran de la tour.", "pin_non_defini")
-        if not a.valid(r.ctx.get("token")):
+        if not r.ctx.get("local") and not a.valid(r.ctx.get("token")):
             raise ApiError(401, "Code PIN demandé.", "pin_requis")
         tok, msg, wait = a.login(r.b.get("ancien"), r.ctx.get("client"))
         if not tok:
@@ -667,7 +735,10 @@ def h_app(n, r):
                "mettre-a-jour|desinstaller|reglages)", "action", hub=True)
 def h_app_action(n, r):
     app = n.apps.catalog.get(r.p["id"], {})
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
+    if r.p["action"] in ("installer", "reglages") and app_donne_root(app):
+        # Portainer, Dockge, Dozzle… : qui les installe (ou en change les réglages) a la main sur Docker, donc root.
+        exiger_preuve_forte(n, r.ctx, "installer ou régler %s (cette app pilote Docker)" % app.get("nom", r.p["id"]))
+    body ={k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -806,6 +877,9 @@ def h_maj_paquet(n, r):
     """Installe un paquet YDZ (.zip) déposé depuis l'interface. Corps : le zip brut."""
     from . import paquet
     import subprocess
+    # 1.0.45 (P-01) : déjà vérifié par le serveur AVANT la lecture du corps ; redit ici (défense en profondeur :
+    # la route ne doit jamais dépendre d'un seul contrôle, ni d'un appel qui ne passerait pas par server.py).
+    exiger_preuve_forte(n, r.ctx, "installer un paquet")
     _pas_pendant_la_chaine(n)
     brut = r.b.get("_brut") or b""
 
@@ -830,8 +904,11 @@ def h_maj_sauvegardes(n, r):
 
 @route("POST", "/api/maj/annuler", "action", hub=True)
 def h_maj_annuler(n, r):
-    """Annule le dernier paquet : remet les fichiers d'avant, puis redémarre ydzd et l'écran."""
+    """Annule le dernier paquet : remet les fichiers d'avant, puis redémarre ydzd et l'écran.
+    1.0.45 (P-01) : revenir en arrière change le code exécuté en root (retour possible vers une version qui avait
+    une faille corrigée depuis) : preuve forte."""
     from . import paquet
+    exiger_preuve_forte(n, r.ctx, "revenir à une version précédente")
     _pas_pendant_la_chaine(n)
     try:
         return paquet.annuler(n.base, r.str("sauvegarde"), n.hub.relancer_annulation)
@@ -914,6 +991,11 @@ def h_sauvegarde(n, r):
 
 @route("POST", "/api/sauvegarde", "action", hub=True)
 def h_sauvegarde_set(n, r):
+    # 1.0.45 (P-01) : l'archive contient l'état de la tour (dont l'empreinte du code PIN, que 6 à 8 chiffres
+    # rendent devinable hors ligne). En changer la DESTINATION demande la preuve forte ; le reste (heure, rythme,
+    # marche/arrêt) non.
+    if "hote" in r.b or "partage" in r.b:
+        exiger_preuve_forte(n, r.ctx, "changer la destination des sauvegardes")
     return dict(n.hub.sauvegarde.regler(r.b), ok=True)
 
 
@@ -924,7 +1006,9 @@ def h_sauvegarde_lancer(n, r):
 
 @route("POST", "/api/sauvegarde/preparer-pc", "action", hub=True)
 def h_sauvegarde_pc(n, r):
-    """Script PowerShell pour le PC : seul endroit où le mot de passe du compte ydz-sauvegarde apparaît."""
+    """Script PowerShell pour le PC : seul endroit où le mot de passe du compte ydz-sauvegarde apparaît.
+    1.0.45 (P-01) : il montre aussi la phrase qui déchiffre l'archive (état de la tour) : preuve forte."""
+    exiger_preuve_forte(n, r.ctx, "voir la phrase de chiffrement des sauvegardes")
     return dict(n.hub.sauvegarde.preparer_pc(r.b.get("nouveau_mot_de_passe") is True), ok=True)
 
 

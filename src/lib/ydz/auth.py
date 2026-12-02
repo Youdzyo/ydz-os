@@ -329,49 +329,97 @@ def hote_autorise(host, noms, nom_dns=None):
     return False
 
 
+def egal(a, b):
+    """Comparaison en temps constant de deux chaînes, sur leurs OCTETS UTF-8.
+    hmac.compare_digest refuse (TypeError) deux str dont l'une n'est pas en ASCII : un en-tête fabriqué avec un
+    caractère accentué aurait fait planter la requête au lieu d'être simplement refusé."""
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
+
+
 class LocalToken:
     """Confiance « écran local » : la preuve n'est pas l'adresse 127.0.0.1 (un conteneur en réseau hôte
     y arrive aussi) mais un jeton que seuls root (CLI) et le groupe du kiosque savent lire.
     Le navigateur du kiosque l'échange contre un cookie via un billet à usage unique (le jeton ne
     passe donc jamais dans la ligne de commande de Chromium).
     1.0.15 : la copie du kiosque vit dans /run/ydz-kiosk (dossier de root, groupe ydz-kiosk, 0750 ; fichier 0440),
-    écrite sans jamais suivre un lien symbolique ; le cookie n'est plus le jeton lui-même mais une valeur dérivée."""
+    écrite sans jamais suivre un lien symbolique ; le cookie n'est plus le jeton lui-même mais une valeur dérivée.
+
+    1.0.45 (audit P-01) : DEUX niveaux de confiance locale.
+      - « racine » : le jeton MAÎTRE (/var/lib/ydz/jeton-local, 0600, root seul) — celui de la CLI `ydz` lancée
+        avec sudo. Root peut déjà tout faire sur la tour : ce jeton ne lui donne rien de plus.
+      - « écran » : le compte du kiosque (ydz-kiosk) ne reçoit plus le jeton maître mais une valeur DÉRIVÉE
+        (HMAC du jeton maître), et son navigateur un cookie dérivé lui aussi. Elle suffit pour lire et pour
+        les actions ordinaires, jamais pour ce qui change le code exécuté en root (voir node.preuve_forte).
+    Le jeton maître a été lisible par le compte du kiosque jusqu'en 1.0.44 : il est donc TIRÉ À NOUVEAU une
+    fois (marqueur FICHIER_SEPARE), sinon un kiosque compromis avant la mise à jour en garderait une copie."""
     FILE = "/var/lib/ydz/jeton-local"
+    FICHIER_SEPARE = "/var/lib/ydz/jeton-local.separe"
     KIOSK_FILE = "/run/ydz-kiosk/jeton-local"
     ANCIEN_KIOSK_FILE = "/var/lib/ydz-kiosk/jeton-local"
     KIOSK_USER = "ydz-kiosk"
     BILLET_TTL = 120
     COOKIE = "ydz_local"
 
-    def __init__(self, sys, path=FILE, kiosk_path=KIOSK_FILE, kiosk_user=KIOSK_USER):
+    def __init__(self, sys, path=FILE, kiosk_path=KIOSK_FILE, kiosk_user=KIOSK_USER, separe=FICHIER_SEPARE):
         self.sys, self.path, self.kiosk_path, self.kiosk_user = sys, path, kiosk_path, kiosk_user
-        self.open = False                    # simulation seulement : 127.0.0.1 est cru sur parole
+        self.open = False                    # simulation seulement : 127.0.0.1 est cru sur parole (niveau « écran »)
         self.billets = {}
         self.lock = threading.Lock()
+        self.renouvele = False               # vrai si le jeton maître vient d'être tiré à nouveau (séparation 1.0.45)
         tok = (sys.read(path, "") or "").strip()
-        if len(tok) < 32:
+        if len(tok) < 32 or not sys.exists(separe):
+            # Premier démarrage, ou premier démarrage en 1.0.45 : jeton maître neuf, jamais montré au kiosque.
+            self.renouvele = len(tok) >= 32
             tok = secrets.token_urlsafe(32)
             sys.write(path, tok + "\n", mode=0o600)
+            sys.write(separe, "1.0.45 : jeton maître séparé de celui de l'écran\n", mode=0o600)
         self.token = tok
+        self.jeton_ecran = hmac.new(tok.encode(), b"ydz:jeton-ecran", hashlib.sha256).hexdigest()
         self.cookie_valeur = hmac.new(tok.encode(), b"ydz:cookie-kiosque", hashlib.sha256).hexdigest()
         self.publish()
 
     def publish(self):
-        """Copie lisible par le seul groupe du kiosque (s'il existe), dans un dossier de root."""
+        """Copie DÉRIVÉE (jamais le jeton maître) lisible par le seul groupe du kiosque, dans un dossier de root.
+        L'ancienne copie d'avant 1.0.15 (/var/lib/ydz-kiosk/jeton-local) contenait le jeton maître : effacée."""
+        # Ce dossier appartient au compte du kiosque : root n'y fait qu'un unlink (jamais rmtree, jamais à travers
+        # un lien : unlink retire le lien lui-même ; un dossier mis à la place fait simplement échouer l'appel).
+        if isinstance(getattr(self.sys, "files", None), dict):          # système factice (essais, simulation)
+            self.sys.files.pop(self.ANCIEN_KIOSK_FILE, None)
+        else:
+            try:
+                os.unlink(self.ANCIEN_KIOSK_FILE)
+            except OSError:
+                pass
         publier = getattr(self.sys, "publier_secret", None)
         if publier is None:
             return False
         try:
-            return publier(self.kiosk_path, self.token + "\n", self.kiosk_user)
+            return publier(self.kiosk_path, self.jeton_ecran + "\n", self.kiosk_user)
         except OSError:
             return False
 
+    def niveau(self, candidate):
+        """« racine » (jeton maître), « ecran » (jeton dérivé du kiosque ou cookie du navigateur) ou None.
+        Chaque comparaison est en temps constant ; les trois sont toujours faites (pas de sortie anticipée)."""
+        if not candidate or not isinstance(candidate, str) or len(candidate) > 256:
+            return None
+        racine = egal(candidate, self.token)
+        ecran = egal(candidate, self.jeton_ecran)
+        cookie = egal(candidate, self.cookie_valeur)
+        return "racine" if racine else "ecran" if (ecran or cookie) else None
+
     def check(self, candidate):
-        return bool(candidate) and isinstance(candidate, str) and (
-            hmac.compare_digest(candidate, self.token) or hmac.compare_digest(candidate, self.cookie_valeur))
+        return self.niveau(candidate) is not None
 
     def trusted(self, client, candidate):
         return is_local(client) and (self.open or self.check(candidate))
+
+    def racine(self, client, candidate):
+        """Vrai seulement pour le jeton MAÎTRE présenté depuis 127.0.0.1 (CLI root). Jamais en simulation
+        « ouverte » : 127.0.0.1 sans jeton n'y vaut que l'écran."""
+        return is_local(client) and self.niveau(candidate) == "racine"
 
     def make_billet(self):
         now = self.sys.monotonic()

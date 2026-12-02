@@ -282,7 +282,7 @@ function misesAJour(vue) {
     </div>
     <div class="carte bloc paquet-bloc">
       <h2 class="bloc-titre">${ic("download")}Installer un fichier de mise à jour (secours)</h2>
-      <p class="texte">Normalement inutile : les versions arrivent toutes seules. Si GitHub est injoignable, choisis le fichier <b>.zip</b> (depuis Téléchargements sur le PC, ou Fichiers sur le téléphone) : YDZ l'installe et se recharge tout seul. L'ancienne version est gardée en sauvegarde.</p>
+      <p class="texte">Normalement inutile : les versions arrivent toutes seules. Si GitHub est injoignable, choisis le fichier <b>.zip</b> (depuis Téléchargements sur le PC, ou Fichiers sur le téléphone) : YDZ l'installe et se recharge tout seul. L'ancienne version est gardée en sauvegarde. Le code PIN est demandé, même sur l'écran de la tour : un paquet installe du code qui tourne en administrateur.</p>
       <div class="actions"><label class="btn">${ic("download")}<span>Choisir un fichier .zip</span><input type="file" accept=".zip,application/zip,application/x-zip-compressed" data-fichier="paquet" hidden></label></div>
     </div>
     ${historiquePaquets(vue)}
@@ -311,7 +311,7 @@ function historiquePaquets(vue) {
           <small>${dateCourte(x.date)} · ${x.version_avant ? `${esc(x.version_avant)} → ` : ""}${esc(x.version || "?")} · ${x.fichiers} fichier${x.fichiers > 1 ? "s" : ""}${x.complet ? "" : " · sauvegarde ancienne"}</small></div>
         ${x.annulee ? pastille("off", "Annulé", "undo-2") : x.annulable ? btn("annuler-paquet", "Annuler ce paquet", { icone: "undo-2", classe: "discret danger-texte", d: { id: x.id } }) : ""}
       </li>`).join("")}</ul>
-      <p class="note-fine">${ic("info")}Seul le dernier paquet installé peut être annulé, puis le précédent, et ainsi de suite. Les 10 plus récents sont gardés.</p>`
+      <p class="note-fine">${ic("info")}Seul le dernier paquet installé peut être annulé, puis le précédent, et ainsi de suite. Les 10 plus récents sont gardés. Annuler demande le code PIN, même sur l'écran de la tour.</p>`
     : `<p class="texte">Aucun paquet installé depuis cette interface pour l'instant.</p>`}
   </div>`;
 }
@@ -482,12 +482,13 @@ function blocAcces(vue) {
     ${a.https_actif && a.liens?.length ? `<div class="carte bloc" data-cle="ac-liens"><h2 class="bloc-titre">${ic("link")}Tes adresses</h2>
       <ul class="liens-https">${a.liens.map((l) => `<li data-cle="al-${esc(l.app)}-${esc(l.noeud)}">
         <span class="app-icone mini">${ic(l.app === "ydz" ? "house" : l.icone || "box")}</span>
-        <div class="lien-textes"><b>${esc(l.nom)}${l.app !== "ydz" ? ` <small>${NOM(l.noeud)}</small>` : ""}</b><code>${esc(l.url.replace(/^https:\/\//, ""))}</code></div>
+        <div class="lien-textes"><b>${esc(l.nom)}${l.app !== "ydz" ? ` <small>${NOM(l.noeud)}</small>` : ""}</b><code>${esc(l.url.replace(/^https:\/\//, ""))}</code>${l.app !== "ydz" && l.port_app ? `<small>port ${esc(l.port)} dans Tailscale · ${esc(l.port_app)} à la maison</small>` : ""}</div>
         ${l.actif === false ? `<em class="etiquette">en attente</em>` : ""}
         ${btn("ac-copier", "", { icone: "copy", classe: "rond discret", titre: `Copier l'adresse de ${l.nom}`, d: { url: l.url } })}
         <a class="btn rond" href="${esc(l.url)}" target="_blank" rel="noopener" title="Ouvrir ${esc(l.nom)}" aria-label="Ouvrir ${esc(l.nom)}">${ic("external-link")}</a>
       </li>`).join("")}</ul>
-      <p class="note-fine">${ic("info")}Une app qui n'est pas sur ${esc(NOM(S.etat.hub))} passe par lui (relais local). Home Assistant et Nextcloud demandent parfois d'autoriser cette adresse dans leurs propres réglages (proxy de confiance, domaines autorisés).</p></div>` : ""}
+      ${a.migration?.ports?.length ? `<p class="bandeau">${ic("info")}<span>Les adresses ont changé : chaque app a maintenant son propre port dans Tailscale (${esc((a.plage_https || [18400, 18799]).join("–"))}), différent de celui qu'elle utilise à la maison. Mets à jour tes favoris.</span></p>` : ""}
+      <p class="note-fine">${ic("info")}Chaque app a son propre port dans Tailscale, jamais celui qu'elle utilise à la maison : ainsi l'adresse HTTPS ne peut pas empêcher l'app de démarrer. Une app qui n'est pas sur ${esc(NOM(S.etat.hub))} passe par lui (relais local). Home Assistant et Nextcloud demandent parfois d'autoriser cette adresse dans leurs propres réglages (proxy de confiance, domaines autorisés).</p></div>` : ""}
     <div class="carte bloc" data-cle="ac-etapes"><h2 class="bloc-titre">${ic("settings")}Dans la console Tailscale (une seule fois)</h2>
       <ol class="etapes">
         <li>Ouvre la console Tailscale, page <b>DNS</b> : <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener">login.tailscale.com/admin/dns</a> (connecte-toi avec ton compte Apple, celui du Pi).</li>
@@ -675,7 +676,9 @@ export function ouvrirChangementPin() {
   return new Promise((resoudre) => {
     const local = session.auth.local;
     const defini = S.etat.auth?.pin_defini || session.auth.pin_defini;
-    const etapes = [...(defini && !local ? ["ancien"] : []), "nouveau", "encore"];
+    // 1.0.45 (P-01) : l'ancien code est demandé partout, écran de la tour compris (le code protège les paquets :
+    // l'écran seul ne doit pas pouvoir le remplacer). Code oublié : « sudo ydz pin » sur la tour.
+    const etapes = [...(defini ? ["ancien"] : []), "nouveau", "encore"];
     const titres = { ancien: "Code actuel", nouveau: defini ? "Nouveau code" : "Choisis un code", encore: "Encore une fois" };
     const min6 = S.etat.auth?.pin_min || 6;
     const sous = { ancien: "Saisis le code PIN actuel.", nouveau: `${min6} à 8 chiffres. Évite les suites (123456) et les chiffres identiques.`, encore: "Retape le même code pour vérifier." };
@@ -724,7 +727,7 @@ function codePin() {
       <span class="grand-icone ${defini ? "ok" : ""}">${ic(defini ? "shield-check" : "lock-open")}</span>
       <div><h2>${defini ? "Un code PIN protège la tour" : "Aucun code PIN"}</h2>
         <p class="texte">${a.local
-          ? "Sur cet écran, tout est permis sans code. Depuis un téléphone ou un ordinateur, on peut tout voir, mais il faut le code pour agir."
+          ? "Sur cet écran, presque tout est permis sans code. Le code est demandé ici aussi pour ce qui touche au cœur du système : installer un paquet, revenir à une version précédente, installer une app qui pilote Docker (Portainer, Dockge…), changer la destination des sauvegardes. Depuis un téléphone ou un ordinateur, on peut tout voir, mais il faut le code pour agir."
           : defini ? (a.connecte ? "Cet appareil est déverrouillé : tu peux agir sur la tour." : "Depuis cet appareil, tu peux tout voir. Le code est demandé à la première action.")
           : "Depuis cet appareil, tu peux tout voir mais pas agir. Le premier code se choisit sur l'écran de la tour : Réglages, Code PIN."}</p>
         <div class="actions">${action}</div></div>

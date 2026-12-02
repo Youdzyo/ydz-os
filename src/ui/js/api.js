@@ -78,8 +78,11 @@ async function appel(methode, chemin, corps, protege) {
   } catch (e) {
     if (e.code === "pin_requis" && surPinRequis) {
       memoriserJeton(null);
-      session.auth.connecte = false;
-      if (await surPinRequis()) return brut(methode, chemin, corps);
+      // 1.0.45 : sur l'écran de la tour, « pin_requis » ne veut pas dire que l'écran est déconnecté, seulement que
+      // CETTE action demande la preuve forte : on ne le marque pas « non connecté » (sinon chaque action suivante
+      // redemanderait le code).
+      if (!session.auth.local) session.auth.connecte = false;
+      if (await surPinRequis(e)) return finEleve(e, () => brut(methode, chemin, corps));
       throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
     }
     if (e.code === "pin_non_defini") {
@@ -89,11 +92,42 @@ async function appel(methode, chemin, corps, protege) {
   }
 }
 
+// 1.0.45 (P-01) : sur l'écran de la tour, une session PIN ouverte pour UNE action protégée (paquet, retour arrière,
+// app qui pilote Docker…) est refermée dès l'action faite : elle ne traîne pas dans le navigateur de l'écran.
+async function finEleve(e, fn) {
+  try {
+    return await fn();
+  } finally {
+    if (session.auth.local && e?.donnees?.preuve_forte) {
+      memoriserJeton(null);
+      brut("POST", "/api/auth/deconnexion", {}).catch(() => {}).finally(() => rafraichirAuth().catch(() => {}));
+    }
+  }
+}
+
 export const lire = (chemin) => appel("GET", chemin);
 export const lireProtege = (chemin) => appel("GET", chemin, undefined, true); // journal, diagnostic
 export const agir = (chemin, corps) => appel("POST", chemin, corps === undefined ? {} : corps, true);
+
 // Paquet de mise à jour YDZ (.zip) : envoyé brut, protégé par le code PIN.
-export const envoyerPaquet = (fichier) => appel("POST", "/api/maj/paquet", fichier, true);
+// 1.0.45 : le code est demandé AVANT l'envoi (même sur l'écran de la tour) : la tour refuse un paquet sans
+// session PIN avant d'en lire le corps et ferme la connexion ; sur un fichier de plusieurs Mo, le navigateur ne
+// verrait alors qu'une coupure (« la tour ne répond pas ») au lieu de la demande de code.
+export async function envoyerPaquet(fichier) {
+  if (!session.demo) {
+    await rafraichirAuth().catch(() => {});
+    if (!session.auth.session_pin) {
+      const e = new ErreurApi("Code PIN demandé pour installer un paquet.", "pin_requis", 401, { preuve_forte: true });
+      if (!session.auth.pin_defini) {
+        throw new ErreurApi("Aucun code PIN n'est défini. Choisis-le d'abord : Réglages, Code PIN. Il est demandé pour installer un paquet.", "pin_non_defini", 403);
+      }
+      memoriserJeton(null);
+      if (!surPinRequis || !(await surPinRequis(e))) throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
+      return finEleve(e, () => brut("POST", "/api/maj/paquet", fichier));
+    }
+  }
+  return appel("POST", "/api/maj/paquet", fichier, true);
+}
 
 export async function rafraichirAuth() {
   session.auth = await brut("GET", "/api/auth");

@@ -182,8 +182,17 @@ export function toucheClavierPave(d, ev) {
 
 // Demande le code PIN (action lancée depuis le réseau). Renvoie true une fois la session ouverte.
 let demandeEnCours = null;
-export function demanderPin() {
+// `refus` (facultatif) : l'erreur de la tour qui a fait demander le code. 1.0.45 : quand elle porte
+// « preuve_forte » (paquet, retour arrière, app qui pilote Docker…), le code est demandé même sur l'écran de la tour,
+// et le dialogue dit pourquoi.
+export function demanderPin(refus) {
   if (demandeEnCours) return demandeEnCours;
+  const fort = Boolean(refus?.donnees?.preuve_forte);
+  const sous = fort
+    ? (session.auth.local
+      ? "Cette action touche à ce qui tourne en administrateur sur la tour : le code est demandé, même ici."
+      : "Cette action touche à ce qui tourne en administrateur sur la tour.")
+    : "Pour agir sur la tour depuis cet appareil.";
   demandeEnCours = new Promise((resoudre) => {
     const d = ouvrir({
       classe: "pin",
@@ -191,7 +200,7 @@ export function demanderPin() {
       surFermer: (v) => { clearInterval(d.rythme); demandeEnCours = null; resoudre(v === true); },
       surTouche(ev) { toucheClavierPave(d, ev); },
       rendu: () => `
-        ${enteteDialogue("Code PIN", { icone: "lock", sous: "Pour agir sur la tour depuis cet appareil." })}
+        ${enteteDialogue("Code PIN", { icone: fort ? "shield-check" : "lock", sous })}
         <div class="dlg-corps">${pave(d.donnees.pin, {
           erreur: d.donnees.attente ? `Trop d'essais. Réessaie dans ${d.donnees.attente} s.` : d.donnees.erreur,
           secoue: d.donnees.secoue, attente: d.donnees.attente,
@@ -201,7 +210,7 @@ export function demanderPin() {
         try {
           await connexion(pin);
           d.fermer(true);
-          toast("Appareil déverrouillé.", "ok");
+          toast(fort ? "Code accepté." : "Appareil déverrouillé.", "ok");
         } catch (e) {
           d.donnees.pin = "";
           d.donnees.secoue = Date.now();
