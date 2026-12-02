@@ -100,12 +100,21 @@ class Handler(BaseHTTPRequestHandler):
         if not node.hub:
             sig = authmod.verify_sig(node.state.get("cle_tour"), self.headers.get("X-YDZ-Sig"),
                                      self.command, node.name, self.path, raw, node.sys.now(), node.rejeu)
-        local = node.local.trusted(pair, self.headers.get("X-YDZ-Local") or self._cookie(node.local.COOKIE)) \
+        entete_local = self.headers.get("X-YDZ-Local")
+        candidat = entete_local or self._cookie(node.local.COOKIE)
+        local = node.local.trusted(pair, candidat) \
             and not node.net_only and not relaye and authmod.hote_local(self.headers)
+        # 1.0.45 : « écran » = le navigateur de l'écran de la tour, reconnu à SA preuve (jeton dérivé du kiosque, ou
+        # le cookie obtenu par billet). La simulation « ouverte » (127.0.0.1 cru sans jeton) ne le rend jamais vrai :
+        # en essai, l'écran passe par le vrai chemin du kiosque (POST /api/ecran/billet puis /?billet=…).
+        ecran = local and node.local.niveau(candidat) == "ecran"
+        # 1.0.45 (P-01) : « racine » = le jeton MAÎTRE (root seul, CLI `sudo ydz`) dans l'en-tête X-YDZ-Local.
+        # Jamais par cookie (le cookie est celui du navigateur du kiosque), jamais relayé, jamais en simulation ouverte.
+        racine = local and node.local.racine(pair, entete_local)
         # identité du visiteur relayé : seulement sur l'écoute dédiée au relais (jamais fabriquée par un local)
         login = (self.headers.get("Tailscale-User-Login") or "")[:120] if relais_fiable else ""
         return {"client": client, "token": tok or None, "sig": bool(sig), "sig_nonce": sig or None,
-                "local": local, "relaye": relaye,
+                "local": local, "racine": bool(racine), "ecran": bool(ecran), "relaye": relaye,
                 "tailscale": bool(login) or authmod.est_tailscale(client), "tailscale_login": login or None}
 
     def _cookie(self, name):
@@ -301,13 +310,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self._send(413, {"erreur": "Requête trop grosse.", "code": "taille"})
             # 1.0.15 (F-10) : pour un paquet (40 Mo), on vérifie l'accès AVANT de lire le corps.
+            # 1.0.45 (P-01) : un paquet peut contenir un apres.sh lancé en root : l'écran local seul ne suffit plus,
+            # il faut une session ouverte par le code PIN (ou la CLI root). Le corps n'est jamais lu sans elle.
             if paquet and not self._paquet_autorise():
                 self.close_connection = True
                 node = self.server.node
-                if not (node.hub and node.hub.auth.pin_set):
-                    return self._send(403, {"erreur": "Aucun code PIN n'est défini : installe le paquet depuis "
-                                                      "l'écran de la tour.", "code": "pin_non_defini"})
-                return self._send(401, {"erreur": "Code PIN demandé pour installer un paquet.", "code": "pin_requis"})
+                from .node import refus_preuve_forte
+                code, corps = refus_preuve_forte(node, "installer un paquet")
+                return self._send(code, corps)
             corps = self._lire_corps(n) if n else b""
             if corps is None:
                 self.close_connection = True
@@ -322,14 +332,16 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def _paquet_autorise(self):
-        """Écran local ou session PIN valide : seuls eux peuvent envoyer un paquet (jamais un visiteur relayé)."""
+        """Preuve forte (session PIN valide, ou CLI root) : seule elle peut envoyer un paquet. Jamais un visiteur
+        relayé. 1.0.45 (P-01) : l'écran local SEUL ne suffit plus (son compte n'est pas root)."""
         node = self.server.node
         if not node.hub:
             return False
         ctx = self._ctx(b"")
         if ctx.get("relaye"):
             return False
-        return bool(ctx.get("local") or node.hub.auth.valid(ctx.get("token")))
+        from .node import preuve_forte
+        return preuve_forte(node, ctx, activite=False)
 
     def _origine_relayee(self, origin):
         """Derrière tailscale serve (relais sur la machine), le navigateur parle à forge.tailXXXX.ts.net :

@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.45 | Le code PIN protège la tour, la musique se pilote du téléphone | [PDF](1.0.45/YDZ-OS-1.0.45.pdf) |
 | 1.0.44 | Le chat ne traverse plus les bureaux | [PDF](1.0.44/YDZ-OS-1.0.44.pdf) |
 | 1.0.43 | Les agents de l'appli Claude travaillent dans le bureau du patron | [PDF](1.0.43/YDZ-OS-1.0.43.pdf) |
 | 1.0.42 | Une petite musique chill en fond | [PDF](1.0.42/YDZ-OS-1.0.42.pdf) |

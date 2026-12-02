@@ -4,6 +4,24 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.45] — 2026-12-02 — Le code PIN protège la tour, la musique se pilote du téléphone
+
+### Sécurité (démon : `auth.py`, `server.py`, `node.py`, `apps.py`)
+- **Preuve forte** : envoyer un paquet (`/api/maj/paquet`, refus avant lecture du corps), revenir en arrière (`/api/maj/annuler`), changer le code (`/api/auth/pin`, ancien code exigé), installer ou régler une app qui a des droits sur l'hôte, changer la destination de la sauvegarde ou lire « Préparer le PC » exigent une session PIN (ou la CLI root), y compris depuis l'écran local. L'installation des mises à jour officielles (index du dépôt, SHA-256) reste possible depuis l'écran sans code.
+- **Séparation des jetons** : l'écran ne reçoit plus qu'un jeton dérivé (HMAC) du jeton maître ; le maître est tiré à nouveau une fois (témoin `jeton-local.separe`), l'ancienne copie est effacée, l'écran est relancé. Comparaisons en temps constant.
+- **Apps à droits sur l'hôte** (`apps.touche_hote`, champ `hote` du catalogue) : la décision ne repose plus sur les seuls drapeaux `socket_docker`/`privilegie` mais sur le compose lui-même — réseau, espaces ou périphériques de l'hôte, capacités, tout montage d'un chemin de l'hôte écrit en dur (hors horloge en lecture seule). Une app inconnue du catalogue est refusée sans code. Réglage de périphérique : sous `/dev`, sans `..`.
+- Changer le code ne laisse plus de session ouverte quand le nouveau code est refusé.
+- Audit indépendant (lecture seule sur une copie, essais en simulation) : publiable sous réserve ; la réserve (apps à droits sur l'hôte) est corrigée dans cette version.
+
+### Corrigé (`acces.py`)
+- **Adresses HTTPS** : `tailscale serve` n'écoute plus sur le port des apps (il le prenait avant Docker au redémarrage). Un port HTTPS à part par app dans 18400–18799, stable, jamais un port publié par une app ni un port système ; cibles `127.0.0.1` uniquement ; jamais `funnel`. Les anciennes règles « même port » sont retirées une seule fois (témoin `acces_migre_145`), avec une alerte.
+
+### Ajouté
+- **Musique de la tour pilotée à distance** : `lib/ydz/musique.py`, routes `GET/POST /api/musique` (`regler`, `suivant`, `choisir`, `rapport` réservé à l'écran), état `musique_tour` persistant, bloc `musique` dans `/api/etat`, `ecran` dans `/api/auth`. Interface (`ui/js/musique.js`) : « Jouer sur : Cet appareil | L'écran de la tour » ; l'écran de la tour démarre l'audio sans geste et suit l'état du démon.
+
+### Tests
+- `securite/regression/1.0.45-preuve-forte.py`, `1.0.45-acces.py`, `1.0.45-musique-demon.py`, `1.0.45-pin-ecran.cjs`, `1.0.45-musique-tour.cjs`.
+
 ## [1.0.44] — 2026-12-02 — Le chat ne traverse plus les bureaux
 
 ### Corrigé (interface, `ui/js/bureaux.js`)

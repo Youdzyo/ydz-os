@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.44 — Le chat ne traverse plus les bureaux",
-  "version": "1.0.44",
-  "description": "Corrigé dans les Bureaux de Claude : quand le patron arrivait à un bureau pendant que le chat sautait dessus, le chat repartait à pied à travers le bureau. Il redescend maintenant d'un bond, comme il est monté. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.45 — Le code PIN protège la tour, la musique se pilote du téléphone",
+  "version": "1.0.45",
+  "description": "La musique de la tour se choisit et se règle depuis le téléphone ou le PC (« Jouer sur : l'écran de la tour ») : plus besoin de toucher l'écran. Sécurité : envoyer un paquet, revenir à une ancienne version, changer le code, installer une app qui a des droits sur la tour ou changer la destination des sauvegardes demandent maintenant le code PIN, même sur l'écran de la tour. Les adresses HTTPS des apps passent sur des ports à part (184xx) et ne bloquent plus le démarrage des apps. Le service de la tour redémarre quelques secondes et l'écran se relance une fois. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
