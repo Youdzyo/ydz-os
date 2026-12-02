@@ -4,6 +4,17 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.43] — 2026-12-02 — Les agents de l'appli Claude travaillent dans le bureau du patron
+
+### Changé (interface, `ui/js/bureaux.js`)
+- **Agents distants** (`visite`) : ils ne prennent plus un poste debout (`POSTES_VISITEURS`, supprimé) ; ils vont à `patron-dedans` et y disparaissent (`cabinet`, `entrerAuCabinet`). La porte du patron s'ouvre aussi pour eux (entrée, et sortie via `sort`), et ils sont dessinés dans l'embrasure comme le patron.
+- **Bulle à la porte** (`BULLE_PORTE`) : un visiteur dans le bureau du patron « parle » par la porte — « Travail en cours… », puis `nom : étape` — une seule bulle à la fois (`monde.portePris`).
+- Tâche finie ou visiteur retiré de la liste : `sortirDuCabinet`, salut, sortie par la porte vitrée. Reprise d'une tâche : retour au bureau du patron. Affichage direct (page cachée, mouvement réduit) : posé dans le bureau du patron, invisible.
+- Tests : `securite/regression/1.0.43-bureaux-cabinet.mjs`.
+
+### Sécurité
+- Interface seule (auto-audit) : aucun fichier du démon modifié, aucune route, aucun appel réseau, CSP inchangée. Les données des agents distants restent nettoyées et bornées (`texte`, `propre`, `couleurSure`, 8 au plus).
+
 ## [1.0.42] — 2026-12-02 — Une petite musique chill en fond
 
 ### Ajouté (interface)

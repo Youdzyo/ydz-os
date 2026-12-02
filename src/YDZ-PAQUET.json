@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.42 — Une petite musique chill en fond",
-  "version": "1.0.42",
-  "description": "Une musique douce en fond, façon lo-fi : 30 morceaux qui passent chacun leur tour, composés et joués par l'interface elle-même (aucun fichier audio, aucune connexion). Un bouton musique, toujours accessible, ouvre lecture/pause, morceau suivant et volume ; Réglages → Musique donne la liste des morceaux. Éteinte par défaut, volume à 30 %, réglages retenus sur chaque appareil. Après un rechargement de la page, la musique reprend au premier appui sur l'écran. Sur la tour, il faut une sortie son (écran avec haut-parleurs ou enceinte). Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.43 — Les agents de l'appli Claude travaillent dans le bureau du patron",
+  "version": "1.0.43",
+  "description": "Les Bureaux de Claude : un agent de l'appli Claude (un agent « distant ») ne reste plus debout devant le tableau. Il entre par la porte vitrée, va dans le bureau du patron et disparaît derrière sa porte ; tant qu'il y travaille, une bulle sort de la porte : « Travail en cours… », puis ce qu'il est en train de faire. La tâche finie, il ressort, salue et repart. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
