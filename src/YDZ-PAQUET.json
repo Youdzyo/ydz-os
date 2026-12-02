@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.45 — Le code PIN protège la tour, la musique se pilote du téléphone",
-  "version": "1.0.45",
-  "description": "La musique de la tour se choisit et se règle depuis le téléphone ou le PC (« Jouer sur : l'écran de la tour ») : plus besoin de toucher l'écran. Sécurité : envoyer un paquet, revenir à une ancienne version, changer le code, installer une app qui a des droits sur la tour ou changer la destination des sauvegardes demandent maintenant le code PIN, même sur l'écran de la tour. Les adresses HTTPS des apps passent sur des ports à part (184xx) et ne bloquent plus le démarrage des apps. Le service de la tour redémarre quelques secondes et l'écran se relance une fois. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.46 — Les agents vont au bout de leur réponse",
+  "version": "1.0.46",
+  "description": "Les agents (cerveau local Ollama ou API en ligne) concluent enfin : la tour ne colle plus les lignes de ce qu'elle échange avec le modèle, le dernier tour est réservé à la réponse, un agent qui demande de l'aide sans avoir rien consulté est d'abord renvoyé vers ses outils, et une réponse vide n'est plus acceptée. Nouvelle capacité en lecture seule : les mises à jour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

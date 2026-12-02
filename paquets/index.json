@@ -321,6 +321,14 @@
    "taille": 3443478,
    "sha256": "cf021b07762ffa47ffb7176e24bc38d8306a1df3078663036bc9019c1703f2af",
    "notes": "notes/1.0.45.md"
+  },
+  {
+   "version": "1.0.46",
+   "titre": "YDZ OS 1.0.46 — Les agents vont au bout de leur réponse",
+   "fichier": "ydz-1.0.46.zip",
+   "taille": 3445624,
+   "sha256": "185f2a56bc3e69c411de76ce52835d7251c2beb6c7fbaefcd8b6744511656e3b",
+   "notes": "notes/1.0.46.md"
   }
  ]
 }

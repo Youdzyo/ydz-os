@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.46] — 2026-12-02 — Les agents vont au bout de leur réponse
+
+### Corrigé (démon, `lib/ydz/agents.py`)
+- **Retours à la ligne** : `nettoyer` retirait les `\n` de la sortie du modèle et des résultats des capacités. « phrase, puis `OUTIL: x` à la ligne » n'était plus reconnu (`RE_OUTIL` attend un début de ligne) et passait pour la réponse finale ; les listes arrivaient collées au modèle. Nouveau `nettoyer_lignes` (chaque ligne nettoyée, lignes vides retirées), utilisé pour la sortie du modèle, les capacités et le résultat.
+- **Boucle** (`executer_tache`) : le dernier des `MAX_ITER` tours est réservé à la réponse (`CONCLURE` joint au dernier résultat ; aucune capacité exécutée à ce tour ; `sans_outil` garde ce que le modèle a écrit d'autre) ; une capacité déjà lue n'est pas relancée (`DEJA_LU`) ; une demande d'aide sans aucune consultation est renvoyée une fois vers les capacités (`REGARDE_DABORD`) ; une réponse vide n'est plus une réponse (`REPONSE_VIDE`).
+- `RE_OUTIL` tolère la mise en forme (gras, tiret, accent grave) ; le nom reste vérifié contre la liste blanche.
+- Consignes au modèle : exemple complet, « ne renvoie pas la question », cinq phrases au plus, jamais un chiffre non reçu.
+- `TACHE_TIMEOUT` 90 → 240 s, `MODELE_TIMEOUT` 120 s. Message `modele_absent` : la commande passe par le conteneur.
+
+### Ajouté
+- Capacité `mises_a_jour` (lecture de `majydz.status()` et `hub.maj_apps()`, sans vérification ni réseau).
+- Interface : `.ag-resultat p { white-space: pre-line }` ; la note des réglages du cerveau donne la commande avec `sudo`.
+
+### Sécurité
+- Auto-audit (pas de route, pas de droit nouveau, liste blanche inchangée dans son principe). Tests : `securite/regression/1.0.46-agents.py`.
+
 ## [1.0.45] — 2026-12-02 — Le code PIN protège la tour, la musique se pilote du téléphone
 
 ### Sécurité (démon : `auth.py`, `server.py`, `node.py`, `apps.py`)
