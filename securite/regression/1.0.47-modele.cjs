@@ -108,10 +108,22 @@ const pct = (p) => p.evaluate(() => { const el = document.querySelector('.mo-jau
     await tel.click('.mo-bloc [data-action="mo-annuler"]');
     const annule = await attendre(async () => /Téléchargement annulé/.test(await tel.textContent('.ag-cerveau')) && await tel.locator('[data-action="mo-telecharger"]').isVisible(), 5000);
     const etatAnnule = (await api(B, 'GET', '/api/agents')).cerveau.telechargement;
-    verifier('T6', annule && etatAnnule.etat === 'annule' && /Reprendre le téléchargement/.test(await tel.textContent('.ag-cerveau')),
-      'Annuler : téléchargement arrêté côté démon, bouton « Reprendre le téléchargement »', etatAnnule.etat);
+    const texteAnnule = await tel.textContent('.ag-cerveau');
+    verifier('T6', annule && etatAnnule.etat === 'annule' && /Reprendre le téléchargement/.test(texteAnnule) && /2,0 Go annoncés par Ollama/.test(texteAnnule)
+      && /reprend en général/.test(texteAnnule),
+      'Annuler : arrêté côté démon, « Reprendre le téléchargement », taille annoncée par Ollama affichée', etatAnnule.etat);
     await tel.locator('.ag-cerveau').screenshot({ path: path.join(QA, 'tel-4-annule.png') });
 
+    // relancer, annuler, relancer aussitôt : refusé poliment (3 s au moins entre deux lancements), puis accepté
+    await tel.click('.ag-cerveau [data-action="mo-telecharger"]');
+    await tel.waitForSelector('.mo-bloc [data-action="mo-annuler"]', { timeout: 5000 });
+    await tel.click('.mo-bloc [data-action="mo-annuler"]');
+    await tel.waitForSelector('.ag-cerveau [data-action="mo-telecharger"]', { timeout: 5000 });
+    await tel.click('.ag-cerveau [data-action="mo-telecharger"]');
+    const tropVite = await attendre(async () => /Attends quelques secondes/.test(await tel.textContent('.messages')), 3000, 100);
+    const resteAnnule = (await api(B, 'GET', '/api/agents')).cerveau.telechargement.etat === 'annule';
+    verifier('T6b', tropVite && resteAnnule, 'relancer aussitôt après avoir annulé : message « Attends quelques secondes », rien ne démarre');
+    await pause(3200);
     await tel.click('.ag-cerveau [data-action="mo-telecharger"]');
     const relance = await attendre(async () => (await pct(tel)) !== null, 4000, 100);
     const pret1 = await attendre(async () => /Modèle prêt/.test(await tel.textContent('.ag-cerveau')), 20000, 250);
@@ -127,16 +139,26 @@ const pct = (p) => p.evaluate(() => { const el = document.querySelector('.mo-jau
       const m = await import('/js/vues/agents.js');
       const html = m.blocModele({ mode: 'local', ollama_installe: true, modele: 'llama3.2:3b', modele_present: false,
         telechargement: { etat: 'erreur', message: '<img src=x onerror=alert(1)> La connexion a coupé 30 fois.' } });
-      const enLigne = m.blocModele({ mode: 'online', ollama_installe: true, modele_present: false, telechargement: { etat: 'en_cours' } });
+      const enLigne = m.blocModele({ mode: 'online', ollama_installe: true, modele_present: false, telechargement: { etat: 'en_cours', modele: 'llama3.2:3b', pct: 12 } });
+      const enLigneRien = m.blocModele({ mode: 'online', ollama_installe: true, modele_present: false, telechargement: { etat: 'annule' } });
+      const horsBiblio = m.blocModele({ mode: 'local', ollama_installe: true, ollama_hub: true, modele: 'evil.example/x/y:tag', modele_bibliotheque: false, modele_present: false, telechargement: { etat: 'inactif' } });
+      const ailleurs = m.blocModele({ mode: 'local', ollama_installe: true, ollama_hub: false, modele: 'llama3.2:3b', modele_bibliotheque: true, modele_present: null, telechargement: { etat: 'inactif' } });
+      const proto = m.blocModele({ mode: 'local', ollama_installe: true, ollama_hub: true, modele_bibliotheque: true, modele: 'constructor', modele_present: false, telechargement: { etat: 'inactif' } });
       const sansOllama = m.blocModele({ mode: 'local', ollama_installe: false, modele_present: null });
       const inconnu = m.blocModele({ mode: 'local', ollama_installe: true, modele: 'qwen2.5:0.5b', modele_present: null, telechargement: { etat: 'inactif' } });
       const bizarre = m.blocModele({ mode: 'local', ollama_installe: true, modele: 'x', telechargement: { etat: 'en_cours', modele: '<b>y</b>', pct: 'abc', octets: -5, total: 1e30, message: '<i>z</i>', reprise: true, essais: '<s>' } });
-      return { html, enLigne, sansOllama, inconnu, bizarre };
+      return { html, enLigne, enLigneRien, horsBiblio, ailleurs, proto, sansOllama, inconnu, bizarre };
     });
-    verifier('T9', /Réessayer/.test(rendu.html) && /&lt;img/.test(rendu.html) && !/<img/.test(rendu.html) && rendu.enLigne === '' && rendu.sansOllama === ''
+    verifier('T9', /Réessayer/.test(rendu.html) && /&lt;img/.test(rendu.html) && !/<img/.test(rendu.html) && rendu.sansOllama === '' && rendu.enLigneRien === ''
       && /Ollama ne répond pas encore/.test(rendu.inconnu) && /Télécharger le modèle/.test(rendu.inconnu)
       && !/<b>y<\/b>|<i>z<\/i>|<s>/.test(rendu.bizarre) && /aria-valuenow="0"/.test(rendu.bizarre),
-      'erreur : message échappé + « Réessayer » ; rien en ligne ni sans Ollama ; état inconnu ; valeurs absurdes bornées et échappées');
+      'erreur : message échappé + « Réessayer » ; rien sans Ollama ; état inconnu ; valeurs absurdes bornées et échappées');
+    verifier('T10', /mo-annuler/.test(rendu.enLigne) && /12 %/.test(rendu.enLigne),
+      'un téléchargement en cours reste affiché avec « Annuler », même si le cerveau est passé en ligne (A47-06)');
+    verifier('T11', /bibliothèque d'Ollama/.test(rendu.horsBiblio) && !/mo-telecharger/.test(rendu.horsBiblio)
+      && /autre nœud/.test(rendu.ailleurs) && !/mo-telecharger/.test(rendu.ailleurs)
+      && /plusieurs Go selon le modèle/.test(rendu.proto) && !/function|undefined/.test(rendu.proto),
+      'pas de bouton hors bibliothèque d\'Ollama ni si Ollama est sur un autre nœud ; « constructor » n\'est pas une taille (A47-08)');
     await ct.close();
     await pause(1000);
 
@@ -180,7 +202,24 @@ const pct = (p) => p.evaluate(() => { const el = document.querySelector('.mo-jau
     verifier('E2', await ecran.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'écran de la tour (?affichage=1) : charge sans débordement');
     await ce.close();
 
-    verifier('Z1', erreurs.length === 0, 'aucune erreur dans la console (téléphone, PC, écran de la tour)', erreurs.slice(0, 3).join(' | '));
+    // ============================================================== mode démonstration (?demo=1)
+    const cd = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+    await cd.addInitScript(init);
+    const demo = await cd.newPage(); suivre(demo, 'démo');
+    await demo.goto(B + '/?demo=1#/agents');
+    await demo.waitForSelector('.ag-cerveau [data-action="mo-telecharger"]', { timeout: 15000 });
+    await demo.click('.ag-cerveau [data-action="mo-telecharger"]');
+    const coupeDemo = await attendre(async () => /Connexion coupée/.test(await demo.textContent('.ag-cerveau')), 8000, 100);
+    const pretDemo = await attendre(async () => /Modèle prêt/.test(await demo.textContent('.ag-cerveau')), 15000, 200);
+    const md = await mesures(demo);
+    verifier('D1', coupeDemo && pretDemo && !md.large && !md.deborde.length, 'mode démo : progression, coupure annoncée, « Modèle prêt », sans débordement', JSON.stringify(md));
+    await cd.close();
+
+    // le seul refus attendu : le 429 volontaire de T6b (Chromium note toute réponse 4xx dans la console)
+    const prevus = erreurs.filter((x) => /status of 429/.test(x));
+    erreurs.splice(0, erreurs.length, ...erreurs.filter((x) => !/status of 429/.test(x)));
+    verifier('Z0', prevus.length === 1, 'un seul refus 429 dans la console : celui provoqué par T6b', prevus.length);
+    verifier('Z1', erreurs.length === 0, 'aucune erreur dans la console (téléphone, PC, écran de la tour, démo)', erreurs.slice(0, 3).join(' | '));
     console.log(`\nCaptures : ${QA}`);
   } catch (e) {
     console.log('ÉCHEC exception :', e && e.stack || e);

@@ -1207,22 +1207,26 @@ let AGENTS = [
 const AGENTS_CERVEAU = { mode: "local", modele: "llama3.2:3b", online_base: "", online_cle_definie: false, online_actif: false, ollama_installe: true, modele_present: false };
 // 1.0.47 : téléchargement du modèle local, simulé (5 % toutes les 0,4 s, une coupure à 40 %, puis « Modèle prêt »).
 const MODELE_TOTAL = 2019393189;
-const MODELE_DL = { etat: "inactif", modele: null, pct: 0, octets: 0, total: 0, message: "", debut: null, essais: 0, essais_max: 30, reprise: false };
+const MODELE_DL = { etat: "inactif", modele: null, pct: 0, octets: 0, total: 0, message: "", debut: null, essais: 0, essais_max: 30, passes: 0, reprise: false };
+// Même règle que le démon : un nom de la bibliothèque d'Ollama, jamais un hôte.
+const RE_BIBLIO = /^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,58}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,58})?$/;
+const blocModeleDemo = () => ({ ollama_hub: true, modele_bibliotheque: AGENTS_CERVEAU.modele.length <= 60 && RE_BIBLIO.test(AGENTS_CERVEAU.modele), telechargement: { ...MODELE_DL } });
 let modeleMinuterie = null;
 function telechargerModeleDemo() {
   if (MODELE_DL.etat === "en_cours") return err(409, "occupe", "Un téléchargement de modèle est déjà en cours.");
   if (AGENTS_CERVEAU.mode !== "local") return err(409, "mode", "Le cerveau est réglé sur une API en ligne : il n'y a pas de modèle local à télécharger.");
-  Object.assign(MODELE_DL, { etat: "en_cours", modele: AGENTS_CERVEAU.modele, pct: 0, octets: 0, total: MODELE_TOTAL, message: "Préparation…", debut: maintenant(), essais: 1, reprise: false });
+  if (!blocModeleDemo().modele_bibliotheque) return err(400, "modele", "Ce bouton ne télécharge que les modèles de la bibliothèque d'Ollama.");
+  Object.assign(MODELE_DL, { etat: "en_cours", modele: AGENTS_CERVEAU.modele, pct: 0, octets: 0, total: MODELE_TOTAL, message: "Préparation…", debut: maintenant(), essais: 0, passes: 1, reprise: false });
   let pas = 0, coupe = false;
   clearInterval(modeleMinuterie);
   modeleMinuterie = setInterval(() => {
     if (MODELE_DL.etat !== "en_cours") { clearInterval(modeleMinuterie); return; }
-    if (pas === 8 && !coupe) { coupe = true; Object.assign(MODELE_DL, { reprise: true, message: "Connexion coupée. Nouvel essai dans 2 s…" }); diffuser("surEtat", etat()); return; }
-    if (MODELE_DL.reprise) Object.assign(MODELE_DL, { reprise: false, essais: 2 });
+    if (pas === 8 && !coupe) { coupe = true; Object.assign(MODELE_DL, { reprise: true, essais: 1, message: "Connexion coupée. Nouvel essai dans 2 s…" }); diffuser("surEtat", etat()); return; }
+    if (MODELE_DL.reprise) Object.assign(MODELE_DL, { reprise: false, essais: 0, passes: 2 });
     pas += 1;
     MODELE_DL.octets = Math.floor(MODELE_TOTAL * pas / 20);
     MODELE_DL.pct = Math.min(99, Math.floor(MODELE_DL.octets * 100 / MODELE_TOTAL));
-    MODELE_DL.message = pas === 20 ? "Vérification…" : "Téléchargement…";
+    MODELE_DL.message = pas === 20 ? "Vérification du fichier…" : "Téléchargement…";
     if (pas >= 20) {
       clearInterval(modeleMinuterie);
       Object.assign(MODELE_DL, { etat: "termine", pct: 100, octets: MODELE_TOTAL, message: "Modèle prêt." });
@@ -1232,8 +1236,8 @@ function telechargerModeleDemo() {
   }, 400);
   return ok({ telechargement: { ...MODELE_DL }, modele_present: AGENTS_CERVEAU.modele_present });
 }
-function annulerModeleDemo() {
-  if (MODELE_DL.etat === "en_cours") { clearInterval(modeleMinuterie); Object.assign(MODELE_DL, { etat: "annule", message: "Téléchargement annulé.", reprise: false }); diffuser("surEtat", etat()); }
+function annulerModeleDemo(message = "Téléchargement annulé.") {
+  if (MODELE_DL.etat === "en_cours") { clearInterval(modeleMinuterie); Object.assign(MODELE_DL, { etat: "annule", message, reprise: false }); diffuser("surEtat", etat()); }
   return ok({ telechargement: { ...MODELE_DL }, modele_present: AGENTS_CERVEAU.modele_present });
 }
 const AGENTS_CANAL = { actif: true, sujet: "ydz-claude-demo7h2k9x", serveur: "https://ntfy.sh", cle: "demo-cle-canal-claude-ne-pas-utiliser-123456", cle_definie: true, erreur: null };
@@ -1244,12 +1248,12 @@ function agentPublic(a) { return { id: a.id, nom: a.nom, couleur: a.couleur, per
 function agentsSnapshot() {
   return { equipe: AGENTS.map((a) => ({ id: a.id, nom: a.nom, couleur: a.couleur, perso: a.perso, bureau: a.bureau, run: a.run })),
     distants: AGENTS_DISTANTS, bureaux: AGENTS_BUREAUX,
-    cerveau: { mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, en_ligne_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, telechargement: { ...MODELE_DL } }, canal_actif: AGENTS_CANAL.actif };
+    cerveau: { mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, en_ligne_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, ...blocModeleDemo() }, canal_actif: AGENTS_CANAL.actif };
 }
 function agentsStatus(avecSecret) {
   const canal = { actif: AGENTS_CANAL.actif, sujet: AGENTS_CANAL.sujet, serveur: AGENTS_CANAL.serveur, cle_definie: true, erreur: null };
   if (avecSecret) canal.cle = AGENTS_CANAL.cle;
-  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: { ...AGENTS_CERVEAU, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, telechargement: { ...MODELE_DL } }, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG };
+  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: { ...AGENTS_CERVEAU, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, ...blocModeleDemo() }, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG };
 }
 // Petite tâche simulée : l'agent « travaille » puis « termine » (comme le vrai, mais sans modèle).
 function lancerTacheAgent(a, tache) {
@@ -1630,6 +1634,7 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/agents/cerveau") {
     if (corps.mode && !["local", "online"].includes(corps.mode)) return err(400, "mode", "Mode inconnu.");
     if (corps.mode) AGENTS_CERVEAU.mode = corps.mode;
+    if (AGENTS_CERVEAU.mode !== "local") annulerModeleDemo("Téléchargement arrêté : le cerveau est passé sur une API en ligne.");
     if (corps.modele && String(corps.modele).slice(0, 60) !== AGENTS_CERVEAU.modele) { AGENTS_CERVEAU.modele = String(corps.modele).slice(0, 60); AGENTS_CERVEAU.modele_present = false; }
     if (corps.online_base !== undefined) AGENTS_CERVEAU.online_base = String(corps.online_base).slice(0, 160);
     if (corps.online_cle !== undefined && corps.online_cle !== MASQUE_AG) AGENTS_CERVEAU.online_cle_definie = Boolean(corps.online_cle);
@@ -1637,7 +1642,7 @@ function router(methode, chemin, corps) {
       if (corps.online_actif && (!AGENTS_CERVEAU.online_base || !AGENTS_CERVEAU.online_cle_definie)) return err(400, "online_cle", "Renseigne l'adresse de l'API et la clé avant de l'activer.");
       AGENTS_CERVEAU.online_actif = corps.online_actif;
     }
-    return ok({ mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, online_base: AGENTS_CERVEAU.online_base, online_cle_definie: AGENTS_CERVEAU.online_cle_definie, online_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, telechargement: { ...MODELE_DL } });
+    return ok({ mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, online_base: AGENTS_CERVEAU.online_base, online_cle_definie: AGENTS_CERVEAU.online_cle_definie, online_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe, modele_present: AGENTS_CERVEAU.mode === "local" ? AGENTS_CERVEAU.modele_present : null, ...blocModeleDemo() });
   }
   if (P && voie === "/api/agents/modele") {           // 1.0.47 : le nom du modèle n'est jamais lu dans le corps
     if (corps.action === "telecharger") return telechargerModeleDemo();
