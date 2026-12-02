@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.43 — Les agents de l'appli Claude travaillent dans le bureau du patron",
-  "version": "1.0.43",
-  "description": "Les Bureaux de Claude : un agent de l'appli Claude (un agent « distant ») ne reste plus debout devant le tableau. Il entre par la porte vitrée, va dans le bureau du patron et disparaît derrière sa porte ; tant qu'il y travaille, une bulle sort de la porte : « Travail en cours… », puis ce qu'il est en train de faire. La tâche finie, il ressort, salue et repart. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.44 — Le chat ne traverse plus les bureaux",
+  "version": "1.0.44",
+  "description": "Corrigé dans les Bureaux de Claude : quand le patron arrivait à un bureau pendant que le chat sautait dessus, le chat repartait à pied à travers le bureau. Il redescend maintenant d'un bond, comme il est monté. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

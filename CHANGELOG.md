@@ -4,6 +4,15 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.44] — 2026-12-02 — Le chat ne traverse plus les bureaux
+
+### Corrigé (interface, `ui/js/bureaux.js`)
+- **Le chat à pied sur un bureau** (essai `C2` de la suite 1.0.39, intermittent) : `piloterPatron` interrompt le chat qui venait vers le bureau où il va aider ; si le chat était déjà en plein bond (`vol`), sa file était vidée, il se posait sur le plateau sans y être installé (`sur` < 0), puis `piloterChat` le faisait repartir à pied depuis là. Désormais, un chat posé hors de son nœud sans être installé redescend d'un bond (`A.sauter`) vers ce nœud.
+- Tests : `securite/regression/1.0.44-bureaux-chat.mjs` (CH1 reproduit le cas — il échoue sur la 1.0.43 —, CH2 endurance).
+
+### Sécurité
+- Interface seule (auto-audit) : aucun fichier du démon modifié, aucune route, aucun appel réseau, CSP inchangée.
+
 ## [1.0.43] — 2026-12-02 — Les agents de l'appli Claude travaillent dans le bureau du patron
 
 ### Changé (interface, `ui/js/bureaux.js`)
@@ -44,7 +53,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - Tests : `securite/regression/1.0.41-bureaux-postit.mjs`.
 
 ### Connu
-- Essai `C2` de la suite 1.0.39 (le chat ne marche jamais sur un bureau) : échoue environ une fois sur huit, déjà en 1.0.40 — le chat traverse parfois le plateau d'un bureau pendant quelques images. Sans gravité, à corriger.
+- Essai `C2` de la suite 1.0.39 (le chat ne marche jamais sur un bureau) : échoue environ une fois sur huit, déjà en 1.0.40 — le chat traverse parfois le plateau d'un bureau pendant quelques images. Corrigé en 1.0.44.
 
 ### Sécurité
 - Interface seule (auto-audit) : aucun fichier du démon modifié (le paquet, cumulatif, contient ceux de la 1.0.40 à l'identique : le démon redémarre à l'installation), aucune route, aucun appel réseau, CSP inchangée. Couleurs validées (`couleurSure`), collections bornées.
