@@ -45,7 +45,7 @@ python3 construire.py
   décor, détourée par `decor.py` (contour suivi sur son trait noir, liseré de trait, fond transparent ; aucun pixel de
   l'intérieur retouché). Le moteur la pose, réduite (× 0,54), contre le mur du fond, entre la fontaine et l'imprimante ;
 - `menage.png` — les outils de l'homme de ménage (1.0.41) : balai (2 temps), plumeau (2 temps), étincelle (3 tailles),
-  serpillière (2 temps), aspirateur (2 temps).
+  serpillière (2 temps), aspirateur (2 temps), chiffon (2 plis, pour les vitres).
   **Ce ne sont pas des dessins de Justin** : dessinés en « gros pixels » de 4 px dans `outils/menage.py`, comme le chat.
   L'homme de ménage lui-même est l'un des 24 personnages de Justin (celui que personne ne porte à ce moment).
 
@@ -81,7 +81,7 @@ porte du mur de droite, pour aider un agent coincé (`PATRON` dans `bureaux.js`)
 au tableau le post-it (de la couleur de l'agent) de chaque tâche confiée ; l'agent vient le prendre, le colle sur son
 bureau (contre le cadre de son écran), travaille, puis le froisse et le jette dans la poubelle (une boule de papier ;
 une fois sur cinq elle tombe à côté). La saleté apparaît toute seule — traces de pas, flaque devant la fontaine, papier
-par terre (`SALE` dans `bureaux.js`, bornée). Poubelle pleine (4 ou 5 boules), trois taches, ou une gamelle vide :
+par terre, taches sur les vitres (`SALE` dans `bureaux.js`, bornée). Poubelle pleine (4 ou 5 boules), trois taches, ou une gamelle vide :
 un homme de ménage passe (préférés : n° 10 « Sweat vert », 9, 19, 14, 22, 23 — jamais celui d'un agent ni du patron).
 
 Depuis la 1.0.40, chaque agent a le personnage qu'on lui choisit (page Agents, bouton palette) : `perso.sprite`,

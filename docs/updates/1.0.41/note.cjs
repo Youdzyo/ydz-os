@@ -52,9 +52,9 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     <figure><img src="${img('chat.jpg')}"><figcaption>Le chat à ses gamelles</figcaption></figure>
   </div>
   <ul>
-    <li>De temps en temps, le bureau se salit : <b>traces de pas</b>, <b>flaque</b> devant la fontaine à eau, <b>papier</b> par terre.</li>
+    <li>De temps en temps, le bureau se salit : <b>traces de pas</b>, <b>flaque</b> devant la fontaine à eau, <b>papier</b> par terre, <b>taches sur les vitres</b>.</li>
     <li>L'<b>homme de ménage</b> entre par la porte vitrée quand la poubelle est pleine (4 ou 5 boules), quand il y a trois taches, ou quand une gamelle du chat est vide.</li>
-    <li>Il vide la poubelle, passe la <b>serpillière</b> sur les traces et les flaques, l'<b>aspirateur</b> sur le papier, donne un coup de <b>plumeau</b>, balaie l'allée et repart. Le chat se sauve devant l'aspirateur.</li>
+    <li>Il vide la poubelle, passe la <b>serpillière</b> sur les traces et les flaques, l'<b>aspirateur</b> sur le papier, un coup de <b>chiffon</b> sur les vitres, un coup de <b>plumeau</b>, balaie l'allée et repart. Le chat se sauve devant l'aspirateur.</li>
   </ul>
   </section>
 
@@ -70,7 +70,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <h2>À savoir</h2>
   <ul>
     <li>Le tableau vidé est la <b>seule retouche de ton décor</b> : le cadre et les plantes sont intacts, tout le reste est identique au pixel près.</li>
-    <li>L'homme de ménage est l'un de tes personnages, celui qu'aucun agent ne porte à ce moment-là. Balai, plumeau, serpillière, aspirateur et gamelles ne sont pas tes dessins : si tu dessines les tiens, ils prendront leur place.</li>
+    <li>L'homme de ménage est l'un de tes personnages, celui qu'aucun agent ne porte à ce moment-là. Balai, plumeau, serpillière, aspirateur, chiffon et gamelles ne sont pas tes dessins : si tu dessines les tiens, ils prendront leur place.</li>
     <li>Près de la fontaine et de la poubelle, le sol libre est une bande étroite : flaque et papiers y sont en partie cachés par le dos des bureaux.</li>
   </ul>
   </section>
