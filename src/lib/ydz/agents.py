@@ -112,6 +112,17 @@ def nettoyer(texte, maxlen=200):
     return RE_CTRL.sub("", texte[:maxlen]).translate(REMPLACE).strip()
 
 
+def nettoyer_lignes(texte, maxlen=200):
+    """Comme nettoyer, mais garde les retours à la ligne (1.0.46). Le texte échangé avec le modèle en a besoin :
+    sans eux, « Je regarde.\\nOUTIL: noeuds » devenait « Je regarde.OUTIL: noeuds » (demande non reconnue, prise pour
+    la réponse), et les listes rendues par les capacités arrivaient collées. Chaque ligne passe par nettoyer ; les
+    lignes vides sont retirées ; une tabulation vaut une espace."""
+    if not isinstance(texte, str):
+        return ""
+    lignes = texte[:maxlen].replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ").split("\n")
+    return "\n".join(l for l in (nettoyer(x, maxlen) for x in lignes) if l)
+
+
 def sujet_aleatoire():
     return "ydz-claude-" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(14))
 
@@ -207,6 +218,38 @@ def _cap_journal(hub):
         "- " + nettoyer(e.get("texte"), 160) for e in entrees[:12])
 
 
+def _cap_maj(hub):
+    """1.0.46 : ce que la tour sait déjà des mises à jour (YDZ OS et apps). Lecture de l'état en mémoire : aucune
+    vérification n'est lancée, rien n'est téléchargé ni installé."""
+    out = []
+    try:
+        st = hub.majydz.status()
+    except Exception:
+        st = None
+    if st:
+        out.append("YDZ OS installé : version %s." % nettoyer(st.get("version_installee"), 20))
+        dispo = [nettoyer(d.get("version"), 20) for d in (st.get("disponibles") or [])[:8] if d.get("version")]
+        if st.get("en_cours"):
+            out.append("Une mise à jour de YDZ OS est en cours d'installation.")
+        elif dispo:
+            out.append("Mise à jour de YDZ OS disponible : %s (à installer dans Réglages > Mises à jour)." % ", ".join(dispo))
+        else:
+            out.append("YDZ OS est à jour.")
+        if st.get("erreur"):
+            out.append("La dernière vérification a échoué : %s" % nettoyer(st.get("erreur"), 120))
+        out.append("Installation automatique la nuit : %s." % ("activée" if st.get("auto_nuit") else "désactivée"))
+    try:
+        apps = hub.maj_apps(hub.nodes(hub.node.status()))
+    except Exception:
+        apps = None
+    if apps:
+        out.append("Apps avec une nouvelle version :")
+        out += ["- %s sur %s" % (nettoyer(a.get("nom"), 40), nettoyer(a.get("noeud"), 20)) for a in apps[:20]]
+    elif apps is not None:
+        out.append("Aucune app n'a de nouvelle version connue.")
+    return "\n".join(out) or "État des mises à jour indisponible."
+
+
 def _cap_agenda(hub):
     try:
         ag = hub.agenda.status()
@@ -230,6 +273,7 @@ CAPACITES = {
     "reseau": ("réseau de la maison et dernier test de débit", _cap_reseau),
     "journal": ("dernières actions enregistrées", _cap_journal),
     "agenda": ("rendez-vous du jour", _cap_agenda),
+    "mises_a_jour": ("mises à jour de YDZ OS et des apps", _cap_maj),
 }
 
 
@@ -238,7 +282,9 @@ def liste_capacites():
 
 
 # Jeton que le modèle écrit pour demander une capacité : « OUTIL: <nom> ». Le reste est la réponse.
-RE_OUTIL = re.compile(r"(?:^|\n)\s*OUTIL\s*[:=]\s*([A-Za-z0-9_]{1,40})", re.IGNORECASE)
+# 1.0.46 : tolère la mise en forme des petits modèles (« **OUTIL:** noeuds », « - OUTIL : noeuds »). Le nom reste
+# vérifié contre la liste blanche avant toute exécution.
+RE_OUTIL = re.compile(r"(?:^|\n)[\s*_ˋ«”-]*OUTIL\s*[*_]*\s*[:=]\s*[*_ˋ«”\s]*([A-Za-z0-9_]{1,40})", re.IGNORECASE)
 RE_AIDE = re.compile(r"(?:^|\n)\s*AIDE\s*[:=]\s*(.*)", re.IGNORECASE)
 
 
@@ -255,14 +301,14 @@ def analyser_reponse(texte):
     a = RE_AIDE.search(t)
     if a:
         return {"type": "aide", "texte": nettoyer(a.group(1), 400) or "L'agent a besoin d'une décision."}
-    return {"type": "final", "texte": nettoyer(t, RESULTAT_MAX)}
+    return {"type": "final", "texte": nettoyer_lignes(t, RESULTAT_MAX)}
 
 
 def sans_outil(texte):
     """Ce que le modèle a écrit en dehors de ses lignes « OUTIL: … » (1.0.46) : sert de réponse quand il redemande
     une capacité alors qu'on lui a demandé de conclure. Texte nettoyé, vide s'il n'a rien écrit d'utile."""
     lignes = [l for l in (texte or "").split("\n") if not RE_OUTIL.match("\n" + l)]
-    t = nettoyer("\n".join(lignes).strip(), RESULTAT_MAX)
+    t = nettoyer_lignes("\n".join(lignes), RESULTAT_MAX)
     return t if len(t) >= 20 else ""
 
 
@@ -329,7 +375,7 @@ class Cerveau:
                            "modele_absent")
         if code >= 400 or not isinstance(d, dict):
             raise ApiError(502, "Le modèle local a renvoyé une erreur (code %d)." % code, "modele")
-        return nettoyer((d.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+        return nettoyer_lignes((d.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
 
     def _online(self, messages, reglages):
         base = (reglages.get("online_base") or "").rstrip("/")
@@ -352,7 +398,7 @@ class Cerveau:
         if code >= 400 or not isinstance(d, dict):
             raise ApiError(502, "L'API en ligne a renvoyé une erreur (code %d)." % code, "api")
         choix = (d.get("choices") or [{}])[0]
-        return nettoyer((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+        return nettoyer_lignes((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
 
 
 # =====================================================================================================
@@ -649,7 +695,7 @@ class Agents:
         if cap is None:
             return None
         try:
-            return nettoyer(cap[1](self.hub), CAPACITE_MAX)
+            return nettoyer_lignes(cap[1](self.hub), CAPACITE_MAX)
         except Exception:
             return "(capacité momentanément indisponible)"
 
@@ -748,7 +794,7 @@ class Agents:
 
     def _fin(self, agent_id, etat, resultat):
         return self._poser_run(agent_id, etat=etat, progression=100 if etat == "termine" else 100,
-                               resultat=nettoyer(resultat, RESULTAT_MAX), fin=int(self.sys.now()))
+                               resultat=nettoyer_lignes(resultat, RESULTAT_MAX), fin=int(self.sys.now()))
 
     def assigner(self, agent_id, prompt):
         """Lance la tâche. Sur le vrai système, dans un fil (l'appel au modèle est lent) ; sinon tout de

@@ -128,6 +128,45 @@ verifier("V3", run["etat"] == "termine" and appels == ["noeuds"] and run["result
 verifier("V4", all(msg["content"].strip() for tour in m.vus for msg in tour),
          "aucun message vide n'est renvoyé au modèle")
 
+# ------------------------------------------------------------------------------------------ 3c. mises à jour
+lancees = []
+vraie_run, vraie_spawn = s.run, getattr(s, "spawn", None)
+s.run = lambda *a, **k: (lancees.append(a), vraie_run(*a, **k))[1]
+ecrits = []
+vraie_write = s.write
+s.write = lambda path, *a, **k: (ecrits.append(path), vraie_write(path, *a, **k))[1]
+run, m = lancer(["OUTIL: mises_a_jour", "YDZ OS est à jour."], "Est-ce qu'il y a des mises à jour ?")
+lu = m.vus[1][-1]["content"]
+s.run, s.write = vraie_run, vraie_write
+verifier("M1", run["etat"] == "termine" and appels == ["mises_a_jour"] and "YDZ OS installé : version" in lu
+         and open(os.path.join(SRC, "VERSION")).read().strip() in lu,
+         "capacité « mises à jour » : la version installée et ce qui est disponible", lu[:160])
+verifier("M2", not lancees and not [p for p in ecrits if "maj" in p or "paquet" in p],
+         "lecture seule : aucune commande lancée, rien de téléchargé ni d'écrit pour les mises à jour", (lancees, ecrits))
+node.hub.majydz.status = lambda: {"version_installee": "1.0.46", "disponibles": [{"version": "<b>9.9.9</b>" + "x" * 500}],
+                                  "erreur": "\u202eévil" * 80, "auto_nuit": True}
+texte = AG._cap_maj(node.hub)
+verifier("M3", "<" not in texte and "\u202e" not in texte and len(texte) < 600 and "activée" in texte,
+         "ce que rend la capacité est nettoyé et borné, même si l'état contient n'importe quoi", len(texte))
+del node.hub.majydz.status
+
+# ------------------------------------------------------------------------------------------ 3d. retours à la ligne
+run, m = lancer(["Je regarde l'état des nœuds.\nOUTIL: noeuds", "Voici :\n- forge : en ligne\n- vault : en ligne"])
+verifier("L1", appels == ["noeuds"] and run["etat"] == "termine",
+         "« phrase, puis OUTIL: … à la ligne » est bien une demande de capacité (avant : prise pour la réponse)", appels)
+verifier("L2", run["resultat"] == "Voici :\n- forge : en ligne\n- vault : en ligne",
+         "la réponse garde ses lignes", repr(run["resultat"]))
+verifier("L3", "\n- " in m.vus[1][-1]["content"], "le résultat d'une capacité arrive au modèle ligne par ligne, plus collé")
+formes = {"**OUTIL:** apps": "apps", "- OUTIL : etat_tour": "etat_tour", "`OUTIL: reseau`": "reseau", "outil = NOEUDS": "noeuds"}
+lus = {f: AG.analyser_reponse(AG.nettoyer_lignes(f, 200)).get("nom") for f in formes}
+verifier("L4", lus == formes, "mises en forme de petit modèle reconnues (gras, tiret, accent grave)", lus)
+phrases = ["Utilise un outil: marteau", "OUTILS: x", "Je pense que l'outil: noeuds est utile"]
+verifier("L5", all(AG.analyser_reponse(x)["type"] == "final" for x in phrases), "une phrase qui contient le mot « outil » reste une réponse")
+sale = "a\r\n\r\n  b\tc\n<script>\n\u202e\n\x00\x1b[31mrouge" + "\n" * 50 + "fin"
+propre_ = AG.nettoyer_lignes(sale, 500)
+verifier("L6", propre_ == "a\nb c\n‹script›\n[31mrouge\nfin" and AG.nettoyer_lignes(None) == "" and len(AG.nettoyer_lignes("x\n" * 9999, 100)) <= 100,
+         "nettoyer_lignes : ni balisage, ni caractère de contrôle, ni ligne vide ; borné", repr(propre_))
+
 # ------------------------------------------------------------------------------------------ 4. bornes
 run, m = lancer(["OUTIL: noeuds", "OUTIL: alertes", "OUTIL: apps", "x" * 50000])
 verifier("D1", run["etat"] == "termine" and len(run["resultat"]) <= AG.RESULTAT_MAX, "réponse énorme : bornée", len(run["resultat"]))

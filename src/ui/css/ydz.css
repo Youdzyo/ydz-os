@@ -1439,6 +1439,7 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .ag-etapes li::before { content: "› "; color: var(--accent); }
 .ag-resultat { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--rayon-2); background: var(--surface-2); font-size: 15.5px; line-height: 1.4; color: var(--texte); }
 .ag-resultat .ic { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.ag-resultat p { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }   /* 1.0.46 : la réponse garde ses lignes */
 .ag-resultat.ok .ic { color: var(--ok); } .ag-resultat.crit .ic { color: var(--crit); } .ag-resultat.warn .ic { color: var(--warn); }
 .ag-tache-champ { margin-top: 2px; }
 .ag-pied { display: flex; gap: 8px; margin-top: 2px; }
