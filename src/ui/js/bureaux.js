@@ -728,6 +728,12 @@ function piloterChat(p, t) {
     p.prochain = 0;
     return;
   }
+  // 1.0.44 — interrompu en plein bond (le patron arrive à ce bureau, par exemple), il s'est posé hors des allées, sur un
+  // plateau, sans y être « installé » : il redescend d'un bond là d'où il venait, au lieu de traverser le bureau à pied.
+  if (p.sur < 0 && p.noeud >= 0) {
+    const n = G.noeuds[p.noeud];
+    if (Math.hypot(p.x - n.x, p.y - n.y) > 3) { p.pose = "debout"; p.file = [A.sauter(n.x, n.y, 22), A.pause(0.3)]; return; }
+  }
   const fin = A.fn((c, tt) => { c.prochain = tt + hasard(1.5, 5); });
   const assis = [...m.persos.values()].filter((q) => q.equipe && !q.part && q.pose === "assis" && q.assise === 1 && !q.file.length && !q.discute && !q.tourne
     && q.etat !== "besoin_aide" && q.etat !== "erreur" && libre("aide" + q.bureau) && libre("patron" + q.bureau));

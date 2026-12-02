@@ -305,6 +305,14 @@
    "taille": 3369523,
    "sha256": "b20bdcc28f3cbf80e8b2c5a56391401dddbd78a78cab3a028b379fd6c022491f",
    "notes": "notes/1.0.43.md"
+  },
+  {
+   "version": "1.0.44",
+   "titre": "YDZ OS 1.0.44 — Le chat ne traverse plus les bureaux",
+   "fichier": "ydz-1.0.44.zip",
+   "taille": 3369581,
+   "sha256": "ca814a6a4a517d0f7a7f1b370b86ce64eaea2d94a6af1f4b4d2044719f533937",
+   "notes": "notes/1.0.44.md"
   }
  ]
 }

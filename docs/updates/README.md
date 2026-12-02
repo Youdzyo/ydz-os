@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.44 | Le chat ne traverse plus les bureaux | [PDF](1.0.44/YDZ-OS-1.0.44.pdf) |
 | 1.0.43 | Les agents de l'appli Claude travaillent dans le bureau du patron | [PDF](1.0.43/YDZ-OS-1.0.43.pdf) |
 | 1.0.42 | Une petite musique chill en fond | [PDF](1.0.42/YDZ-OS-1.0.42.pdf) |
 | 1.0.41 | Post-it, poubelle, ménage et gamelles : les Bureaux s'animent | [PDF](1.0.41/YDZ-OS-1.0.41.pdf) |
