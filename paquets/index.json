@@ -289,6 +289,14 @@
    "taille": 3349508,
    "sha256": "ed2b273ef926a6fefd91d7701f6200326b7bd1216655d9a6ccb255cc33a69c1f",
    "notes": "notes/1.0.41.md"
+  },
+  {
+   "version": "1.0.42",
+   "titre": "YDZ OS 1.0.42 — Une petite musique chill en fond",
+   "fichier": "ydz-1.0.42.zip",
+   "taille": 3368919,
+   "sha256": "a9bc16727f802291ce1f90c90992e66e0b21d9fa6277204b46bc5a3d71702c67",
+   "notes": "notes/1.0.42.md"
   }
  ]
 }

@@ -4,6 +4,21 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.42] — 2026-12-02 — Une petite musique chill en fond
+
+### Ajouté (interface)
+- **Musique de fond** : `ui/js/musique-partitions.js` (partie pure : 30 morceaux déterministes à partir d'une graine — tonalité, tempo 60–88, grille d'accords, mélodie, basse, batterie —, file mélangée sans répétition, courbe de volume) et `ui/js/musique.js` (moteur Web Audio : nœuds standards, réverbération et bruit calculés, passe-bas, compresseur, limiteur ; contrôleur unique ; mini-panneau ; banc d'essai `_banc`).
+- Commandes : bouton dans l'en-tête (`cadre.js`) et dans la signature de l'écran de la tour (`vues/accueil.js`), mini-panneau (`main.js`), section Réglages → Musique (`vues/reglages.js`). Deux icônes (`volume-1`, `touche`).
+- Réglages par appareil (`localStorage`, clé `ydz_musique`) : éteinte par défaut, volume 30 %. Le contexte audio n'est créé que sur un geste ; reprise au premier geste après rechargement ; suspendu en pause. Pas de musique dans l'aperçu encadré de l'écran de la tour.
+- Tests : `securite/regression/1.0.42-musique-partitions.mjs`, `1.0.42-musique-bout-en-bout.cjs`.
+
+### Connu
+- Après un rechargement automatique de l'écran de la tour, la musique attend un appui (le kiosque autoriserait la reprise sans geste : choix laissé à Justin).
+- Non vérifié : son réel sur la tour, charge du Pi 5 en lecture, Safari sur iPhone.
+
+### Sécurité
+- Interface seule (auto-audit) : aucun fichier du démon modifié, aucune route, aucun appel réseau, aucune ressource externe, CSP inchangée. Noms échappés (`esc`), index de morceau validé (entier 0–29), réglages relus avec contrôle de type.
+
 ## [1.0.41] — 2026-12-02 — Post-it, poubelle, ménage et gamelles : les Bureaux s'animent
 
 ### Ajouté (interface, `ui/js/bureaux.js`)

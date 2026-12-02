@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.41 — Post-it, poubelle, ménage et gamelles : les Bureaux s'animent",
-  "version": "1.0.41",
-  "description": "Les Bureaux de Claude : le tableau est vide, et quand tu donnes une tâche le patron vient y coller un post-it de la couleur de l'agent ; l'agent le prend, le pose sur son bureau, travaille, puis le jette en boule dans la poubelle. De la saleté apparaît (traces de pas, flaque devant la fontaine, papier par terre, taches sur les vitres) : un homme de ménage passe avec serpillière, aspirateur, chiffon, plumeau et balai, vide la poubelle et remplit les gamelles du chat. Le chat a son distributeur d'eau et de croquettes à droite de l'imprimante, et c'est maintenant ton dessin, plus gros, avec un panier agrandi. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.42 — Une petite musique chill en fond",
+  "version": "1.0.42",
+  "description": "Une musique douce en fond, façon lo-fi : 30 morceaux qui passent chacun leur tour, composés et joués par l'interface elle-même (aucun fichier audio, aucune connexion). Un bouton musique, toujours accessible, ouvre lecture/pause, morceau suivant et volume ; Réglages → Musique donne la liste des morceaux. Éteinte par défaut, volume à 30 %, réglages retenus sur chaque appareil. Après un rechargement de la page, la musique reprend au premier appui sur l'écran. Sur la tour, il faut une sortie son (écran avec haut-parleurs ou enceinte). Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

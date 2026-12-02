@@ -6,6 +6,7 @@ import { agir } from "../api.js";
 import { iconeAppareil, grapheDebits, grapheControle, quandDebit, mbit, NIVEAU_WIFI, bande, CONSEIL_WIFI_COURT } from "./reseau.js";
 import { creerScene, personnageDe, entraide, styleDecor, PATRON } from "../bureaux.js";
 import { vueIphoneEcran } from "./iphone.js";
+import { boutonMusique } from "../musique.js";   // 1.0.42 : bouton musique dans la signature de l'écran de la tour
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -382,7 +383,7 @@ function ligneMaj(e) {
 // Signature (1.0.13) : « Home Pi Lab · YDZ OS 1.0.x ». La pilule active glisse d'un point à l'autre (transform).
 function signature(e, page, nb) {
   return `<footer class="signature"><img src="img/icone-32.png" alt=""><span>${esc(e.labo?.nom || "Home Pi Lab")}</span><i></i><span>YDZ OS</span><b>${esc(e.version || "–")}</b>${ligneMaj(e)}
-    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}</footer>`;
+    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}${boutonMusique("signature")}</footer>`;
 }
 
 // 1.0.14 : horloge douce avec les secondes. Un minuteur calé sur chaque seconde ne touche que les deux
