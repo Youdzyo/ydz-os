@@ -1171,6 +1171,21 @@ def h_agents_cerveau(n, r):
     return dict(n.hub.agents.regler_cerveau(r.b), ok=True)
 
 
+@route("POST", "/api/agents/modele", "action", hub=True)
+def h_agents_modele(n, r):
+    """1.0.47 : télécharger (ou annuler) le modèle local du cerveau. Le corps ne porte QUE l'action : le modèle est
+    celui des réglages du cerveau (un « modele » envoyé ici est ignoré), et l'adresse d'Ollama est fixe."""
+    a = r.b.get("action")
+    ag = n.hub.agents
+    if a == "telecharger":
+        t = ag.modele.lancer()
+    elif a == "annuler":
+        t = ag.modele.annuler()
+    else:
+        raise ApiError(400, "Action inconnue (telecharger, annuler).", "action")
+    return {"ok": True, "telechargement": t, "modele_present": ag.modele_present()}
+
+
 # --- musique de la tour (1.0.45) : le téléphone choisit, l'écran de la tour joue (voir ydz/musique.py) ----------
 @route("GET", "/api/musique", "lecture", hub=True)
 def h_musique(n, r):

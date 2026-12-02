@@ -26,6 +26,7 @@ import hmac
 import json
 import re
 import secrets
+import socket
 import threading
 import time
 
@@ -370,7 +371,9 @@ class Cerveau:
         if code == 404:
             # 1.0.46 : Ollama tourne dans un conteneur ; « ollama pull » tout seul ne marche pas sur la tour.
             modele = reglages.get("modele") or "llama3.2:3b"
-            raise ApiError(409, "Le modèle « %s » n'est pas encore téléchargé. Dans le terminal de la tour : "
+            # 1.0.47 : un bouton le télécharge, avec la progression (la commande marche toujours).
+            raise ApiError(409, "Le modèle « %s » n'est pas encore téléchargé. Télécharge-le depuis la page Agents "
+                                "(bouton « Télécharger le modèle »), ou dans le terminal de la tour : "
                                 "sudo docker exec ydz-ollama-ollama-1 ollama pull %s" % (modele, modele),
                            "modele_absent")
         if code >= 400 or not isinstance(d, dict):
@@ -399,6 +402,555 @@ class Cerveau:
             raise ApiError(502, "L'API en ligne a renvoyé une erreur (code %d)." % code, "api")
         choix = (d.get("choices") or [{}])[0]
         return nettoyer_lignes((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+
+
+# =====================================================================================================
+# Modèle local (1.0.47) : savoir s'il est téléchargé, et le télécharger avec une vraie progression.
+#
+# Justin a dû taper « docker exec … ollama pull » dans le terminal ; sa connexion (partage 4G) a coupé à 2 % et il
+# n'avait aucune progression. Ici : un seul téléchargement à la fois, dans un fil dédié, lu en flux ligne à ligne ;
+# s'il casse ou se tait trop longtemps, on referme et on relance après une attente croissante (Ollama reprend les
+# couches déjà reçues). Bornes dures : nombre d'essais et durée totale.
+#
+# SÉCURITÉ : le nom du modèle est TOUJOURS celui des réglages du cerveau (déjà validé par regler_cerveau, revérifié
+# ici) ; le client ne fournit ni nom, ni adresse, ni chemin. On ne parle qu'à OLLAMA_URL (adresse IPv4 de bouclage,
+# sinon refus), sans mandataire. Tout ce qu'Ollama renvoie est une donnée non fiable : types vérifiés, nombres bornés,
+# lignes bornées, nombre de couches suivies borné, textes nettoyés. Aucune écriture disque pendant la progression :
+# l'état vit en mémoire (un redémarrage du service le remet à « inactif », et il suffit de relancer).
+# =====================================================================================================
+PULL_ESSAIS_MAX = 30           # tentatives au plus (première comprise)
+PULL_DUREE_MAX = 3 * 3600      # secondes au total, attentes comprises
+PULL_MUET = 60                 # secondes sans le moindre octet reçu : on coupe et on relance
+PULL_ATTENTES = (2, 5, 10, 20, 30, 60)   # attente avant l'essai suivant (la dernière valeur sert ensuite)
+PULL_CONNEXION = 5.0           # délai pour se connecter à Ollama
+PULL_LECTURE = 1.0             # délai d'une lecture (l'annulation et le silence sont vérifiés à ce rythme)
+PULL_LIGNE_MAX = 16 * 1024     # une ligne du flux plus longue est ignorée (jusqu'à la fin de ligne)
+PULL_ENTETES_MAX = 16 * 1024   # en-têtes de réponse
+PULL_CORPS_ERREUR = 4096       # corps d'une réponse en erreur (on n'en garde que le message)
+PULL_COUCHES_MAX = 64          # couches suivies au plus (un modèle en a moins de dix)
+PULL_OCTETS_MAX = 1 << 40      # 1 Tio : une taille au-delà (ou négative) est ignorée
+PULL_EVENEMENT = 1.0           # au plus un instantané poussé par seconde
+MODELE_ESPACE_MIN = 3 * 1000 ** 3     # place libre demandée avant de commencer (llama3.2:3b fait ~2 Go)
+TAGS_CACHE = 30                # secondes de cache de la liste des modèles présents
+TAGS_DELAI = 2.0               # délai total d'une lecture de /api/tags
+TAGS_MAX = 256 * 1024          # octets lus au plus de /api/tags
+TAGS_NOMS_MAX = 500            # modèles retenus au plus
+SIM_TOTAL = 2019393189         # simulation : taille de llama3.2:3b
+SIM_PAS = 0.4                  # simulation : une étape de 5 % toutes les 0,4 s (coupure simulée à 40 %)
+RE_MODELE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,58}")      # même règle que regler_cerveau (fullmatch)
+RE_DIGEST = re.compile(r"[A-Za-z0-9:._-]{1,128}")
+RE_LOOPBACK = re.compile(r"127\.\d{1,3}\.\d{1,3}\.\d{1,3}")
+# Erreurs d'Ollama qui ne passeront pas en réessayant (nom inconnu, accès refusé, disque plein…). Les autres
+# (registre injoignable, connexion coupée de son côté : le cas de la 4G) sont retentées.
+RE_ERREUR_DEFINITIVE = re.compile(r"does not exist|not found|manifest unknown|invalid|unauthori[sz]ed|denied|forbidden|"
+                                  r"no space left|unsupported|newer version", re.I)
+PHASES = (("pulling manifest", "Préparation…"), ("pulling", "Téléchargement…"), ("verifying", "Vérification…"),
+          ("writing", "Enregistrement…"), ("removing", "Nettoyage…"))
+
+
+def nom_modele_canonique(nom):
+    """Nom comparable d'un modèle Ollama : minuscules, sans le registre par défaut, « :latest » si pas d'étiquette.
+    « llama3.2 » vaut « llama3.2:latest » ; « registry.ollama.ai/library/llama3.2:3b » vaut « llama3.2:3b »."""
+    if not isinstance(nom, str):
+        return ""
+    n = nom.strip().lower()[:200]
+    for prefixe in ("registry.ollama.ai/", "library/"):
+        if n.startswith(prefixe):
+            n = n[len(prefixe):]
+    if n and ":" not in n.rsplit("/", 1)[-1]:
+        n += ":latest"
+    return n
+
+
+def _octets(v):
+    """Un nombre d'octets venu d'Ollama : entier (ou flottant fini) de 0 à 1 Tio, sinon None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float):
+        if v != v or v in (float("inf"), float("-inf")):
+            return None
+        v = int(v)
+    if isinstance(v, int) and 0 <= v <= PULL_OCTETS_MAX:
+        return v
+    return None
+
+
+class _Coupure(Exception):
+    """Fin d'une passe : `genre` = transitoire (on relance), definitif (on s'arrête), annule, duree."""
+
+    def __init__(self, genre, message=""):
+        Exception.__init__(self, message)
+        self.genre, self.message = genre, message
+
+
+def _adresse_ollama():
+    """(hôte, port) d'OLLAMA_URL. Seule une adresse IPv4 de bouclage est acceptée : rien ne part ailleurs."""
+    try:
+        u = urlsplit(OLLAMA_URL)
+        schema, hote, port = u.scheme, u.hostname or "", u.port
+    except ValueError:
+        schema, hote, port = "", "", None
+    if schema != "http" or not port or not RE_LOOPBACK.fullmatch(hote):
+        raise _Coupure("definitif", "Adresse d'Ollama invalide.")
+    return hote, port
+
+
+def _requete_ollama(methode, chemin, corps=None):
+    """Connexion TCP IPv4 vers Ollama et envoi d'une requête HTTP/1.0 (le serveur répond alors sans découpage et
+    ferme la connexion à la fin). `chemin` et `corps` sont écrits par le démon, jamais par le client. Rend la socket."""
+    hote, port = _adresse_ollama()
+    donnees = json.dumps(corps).encode("utf-8") if corps is not None else b""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(PULL_CONNEXION)
+        s.connect((hote, port))
+        s.settimeout(PULL_LECTURE)
+        tete = "%s %s HTTP/1.0\r\nHost: %s:%d\r\nUser-Agent: ydzd\r\nAccept: application/json\r\nConnection: close\r\n" % (
+            methode, chemin, hote, port)
+        if corps is not None:
+            tete += "Content-Type: application/json\r\nContent-Length: %d\r\n" % len(donnees)
+        s.sendall((tete + "\r\n").encode("ascii") + donnees)
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+
+class ModeleLocal:
+    """Présence du modèle du cerveau dans Ollama (/api/tags, en cache, jamais bloquant) et son téléchargement."""
+
+    def __init__(self, agents):
+        self.agents = agents
+        self.sys = agents.sys
+        self.reel = agents.reel
+        self.lock = threading.Lock()
+        self.arret = threading.Event()
+        self.fil = None
+        self.sock = None
+        self.horloge = time.monotonic          # injectables (essais)
+        self.attendre = self.arret.wait        # attendre(s) -> vrai si annulé pendant l'attente
+        self.etat = self._vierge()
+        self.couches = {}                      # digest -> [reçus, total] (borné à PULL_COUCHES_MAX)
+        self.tags = (None, 0.0)                # (ensemble de noms canoniques | None, expiration monotone)
+        self.tags_en_cours = False
+        self.sim_presents = set()
+        self.dernier_evt = 0.0
+
+    @staticmethod
+    def _vierge():
+        return {"etat": "inactif", "modele": None, "pct": 0, "octets": 0, "total": 0, "message": "", "debut": None,
+                "essais": 0, "essais_max": PULL_ESSAIS_MAX, "reprise": False}
+
+    # --- présence du modèle -----------------------------------------------------------------------
+    def present(self, nom):
+        """True / False, ou None si on ne sait pas (Ollama absent, pas encore de réponse). Ne bloque JAMAIS :
+        la liste vient d'un cache de 30 s, rafraîchi dans un fil à part (un /api/etat n'attend pas Ollama)."""
+        canon = nom_modele_canonique(nom)
+        if not canon or not self.agents.ollama_installe():
+            return None
+        if not self.reel:
+            return canon in self.sim_presents
+        with self.lock:
+            noms, expire = self.tags
+            lancer = self.horloge() >= expire and not self.tags_en_cours
+            if lancer:
+                self.tags_en_cours = True
+        if lancer:
+            threading.Thread(target=self._lire_tags, name="ydz-modele-tags", daemon=True).start()
+        return None if noms is None else canon in noms
+
+    def _lire_tags(self):
+        noms = None
+        try:
+            noms = self._tags_ollama()
+        except Exception:                                   # noqa: BLE001  Ollama arrêté, réponse illisible…
+            noms = None
+        finally:
+            with self.lock:
+                self.tags = (noms, self.horloge() + TAGS_CACHE)
+                self.tags_en_cours = False
+
+    def _tags_ollama(self):
+        """GET /api/tags, borné en taille et en temps. Rend l'ensemble des noms canoniques, ou None."""
+        fin = self.horloge() + TAGS_DELAI
+        s = _requete_ollama("GET", "/api/tags")
+        try:
+            brut = bytearray()
+            while True:
+                if self.horloge() > fin or len(brut) > PULL_ENTETES_MAX + TAGS_MAX:
+                    return None
+                try:
+                    b = s.recv(65536)
+                except socket.timeout:
+                    continue
+                if not b:
+                    break
+                brut += b
+        finally:
+            s.close()
+        tete, _, corps = bytes(brut).partition(b"\r\n\r\n")
+        if not re.match(rb"HTTP/1\.[01] 200 ", tete):
+            return None
+        try:
+            d = json.loads(corps.decode("utf-8", "replace"))
+        except Exception:                                   # noqa: BLE001  ValueError, RecursionError
+            return None
+        modeles = d.get("models") if isinstance(d, dict) else None
+        if not isinstance(modeles, list):
+            return None
+        noms = set()
+        for m in modeles[:TAGS_NOMS_MAX]:
+            if isinstance(m, dict):
+                for cle in ("name", "model"):
+                    if isinstance(m.get(cle), str) and len(m[cle]) <= 200:
+                        noms.add(nom_modele_canonique(m[cle]))
+        return noms
+
+    def _noter_present(self, nom):
+        canon = nom_modele_canonique(nom)
+        with self.lock:
+            noms = set(self.tags[0] or ())
+            noms.add(canon)
+            self.tags = (noms, self.horloge() + TAGS_CACHE)
+        self.sim_presents.add(canon)
+
+    # --- état ---------------------------------------------------------------------------------------
+    def status(self):
+        with self.lock:
+            return dict(self.etat)
+
+    def _poser(self, evenement=False, **kw):
+        with self.lock:
+            self.etat.update(kw)
+        self._signaler(evenement)
+
+    def _signaler(self, force=False):
+        """Pousse un instantané aux écrans (flux d'événements), au plus une fois par seconde, sauf à la fin."""
+        now = self.horloge()
+        if not force and now - self.dernier_evt < PULL_EVENEMENT:
+            return
+        self.dernier_evt = now
+        try:
+            node = self.agents.hub.node
+            if node.events.listeners:
+                node.events.publish("etat", self.agents.hub.snapshot(node.status()))
+        except Exception:                                   # noqa: BLE001  un écran qui n'écoute pas ne gêne rien
+            pass
+
+    def _journal(self, texte, ok):
+        try:
+            self.agents.hub.activite.auto(texte, ok=ok, categorie="agents")
+        except Exception:                                   # noqa: BLE001
+            pass
+
+    def _espace_libre(self):
+        """Octets libres sur le disque où Ollama range ses modèles (données de l'app), sinon celui des données des
+        apps, sinon « / ». None si illisible."""
+        from .apps import DATA_DIR
+        chemins = []
+        try:
+            inst = self.agents.hub.node.apps._installed().get("ollama") or {}
+            if isinstance(inst.get("donnees"), str) and inst["donnees"].startswith("/"):
+                chemins.append(inst["donnees"])
+        except Exception:                                   # noqa: BLE001
+            pass
+        for chemin in chemins + [DATA_DIR, "/"]:
+            v = self.sys.statvfs(chemin)
+            if v:
+                return v[1]
+        return None
+
+    # --- commandes ----------------------------------------------------------------------------------
+    def lancer(self):
+        """POST /api/agents/modele {action: telecharger}. Le modèle est celui des réglages, rien d'autre."""
+        reg = self.agents.cerveau_reglages()
+        if reg.get("mode") != "local":
+            raise ApiError(409, "Le cerveau est réglé sur une API en ligne : il n'y a pas de modèle local à télécharger.",
+                           "mode")
+        nom = reg.get("modele")
+        if not isinstance(nom, str) or not RE_MODELE.fullmatch(nom):
+            raise ApiError(400, "Nom de modèle invalide : corrige-le dans les réglages du cerveau.", "modele")
+        if not self.agents.ollama_installe():
+            raise ApiError(409, "Installe d'abord l'app Ollama depuis le catalogue.", "ollama_absent")
+        libre = self._espace_libre()
+        if libre is not None and libre < MODELE_ESPACE_MIN:
+            from .disque import octets_fr
+            raise ApiError(507, "Il ne reste que %s sur le disque des données des apps : il en faut au moins %s pour "
+                                "le modèle. Libère de l'espace dans Stockage." % (octets_fr(libre),
+                                                                                   octets_fr(MODELE_ESPACE_MIN)),
+                           "disque_plein")
+        fil = self.fil
+        if fil is not None and fil.is_alive() and self.arret.is_set():
+            fil.join(3)                                    # un téléchargement annulé finit de se refermer
+        with self.lock:
+            if (self.fil is not None and self.fil.is_alive()) or self.etat["etat"] == "en_cours":
+                raise ApiError(409, "Un téléchargement de modèle est déjà en cours.", "occupe")
+            self.arret.clear()
+            self.couches = {}
+            self.etat = dict(self._vierge(), etat="en_cours", modele=nom, message="Connexion à Ollama…",
+                             debut=int(self.sys.now()))
+            self.fil = threading.Thread(target=self._travail if self.reel else self._simuler, args=(nom,),
+                                        name="ydz-modele", daemon=True)
+            self.fil.start()
+        self._signaler(True)
+        return self.status()
+
+    def annuler(self):
+        """POST /api/agents/modele {action: annuler}. Ferme la connexion ; sans téléchargement en cours, ne fait rien."""
+        with self.lock:
+            en_cours = self.etat["etat"] == "en_cours"
+            if en_cours:
+                self.arret.set()
+                self.etat.update(etat="annule", message="Téléchargement annulé.", reprise=False)
+            s = self.sock
+        if en_cours and s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)                # réveille le fil bloqué en lecture
+            except OSError:
+                pass
+        if en_cours:
+            self._signaler(True)
+        return self.status()
+
+    def arreter(self):
+        """Arrêt du démon : le fil se referme de lui-même (il est « daemon » de toute façon)."""
+        self.arret.set()
+        with self.lock:
+            s = self.sock
+        if s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    # --- le fil de téléchargement -------------------------------------------------------------------
+    def _travail(self, nom):
+        debut = self.horloge()
+        rang = 0
+        fin, texte = None, ""
+        try:
+            for essai in range(1, PULL_ESSAIS_MAX + 1):
+                if self.arret.is_set():
+                    fin = "annule"
+                    break
+                self._poser(essais=essai)
+                avant = self.status()["octets"]
+                try:
+                    self._passe(nom, debut)
+                    fin = "termine"
+                    break
+                except _Coupure as c:
+                    if c.genre in ("annule", "definitif"):
+                        fin, texte = ("annule", "") if c.genre == "annule" else ("erreur", c.message)
+                        break
+                    if c.genre == "duree" or self.horloge() - debut >= PULL_DUREE_MAX:
+                        fin, texte = "erreur", ("Le téléchargement a pris plus de %d h : arrêté. Réessaie, il reprendra "
+                                                "où il en était." % (PULL_DUREE_MAX // 3600))
+                        break
+                    if essai >= PULL_ESSAIS_MAX:
+                        fin, texte = "erreur", ("La connexion a coupé %d fois : arrêté. Vérifie la connexion de la tour "
+                                                "à Internet, puis réessaie (il reprendra où il en était)." % essai)
+                        break
+                    if self.status()["octets"] > avant:
+                        rang = 0                                    # ça avançait : on repart sur une attente courte
+                    attente = PULL_ATTENTES[min(rang, len(PULL_ATTENTES) - 1)]
+                    rang += 1
+                    attente = max(0, min(attente, int(PULL_DUREE_MAX - (self.horloge() - debut))))
+                    self._poser(True, reprise=True, message="%s Nouvel essai dans %d s…" % (c.message, attente))
+                    if self.attendre(attente) or self.arret.is_set():
+                        fin = "annule"
+                        break
+        except Exception as ex:                             # noqa: BLE001  le fil ne doit jamais tuer le démon
+            fin, texte = "erreur", "Erreur interne : %s" % type(ex).__name__
+        finally:
+            with self.lock:
+                self.sock = None
+        if fin == "termine":
+            self._noter_present(nom)
+            st = self.status()
+            self._poser(True, etat="termine", pct=100, octets=max(st["octets"], st["total"]), message="Modèle prêt.",
+                        reprise=False)
+            self._journal("Modèle « %s » téléchargé pour les agents" % nettoyer(nom, 60), True)
+        elif fin == "annule" or self.arret.is_set():
+            self._poser(True, etat="annule", message="Téléchargement annulé.", reprise=False)
+        else:
+            self._poser(True, etat="erreur", message=nettoyer(texte, 300) or "Le téléchargement a échoué.", reprise=False)
+            self._journal("Téléchargement du modèle « %s » : échec" % nettoyer(nom, 60), False)
+
+    def _passe(self, nom, debut):
+        """Un essai : POST /api/pull en flux. Revient sur succès, lève _Coupure sinon."""
+        try:
+            s = _requete_ollama("POST", "/api/pull", {"model": nom, "stream": True})
+        except OSError:
+            raise _Coupure("transitoire", "Ollama ne répond pas (il redémarre peut-être).")
+        with self.lock:
+            self.sock = s
+        try:
+            if self.arret.is_set():
+                raise _Coupure("annule")
+            reste = self._entetes(s, debut)
+            self._flux(s, reste, debut)
+        finally:
+            with self.lock:
+                self.sock = None
+            s.close()
+
+    def _recevoir(self, s, debut, dernier):
+        """Une lecture. Rend les octets (b"" = fin) ; lève _Coupure si annulé, muet trop longtemps ou trop long."""
+        while True:
+            if self.arret.is_set():
+                raise _Coupure("annule")
+            now = self.horloge()
+            if now - debut >= PULL_DUREE_MAX:
+                raise _Coupure("duree")
+            if now - dernier[0] >= PULL_MUET:
+                raise _Coupure("transitoire", "Ollama ne donne plus de nouvelles depuis %d s." % PULL_MUET)
+            try:
+                b = s.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                if self.arret.is_set():
+                    raise _Coupure("annule")
+                raise _Coupure("transitoire", "Connexion coupée.")
+            if b:
+                dernier[0] = self.horloge()
+            elif self.arret.is_set():
+                raise _Coupure("annule")
+            return b
+
+    def _entetes(self, s, debut):
+        """Lit la ligne d'état et les en-têtes (bornés). Rend le début du corps déjà reçu."""
+        dernier = [self.horloge()]
+        brut = bytearray()
+        while b"\r\n\r\n" not in brut:
+            if len(brut) > PULL_ENTETES_MAX:
+                raise _Coupure("definitif", "Réponse inattendue d'Ollama.")
+            b = self._recevoir(s, debut, dernier)
+            if not b:
+                raise _Coupure("transitoire", "Connexion coupée par Ollama.")
+            brut += b
+        tete, _, reste = bytes(brut).partition(b"\r\n\r\n")
+        lignes = tete.decode("latin-1").split("\r\n")
+        m = re.match(r"HTTP/1\.[01] (\d{3})( |$)", lignes[0])
+        if not m:
+            raise _Coupure("definitif", "Réponse inattendue d'Ollama.")
+        code = int(m.group(1))
+        if any(l.lower().replace(" ", "").startswith("transfer-encoding:") and "chunked" in l.lower() for l in lignes[1:]):
+            raise _Coupure("definitif", "Réponse inattendue d'Ollama (découpage non pris en charge).")
+        if code != 200:
+            corps = bytearray(reste)
+            try:
+                while len(corps) <= PULL_CORPS_ERREUR:
+                    b = self._recevoir(s, debut, dernier)
+                    if not b:
+                        break
+                    corps += b
+            except _Coupure as c:
+                if c.genre == "annule":
+                    raise
+            msg = ""
+            try:
+                d = json.loads(bytes(corps[:PULL_CORPS_ERREUR]).decode("utf-8", "replace"))
+                msg = nettoyer(d.get("error"), 160) if isinstance(d, dict) else ""
+            except Exception:                               # noqa: BLE001
+                pass
+            texte = "Ollama a refusé le téléchargement (code %d)%s" % (code, (" : " + msg) if msg else ".")
+            raise _Coupure("transitoire" if code >= 500 else "definitif", texte)
+        return reste
+
+    def _flux(self, s, reste, debut):
+        """Lit le corps ligne à ligne (lignes bornées). Revient sur « success », lève _Coupure sinon."""
+        dernier = [self.horloge()]
+        tampon, jeter = bytearray(reste), False
+        while True:
+            while True:
+                i = tampon.find(b"\n")
+                if i < 0:
+                    if len(tampon) > PULL_LIGNE_MAX:            # ligne démesurée : jetée jusqu'à sa fin
+                        del tampon[:]
+                        jeter = True
+                    break
+                ligne = bytes(tampon[:i])
+                del tampon[:i + 1]
+                if jeter:
+                    jeter = False
+                    continue
+                if self._ligne(ligne):
+                    return
+            b = self._recevoir(s, debut, dernier)
+            if not b:
+                if tampon and not jeter and self._ligne(bytes(tampon)):
+                    return
+                raise _Coupure("transitoire", "Connexion coupée en cours de route.")
+            tampon += b
+
+    def _ligne(self, ligne):
+        """Une ligne JSON d'Ollama. Vrai sur « success » ; lève _Coupure sur une erreur ; sinon met à jour la
+        progression (somme des couches). Toute ligne illisible est ignorée."""
+        if len(ligne) > PULL_LIGNE_MAX or not ligne.strip():
+            return False
+        try:
+            d = json.loads(ligne.decode("utf-8", "replace"))
+        except Exception:                                   # noqa: BLE001  ValueError, RecursionError, nombre géant
+            return False
+        if not isinstance(d, dict):
+            return False
+        if "error" in d:
+            brut = d["error"] if isinstance(d["error"], str) else ""
+            msg = nettoyer(brut, 160) or "erreur inconnue"
+            if re.search(r"no space left", brut[:400], re.I):
+                raise _Coupure("definitif", "Le disque de la tour est plein : libère de l'espace dans Stockage.")
+            if RE_ERREUR_DEFINITIVE.search(brut[:400]):
+                raise _Coupure("definitif", "Ollama a refusé : %s" % msg)
+            raise _Coupure("transitoire", "Ollama signale un problème (%s)." % msg)
+        statut = d.get("status") if isinstance(d.get("status"), str) else ""
+        if statut == "success":
+            return True
+        digest, total, recu = d.get("digest"), _octets(d.get("total")), _octets(d.get("completed"))
+        maj = {}
+        if isinstance(digest, str) and RE_DIGEST.fullmatch(digest) and total:
+            if digest in self.couches or len(self.couches) < PULL_COUCHES_MAX:
+                self.couches[digest] = [min(recu or 0, total), total]
+                octets = sum(c[0] for c in self.couches.values())
+                tot = sum(c[1] for c in self.couches.values())
+                maj.update(octets=octets, total=tot, pct=min(99, octets * 100 // tot) if tot else 0)
+        phase = next((p for cle, p in PHASES if statut[:40].lower().startswith(cle)), None)
+        if phase:
+            maj["message"] = phase
+        if maj:
+            if "octets" in maj and self.status()["reprise"]:
+                maj["reprise"] = False                      # ça repart : on n'affiche plus la coupure
+            self._poser(**maj)
+        return False
+
+    # --- simulation (ydzd --sim) : rien ne sort, progression déterministe ---------------------------
+    def _simuler(self, nom):
+        fin = "termine"
+        try:
+            self._poser(essais=1, total=SIM_TOTAL, message="Préparation…")
+            for i in range(1, 21):
+                if self.attendre(SIM_PAS) or self.arret.is_set():
+                    fin = "annule"
+                    break
+                if i == 9 and self.status()["essais"] == 1:       # une coupure, pour voir la reprise à l'écran
+                    self._poser(True, reprise=True, message="Connexion coupée. Nouvel essai dans 2 s…")
+                    if self.attendre(SIM_PAS * 3) or self.arret.is_set():
+                        fin = "annule"
+                        break
+                    self._poser(essais=2)
+                octets = SIM_TOTAL * i // 20
+                self._poser(octets=octets, pct=min(99, octets * 100 // SIM_TOTAL), reprise=False,
+                            message="Vérification…" if i == 20 else "Téléchargement…")
+        except Exception:                                   # noqa: BLE001
+            fin = "erreur"
+        if fin == "termine":
+            self._noter_present(nom)
+            self._poser(True, etat="termine", pct=100, octets=SIM_TOTAL, message="Modèle prêt.", reprise=False)
+        elif fin == "annule" or self.arret.is_set():
+            self._poser(True, etat="annule", message="Téléchargement annulé.", reprise=False)
+        else:
+            self._poser(True, etat="erreur", message="Le téléchargement a échoué.", reprise=False)
 
 
 # =====================================================================================================
@@ -555,6 +1107,7 @@ class Agents:
         self.reel = type(self.sys).__name__ == "System"
         self.cerveau = Cerveau(self)
         self.canal = CanalClaude(self)
+        self.modele = ModeleLocal(self)     # 1.0.47 : présence et téléchargement du modèle local
         self.runs = {}            # id d'agent -> état de la tâche en cours (en mémoire, non persisté)
         self.lock = threading.Lock()
         # 1.0.40 : une seule modification de l'équipe à la fois. Sans lui, deux requêtes simultanées (créer,
@@ -894,11 +1447,20 @@ class Agents:
         self._ollama_cache = (trouve, now + 30)
         return trouve
 
+    def modele_present(self, reglages=None):
+        """1.0.47 : le modèle local des réglages est-il téléchargé ? True / False / None (inconnu, Ollama absent,
+        cerveau en ligne). Jamais bloquant (voir ModeleLocal.present)."""
+        r = reglages or self.cerveau_reglages()
+        if r.get("mode") != "local":
+            return None
+        return self.modele.present(r.get("modele"))
+
     def cerveau_status(self):
         r = self.cerveau_reglages()
         return {"mode": r["mode"], "modele": r["modele"], "online_base": r["online_base"],
                 "online_cle_definie": bool(r["online_cle"]), "online_actif": r["online_actif"],
-                "ollama_installe": self.ollama_installe()}
+                "ollama_installe": self.ollama_installe(), "modele_present": self.modele_present(r),
+                "telechargement": self.modele.status()}
 
     # --- réglages du Canal Claude -----------------------------------------------------------------
     def canal_reglages(self):
@@ -981,7 +1543,8 @@ class Agents:
                    "run": self._run_public(a["id"])} for a in self.roster()]
         return {"equipe": equipe, "distants": self.canal.status(), "bureaux": self.bureaux_reglages(),
                 "cerveau": {"mode": c["mode"], "modele": c["modele"],
-                            "en_ligne_actif": c["online_actif"], "ollama_installe": self.ollama_installe()},
+                            "en_ligne_actif": c["online_actif"], "ollama_installe": self.ollama_installe(),
+                            "modele_present": self.modele_present(c), "telechargement": self.modele.status()},
                 "canal_actif": bool((self.state.get("agents_canal") or {}).get("actif"))}
 
     def status(self):

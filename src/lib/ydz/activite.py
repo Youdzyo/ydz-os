@@ -93,6 +93,10 @@ def libelle(node, path, b, d):
             return "Musique de la tour : %s" % ("lecture" if b["allumee"] else "pause")
         return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
                 "choisir": "Musique de la tour : morceau choisi"}.get(a, "Musique de la tour")
+    if path == "/api/agents/modele":              # 1.0.47 : aucun texte du client n'est repris
+        a = b.get("action") if isinstance(b.get("action"), str) else None
+        return {"telecharger": "Téléchargement du modèle des agents lancé",
+                "annuler": "Téléchargement du modèle des agents annulé"}.get(a, "Modèle des agents")
     if path == "/api/apps/maj/verifier":
         return "Recherche de mises à jour des apps"
     if path == "/api/apps/maj/tout":
