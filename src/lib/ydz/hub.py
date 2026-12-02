@@ -21,6 +21,7 @@ from .noms import Noms
 from .wifi import Wifi
 from .bluetooth import Bluetooth
 from .iphone import IPhone
+from .musique import MusiqueTour
 from .general import Heure, Son
 from .agents import Agents
 from .majydz import MajYdz
@@ -341,6 +342,7 @@ class Hub:
         self.wifi_invite = WifiInvite(self)   # 1.0.18 : Wi-Fi invités (QR code)
         self.iphone = IPhone(self)        # 1.0.20 : notifications iPhone + musique en BLE (ANCS/AMS, affichage seul)
         self.agents = Agents(self)        # 1.0.19 : agents assistants + Canal Claude (ntfy signé)
+        self.musique = MusiqueTour(self)  # 1.0.45 : musique de la tour (le téléphone choisit, l'écran joue)
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
@@ -663,6 +665,7 @@ class Hub:
                 "wifi_invite": self._bloc(self.wifi_invite.status_snapshot),
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
+                "musique": self._bloc(self.musique.status),
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 
     @staticmethod

@@ -101,15 +101,20 @@ class Handler(BaseHTTPRequestHandler):
             sig = authmod.verify_sig(node.state.get("cle_tour"), self.headers.get("X-YDZ-Sig"),
                                      self.command, node.name, self.path, raw, node.sys.now(), node.rejeu)
         entete_local = self.headers.get("X-YDZ-Local")
-        local = node.local.trusted(pair, entete_local or self._cookie(node.local.COOKIE)) \
+        candidat = entete_local or self._cookie(node.local.COOKIE)
+        local = node.local.trusted(pair, candidat) \
             and not node.net_only and not relaye and authmod.hote_local(self.headers)
+        # 1.0.45 : « écran » = le navigateur de l'écran de la tour, reconnu à SA preuve (jeton dérivé du kiosque, ou
+        # le cookie obtenu par billet). La simulation « ouverte » (127.0.0.1 cru sans jeton) ne le rend jamais vrai :
+        # en essai, l'écran passe par le vrai chemin du kiosque (POST /api/ecran/billet puis /?billet=…).
+        ecran = local and node.local.niveau(candidat) == "ecran"
         # 1.0.45 (P-01) : « racine » = le jeton MAÎTRE (root seul, CLI `sudo ydz`) dans l'en-tête X-YDZ-Local.
         # Jamais par cookie (le cookie est celui du navigateur du kiosque), jamais relayé, jamais en simulation ouverte.
         racine = local and node.local.racine(pair, entete_local)
         # identité du visiteur relayé : seulement sur l'écoute dédiée au relais (jamais fabriquée par un local)
         login = (self.headers.get("Tailscale-User-Login") or "")[:120] if relais_fiable else ""
         return {"client": client, "token": tok or None, "sig": bool(sig), "sig_nonce": sig or None,
-                "local": local, "racine": bool(racine), "relaye": relaye,
+                "local": local, "racine": bool(racine), "ecran": bool(ecran), "relaye": relaye,
                 "tailscale": bool(login) or authmod.est_tailscale(client), "tailscale_login": login or None}
 
     def _cookie(self, name):

@@ -567,6 +567,9 @@ def h_auth(n, r):
     tok = r.ctx.get("token")
     return {"pin_defini": a.pin_set, "pin_court": a.pin_court, "pin_min": authmod.PIN_MIN,
             "local": bool(r.ctx.get("local")),
+            # 1.0.45 : ce client EST le navigateur de l'écran de la tour (jeton ou cookie de l'écran) : c'est lui
+            # qui joue « la musique de la tour ». Jamais vrai pour un téléphone, ni pour 127.0.0.1 sans jeton.
+            "ecran": bool(r.ctx.get("ecran")),
             "connecte": bool(r.ctx.get("local")) or a.valid(tok),
             # 1.0.45 : session ouverte par le code (la « preuve forte » des actions qui touchent au code root)
             "session_pin": a.valid(tok),
@@ -1162,6 +1165,26 @@ def h_agents_action(n, r):
 @route("POST", "/api/agents/cerveau", "action", hub=True)
 def h_agents_cerveau(n, r):
     return dict(n.hub.agents.regler_cerveau(r.b), ok=True)
+
+
+# --- musique de la tour (1.0.45) : le téléphone choisit, l'écran de la tour joue (voir ydz/musique.py) ----------
+@route("GET", "/api/musique", "lecture", hub=True)
+def h_musique(n, r):
+    return n.hub.musique.status()
+
+
+@route("POST", "/api/musique", "action", hub=True)
+def h_musique_set(n, r):
+    """Niveau « action » ordinaire (session PIN ou écran local), sans preuve forte : rien n'est exécuté ici.
+    « rapport » n'est accepté que de l'écran de la tour (jeton ou cookie de l'écran, voir server._ctx)."""
+    etat, pour_ecran = n.hub.musique.agir(r.b, ecran=bool(r.ctx.get("ecran")))
+    if pour_ecran and n.events.listeners:
+        # l'écran (et les autres appareils) voient la commande tout de suite, sans attendre le prochain tour de boucle
+        try:
+            n.events.publish("etat", n.hub.snapshot(n.status()))
+        except Exception:
+            pass
+    return dict(etat, ok=True)
 
 
 @route("GET", "/api/historique", "lecture", hub=True)

@@ -149,6 +149,35 @@ function noeudsApps() {
   }));
 }
 
+// 1.0.45 : musique de la tour (démonstration). Une tour fictive « répond » : dès qu'elle est allumée, son écran
+// rapporte qu'il joue, et il suit les commandes (suivant, choisir). Même contrat que ydz/musique.py.
+const MUS = { allumee: false, volume: 30, id: "demo0001", seq: 0, commande: null, joue: false, numero: null };
+function musiqueDemo() {
+  return { ...MUS, commande: MUS.commande ? { ...MUS.commande } : null, rapport_il_y_a_s: MUS.allumee ? 1 : null, morceaux: 30 };
+}
+function musiqueAgir(b) {
+  const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"] }[b.action];
+  if (!permis) return err(400, "action", "Action inconnue (regler, suivant, choisir, rapport).");
+  if (Object.keys(b).some((k) => k !== "action" && !permis.includes(k))) return err(400, "champ", "Champ non permis.");
+  if (b.action === "regler") {
+    if (!("allumee" in b) && !("volume" in b)) return err(400, "champ", "Indique « allumee » ou « volume ».");
+    if ("allumee" in b && typeof b.allumee !== "boolean") return err(400, "allumee", "« allumee » doit valoir vrai ou faux.");
+    if ("volume" in b && !ent(b.volume, 0, 100)) return err(400, "volume", "« volume » : un entier de 0 à 100.");
+    if ("allumee" in b) MUS.allumee = b.allumee;
+    if ("volume" in b) MUS.volume = b.volume;
+  } else {
+    if (b.action === "choisir" && !ent(b.morceau, 0, 29)) return err(400, "morceau", "« morceau » : un entier de 0 à 29.");
+    MUS.allumee = true;
+    MUS.seq += 1;
+    MUS.commande = b.action === "choisir" ? { type: "choisir", morceau: b.morceau } : { type: "suivant" };
+    MUS.numero = b.action === "choisir" ? b.morceau : ((MUS.numero ?? -1) + 1) % 30;
+  }
+  if (MUS.allumee && MUS.numero == null) MUS.numero = Math.min(29, Math.floor(alea(0, 30)));
+  MUS.joue = MUS.allumee;
+  return ok(musiqueDemo());
+}
+
 function etat() {
   tic();
   const alertes = [];
@@ -197,6 +226,7 @@ function etat() {
     wifi_invite: wifiInviteSnapshot(),
     agents: agentsSnapshot(),
     iphone: iphoneDemo(),
+    musique: musiqueDemo(),
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -1242,6 +1272,10 @@ function router(methode, chemin, corps) {
     if (/^(\d)\1+$/.test(pin) || "0123456789876543210".includes(pin)) return err(400, "pin_invalide", "Ce code est trop simple. Choisis-en un autre.");
     return ok();
   }
+
+  // Musique de la tour (1.0.45)
+  if (G && voie === "/api/musique") return lu(musiqueDemo());
+  if (P && voie === "/api/musique") return musiqueAgir(corps);
 
   // Ventilateur
   if (G && voie === "/api/ventilo") return lu(ventilo);

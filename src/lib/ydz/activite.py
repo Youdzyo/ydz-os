@@ -87,6 +87,12 @@ def libelle(node, path, b, d):
                                           "performance": "Performance"}[mode] if mode else "Réglage du ventilateur"
     if path == "/api/ventilo/test":
         return "Test du ventilateur"
+    if path == "/api/musique":                    # 1.0.45 : musique de la tour (aucun texte du client n'est repris)
+        a = b.get("action") if isinstance(b.get("action"), str) else None
+        if a == "regler" and isinstance(b.get("allumee"), bool):
+            return "Musique de la tour : %s" % ("lecture" if b["allumee"] else "pause")
+        return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
+                "choisir": "Musique de la tour : morceau choisi"}.get(a, "Musique de la tour")
     if path == "/api/apps/maj/verifier":
         return "Recherche de mises à jour des apps"
     if path == "/api/apps/maj/tout":
@@ -245,6 +251,9 @@ class Activite:
     def action(self, node, path, body, ctx, code, data):
         """Appelé par Node.dispatch après chaque POST."""
         if IGNOREES.match(path) or (ctx or {}).get("client") == "interne" or (ctx or {}).get("sig"):
+            return None
+        # 1.0.45 : l'écran de la tour redit ce qu'il joue (toutes les 20 s au plus) : ce n'est pas une action
+        if path == "/api/musique" and isinstance(body, dict) and body.get("action") == "rapport":
             return None
         err = None
         if code >= 400:

@@ -1686,3 +1686,14 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 /* Écran de la tour (?affichage=1) : le bouton vit dans la signature et reste touchable, le panneau s'ouvre au-dessus */
 .affichage .signature .musique-bouton { pointer-events: auto; width: 46px; min-height: 46px; margin: -16px 0 -16px 12px; letter-spacing: normal; }   /* marges négatives : la signature garde sa hauteur */
 .affichage .musique-panneau { top: auto; right: auto; bottom: 78px; left: calc(50% - min(180px, 50vw - 16px)); }
+/* 1.0.45 : « Jouer sur : Cet appareil | L'écran de la tour » (téléphone / PC) */
+.musique-cible { display: flex; width: 100%; }
+.musique-cible button { flex: 1 1 0; min-width: 0; flex-direction: row; gap: 8px; padding: 0 10px; font-size: 15px; }
+.musique-cible button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.musique-cible .ic { flex: none; width: 18px; height: 18px; }
+.carte.bloc > .reglage-nom + .musique-cible { margin-top: 10px; }
+.mp-cible { display: grid; gap: 6px; }
+.mp-cible small { color: var(--texte-3); font-size: 13px; letter-spacing: 0.02em; padding-left: 4px; }
+.mp-note { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--texte-3); font-size: 14px; }
+.mp-note .ic { flex: none; width: 16px; height: 16px; }
+@media (max-width: 420px) { .musique-panneau .musique-cible .ic { display: none; } .musique-panneau .musique-cible button { padding: 0 6px; } }
