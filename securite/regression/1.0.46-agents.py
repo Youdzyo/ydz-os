@@ -98,8 +98,20 @@ for ident, reponses in (("C1", ["OUTIL: shell"]), ("C2", ["OUTIL: noeuds", "OUTI
              run["resultat"][:60])
 run, m = lancer(["Bonjour Justin, tout est prêt."])
 verifier("C3", run["etat"] == "termine" and appels == [] and len(m.vus) == 1, "réponse directe : aucun outil, un seul tour")
-run, m = lancer(["AIDE: faut-il redémarrer la tour ?"])
-verifier("C4", run["etat"] == "besoin_aide" and "redémarrer" in run["resultat"], "demande d'aide : transmise telle quelle")
+run, m = lancer(["AIDE: demander à Claude de vérifier", "OUTIL: etat_tour", "Oui, tout va bien : 48 °C."],
+                "Est-ce que tout va bien sur la tour ?")
+verifier("C4", run["etat"] == "termine" and appels == ["etat_tour"] and AG.REGARDE_DABORD in m.vus[1][-1]["content"]
+         and "invité à vérifier lui-même" in run["etapes"],
+         "il demande de l'aide sans avoir rien consulté : renvoyé vers ses capacités, il vérifie et répond",
+         (run["etat"], run["resultat"]))
+run, m = lancer(["AIDE: faut-il redémarrer la tour ?", "AIDE: faut-il redémarrer la tour ?"])
+verifier("C5", run["etat"] == "besoin_aide" and "redémarrer" in run["resultat"] and len(m.vus) == 2 and appels == [],
+         "s'il redemande de l'aide, sa demande est transmise (une seule relance)", len(m.vus))
+run, m = lancer(["OUTIL: apps", "AIDE: faut-il désinstaller Jellyfin ?"])
+verifier("C6", run["etat"] == "besoin_aide" and "Jellyfin" in run["resultat"] and len(m.vus) == 2,
+         "demande d'aide après une consultation : transmise telle quelle")
+verifier("C7", "etat_tour" in AG.CAPACITES and "OUTIL: etat_tour" in AG.invite_systeme() and "%%" not in AG.invite_systeme(),
+         "les consignes donnent un exemple complet avec une capacité qui existe")
 
 # ------------------------------------------------------------------------------------------ 3b. réponse vide
 run, m = lancer(["", "Oui, tout va bien sur la tour."], "Est-ce que tout va bien sur la tour ?")

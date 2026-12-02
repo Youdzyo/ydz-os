@@ -273,13 +273,22 @@ SYSTEME = (
     "Pour l'utiliser, écris une ligne « OUTIL: <nom> » (et rien d'autre). Tu recevras le résultat puis tu "
     "pourras en demander un autre ou répondre. Quand tu as la réponse, donne-la directement, en cinq phrases au "
     "plus. Ne demande jamais deux fois la même capacité. Si la demande est un simple essai ou une salutation, "
-    "réponds tout de suite, sans capacité. Si tu ne peux pas "
-    "répondre ou qu'une décision humaine est nécessaire, écris « AIDE: <ce qu'il faut décider> »."
+    "réponds tout de suite, sans capacité. C'est toi qui consultes et qui réponds : personne d'autre ne vérifiera "
+    "à ta place, ne renvoie pas la question à Justin ni à quelqu'un d'autre quand une capacité peut y répondre.\n"
+    "Exemple. Justin : « Est-ce que tout va bien sur la tour ? » Toi : « OUTIL: etat_tour ». Tu reçois les chiffres. "
+    "Toi : une phrase qui dit si tout va bien, avec les chiffres reçus. Ne donne jamais un chiffre que tu n'as pas "
+    "reçu.\n"
+    "Seulement si aucune capacité ne peut répondre, ou qu'une décision humaine est nécessaire, écris "
+    "« AIDE: <ce qu'il faut décider> »."
 )
 # 1.0.46 : ajouté au dernier résultat transmis, pour que le modèle conclue au lieu de consulter encore.
 CONCLURE = ("C'est ta dernière consultation. Réponds maintenant à Justin avec ce que tu as lu, en français, en cinq "
             "phrases au plus, sans écrire « OUTIL ».")
 REPONSE_VIDE = "Ta réponse était vide. Réponds à la demande de Justin en une à cinq phrases."
+# 1.0.46 : le modèle demande de l'aide sans avoir rien regardé : on le renvoie une fois vers ses capacités.
+REGARDE_DABORD = ("Tu n'as encore rien consulté. Regarde d'abord par toi-même : écris « OUTIL: etat_tour » (ou une "
+                  "autre capacité de la liste), puis réponds à Justin. N'écris « AIDE » que si aucune capacité ne "
+                  "peut répondre.")
 DEJA_LU = "Tu as déjà reçu le résultat de « %s » plus haut : ne le redemande pas."
 
 
@@ -670,7 +679,7 @@ class Agents:
                         etapes=[], outils=[], debut=int(self.sys.now()), fin=None, erreur=None)
         messages = [{"role": "system", "content": invite_systeme()}, {"role": "user", "content": prompt}]
         try:
-            vus = []
+            vus, relance = [], False
             for i in range(MAX_ITER):
                 if self.sys.monotonic() - debut > TACHE_TIMEOUT:
                     return self._fin(agent_id, "erreur", resultat="La tâche a pris trop de temps : arrêtée.")
@@ -695,6 +704,11 @@ class Agents:
                     continue
                 if acte["type"] == "final":
                     return self._fin(agent_id, "termine", resultat=acte["texte"])
+                if acte["type"] == "aide" and not vus and not relance and not dernier:
+                    relance = True                      # une seule fois : ensuite sa demande d'aide est transmise
+                    self._poser_run(agent_id, etape="invité à vérifier lui-même")
+                    messages.append({"role": "user", "content": REGARDE_DABORD})
+                    continue
                 if acte["type"] == "aide":
                     return self._fin(agent_id, "besoin_aide", resultat=acte["texte"])
                 # type == "outil" : le nom DOIT être dans la liste blanche, sinon refus (jamais exécuté)
