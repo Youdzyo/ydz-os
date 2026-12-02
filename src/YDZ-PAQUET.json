@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.40 — À chaque agent son personnage, et l'écran qui se recharge tout seul",
-  "version": "1.0.40",
-  "description": "Tu choisis le personnage de chaque agent parmi tes 23 dessins (le chapeau noir reste celui du patron) : page Agents, bouton palette. La page Agents montre les bureaux en direct, avec un bouton pour les agrandir. L'écran de la tour se recharge tout seul après une mise à jour : plus besoin de le relancer à la main. Corrigé : la personnalisation d'un agent pouvait se perdre au redémarrage ; deux modifications de l'équipe en même temps pouvaient s'effacer ; un caractère invalide dans un nom pouvait bloquer l'enregistrement des réglages. Le service de la tour redémarre (quelques secondes) et l'écran se relance une fois. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.41 — Post-it, poubelle, ménage et gamelles : les Bureaux s'animent",
+  "version": "1.0.41",
+  "description": "Les Bureaux de Claude : le tableau est vide, et quand tu donnes une tâche le patron vient y coller un post-it de la couleur de l'agent ; l'agent le prend, le pose sur son bureau, travaille, puis le jette en boule dans la poubelle. De la saleté apparaît (traces de pas, flaque devant la fontaine, papier par terre) : un homme de ménage passe avec serpillière, aspirateur, plumeau et balai, vide la poubelle et remplit les gamelles du chat. Le chat a son distributeur d'eau et de croquettes à droite de l'imprimante, et c'est maintenant ton dessin, plus gros, avec un panier agrandi. Seule l'interface change ; le service de la tour redémarre quelques secondes pendant l'installation et l'écran se recharge tout seul. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

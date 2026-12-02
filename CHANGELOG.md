@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.41] — 2026-12-02 — Post-it, poubelle, ménage et gamelles : les Bureaux s'animent
+
+### Ajouté (interface, `ui/js/bureaux.js`)
+- **Le post-it d'une tâche** : agent qui passe à `travaille` → le patron sort coller au tableau un post-it de la couleur de l'agent (`monde.commandes`, `planCollage`) ; l'agent vient le prendre, le pose contre son écran (`POSTIT_BUREAU`), travaille, puis le froisse et le lance dans la poubelle (`lancer`, `monde.jets` ; une fois sur cinq, raté : du papier par terre).
+- **Le tableau du décor est vide** : `decor.tableau_vide` retire les post-it dessinés (seule retouche du décor ; égalité au pixel près vérifiée hors de l'intérieur du tableau). `POSTIT.places` : douze places sur deux rangées.
+- **Poubelle** (`CORBEILLE`, `corbeille.png` : la corbeille du décor de Justin) entre la fontaine et l'imprimante ; boules de papier (`boule`).
+- **Saleté** (`SALE`, `monde.saletes`, bornée à 6, une par endroit) : traces de pas (de temps en temps), flaque (après un verre d'eau, une fois sur deux), papier (lancer raté, feuille d'imprimante).
+- **Homme de ménage** (`MENAGE`, `ETAPES_MENAGE`) : déclenché par poubelle pleine, trois taches ou gamelle vide ; poubelle, gamelles, taches de proche en proche (serpillière ou aspirateur), plumeau, balai, sortie. `menage.png` : balai, plumeau, étincelles, serpillière, aspirateur.
+- **Gamelles du chat** (`GAMELLES`, `gamelles.png`) : eau et croquettes, quatre niveaux ; le chat y va (`repas`), les niveaux baissent d'un quart.
+- **Le chat de Justin** : `sources/chat-justin.png`, repris case par case dans `chat.py` ; cases de 128 × 80 ; panier agrandi. `VERSION_IMAGES` passe à 3.
+- Démo : une tâche dure une demi-minute (avant 3 s), pour que la scène ait le temps de la montrer.
+- Tests : `securite/regression/1.0.41-bureaux-postit.mjs`.
+
+### Sécurité
+- Interface seule (auto-audit) : aucun fichier du démon modifié (le paquet, cumulatif, contient ceux de la 1.0.40 à l'identique : le démon redémarre à l'installation), aucune route, aucun appel réseau, CSP inchangée. Couleurs validées (`couleurSure`), collections bornées.
+
 ## [1.0.40] — 2026-12-01 — À chaque agent son personnage, et l'écran qui se recharge tout seul
 
 ### Ajouté

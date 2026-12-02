@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.41 | Post-it, poubelle, ménage et gamelles : les Bureaux s'animent | [PDF](1.0.41/YDZ-OS-1.0.41.pdf) |
 | 1.0.40 | À chaque agent son personnage, et l'écran qui se recharge tout seul | [PDF](1.0.40/YDZ-OS-1.0.40.pdf) |
 | 1.0.39 | Le patron, le chat et des bulles qui parlent | [PDF](1.0.39/YDZ-OS-1.0.39.pdf) |
 | 1.0.38 | Les Bureaux de Claude sur tes dessins | [PDF](1.0.38/YDZ-OS-1.0.38.pdf) |

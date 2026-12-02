@@ -407,6 +407,31 @@ function images(n, maj, obs) {
     `serpillière=${v.serp} aspirateur=${v.aspi} ; ${[...v.dit].join(" · ")}`);
   s.arreter(); Math.random = R;
 }
+{ // PN5 : taches sur les vitres — il se met devant la fenêtre, de dos, et passe le chiffon dessus
+  _banc.vider(); Math.random = () => 0.5;
+  const s = await scene();
+  const maj = () => s.maj([ag("a", "en_attente")], [], {});
+  maj(); s.demarrer(); images(4, maj);
+  monde.salirApres = 1e9; monde.repasApres = 1e9;
+  for (let i = 0; i < 9; i++) salir("vitre");
+  const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
+  const vitres = monde.saletes.filter((x) => x.type === "vitre");
+  const surVerre = vitres.every((x) => VITRES.some(([vx, vy, l, h]) => x.x - 14 >= vx && x.x + 14 <= vx + l && x.y - 9 >= vy && x.y + 10 <= vy + h));
+  const v = { entre: false, chiffon: 0, deDos: 0, postes: new Set(), dit: new Set(), fin: null };
+  images(1800, maj, () => {
+    const m = menage();
+    if (!m) { if (v.entre && v.fin === null) v.fin = monde.t; return v.entre; }
+    v.entre = true;
+    if (m.outil === "chiffon" && m.cible) { v.chiffon++; if (m.dir === "haut") v.deDos++; v.postes.add(m.x < 768 ? "fenetreG" : "fenetreD"); }
+    if (m.bulle?.texte) v.dit.add(m.bulle.texte);
+    return false;
+  });
+  verif("PN5 quatre taches au plus, toutes sur le verre ; il passe le chiffon, de dos, devant chaque fenêtre ; plus une tache ; il repart",
+    vitres.length === SALE.vitre.length && surVerre && v.chiffon > 60 && v.deDos === v.chiffon && v.postes.has("fenetreG") && v.postes.has("fenetreD")
+    && monde.saletes.length === 0 && v.fin !== null && !menage() && [...v.dit].some((x) => /chiffon/.test(x)),
+    `${vitres.length} taches ; chiffon=${v.chiffon} ; ${[...v.postes].join(", ")} ; ${[...v.dit].join(" · ")}`);
+  s.arreter(); Math.random = R;
+}
 { // PN3 : le chat boit et mange, les niveaux baissent ; gamelle vide : il réclame, le ménage vient la remplir
   _banc.vider(); Math.random = () => 0.5;
   const s = await scene();

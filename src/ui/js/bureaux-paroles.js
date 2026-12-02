@@ -58,7 +58,8 @@ export const PAROLES = {
 
   /** L'homme de ménage (1.0.41). */
   menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !",
-    gamelles: "De l'eau fraîche et des croquettes !", pas: "Des traces de pas… serpillière !", flaque: "Une flaque ! Je passe la serpillière.", papier: "Du papier par terre… aspirateur !" },
+    gamelles: "De l'eau fraîche et des croquettes !", pas: "Des traces de pas… serpillière !", flaque: "Une flaque ! Je passe la serpillière.", papier: "Du papier par terre… aspirateur !",
+    vitre: "Des traces sur la vitre… un coup de chiffon !" },
 
   /** En plein travail, à voix haute : l'étape en cours. */
   etape: (p) => { const e = court(p.etape, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },

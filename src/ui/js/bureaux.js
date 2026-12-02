@@ -116,17 +116,17 @@ const CORBEILLE = { x: 1142, y: 262, l: 65, h: 96, echelle: 0.54, bord: 35 };
 const POUBELLE_MAX = 8;                           // ce qu'elle garde au plus (on n'en voit que 5)
 const DEPASSE = [[-6, -1], [6, 0], [0, -6], [9, -5], [-10, -4]];     // où dépassent les boules de papier (du milieu du bord haut)
 // L'homme de ménage : l'un des 24 personnages de Justin (pas de nouveau dessin), choisi parmi ceux que personne ne porte.
-// Ses outils — balai, plumeau, étincelles, serpillière, aspirateur — sont dessinés par design/agents-scene/outils/menage.py (pas des dessins de
+// Ses outils — balai, plumeau, étincelles, serpillière, aspirateur, chiffon — sont dessinés par design/agents-scene/outils/menage.py (pas des dessins de
 // Justin) : planche menage.png, cases de 96 × 96 ancrées en bas au milieu.
 const MENAGE = { id: "menage", nom: "Ménage", couleur: "#A9B0BE", preferes: [10, 9, 19, 14, 22, 23], pause: 40, cw: 96, ch: 96,
-  img: { balaiA: 0, balaiB: 1, plumeauA: 2, plumeauB: 3, eclat1: 4, eclat2: 5, eclat3: 6, serpilliereA: 7, serpilliereB: 8, aspirateurA: 9, aspirateurB: 10 } };
+  img: { balaiA: 0, balaiB: 1, plumeauA: 2, plumeauB: 3, eclat1: 4, eclat2: 5, eclat3: 6, serpilliereA: 7, serpilliereB: 8, aspirateurA: 9, aspirateurB: 10, chiffonA: 11, chiffonB: 12 } };
 const OUTILS_SOL = ["balai", "serpilliere", "aspirateur"];      // ceux qu'il pousse devant lui (le chat s'en méfie)
 // 1.0.41 — les distributeurs du chat (eau, croquettes), à droite de l'imprimante, contre le mur du fond. Planche
 // gamelles.png (dessinée par design/agents-scene/outils/gamelles.py — pas un dessin de Justin) : eau0..eau3 puis
 // croq0..croq3, des cases de 48 × 80 ancrées en bas au milieu. Le chat y boit et y mange : les niveaux baissent ;
 // l'homme de ménage les remplit et les nettoie quand il passe (et il passe quand l'un des deux est vide).
 const GAMELLES = { eau: 1297, croq: 1333, y: 269, cw: 48, ch: 80, echelle: 0.74, part: 0.25 };
-// 1.0.41 — la saleté : traces de pas, flaque devant la fontaine, papier par terre. Chaque endroit est à côté d'un nœud du
+// 1.0.41 — la saleté : traces de pas, flaque devant la fontaine, papier par terre, taches sur les vitres. Chaque endroit est à côté d'un nœud du
 // réseau (le ménage s'y tient, tourné vers la tache : son outil tombe dessus). Bornée : une tache par endroit.
 const SALE = {
   max: 6, seuil: 3,
@@ -135,6 +135,8 @@ const SALE = {
   // le dos des bureaux) : ces taches-là sont à côté des postes, pas du couloir
   flaque: [["fontaine", -34, -8], ["fontaine", 30, -7]],
   papier: [["poubelle", -26, -17], ["imprimante", 44, -9], ["h-tab2", 28, 10]],
+  // les taches sur les vitres : en bas du carreau, à portée de main de celui qui se tient devant la fenêtre
+  vitre: [["fenetreG", -30, -134], ["fenetreG", 30, -140], ["fenetreD", -30, -136], ["fenetreD", -62, -142]],
 };
 const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
 // Où le chat se pose sur chaque bureau (ses pattes) : une place libre du plateau, à droite de l'écran — souvent sur la feuille.
@@ -389,7 +391,7 @@ function nouveauPerso(o) {
     part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
     sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
-    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, mange: 0, ...o };
+    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -935,17 +937,18 @@ function prochaineSalete(p) {
   }
   return mieux ? mieux.s : null;
 }
-/** Nettoyer une tache : il se place à côté, tourné vers elle, et passe la serpillière (traces, flaque) ou l'aspirateur (papier). */
+/** Nettoyer une tache : il se place à côté, tourné vers elle, et passe la serpillière (traces, flaque), l'aspirateur
+ *  (papier) ou le chiffon (vitre : il est devant la fenêtre, de dos, le chiffon sur le carreau). */
 function nettoyer(s) {
-  const outil = s.type === "papier" ? "aspirateur" : "serpilliere", n = G.noeuds[G.idx[s.noeud]];
-  const dit = { pas: PAROLES.menage.pas, flaque: PAROLES.menage.flaque, papier: PAROLES.menage.papier }[s.type];
+  const vitre = s.type === "vitre", outil = vitre ? "chiffon" : s.type === "papier" ? "aspirateur" : "serpilliere", n = G.noeuds[G.idx[s.noeud]];
+  const dit = PAROLES.menage[s.type];
   const poste = Object.prototype.hasOwnProperty.call(REGARD, s.noeud) ? [A.attendre(s.noeud, 20)] : [];      // un poste : il attend qu'il soit libre
-  return [A.fn((q) => { q.outil = null; }), ...poste, A.aller(s.noeud), A.tourner(s.x < n.x ? "gauche" : "droite"), A.pause(0.25),
-    A.fn((q, t) => { q.outil = outil; q.frotteA = t; if (!q.dejaDit[s.type]) { q.dejaDit[s.type] = true; parler(q, dit, 2.4); } }), A.pause(2.6),
+  return [A.fn((q) => { q.outil = null; }), ...poste, A.aller(s.noeud), A.tourner(vitre ? "haut" : s.x < n.x ? "gauche" : "droite"), A.pause(0.25),
+    A.fn((q, t) => { q.outil = outil; q.frotteA = t; q.cible = vitre ? s : null; if (!q.dejaDit[s.type]) { q.dejaDit[s.type] = true; parler(q, dit, 2.4); } }), A.pause(2.6),
     A.fn((q, t) => {
-      q.outil = null; q.frotteA = 0; quitter(q);
+      q.outil = null; q.frotteA = 0; q.cible = null; quitter(q);
       monde.saletes = monde.saletes.filter((x) => x !== s);
-      for (let i = 0; i < 3; i++) eclat(s.x + hasard(-14, 14), s.y + hasard(-6, 6), t + i * 0.12, 1.5);
+      for (let i = 0; i < 3; i++) eclat(s.x + hasard(-14, 14), s.y + hasard(-6, 6), t + i * 0.12, 1.5, vitre ? n.y + 1 : undefined);
     }), A.pause(0.3)];
 }
 // Son passage, étape par étape (chaque étape rend une suite d'actions, ou null pour passer à la suivante).
@@ -1188,7 +1191,8 @@ function avancer(dt) {
       if (p.frotteA && t - p.eclatT > 0.5) {
         p.eclatT = t;
         const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : 1;
-        eclat(p.x + d * 30 * s + hasard(-12, 12), p.y + 4 + hasard(-5, 6), t, 1.3);
+        if (p.outil === "chiffon" && p.cible) eclat(p.cible.x + hasard(-16, 16), p.cible.y + hasard(-12, 10), t, 1.1, p.y + 1);
+        else eclat(p.x + d * 30 * s + hasard(-12, 12), p.y + 4 + hasard(-5, 6), t, 1.3);
       } else if (p.outil === "balai" && p.chemin && p.marche - p.eclatA > 17) {
         p.eclatA = p.marche;
         const s = ECHELLE * persp(p.y), d = p.dir === "gauche" ? -1 : p.dir === "droite" ? 1 : 0;
@@ -1207,8 +1211,9 @@ function avancer(dt) {
   if (men && men.part && men.alpha === 0) { quitter(men); m.persos.delete(MENAGE.id); m.menageApres = t + MENAGE.pause; }
   else if (!men && m.amorce && t >= m.menageApres
     && (m.poubelle.length >= m.seuil || m.saletes.length >= SALE.seuil || m.eau <= 0 || m.croq <= 0)) lancerMenage();
-  // des traces de pas, de temps en temps (jamais plus de trois à la fois, et pas pendant que le ménage est là)
-  if (m.amorce && t >= m.salirApres) { m.salirApres = t + hasard(55, 120); if (!men && m.saletes.filter((s) => s.type === "pas").length < 3) salir("pas"); }
+  // des traces de pas ou une tache sur une vitre, de temps en temps (jamais plus de trois traces ni deux vitres à la fois,
+  // et pas pendant que le ménage est là)
+  if (m.amorce && t >= m.salirApres) { m.salirApres = t + hasard(55, 120); if (!men) { const n = (g) => m.saletes.filter((s) => s.type === g).length, vitre = Math.random() < 0.4; if (vitre && n("vitre") < 2) salir("vitre"); else if (n("pas") < 3) salir("pas"); } }
   // la porte s'ouvre quand quelqu'un s'en approche
   let pres = false;
   for (const p of m.persos.values()) {
@@ -1498,7 +1503,8 @@ export function creerScene(hote) {
       ctx.drawImage(IM.gamelles, img * g.cw, 0, g.cw, g.ch, Math.round(ex(x - l / 2)), Math.round(ey(g.y - h)), Math.round(l * cam.k), Math.round(h * cam.k));
     });
   }
-  /** Une tache au sol : traces de pas boueuses, flaque d'eau, ou papier (boule de la couleur du post-it, ou feuille blanche). */
+  /** Une tache : traces de pas boueuses, flaque d'eau, papier (boule de la couleur du post-it, ou feuille blanche), ou
+   *  traces sur une vitre. */
   function salete(s) {
     if (s.cache) return;
     if (s.type === "pas") {
@@ -1506,6 +1512,10 @@ export function creerScene(hote) {
         const x = s.x - 18 + i * 12, y = s.y - 3 + (i % 2 ? 5 : -4);
         rect(ctx, x, y, 7, 5, "rgba(92,62,34,0.72)"); rect(ctx, x - 5, y + 0.5, 4, 4, "rgba(92,62,34,0.66)");
       }
+    } else if (s.type === "vitre") {                          // des traces de doigts et de poussière sur le carreau
+      rect(ctx, s.x - 11, s.y - 7, 15, 3, "rgba(255,255,255,0.55)"); rect(ctx, s.x - 6, s.y - 2, 18, 3, "rgba(255,255,255,0.46)");
+      rect(ctx, s.x - 12, s.y + 3, 12, 3, "rgba(255,255,255,0.5)"); rect(ctx, s.x + 3, s.y + 7, 8, 2, "rgba(255,255,255,0.4)");
+      rect(ctx, s.x + 6, s.y - 8, 3, 3, "rgba(120,108,84,0.45)"); rect(ctx, s.x - 3, s.y + 8, 3, 2, "rgba(120,108,84,0.4)"); rect(ctx, s.x - 14, s.y - 2, 2, 2, "rgba(120,108,84,0.4)");
     } else if (s.type === "flaque") {
       rect(ctx, s.x - 15, s.y - 2, 30, 6, "rgba(96,176,238,0.5)"); rect(ctx, s.x - 10, s.y - 5, 22, 11, "rgba(96,176,238,0.5)");
       rect(ctx, s.x - 6, s.y - 3, 7, 2, "rgba(255,255,255,0.75)"); rect(ctx, s.x + 16, s.y + 4, 4, 3, "rgba(96,176,238,0.55)");
@@ -1526,7 +1536,8 @@ export function creerScene(hote) {
     if (miroir) { ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1); ctx.drawImage(IM.menage, img * MENAGE.cw, 0, MENAGE.cw, MENAGE.ch, 0, y, l, h); ctx.restore(); }
     else ctx.drawImage(IM.menage, img * MENAGE.cw, 0, MENAGE.cw, MENAGE.ch, x, y, l, h);
   }
-  /** Son outil : le balai poussé devant lui (deux temps), ou le plumeau qui s'agite au-dessus de l'épaule. */
+  /** Son outil : balai, serpillière ou aspirateur poussé devant lui (deux temps), plumeau qui s'agite au-dessus de l'épaule,
+   *  ou chiffon sur la vitre. */
   function outil(p, t, devant) {
     if (!p.outil) return;
     const s = ECHELLE * persp(p.y), e = s * cam.k, I = MENAGE.img;
@@ -1541,6 +1552,9 @@ export function creerScene(hote) {
     } else if (p.outil === "plumeau" && devant) {
       const v = Math.floor(t * 6) % 2, d = p.dir === "gauche" ? -1 : 1;
       caseMenage(v ? I.plumeauB : I.plumeauA, ex(p.x + d * (44 + v * 4) * s), ey(p.y - (46 + v * 3) * s), e * 0.9, d < 0);
+    } else if (p.outil === "chiffon" && p.cible && devant) {
+      const a = t * 5.5;                                        // le chiffon tourne sur la tache
+      caseMenage(Math.floor(t * 4) % 2 ? I.chiffonB : I.chiffonA, ex(p.cible.x + Math.cos(a) * 8), ey(p.cible.y + 9 + Math.sin(a) * 5), e * 0.85);
     }
   }
   /** La poubelle (la corbeille de Justin) et ce qu'elle contient : les dernières boules de papier dépassent du bord. */
@@ -1851,7 +1865,7 @@ export function creerScene(hote) {
       const u = borne((t - q.t0) / 0.25, 0, 1), z = u < 1 ? 0.5 + u * 0.62 : 1, c = POSTIT.c * z, d = (POSTIT.c - c) / 2;
       postit(pl[0] + d, pl[1] + d, c, q.couleur);
     }
-    for (const sa of m.saletes) salete(sa);                      // la saleté est au sol : tout le monde passe dessus
+    for (const sa of m.saletes) salete(sa);                      // la saleté est au sol ou sur les vitres : tout le monde passe devant
     porteDessous();
     portePatron();
     // tout ce qui a une profondeur, trié du fond vers l'avant

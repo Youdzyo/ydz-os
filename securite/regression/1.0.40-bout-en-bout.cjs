@@ -98,16 +98,18 @@ const verifier = (id, ok, texte, detail = '') => { console.log(`${ok ? 'OK   ' :
 
   const v0 = fs.readFileSync(VERSION, 'utf8').trim();
   const attendre = async (cond, max) => { const t0 = Date.now(); while (Date.now() - t0 < max) { if (cond()) return Date.now() - t0; await pause(250); } return -1; };
-  fs.writeFileSync(VERSION, '1.0.41\n');
+  const suivante = (v, n) => { const p = v.split('.').map(Number); p[p.length - 1] += n; return p.join('.'); };
+  const v1 = suivante(v0, 1), v2 = suivante(v0, 2);                // deux versions « à venir », quelle que soit celle de la copie
+  fs.writeFileSync(VERSION, v1 + '\n');
   const d1 = await attendre(() => chargements === 2, 40000);
   await k.waitForTimeout(3000);
   const note = await k.evaluate(() => [sessionStorage.getItem('ydz_rechargee_pour'), JSON.parse(sessionStorage.getItem('ydz_rechargements') || '[]').length, document.querySelector('.signature b')?.textContent || '']);
-  verifier('R8', d1 >= 11000 && d1 < 30000 && note[0] === '1.0.41' && note[1] === 1, 'la version passe à 1.0.41 : l\'écran se recharge tout seul, une fois, après le délai de prudence', `${(d1 / 1000).toFixed(1)} s ; noté : ${note.join(', ')}`);
+  verifier('R8', d1 >= 11000 && d1 < 30000 && note[0] === v1 && note[1] === 1, 'la version change : l\'écran se recharge tout seul, une fois, après le délai de prudence', `${(d1 / 1000).toFixed(1)} s ; noté : ${note.join(', ')}`);
   await k.waitForTimeout(40000);
   verifier('R9', chargements === 2, 'ensuite, plus aucun rechargement (40 s d\'attente)', `chargements : ${chargements}`);
   // le service ne répond pas au ping : on ne recharge PAS
   await k.route('**/api/ping', (r) => r.abort());
-  fs.writeFileSync(VERSION, '1.0.42\n');
+  fs.writeFileSync(VERSION, v2 + '\n');
   await k.waitForTimeout(32000);
   const pendant = chargements;
   await k.unroute('**/api/ping');

@@ -9,7 +9,7 @@ refaire menage.png avec les mêmes cases (voir CASES).
 
 menage.png : une rangée de cases de 96 x 96 px (24 x 24 « gros pixels » de 4 px, comme les personnages), ancrées en bas
 au milieu : balai (deux temps du va-et-vient, de profil, poussé vers la droite), plumeau (deux temps), étincelle de
-propreté (trois tailles), puis serpillière (deux temps) et aspirateur (deux temps).
+propreté (trois tailles), puis serpillière (deux temps), aspirateur (deux temps) et chiffon (deux plis).
 """
 import sys, os
 import numpy as np
@@ -17,7 +17,7 @@ from PIL import Image
 
 PX = 4                                                   # un « gros pixel »
 CL, CH = 24, 24                                          # une case, en gros pixels
-CASES = ["balaiA", "balaiB", "plumeauA", "plumeauB", "eclat1", "eclat2", "eclat3", "serpA", "serpB", "aspiA", "aspiB"]
+CASES = ["balaiA", "balaiB", "plumeauA", "plumeauB", "eclat1", "eclat2", "eclat3", "serpA", "serpB", "aspiA", "aspiB", "chiffonA", "chiffonB"]
 TONS = {
     "K": (27, 20, 16),      # trait
     "M": (150, 96, 50),     # manche (bois)
@@ -40,6 +40,8 @@ TONS = {
     "G": (64, 66, 74),      # aspirateur : brosse et roue
     "g": (150, 156, 168),   # aspirateur : tube métal
     "L": (255, 236, 150),   # aspirateur : voyant
+    "Y": (250, 214, 90),    # chiffon jaune
+    "y": (214, 170, 52),    # chiffon, plis
 }
 
 DESSINS = {
@@ -217,6 +219,23 @@ DESSINS = {
         "..KGGGKKKKKKGGGK",
         "..KGGGGGGGGGGGGK",
         "...KKKKKKKKKKKK.",
+    ],
+    # le chiffon (1.0.41), pour les vitres : deux plis
+    "chiffonA": [
+        ".KKKKKK.",
+        "KYYYYYYK",
+        "KYyYYyYK",
+        "KYYYYYYK",
+        "KyYYyYYK",
+        ".KKKKKK.",
+    ],
+    "chiffonB": [
+        "..KKKKK.",
+        ".KYYYYYK",
+        "KYYyYYYK",
+        "KYyYYyYK",
+        "KYYYYYK.",
+        ".KKKKK..",
     ],
 }
 
