@@ -311,7 +311,10 @@ function images(n, maj, obs) {
   verif("PI8a 20 minutes : personne sur un bureau, personne de coincé, listes bornées, jamais deux hommes de ménage, son personnage n'est à personne",
     !inv.surBureau && !inv.coince && !inv.deux && !inv.sprite && !inv.bornes && !inv.nonFini && inv.menages >= 1 && inv.jets > 0, JSON.stringify(inv));
   etats = ids.map(() => "en_attente");
-  images(1800, maj, () => !menage() && ids.every((i) => assisASaPlace(perso(i))) && dansSonBureau(patron()));
+  // le calme : tout le monde assis ET plus rien en attente (un agent sans tâche peut lancer une petite activité à tout
+  // moment : on attend l'instant où aucune file n'est en cours — une file bloquée, elle, ne se viderait jamais)
+  images(1800, maj, () => !menage() && ids.every((i) => assisASaPlace(perso(i))) && dansSonBureau(patron())
+    && [...monde.persos.values()].every((q) => q.chat || !q.file.length));
   const fileBloquee = [...monde.persos.values()].filter((q) => !q.chat && q.file.length);
   verif("PI8b retour au calme : chacun assis à sa place sans post-it, le patron rentré, plus de ménage, aucune file en cours",
     ids.every((i) => assisASaPlace(perso(i)) && perso(i).pi === null) && dansSonBureau(patron()) && !menage() && monde.postits.length === 0 && monde.commandes.length === 0 && !fileBloquee.length,

@@ -135,8 +135,8 @@ const SALE = {
   // le dos des bureaux) : ces taches-là sont à côté des postes, pas du couloir
   flaque: [["fontaine", -34, -8], ["fontaine", 30, -7]],
   papier: [["poubelle", -26, -17], ["imprimante", 44, -9], ["h-tab2", 28, 10]],
-  // les taches sur les vitres : en bas du carreau, à portée de main de celui qui se tient devant la fenêtre
-  vitre: [["fenetreG", -30, -134], ["fenetreG", 30, -140], ["fenetreD", -30, -136], ["fenetreD", -62, -142]],
+  // les taches sur les vitres : dans le bas du carreau, au-dessus de la tête (et de l'étiquette) de celui qui se tient devant
+  vitre: [["fenetreG", -30, -160], ["fenetreG", 30, -168], ["fenetreD", -30, -162], ["fenetreD", -62, -170]],
 };
 const VITRES = [[160, 8, 400, 164], [980, 8, 396, 164]];
 // Où le chat se pose sur chaque bureau (ses pattes) : une place libre du plateau, à droite de l'écran — souvent sur la feuille.
@@ -1554,7 +1554,7 @@ export function creerScene(hote) {
       caseMenage(v ? I.plumeauB : I.plumeauA, ex(p.x + d * (44 + v * 4) * s), ey(p.y - (46 + v * 3) * s), e * 0.9, d < 0);
     } else if (p.outil === "chiffon" && p.cible && devant) {
       const a = t * 5.5;                                        // le chiffon tourne sur la tache
-      caseMenage(Math.floor(t * 4) % 2 ? I.chiffonB : I.chiffonA, ex(p.cible.x + Math.cos(a) * 8), ey(p.cible.y + 9 + Math.sin(a) * 5), e * 0.85);
+      caseMenage(Math.floor(t * 4) % 2 ? I.chiffonB : I.chiffonA, ex(p.cible.x + Math.cos(a) * 8), ey(p.cible.y + 11 + Math.sin(a) * 5), e * 1.15);
     }
   }
   /** La poubelle (la corbeille de Justin) et ce qu'elle contient : les dernières boules de papier dépassent du bord. */

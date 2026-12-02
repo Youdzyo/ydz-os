@@ -17,6 +17,9 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - Démo : une tâche dure une demi-minute (avant 3 s), pour que la scène ait le temps de la montrer.
 - Tests : `securite/regression/1.0.41-bureaux-postit.mjs`.
 
+### Connu
+- Essai `C2` de la suite 1.0.39 (le chat ne marche jamais sur un bureau) : échoue environ une fois sur huit, déjà en 1.0.40 — le chat traverse parfois le plateau d'un bureau pendant quelques images. Sans gravité, à corriger.
+
 ### Sécurité
 - Interface seule (auto-audit) : aucun fichier du démon modifié (le paquet, cumulatif, contient ceux de la 1.0.40 à l'identique : le démon redémarre à l'installation), aucune route, aucun appel réseau, CSP inchangée. Couleurs validées (`couleurSure`), collections bornées.
 

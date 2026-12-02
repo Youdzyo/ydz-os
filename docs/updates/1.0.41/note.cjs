@@ -48,7 +48,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <h2>La saleté et l'homme de ménage</h2>
   <div class="trio">
     <figure><img src="${img('tableau.jpg')}"><figcaption>Le post-it au tableau</figcaption></figure>
-    <figure><img src="${img('menage.jpg')}"><figcaption>L'aspirateur près de la poubelle</figcaption></figure>
+    <figure><img src="${img('menage.jpg')}"><figcaption>Un coup de chiffon sur la vitre</figcaption></figure>
     <figure><img src="${img('chat.jpg')}"><figcaption>Le chat à ses gamelles</figcaption></figure>
   </div>
   <ul>
