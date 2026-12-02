@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     user: "0:0"
     ports:
-      - "8090:8080/tcp"
+      - "8091:8080/tcp"
       - "2022:2022/tcp"
     environment:
       TZ: ${YDZ_TZ}
