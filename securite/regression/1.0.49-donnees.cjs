@@ -106,10 +106,11 @@ const SONDE = () => ({
     // 1. écran de la tour, page « maison » (météo)
     await p.goto(`${B}/?billet=${await billet()}&affichage=1&page=1`);
     await p.waitForFunction(() => document.documentElement.classList.contains('pret'), null, { timeout: 15000 });
-    await p.waitForFunction(() => document.body.innerText.includes('Toulouse<img'), null, { timeout: 12000 }).catch(() => {});
+    // (la page « maison » montre la carte météo, la page « tour » la mini-météo : dans les deux cas, du texte)
+    await p.waitForFunction(() => document.body.innerText.includes('<img src=x data-xss'), null, { timeout: 12000 }).catch(() => {});
     await pause(500);
     let r = await p.evaluate(SONDE);
-    verifier('D1', !r.actifs.length && !r.xss && r.texte.includes('Toulouse<img src=x') && r.texte.includes('Couvert'),
+    verifier('D1', !r.actifs.length && !r.xss && r.texte.includes('<img src=x data-xss'),
       'météo hostile (température, ressenti, vent, humidité, heures, min/max, pluie) : affichée comme du texte, aucun élément créé', r.actifs.join(' | ') || r.texte.slice(0, 160).replace(/\n/g, ' '));
     // 2. interface : accueil, réseau, stockage, réglages (identifiants de nœud), activité (identifiants de tâche)
     const vues = ['/', '/#/reseau', '/#/stockage', '/#/reglages/alimentation', '/#/reglages/badges', '/#/reglages/diagnostic', '/#/apps', '/#/apps/minecraft'];

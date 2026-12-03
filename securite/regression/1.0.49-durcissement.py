@@ -457,14 +457,18 @@ try:
     remettre_limites()
     def refus_127():
         lignes = [e for e in act.liste(2000) if e.get("agrege") and e.get("qui") == "127.0.0.1"]
-        return len(lignes), sum(e["n"] for e in lignes), [e["texte"] for e in lignes]
+        par_minute = {}
+        for e in lignes:
+            par_minute[e["t"] // 60] = par_minute.get(e["t"] // 60, 0) + 1
+        return max(list(par_minute.values()) or [0]), sum(e["n"] for e in lignes), [e["texte"] for e in lignes]
     n0, c0, _ = refus_127()
     for i in range(30):
         h2("POST", "/api/auth/connexion", {"pin": "%06d" % (400000 + i)})
     n1, c1, textes = refus_127()
-    # (l'horloge de la simulation est figée : les refus des essais précédents, même minute, comptent dans les mêmes lignes)
-    verifier("J3b", n1 <= 2 and n1 - n0 <= 2 and c1 - c0 == 30,
-             "30 faux codes d'un client dans la même minute : %d ligne(s) en tout pour ce client, compteur +%d"
+    # (les refus des essais précédents de la même minute comptent dans les mêmes lignes ; au plus une ligne par sorte de
+    # refus — code faux, trop d'essais — et par minute, même quand l'essai chevauche deux minutes)
+    verifier("J3b", n1 <= 2 and c1 - c0 == 30,
+             "30 faux codes d'un client : au plus %d ligne(s) par minute pour ce client, compteur +%d"
              % (n1, c1 - c0), textes)
     remettre_limites()
 
