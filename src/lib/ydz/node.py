@@ -1163,7 +1163,15 @@ def h_agents_action(n, r):
         return dict(ag.regler_canal(r.b), ok=True)
     if a == "bureaux":
         return dict(bureaux=ag.regler_bureaux(r.b), ok=True)
-    raise ApiError(400, "Action inconnue (creer, configurer, supprimer, tache, annuler, canal, bureaux).", "action")
+    # 1.0.48 : mission d'équipe (une demande pour toute l'équipe ; agents en LECTURE SEULE, comme pour une tâche)
+    if a == "mission":
+        return ag.lancer_mission(r.str("tache"))
+    if a == "mission_annuler":
+        return ag.annuler_mission()
+    if a == "mission_effacer":
+        return ag.effacer_mission()
+    raise ApiError(400, "Action inconnue (creer, configurer, supprimer, tache, annuler, canal, bureaux, mission, "
+                        "mission_annuler, mission_effacer).", "action")
 
 
 @route("POST", "/api/agents/cerveau", "action", hub=True)

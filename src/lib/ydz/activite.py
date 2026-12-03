@@ -203,6 +203,10 @@ def libelle(node, path, b, d):
         return "Fuseau horaire : %s" % f if f else "Fuseau horaire modifié"
     if path == "/api/general/son":
         return "Réglages du son"
+    if path == "/api/agents":                     # 1.0.48 : aucun texte du client n'est repris
+        a = b.get("action") if isinstance(b.get("action"), str) else None
+        return {"mission": "Mission d'équipe confiée aux agents", "mission_annuler": "Mission d'équipe annulée",
+                "mission_effacer": "Mission d'équipe effacée"}.get(a, "Action agents")
     return "Action %s" % path[len("/api/"):][:60]
 
 

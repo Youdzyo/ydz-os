@@ -49,6 +49,21 @@ CAPACITE_MAX = 1800            # caractères gardés d'une capacité (contexte a
 RESULTAT_MAX = 1200            # caractères du résultat montré à Justin
 JETONS_MAX = 512               # jetons de réponse demandés au modèle (num_predict)
 
+# 1.0.48 : mission d'équipe (une demande pour toute l'équipe). Un petit modèle local est lent : N membres + 1 appels au
+# modèle au plus, les uns après les autres, jamais en parallèle, et une durée totale bornée.
+MISSION_MEMBRES_MAX = 6        # agents enrôlés au plus
+MISSION_MEMBRES_MIN = 2        # une équipe, c'est au moins deux agents libres
+MISSION_PARTS_MAX = 2          # capacités par membre (une ou deux)
+MISSION_TIMEOUT = 600          # secondes au total : 7 appels d'un petit modèle sur le Pi tiennent en 10 minutes
+MISSION_REUNION = 3.0          # secondes de « réunion devant le tableau » avant le premier appel (vrai système)
+MISSION_SIM_REUNION = 2.0      # simulation avec un faux modèle : attentes pour que les phases se voient
+MISSION_SIM_ETAPE = 1.0
+NOTE_MAX = 300                 # caractères gardés de la note d'un membre
+MISSION_RESULTAT_MAX = 2000    # caractères de la réponse commune (6 notes assemblées y tiennent)
+RIEN_A_SIGNALER = "(rien à signaler)"
+# Ordre du partage : les capacités les plus utiles d'abord (une petite équipe couvre l'essentiel).
+ORDRE_PARTAGE = ("etat_tour", "alertes", "mises_a_jour", "apps", "journal", "agenda", "noeuds", "reseau")
+
 # Canal Claude (Partie C).
 CANAL_MAX_AGENTS = 8           # agents distants affichés au plus
 CANAL_FENETRE = 300            # un événement plus vieux que 5 min est ignoré (anti-rejeu)
@@ -342,6 +357,65 @@ def invite_systeme():
     return SYSTEME % "\n".join("- %s : %s" % (k, v[0]) for k, v in CAPACITES.items())
 
 
+# --- mission d'équipe (1.0.48) ------------------------------------------------------------------------
+# Le partage du travail se fait SANS modèle (tour de rôle sur la liste blanche) ; le modèle ne fait que lire ce que le
+# membre a consulté et écrire une note, puis le rapporteur assemble. Ce que le modèle écrit n'est jamais interprété
+# comme une demande de capacité : un membre ne lit que SA part, décidée ici.
+NOTE_SYSTEME = (
+    "Tu es %s, un agent de l'équipe assistante du système domestique YDZ OS de Justin. Ton équipe répond ENSEMBLE à "
+    "une demande de Justin ; chacun a regardé une partie de la tour. Ta part : %s. Tu ne peux rien modifier.\n"
+    "Écris une note pour ton équipe : trois phrases au plus, en français, seulement ce qui aide à répondre à la "
+    "demande, avec les chiffres que tu as lus (n'en invente aucun). Si rien de ce que tu as lu n'aide, écris "
+    "seulement « RIEN »."
+)
+SYNTHESE_SYSTEME = (
+    "Tu es %s, le rapporteur de l'équipe d'agents de YDZ OS. Chacun de tes collègues a regardé une partie de la tour "
+    "et t'a laissé une note. Rédige la réponse commune à la demande de Justin, adressée à lui : cinq phrases au plus, "
+    "en français, concrètes. Appuie-toi UNIQUEMENT sur les notes : ne donne aucun chiffre qui n'y figure pas, "
+    "n'invente rien. Tu ne peux rien modifier sur la tour."
+)
+RE_RIEN = re.compile(r"[\s*_.,;:!«»”'ˋ()\[\]-]*rien[\s*_.,;:!«»”'ˋ()\[\]-]*", re.IGNORECASE)
+RE_NOMBRE = re.compile(r"\d+")
+
+
+def partager(nb):
+    """Les capacités de chaque membre : tour de rôle sur la liste blanche (ORDRE_PARTAGE d'abord), une ou deux par
+    membre. Déterministe, sans modèle. Avec assez de membres (4 pour 8 capacités), toutes sont couvertes."""
+    ordre = [c for c in ORDRE_PARTAGE if c in CAPACITES] + [c for c in CAPACITES if c not in ORDRE_PARTAGE]
+    parts = [[] for _ in range(max(0, nb))]
+    for j, cap in enumerate(ordre[:nb * MISSION_PARTS_MAX]):
+        parts[j % nb].append(cap)
+    return parts
+
+
+def libelle_part(caps):
+    return nettoyer(" ; ".join(CAPACITES[c][0] for c in caps if c in CAPACITES), 200)
+
+
+def lire_note(texte):
+    """Note d'un membre à partir de la réponse du modèle : nettoyée, bornée, sans ses lignes « OUTIL: … » (jamais
+    exécutées). Rend None s'il n'y a rien d'utile (vide, ou « RIEN »)."""
+    lignes = [l for l in nettoyer_lignes(texte, SORTIE_MODELE_MAX).split("\n") if not RE_OUTIL.match("\n" + l)]
+    t = nettoyer_lignes("\n".join(lignes), NOTE_MAX)
+    if not t or RE_RIEN.fullmatch(t):
+        return None
+    return t
+
+
+def lire_synthese(texte):
+    """Réponse commune à partir de la réponse du modèle : nettoyée, bornée, sans lignes « OUTIL: … ». Vide si rien."""
+    lignes = [l for l in nettoyer_lignes(texte, SORTIE_MODELE_MAX).split("\n") if not RE_OUTIL.match("\n" + l)]
+    t = nettoyer_lignes("\n".join(lignes), MISSION_RESULTAT_MAX)
+    return "" if not t or RE_RIEN.fullmatch(t) else t
+
+
+def chiffres_inventes(texte, source):
+    """Vrai si la réponse commune contient un nombre absent des notes et de la demande (le petit modèle en invente
+    parfois) : on préfère alors l'assemblage des notes, qui ne dit que ce qui a été lu."""
+    connus = set(RE_NOMBRE.findall(source))
+    return any(n not in connus for n in RE_NOMBRE.findall(texte))
+
+
 # =====================================================================================================
 # Cerveau : le client du modèle de langage (local Ollama, ou en ligne au choix). Réseau sur le vrai système.
 # =====================================================================================================
@@ -399,6 +473,11 @@ class Cerveau:
             raise ApiError(502, "L'API en ligne a renvoyé une erreur (code %d)." % code, "api")
         choix = (d.get("choices") or [{}])[0]
         return nettoyer_lignes((choix.get("message") or {}).get("content") or "", SORTIE_MODELE_MAX)
+
+
+# 1.0.48 : en simulation, une mission ne tourne dans un fil (avec de petites attentes) que si un faux modèle a été mis
+# à la place de celui-ci (lanceur d'essai) ; sinon elle s'exécute tout de suite, comme une tâche (aucun réseau).
+_INTERROGER_ORIGINAL = Cerveau.interroger
 
 
 # =====================================================================================================
@@ -557,6 +636,10 @@ class Agents:
         self.canal = CanalClaude(self)
         self.runs = {}            # id d'agent -> état de la tâche en cours (en mémoire, non persisté)
         self.lock = threading.Lock()
+        # 1.0.48 : la mission d'équipe. UNE seule gardée (la dernière), en mémoire comme self.runs ; un seul fil.
+        self.mission = None
+        self.mission_n = 0
+        self._fil_mission = None
         # 1.0.40 : une seule modification de l'équipe à la fois. Sans lui, deux requêtes simultanées (créer,
         # personnaliser, retirer) lisaient la même liste, et la seconde enregistrée effaçait le travail de la première.
         # Ordre des verrous : verrou_equipe, puis celui de State (pris dans get/set), puis self.lock. Jamais l'inverse.
@@ -681,6 +764,9 @@ class Agents:
             return a
 
     def supprimer(self, agent_id):
+        with self.lock:
+            if self._en_mission(agent_id):
+                raise ApiError(409, "Cet agent est en mission d'équipe : annule la mission avant de le retirer.", "mission")
         with self.verrou_equipe:
             self.state.set("agents", [a for a in self.roster() if a["id"] != agent_id])
         with self.lock:
@@ -718,6 +804,10 @@ class Agents:
         prompt = nettoyer(prompt, PROMPT_MAX)
         if not prompt:
             raise ApiError(400, "Écris une tâche pour l'agent.", "tache")
+        with self.lock:
+            if self._en_mission(agent_id):
+                raise ApiError(409, "Cet agent est en mission d'équipe : attends la fin de la mission.", "mission")
+            self.runs.get(agent_id, {}).pop("mission", None)     # une tâche individuelle n'est pas une mission
         brain = cerveau or self.cerveau
         reg = self.cerveau_reglages_clair()
         debut = self.sys.monotonic()
@@ -802,13 +892,16 @@ class Agents:
         agent = self._trouver(agent_id)
         if not agent:
             raise ApiError(404, "Agent inconnu.", "agent")
-        with self.lock:
-            en_cours = self.runs.get(agent_id, {}).get("etat") in ("travaille",)
-        if en_cours:
-            raise ApiError(409, "Cet agent travaille déjà. Attends qu'il ait fini.", "occupe")
         prompt = nettoyer(prompt, PROMPT_MAX)
-        self._poser_run(agent_id, etat="travaille", tache=prompt, progression=2, resultat=None, etapes=[],
-                        outils=[], debut=int(self.sys.now()), fin=None, erreur=None)
+        # 1.0.48 : vérification et réservation sous le même verrou (une mission ne peut pas l'enrôler entre les deux)
+        with self.lock:
+            if self._en_mission(agent_id):
+                raise ApiError(409, "Cet agent est en mission d'équipe : attends la fin de la mission ou annule-la.",
+                               "mission")
+            if self.runs.get(agent_id, {}).get("etat") == "travaille":
+                raise ApiError(409, "Cet agent travaille déjà. Attends qu'il ait fini.", "occupe")
+            self.runs[agent_id] = {"etat": "travaille", "tache": prompt, "progression": 2, "resultat": None,
+                                   "etapes": [], "outils": [], "debut": int(self.sys.now()), "fin": None, "erreur": None}
         if self.reel:
             threading.Thread(target=self.executer_tache, args=(agent_id, prompt), name="ydz-agent",
                              daemon=True).start()
@@ -822,8 +915,258 @@ class Agents:
     def annuler(self, agent_id):
         if not self._trouver(agent_id):                    # audit P-04 : un identifiant inconnu faisait grossir self.runs
             raise ApiError(404, "Agent inconnu.", "agent")
+        with self.lock:
+            if self._en_mission(agent_id):
+                raise ApiError(409, "Cet agent est en mission d'équipe : annule la mission (en haut de la page).",
+                               "mission")
+            self.runs.get(agent_id, {}).pop("mission", None)
         self._poser_run(agent_id, etat="en_attente", tache=None, progression=0, resultat=None, fin=None)
         return {"ok": True}
+
+    # --- mission d'équipe (1.0.48) ----------------------------------------------------------------
+    # Une demande pour toute l'équipe. Les membres (agents libres, 6 au plus) se partagent la liste blanche SANS
+    # modèle ; chacun, l'un après l'autre, lit SES capacités puis écrit une note (un appel au modèle) ; le rapporteur
+    # (le premier membre) rédige la réponse commune (un dernier appel). Tout reste en mémoire ; aucune écriture.
+    def _en_mission(self, agent_id):
+        """(sous self.lock) Vrai si l'agent fait partie de la mission en cours."""
+        m = self.mission
+        return bool(m and m["etat"] == "travaille" and any(x["id"] == agent_id for x in m["membres"]))
+
+    def _liberer_membres(self, n):
+        """(sous self.lock) Les agents qui portent la mission n repassent « en attente », sans clé « mission »."""
+        for aid, run in list(self.runs.items()):
+            if run.get("mission") == n:
+                self.runs[aid] = {"etat": "en_attente", "tache": None, "progression": 0, "resultat": None,
+                                  "etapes": [], "outils": [], "fin": None}
+
+    def lancer_mission(self, tache, cerveau=None):
+        """POST /api/agents {action: "mission", tache}. Enrôle les agents libres, partage le travail, lance la mission.
+        Sur le vrai système (ou en simulation avec un faux modèle) dans UN fil ; sinon tout de suite (essais)."""
+        tache = nettoyer(tache, PROMPT_MAX)
+        if not tache:
+            raise ApiError(400, "Écris ce que l'équipe doit faire.", "tache")
+        equipe = self.roster()
+        with self.lock:
+            if self.mission and self.mission["etat"] == "travaille":
+                raise ApiError(409, "Une mission d'équipe est déjà en cours : attends qu'elle finisse ou annule-la.",
+                               "mission_en_cours")
+            if self._fil_mission is not None and self._fil_mission.is_alive():
+                raise ApiError(409, "La mission précédente est en train de s'arrêter (un agent finit sa phrase). "
+                                    "Réessaie dans un instant.", "mission_en_cours")
+            libres = [a for a in equipe if self.runs.get(a["id"], {}).get("etat") != "travaille"][:MISSION_MEMBRES_MAX]
+            if len(libres) < MISSION_MEMBRES_MIN:
+                if len(equipe) < MISSION_MEMBRES_MIN:
+                    raise ApiError(409, "Il faut au moins deux agents dans l'équipe pour une mission d'équipe : "
+                                        "ajoute un agent.", "equipe_trop_petite")
+                raise ApiError(409, "Il faut au moins deux agents libres pour une mission d'équipe : attends que les "
+                                    "autres aient fini leur tâche.", "agents_occupes")
+            if self.mission:                                   # la mission finie précédente est effacée
+                self._liberer_membres(self.mission["n"])
+            self.mission_n += 1
+            n = self.mission_n
+            maintenant = int(self.sys.now())
+            membres = []
+            for a, caps in zip(libres, partager(len(libres))):
+                membres.append({"id": a["id"], "nom": nettoyer(a.get("nom"), 24) or "Agent",
+                                "couleur": a.get("couleur") if couleur_valide(a.get("couleur")) else PALETTE[0],
+                                "part": libelle_part(caps), "etat": "attend", "note": None, "_caps": list(caps)})
+                self.runs[a["id"]] = {"etat": "travaille", "tache": tache, "progression": 5, "resultat": None,
+                                      "etapes": [], "outils": [], "debut": maintenant, "fin": None, "erreur": None,
+                                      "mission": n}
+            m = {"n": n, "tache": tache, "etat": "travaille", "phase": "reunion", "progression": 5,
+                 "membres": membres, "rapporteur": membres[0]["id"], "resultat": None, "debut": maintenant,
+                 "fin": None, "_stop": threading.Event()}
+            self.mission = m
+            faux_sim = not self.reel and cerveau is None and type(self.cerveau).interroger is not _INTERROGER_ORIGINAL
+            en_fil = self.reel or faux_sim
+            if en_fil:
+                pauses = (MISSION_REUNION, 0.0) if self.reel else (MISSION_SIM_REUNION, MISSION_SIM_ETAPE)
+                fil = threading.Thread(target=self.executer_mission, args=(m, cerveau) + pauses,
+                                       name="ydz-mission", daemon=True)
+                self._fil_mission = fil
+                fil.start()
+        if not en_fil:
+            self.executer_mission(m, cerveau)
+        return {"ok": True, "mission": self.mission_publique()}
+
+    def _mission_maj(self, m, fn):
+        """Applique fn (sous self.lock) seulement si m est toujours LA mission et n'a pas été annulée : une réponse
+        du modèle qui arrive après une annulation ou un effacement ne réécrit rien."""
+        with self.lock:
+            if self.mission is not m or m["_stop"].is_set():
+                return False
+            fn()
+            return True
+
+    def _mission_avancer(self, m, phase=None, progression=None, membre=None, etape=None, **champs):
+        """Phase, progression, état d'un membre, étape de son run ; la progression des runs suit celle de la mission."""
+        def f():
+            if phase:
+                m["phase"] = phase
+            if progression is not None:
+                m["progression"] = max(0, min(100, int(progression)))
+            if membre is not None:
+                membre.update(champs)
+                run = self.runs.get(membre["id"])
+                if etape and run is not None and run.get("mission") == m["n"]:
+                    run["etapes"] = (run.get("etapes") or [])[-7:] + [nettoyer(etape, 120)]
+            for x in m["membres"]:
+                run = self.runs.get(x["id"])
+                if run is not None and run.get("mission") == m["n"]:
+                    run["progression"] = m["progression"]
+        return self._mission_maj(m, f)
+
+    def _mission_finir(self, m, etat, resultat):
+        resultat = nettoyer_lignes(resultat, MISSION_RESULTAT_MAX) or "La mission s'est arrêtée sans réponse."
+
+        def f():
+            m.update(etat=etat, phase="fini", progression=100, resultat=resultat, fin=int(self.sys.now()))
+            for x in m["membres"]:
+                if x["etat"] in ("attend", "travaille"):
+                    x["etat"], x["note"] = "erreur", x["note"] or "(pas eu le temps)"
+                run = self.runs.get(x["id"])
+                if run is not None and run.get("mission") == m["n"]:
+                    garde = x["note"] if etat == "termine" and x["note"] else resultat
+                    run.update(etat=etat, progression=100, fin=m["fin"], resultat=nettoyer_lignes(garde, RESULTAT_MAX))
+        self._mission_maj(m, f)
+
+    @staticmethod
+    def _assemblage(membres):
+        return "\n".join("%s : %s" % (x["nom"], " ".join((x["note"] or RIEN_A_SIGNALER).split("\n")))
+                         for x in membres)
+
+    def executer_mission(self, m, cerveau=None, pause_reunion=0.0, pause=0.0):
+        """Le déroulé borné d'une mission : N membres + 1 appels au modèle au plus, les uns après les autres. Ne lève
+        jamais : la mission finit toujours avec un état et un message clairs. L'annulation est vue entre deux appels."""
+        try:
+            self._executer_mission(m, cerveau, pause_reunion, pause)
+        except Exception as ex:                             # noqa: BLE001
+            self._mission_finir(m, "erreur", "Erreur interne de la mission : %s" % type(ex).__name__)
+
+    def _executer_mission(self, m, cerveau, pause_reunion, pause):
+        brain = cerveau or self.cerveau
+        reg = self.cerveau_reglages_clair()
+        stop = m["_stop"]
+        debut = self.sys.monotonic()
+        membres = m["membres"]
+        nb = len(membres)
+
+        def trop_long():
+            return self.sys.monotonic() - debut > MISSION_TIMEOUT
+
+        if pause_reunion > 0:
+            stop.wait(pause_reunion)
+        hors_delai, derniere_erreur = False, None
+        for i, mb in enumerate(membres):
+            if stop.is_set():
+                return
+            if trop_long():
+                hors_delai = True
+                break
+            self._mission_avancer(m, phase="travail", progression=10 + 75 * i // nb, membre=mb, etat="travaille")
+            lectures = []
+            for cap in mb["_caps"]:
+                if stop.is_set():
+                    return
+                texte = self.executer_capacite(cap)          # liste blanche, lecture seule, texte déjà nettoyé et borné
+                if texte is None:
+                    continue
+                lectures.append("« %s » :\n%s" % (CAPACITES[cap][0], texte))
+                self._mission_avancer(m, membre=mb, etape="consulte : %s" % CAPACITES[cap][0])
+            if stop.is_set():
+                return
+            if trop_long():
+                hors_delai = True
+                break
+            self._mission_avancer(m, membre=mb, etape="rédige sa note")
+            messages = [{"role": "system", "content": NOTE_SYSTEME % (mb["nom"], mb["part"] or "la tour")},
+                        {"role": "user", "content": "Demande de Justin : %s\n\nCe que tu as lu :\n%s" % (
+                            m["tache"], "\n\n".join(lectures) or "(rien)")}]
+            try:
+                note, etat = lire_note(brain.interroger(messages, reg)) or RIEN_A_SIGNALER, "termine"
+            except ApiError as ex:
+                derniere_erreur = nettoyer(ex.message, 300)
+                note, etat = "(erreur du modèle : %s)" % nettoyer(ex.message, 160), "erreur"
+            except Exception as ex:                         # noqa: BLE001
+                derniere_erreur = "erreur interne (%s)" % type(ex).__name__
+                note, etat = "(erreur interne : %s)" % type(ex).__name__, "erreur"
+            if stop.is_set():
+                return
+            self._mission_avancer(m, progression=10 + 75 * (i + 1) // nb, membre=mb, etat=etat, note=note,
+                                  etape="note rendue" if etat == "termine" else "erreur du modèle")
+            if pause > 0 and i < nb - 1:
+                stop.wait(pause)
+        if stop.is_set():
+            return
+        utiles = [x for x in membres if x["etat"] == "termine" and x["note"] != RIEN_A_SIGNALER]
+        if hors_delai:
+            texte = "La mission a pris trop de temps (plus de %d minutes) : arrêtée." % (MISSION_TIMEOUT // 60)
+            if utiles:
+                texte += "\nCe que l'équipe a déjà trouvé :\n" + self._assemblage(utiles)
+            return self._mission_finir(m, "besoin_aide", texte)
+        if not utiles:
+            if all(x["etat"] == "erreur" for x in membres):
+                return self._mission_finir(m, "erreur", "Le modèle n'a pas pu répondre : %s" % (derniere_erreur or "?"))
+            return self._mission_finir(m, "besoin_aide",
+                                       "L'équipe n'a rien trouvé d'utile pour cette demande. Reformule-la plus "
+                                       "précisément (par exemple « Est-ce que tout va bien sur la tour ? »).")
+        if pause > 0:
+            stop.wait(pause)
+            if stop.is_set():
+                return
+        rapporteur = membres[0]
+        self._mission_avancer(m, phase="synthese", progression=90, membre=rapporteur,
+                              etape="rédige la réponse commune")
+        notes = "\n".join("- %s : %s" % (x["nom"], " ".join(x["note"].split("\n"))) for x in utiles)
+        texte = ""
+        if not trop_long():
+            messages = [{"role": "system", "content": SYNTHESE_SYSTEME % rapporteur["nom"]},
+                        {"role": "user", "content": "Demande de Justin : %s\n\nNotes de l'équipe :\n%s" % (
+                            m["tache"], notes)}]
+            try:
+                texte = lire_synthese(brain.interroger(messages, reg))
+            except Exception:                               # noqa: BLE001 (repli : l'assemblage des notes)
+                texte = ""
+        if stop.is_set():
+            return
+        if not texte or chiffres_inventes(texte, m["tache"] + "\n" + notes):
+            texte = self._assemblage(membres)
+        return self._mission_finir(m, "termine", texte)
+
+    def annuler_mission(self):
+        """POST {action: "mission_annuler"} : arrête proprement la mission en cours (vu entre deux appels au modèle)."""
+        with self.lock:
+            m = self.mission
+            if not m or m["etat"] != "travaille":
+                raise ApiError(409, "Aucune mission d'équipe en cours.", "mission")
+            m["_stop"].set()
+            m.update(etat="annulee", phase="fini", fin=int(self.sys.now()))
+            for x in m["membres"]:
+                if x["etat"] == "travaille":
+                    x["etat"] = "attend"
+            self._liberer_membres(m["n"])
+        return {"ok": True, "mission": self.mission_publique()}
+
+    def effacer_mission(self):
+        """POST {action: "mission_effacer"} : retire une mission FINIE de l'affichage."""
+        with self.lock:
+            m = self.mission
+            if m and m["etat"] == "travaille":
+                raise ApiError(409, "La mission est en cours : annule-la d'abord.", "mission_en_cours")
+            if m:
+                self._liberer_membres(m["n"])
+            self.mission = None
+        return {"ok": True, "mission": None}
+
+    def mission_publique(self):
+        """La mission telle que la montrent /api/etat et /api/agents (contrat de données 1.0.48), ou None."""
+        with self.lock:
+            m = self.mission
+            if not m:
+                return None
+            out = {k: v for k, v in m.items() if not k.startswith("_") and k != "membres"}
+            out["membres"] = [{k: v for k, v in x.items() if not k.startswith("_")} for x in m["membres"]]
+        return out
 
     # --- réglages du cerveau ----------------------------------------------------------------------
     def cerveau_reglages(self):
@@ -969,9 +1312,12 @@ class Agents:
     def _run_public(self, agent_id):
         with self.lock:
             run = dict(self.runs.get(agent_id) or {})
-        return {"etat": run.get("etat", "en_attente"), "tache": run.get("tache"),
-                "progression": run.get("progression", 0), "resultat": run.get("resultat"),
-                "etapes": list(run.get("etapes") or [])[-4:], "fin": run.get("fin")}
+        out = {"etat": run.get("etat", "en_attente"), "tache": run.get("tache"),
+               "progression": run.get("progression", 0), "resultat": run.get("resultat"),
+               "etapes": list(run.get("etapes") or [])[-4:], "fin": run.get("fin")}
+        if "mission" in run:                                # 1.0.48 : numéro de la mission d'équipe
+            out["mission"] = run["mission"]
+        return out
 
     def snapshot(self):
         """Ce que /api/etat porte sous « agents » : jamais de secret (clés masquées)."""
@@ -982,11 +1328,12 @@ class Agents:
         return {"equipe": equipe, "distants": self.canal.status(), "bureaux": self.bureaux_reglages(),
                 "cerveau": {"mode": c["mode"], "modele": c["modele"],
                             "en_ligne_actif": c["online_actif"], "ollama_installe": self.ollama_installe()},
-                "canal_actif": bool((self.state.get("agents_canal") or {}).get("actif"))}
+                "canal_actif": bool((self.state.get("agents_canal") or {}).get("actif")),
+                "mission": self.mission_publique()}
 
     def status(self):
         """GET /api/agents : roster + état + réglages (secrets masqués)."""
         return {"equipe": [dict(a, run=self._run_public(a["id"])) for a in self.roster()],
                 "distants": self.canal.status(), "cerveau": self.cerveau_status(),
                 "canal": self.canal_status(), "bureaux": self.bureaux_reglages(),
-                "capacites": liste_capacites()}
+                "capacites": liste_capacites(), "mission": self.mission_publique()}
