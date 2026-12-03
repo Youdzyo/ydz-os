@@ -450,6 +450,7 @@ def a_storage_prepare(n, r):
 
 @route("POST", "/api/agent/stockage/confirmer", "agent")
 def a_storage_confirm(n, r):
+    exiger_preuve_forte(n, r.ctx, "formater un disque")      # 1.0.49 (A49-03) : efface tout le disque
     return _task(n.storage.confirm(r.b.get("jeton"), r.b.get("phrase")))
 
 
@@ -472,6 +473,7 @@ def a_share_del(n, r):
 
 @route("POST", "/api/agent/stockage/samba/mot-de-passe", "agent")
 def a_smb_pw(n, r):
+    exiger_preuve_forte(n, r.ctx, "changer le mot de passe des partages")      # 1.0.49 (A49-03)
     n.storage.set_password(r.b.get("mot_de_passe"))
     return {"ok": True}
 
@@ -807,6 +809,12 @@ def h_storage(n, r):
 @route("POST", "/api/stockage/(?P<sub>formater/preparer|miroir/preparer|confirmer|remonter|partages|"
                "partages/supprimer|samba/mot-de-passe|liberer/apercu|liberer)", "action", hub=True)
 def h_storage_action(n, r):
+    # 1.0.49 (A49-03) : effacer un disque ou remplacer le mot de passe des partages ne se rattrape pas : code PIN,
+    # même sur l'écran de la tour. Préparer (qui n'écrit rien), remonter, partager et libérer restent libres.
+    if r.p["sub"] == "confirmer":
+        exiger_preuve_forte(n, r.ctx, "formater un disque")
+    if r.p["sub"] == "samba/mot-de-passe":
+        exiger_preuve_forte(n, r.ctx, "changer le mot de passe des partages")
     body = {k: v for k, v in r.b.items() if k != "noeud"}
     return n.hub.agent(_storage_node(n, r.str("noeud")), "POST", "/api/agent/stockage/" + r.p["sub"], body,
                        timeout=30)

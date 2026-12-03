@@ -100,11 +100,40 @@ class Handler(BaseHTTPRequestHandler):
             BaseHTTPRequestHandler.handle_one_request(self)
         finally:
             self.server.oublier(self)
+            if getattr(self, "_corps_restant", False):       # A49-02 : même si aucune réponse n'est partie
+                self.close_connection = True
 
     def parse_request(self):
+        self._corps_restant = False
         ok = BaseHTTPRequestHandler.parse_request(self)      # lit aussi les en-têtes
         self.server.oublier(self)            # en-têtes reçus : le corps et le flux ont leurs propres règles
+        if ok:
+            self._corps_restant = self._corps_annonce()
         return ok
+
+    # --- 1.0.49 (A49-02) : une réponse, puis plus rien, tant qu'un corps annoncé n'a pas été lu ------------------
+    def _longueurs(self):
+        return [v.strip() for v in (self.headers.get_all("Content-Length") or [])]
+
+    def _corps_annonce(self):
+        """Vrai si la requête annonce un corps : Transfer-Encoding, Content-Length en double, non nul ou illisible.
+        Ce corps resterait dans la connexion et serait relu comme la requête SUIVANTE : derrière un relais qui partage
+        ses connexions entre visiteurs, c'est la requête d'un autre. Tant qu'il n'est pas lu en entier, la réponse
+        ferme la connexion (voir end_headers)."""
+        if self.headers.get("Transfer-Encoding"):
+            return True
+        cl = self._longueurs()
+        return len(cl) > 1 or (len(cl) == 1 and cl[0] != "0")
+
+    def _ambigu(self):
+        """Longueur du corps que deux lecteurs pourraient comprendre différemment : jamais traitée."""
+        return bool(self.headers.get("Transfer-Encoding")) or len(self._longueurs()) > 1
+
+    def end_headers(self):
+        if getattr(self, "_corps_restant", False):
+            self.send_header("Connection", "close")          # pose aussi close_connection
+            self.close_connection = True
+        BaseHTTPRequestHandler.end_headers(self)
 
     # --- en-têtes communs -------------------------------------------------------------
     def _secu(self):
@@ -170,6 +199,9 @@ class Handler(BaseHTTPRequestHandler):
         login = authmod.login_relais(self.headers.get("Tailscale-User-Login")) if relais_fiable else ""
         return {"client": client, "token": tok or None, "sig": bool(sig), "sig_nonce": sig or None,
                 "local": local, "racine": bool(racine), "ecran": bool(ecran), "relaye": relaye,
+                # 1.0.49 (A49-01) : « relais » = arrivé sur l'écoute dédiée au relais. « relaye » (en-têtes de relais
+                # présents, que n'importe qui peut écrire) ne sert qu'à RESTREINDRE, jamais à choisir un budget.
+                "relais": relais_fiable,
                 "tailscale": authmod.est_tailscale(client), "tailscale_login": login or None}
 
     def _cookie(self, name):
@@ -347,6 +379,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self._garde():
                 return
+            if self._ambigu():               # A49-02 : Transfer-Encoding ou Content-Length en double
+                self.close_connection = True
+                return self._send(400, {"erreur": "Requête refusée : longueur du corps ambiguë.", "code": "corps"})
             if not self.path.startswith("/api/"):
                 return self._send(404, {"erreur": "Route inconnue.", "code": "inconnu"})
             # une page d'un autre site ne doit pas pouvoir agir à la place de l'écran local
@@ -377,6 +412,7 @@ class Handler(BaseHTTPRequestHandler):
             if corps is None:
                 self.close_connection = True
                 return self._send(408, {"erreur": "Corps de requête incomplet.", "code": "delai"})
+            self._corps_restant = False      # corps lu en entier : la connexion peut resservir
             self._api(corps)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True

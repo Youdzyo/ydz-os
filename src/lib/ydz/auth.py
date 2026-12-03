@@ -55,7 +55,7 @@ def canal_de(ctx):
         return "racine"
     if ctx.get("local"):
         return "ecran"
-    if ctx.get("relaye"):
+    if ctx.get("relais"):                  # A49-01 : l'écoute du relais, pas un en-tête que le client écrit
         return "relais"
     return "reseau"
 

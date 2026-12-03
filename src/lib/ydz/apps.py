@@ -302,7 +302,10 @@ class Apps:
                 etat = "erreur"
             regl = inst.get("reglages", {})
             out.append({"id": app_id, "etat": etat, "conteneurs": cs,
-                        "reglages": regl if secrets_ok or not app else mask_settings(app, regl),
+                        # 1.0.49 (A49-05) : sans fiche de catalogue, on ne sait plus lesquels sont secrets : tous
+                        # masqués sans preuve forte.
+                        "reglages": regl if secrets_ok else mask_settings(app, regl) if app
+                        else {k: (MASK if v else v) for k, v in (regl or {}).items()},
                         "donnees": inst.get("donnees"), "installe_le": inst.get("installe_le"),
                         "au_catalogue": app is not None, "maj": self.maj.info(app_id)})
         return out

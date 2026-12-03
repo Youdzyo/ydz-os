@@ -270,7 +270,9 @@ function majYdz(vue) {
 function misesAJour(vue) {
   const m = vue.maj;
   if (!m) return `${majYdz(vue)}<div class="attente">${ic("loader-circle", "tourne")}</div>`;
-  const total = m.noeuds.reduce((s, n) => s + (n.paquets || 0), 0);
+  // 1.0.49 (A49-04) : ces lignes viennent d'un autre nœud, relayées telles quelles : un nombre reste un nombre.
+  const nbPaquets = (n) => (Number.isFinite(Number(n.paquets)) && n.paquets != null ? Math.max(0, Math.trunc(Number(n.paquets))) : null);
+  const total = m.noeuds.reduce((s, n) => s + (nbPaquets(n) || 0), 0);
   const enCours = m.noeuds.some((n) => n.en_cours);
   return `
     ${majYdz(vue)}
@@ -287,13 +289,13 @@ function misesAJour(vue) {
     </div>
     ${historiquePaquets(vue)}
     <div class="pile">${m.noeuds.map((n) => n.erreur
-      ? `<div class="carte ligne-reglage" data-cle="mj-${n.noeud}"><span class="voyant off"></span><div><h3>${NOM(n.noeud)}</h3><p>Injoignable : ${esc(n.erreur)}</p></div></div>`
-      : `<div class="carte ligne-reglage colonne" data-cle="mj-${n.noeud}">
-          <div class="ligne"><span class="voyant ${n.paquets ? "warn" : "ok"}"></span>
-            <div><h3>${NOM(n.noeud)}</h3><p>${n.paquets == null ? "Jamais vérifié" : n.paquets ? `${n.paquets} paquet${n.paquets > 1 ? "s" : ""} à mettre à jour` : "À jour"} · vérifié ${ilYA(n.derniere_verif)}</p></div>
+      ? `<div class="carte ligne-reglage" data-cle="mj-${esc(n.noeud)}"><span class="voyant off"></span><div><h3>${NOM(n.noeud)}</h3><p>Injoignable : ${esc(n.erreur)}</p></div></div>`
+      : `<div class="carte ligne-reglage colonne" data-cle="mj-${esc(n.noeud)}">
+          <div class="ligne"><span class="voyant ${nbPaquets(n) ? "warn" : "ok"}"></span>
+            <div><h3>${NOM(n.noeud)}</h3><p>${nbPaquets(n) == null ? "Jamais vérifié" : nbPaquets(n) ? `${nbPaquets(n)} paquet${nbPaquets(n) > 1 ? "s" : ""} à mettre à jour` : "À jour"} · vérifié ${ilYA(n.derniere_verif)}</p></div>
             ${n.en_cours ? `<span class="pastille cours">${ic("loader-circle", "tourne")}Installation</span>` : n.redemarrage_requis ? pastille("warn", "Redémarrage requis", "rotate-cw") : ""}</div>
           ${n.en_cours && n.journal?.length ? `<pre class="journal mini">${n.journal.slice(-4).map(esc).join("\n")}</pre>` : ""}
-          ${!n.en_cours && n.liste?.length ? `<p class="paquets">${n.liste.slice(0, 6).map((p) => esc(p.paquet)).join(", ")}${n.liste.length > 6 ? `, et ${n.liste.length - 6} autres` : ""}</p>` : ""}
+          ${!n.en_cours && n.liste?.length ? `<p class="paquets">${n.liste.slice(0, 6).map((p) => esc(p.paquet)).join(", ")}${n.liste.length > 6 ? `, et ${Number(n.liste.length) - 6} autres` : ""}</p>` : ""}
         </div>`).join("")}</div>`;
 }
 

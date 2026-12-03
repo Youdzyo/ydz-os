@@ -345,6 +345,14 @@
    "taille": 3491678,
    "sha256": "2c2ab54433a98ed6b47a3c9edbd3fb1674ee2ec018a745d91b5651deee2fa5ee",
    "notes": "notes/1.0.48.md"
+  },
+  {
+   "version": "1.0.49",
+   "titre": "YDZ OS 1.0.49 — Durcissement après l'audit complet",
+   "fichier": "ydz-1.0.49.zip",
+   "taille": 3614525,
+   "sha256": "7b34e31bcceeca5733a08cd485a2fa58c60d9397959b072c113046bab5880e90",
+   "notes": "notes/1.0.49.md"
   }
  ]
 }

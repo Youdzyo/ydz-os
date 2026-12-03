@@ -8,10 +8,13 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 
 ### Sécurité — apps (`lib/ydz/node.py`, constats G4)
 - Preuve forte pour `installer` et `reglages` de **toute** app (routes hub et agent), plus seulement celles qui touchent à l'hôte ; pour `desinstaller` avec `supprimer_donnees` ; pour le journal d'une app.
-- Réglages secrets d'une app rendus en clair seulement avec la preuve forte.
+- Réglages secrets d'une app rendus en clair seulement avec la preuve forte ; pour une app absente du catalogue, toutes les valeurs sont masquées sans elle (A49-05, `apps.py`).
+- Stockage : preuve forte pour `stockage/confirmer` (formatage, miroir) et `stockage/samba/mot-de-passe`, routes hub et agent (A49-03).
 
 ### Sécurité — accès et serveur (`auth.py`, `server.py`, `hub.py`, `node.py`, `notifs.py`, `visiteur.py`, `activite.py`, constats G1)
 - Essais du code PIN verrouillés **par canal** (écran, relais, réseau) ; essai réservé avant le calcul ; `X-Forwarded-For` du relais cru seulement dans le tailnet ; signatures antérieures au démarrage refusées (`Node.demarre`).
+- Serveur (A49-02) : une requête qui annonce un corps non lu (hors `/api/`, origine refusée, GET, méthode non permise) reçoit `Connection: close` ; `Transfer-Encoding` et `Content-Length` en double refusés (400).
+- Canal des essais (A49-01) : « relais » ne vaut que pour l'écoute dédiée au relais (`ctx["relais"]`) ; des en-têtes de relais sur le port web restent comptés « réseau ».
 - Serveur : échéance globale de 10 s pour les en-têtes et le keep-alive, 8 connexions par adresse, places réservées au loopback ; en-têtes `Cross-Origin-Resource-Policy` et `Permissions-Policy`.
 - Preuve forte pour : accepter un Pi, régler l'API en ligne des agents (la clé est effacée quand l'adresse change), ouvrir l'espace visiteurs, activer ou couper les adresses HTTPS, changer la destination des notifications, inclure les données des apps dans la sauvegarde.
 - Aucune redirection suivie vers le modèle en ligne, les pairs et les candidats à l'appairage.
@@ -28,7 +31,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - Minecraft : textes et nombres bornés, échéance globale, toute erreur = hors ligne.
 - Bluetooth : champ en double ignoré, nom nettoyé. Notes de version : 8 Ko au plus avant analyse.
 - Agents : résultat d'une capacité remis au modèle comme une donnée lue ; le texte des réglages dit ce qui part vers une API en ligne.
-- Interface : `esc()` sur les identifiants et valeurs affichés, `lienWeb()` (http(s) seulement), `frame-src` de la CSP limité à l'hôte de la requête.
+- Interface : champs des autres nœuds dans « Mises à jour » échappés ou ramenés à un nombre (A49-04) ; `esc()` sur les identifiants et valeurs affichés, `lienWeb()` (http(s) seulement), `frame-src` de la CSP limité à l'hôte de la requête.
 
 ### Corrigé
 - **Agents** : la capacité `etat_tour` appelait une propriété comme une fonction et répondait toujours « indisponible ».
@@ -36,10 +39,10 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - `?demo=1` n'efface plus le jeton enregistré ; une adresse mal encodée ne casse plus la page.
 
 ### Tests
-- Nouveaux : `1.0.49-pin-apps.py`, `1.0.49-durcissement.py` et `.cjs`, `1.0.49-donnees.py` et `.cjs`. `1.0.45-preuve-forte.py` suit le nouveau comportement (D4 : 401).
+- Nouveaux : `1.0.49-pin-apps.py`, `1.0.49-durcissement.py` et `.cjs`, `1.0.49-donnees.py` et `.cjs`, `1.0.49-audit.py` (constats A49 de l'audit indépendant). `1.0.45-preuve-forte.py` suit le nouveau comportement (D4 : 401).
 
 ### Sécurité
-- Corrections issues de l'audit complet (quatre auditeurs), puis audit indépendant de cette version, en simulation, sur une copie.
+- Corrections issues de l'audit complet (quatre auditeurs), puis audit indépendant de cette version, en simulation, sur une copie : constats A49-01 à A49-05 corrigés, A49-06 et A49-07 (revérification de l'hôte à chaque envoi, horloges à l'anti-rejeu) reportés.
 
 ## [1.0.48] — 2026-12-03 — Correctif de sécurité : réglages des apps
 

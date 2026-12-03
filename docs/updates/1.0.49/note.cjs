@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
 </style></head><body>
   <header><div class="kicker">YDZ OS · Note de mise à jour</div>
   <h1>1.0.49 — Durcissement après l'audit complet <span class="badge">Sécurité</span></h1>
-  <p class="sous">Les quatre auditeurs ont rendu leurs constats. La 1.0.49 a corrigé le plus grave ; cette version corrige tous ceux qui pouvaient l'être sans rien te demander. Un cinquième auditeur, indépendant, a ensuite relu l'ensemble.</p></header>
+  <p class="sous">Les quatre auditeurs ont rendu leurs constats. La 1.0.49 a corrigé le plus grave ; cette version corrige tous ceux qui pouvaient l'être sans rien te demander. Un cinquième auditeur, indépendant, a ensuite relu l'ensemble : ce qu'il a trouvé est corrigé ici aussi.</p></header>
 
   <section>
   <h2>Le code PIN est demandé à plus d'endroits</h2>
@@ -46,6 +46,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
       <li><b>installer ou régler n'importe quelle app</b> (avant : seulement celles qui touchent à la tour) ;</li>
       <li><b>désinstaller une app en effaçant ses données</b> ;</li>
       <li><b>lire le journal d'une app</b> ;</li>
+      <li><b>formater un disque</b> et changer le <b>mot de passe des partages</b> ;</li>
       <li><b>accepter un nouveau Pi</b> dans le labo ;</li>
       <li>ajouter les <b>données des apps à la sauvegarde</b> ;</li>
       <li>changer la <b>destination des notifications</b> ;</li>
@@ -56,6 +57,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     </div>
   </div>
   <p><b>Rien ne change pour le reste</b> : ouvrir, démarrer, arrêter, redémarrer et mettre à jour une app, la musique, le réveil du PC, les mises à jour de 04:00 et les sauvegardes programmées ne demandent toujours aucun code.</p>
+  <p><b>À savoir</b> : sur l'écran de la tour, le mot de passe généré pour une app ne s'affiche plus. Pour le lire, ouvre l'app YDZ sur ton téléphone ou ton PC, avec ton code.</p>
   </section>
 
   <section>
@@ -63,7 +65,8 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul>
     <li>Les essais ratés sont comptés <b>séparément</b> pour l'écran de la tour, pour le réseau et pour l'accès à distance : quelqu'un qui se trompe exprès depuis le réseau ne bloque plus ton écran, et inversement.</li>
     <li>Un appareil ne peut plus garder des connexions ouvertes sans rien envoyer, ni en ouvrir des dizaines à la fois. L'écran de la tour et les commandes locales gardent toujours leur place.</li>
-    <li>Les mots de passe enregistrés dans les réglages d'une app ne sont affichés qu'après le code PIN.</li>
+    <li>Par l'accès HTTPS (Tailscale), les demandes de deux appareils ne peuvent plus se mélanger sur une même connexion.</li>
+    <li>Les mots de passe enregistrés dans les réglages d'une app ne sont affichés qu'après le code PIN, y compris pour une app qui n'est plus au catalogue.</li>
     <li>L'adresse complète de tes calendriers (qui vaut mot de passe) n'est plus renvoyée sans le code PIN.</li>
   </ul>
   </section>
@@ -93,7 +96,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   </ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — Corrections issues de l'audit complet (accès, données, apps), puis audit indépendant de cette version, en simulation et sur une copie, sans toucher à ta tour. Cinq nouveaux essais rejouent les cas trouvés. <b>Restent à décider avec toi</b> : les actions les plus sensibles réservées à l'écran ou à l'adresse HTTPS, l'appairage des Pi, la signature des paquets de mise à jour. Viendront ensuite les apps fermées au réseau par défaut.</div>
+  <div class="secu"><b>Sécurité</b> — Corrections issues de l'audit complet (accès, données, apps), puis audit indépendant de cette version, en simulation et sur une copie, sans toucher à ta tour. L'auditeur indépendant a confirmé que les nouveaux verrous tiennent et a trouvé cinq défauts (un élevé, deux moyens, deux faibles), tous corrigés avant publication ; ses preuves ont été rejouées contre le code corrigé. Six nouveaux essais rejouent les cas trouvés. <b>Restent à décider avec toi</b> : les actions les plus sensibles réservées à l'écran ou à l'adresse HTTPS, l'appairage des Pi, la signature des paquets de mise à jour, le code PIN pour changer de Wi-Fi depuis l'écran. Viendront ensuite les apps fermées au réseau par défaut.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.49 · 2026-12-03</span></footer>
 </body></html>`;
 
