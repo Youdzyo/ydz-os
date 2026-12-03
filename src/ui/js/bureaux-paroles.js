@@ -67,9 +67,44 @@ export const PAROLES = {
   /** Un agent de l'appli Claude, debout près du tableau : ce qu'il est en train de faire. */
   distant: (p) => { const e = court(p.etape || p.tache, 58); return e && !/[.…!?]$/.test(e) ? e + "…" : e; },
 
-  /** Devant le tableau des tâches (1.0.41 : y sont collées les tâches confiées, pas encore prises). */
-  tableau: (ctx, n) => (ctx.postits > 0 ? au([ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Le patron a collé du travail.", "Qui prend celle-là ?"], n)
+  /** Devant le tableau des tâches (1.0.41 : y sont collées les tâches confiées, pas encore prises ; 1.0.48 : et le grand
+   *  post-it multicolore d'une mission d'équipe, une fois sur deux on en parle). */
+  tableau: (ctx, n) => (ctx.mission && n % 2 ? au(["La mission d'équipe avance.", "Toute l'équipe est sur le coup.", "Le grand post-it, c'est pour l'équipe."], n >> 1)
+    : ctx.postits > 0 ? au([ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Le patron a collé du travail.", "Qui prend celle-là ?"], n)
     : au(["Rien à prendre pour l'instant.", "Le tableau est à jour.", "Pas de nouvelle tâche."], n)),
+
+  /**
+   * 1.0.48 — la mission d'équipe : une tâche confiée à plusieurs agents à la fois. Le patron colle au tableau un grand
+   * post-it multicolore (une bande par membre), les membres se réunissent devant, chacun dit sa part, puis ils travaillent.
+   * Tout ce qui vient des données (tâche, part de chacun, résultat) passe par court().
+   */
+  mission: {
+    /** Le patron, en collant le grand post-it au tableau. */
+    annonce(m, n) {
+      const t = court(m?.tache, 44);
+      return t ? au([`Pour toute l'équipe : ${t}`, `Mission d'équipe : ${t}`, `Tout le monde : ${t}`], n)
+        : au(["Pour toute l'équipe !", "Une mission pour toute l'équipe !", "Tout le monde au tableau !"], n);
+    },
+    /** En réunion devant le tableau : la part de chacun (membres[].part), sinon de quoi dire qu'on en est. */
+    part(mb, n) {
+      const p = court(mb?.part, 40).replace(/[.!]+$/, "");
+      return p ? point(au(["Je prends : ", "Moi : ", "Pour moi : "], n) + p) : au(["Je m'en occupe !", "Compte sur moi.", "Je prends ma part.", "J'en suis !"], n);
+    },
+    /** La réunion finie, avant de retourner chacun à son bureau. */
+    depart: (n) => au(["C'est parti !", "On s'y met !", "Au travail, l'équipe !"], n),
+    /** Le rapporteur, pendant la synthèse. */
+    redige: "Je rédige la réponse…",
+    /** La fête d'équipe, quand la mission est réussie. */
+    joie: (n) => au(["Bravo l'équipe !", "Mission accomplie !", "On a réussi !", "Bien joué, tout le monde !", "Beau travail d'équipe !"], n),
+    /** Le rapporteur, en décrochant le grand post-it : la réponse de l'équipe. */
+    bilan: (m) => { const r = court(m?.resultat, 56); return r ? "Réponse : " + r : "Réponse envoyée !"; },
+    /** Le patron, en décrochant le grand post-it : selon la fin de la mission. */
+    retrait(etat, n) {
+      if (etat === "erreur") return au(["La mission a échoué. Je reprends la main.", "Ça n'a pas marché : on regarde ça.", "Échec de la mission, je m'en occupe."], n);
+      if (etat === "besoin_aide") return au(["L'équipe a besoin de précisions.", "Il nous manque une info : à voir dans l'appli.", "On attend ta réponse dans l'appli."], n);
+      return au(["Bravo l'équipe !", "Beau travail, tout le monde !"], n);
+    },
+  },
 
   /** L'agent coincé, quand le patron est à côté de lui : sa question ou son erreur, puis de quoi relancer. k : 0, 1, 2… */
   demande(p, k) {
@@ -99,6 +134,7 @@ export const PAROLES = {
     if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, il y a du travail.", ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Ça ne va pas traîner !"]);
     if (ctx.poubelle >= 3) plus(["La poubelle déborde de boules de papier.", "On a bien travaillé !", "Le ménage va passer.", "Tant mieux."]);
     if (ctx.sale >= 2) plus(["C'est sale par terre, non ?", "Oui, il y a des traces.", "Le ménage va passer.", "Vivement !"]);
+    if (ctx.mission) plus(["Tu as vu le grand post-it ?", "Oui, une mission d'équipe.", "Ils sont plusieurs dessus.", "Ça va aller vite !"]);
     if (ctx.distants > 0) plus(["Un agent de l'appli est là.", "Il travaille près du tableau.", "Du renfort, c'est bien.", "Toujours !"]);
     return a4(au(choix, n));
   },

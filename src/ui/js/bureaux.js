@@ -27,6 +27,12 @@
 //     Tâche finie : il le jette dans la poubelle (la corbeille dessinée par Justin, posée entre la fontaine et
 //     l'imprimante). Poubelle pleine (4 ou 5 post-it) : un homme de ménage passe — l'un des 24 personnages de Justin,
 //     que personne ne porte à ce moment —, la vide, balaie les allées, fait la poussière, puis s'en va.
+//   - la mission d'équipe (1.0.48) : une tâche confiée à plusieurs agents à la fois. Le patron colle au tableau un GRAND
+//     post-it multicolore (une bande par membre, dans l'ordre) et l'annonce à toute l'équipe ; les membres se réunissent
+//     devant le tableau (deux rangs), chacun dit sa part, puis tous retournent travailler — sans post-it individuel : un
+//     petit post-it multicolore sur leur bureau, une coche à l'écran pour qui a fini sa part. Le rapporteur rédige la
+//     réponse ; mission réussie : fête d'équipe, puis il décroche le grand post-it et le jette. Erreur ou question : le
+//     patron vient le décrocher. Annulée : il disparaît, chacun retourne à sa place.
 //
 // Perf (Pi 5) : le décor est mis à l'échelle UNE fois dans un canvas hors écran et recopié tel quel ; ~30 images/s
 // quand quelqu'un bouge, ~12 sinon ; en pause quand la page n'est pas affichée. prefers-reduced-motion : image fixe.
@@ -70,7 +76,9 @@ export function personnageDe(perso, rang = 0) {
  * Renvoie son rang dans l'équipe (-1 = personne). La boîte de dialogue de l'accueil s'en sert pour faire parler le patron.
  */
 export function entraide(equipe) {
-  const etat = (a) => a?.run?.etat || "en_attente";
+  // 1.0.48 : un agent dont le run porte une mission d'équipe n'est pas « coincé » seul — c'est la mission entière qui
+  // l'est, et le patron va au tableau décrocher son grand post-it, pas à son bureau
+  const etat = (a) => (Number.isSafeInteger(a?.run?.mission) ? "en_attente" : a?.run?.etat || "en_attente");
   const liste = (Array.isArray(equipe) ? equipe : []).filter((x) => x && typeof x === "object").slice(0, 6);
   let bloque = liste.findIndex((a) => etat(a) === "erreur");
   if (bloque < 0) bloque = liste.findIndex((a) => etat(a) === "besoin_aide");
@@ -110,6 +118,11 @@ const POSTIT = { c: 22, places: [[618, 74], [674, 77], [730, 72], [786, 76], [84
 // (la vitre reste dégagée ; ni l'agent assis, à gauche de l'écran, ni le chat, posé plus bas sur le plateau, ne le cachent).
 const POSTIT_BUREAU = { c: 15, places: BUREAUX.map(({ ecran: [x, y, l] }) => [x + l + 1, y - 4]) };
 const POSTIT_MAIN = 11;                           // dans la main de celui qui le porte
+// 1.0.48 — le grand post-it d'une mission d'équipe : une fois et demie un post-it de tâche (et plus), rayé aux couleurs des
+// membres. Il se colle par-dessus DEUX places voisines du tableau, gardées libres tant qu'il y est (les post-it des tâches
+// prennent les dix autres : il n'y en a jamais plus de six). « paires » : les places voisines, du centre vers les bords,
+// la rangée du haut d'abord ; il est centré sur elles et ne déborde sur aucune autre place.
+const GRAND = { c: 38, main: 17, bureau: 15, paires: [[2, 3], [1, 2], [3, 4], [0, 1], [4, 5], [8, 9], [7, 8], [9, 10], [6, 7], [10, 11]] };
 // La poubelle : la corbeille que Justin a dessinée en bas à droite de son décor (corbeille.png, détourée par decor.py,
 // rien de redessiné), réduite et posée contre le mur du fond, entre la fontaine et l'imprimante. (x, y) : le milieu de
 // sa base ; l, h : taille de l'image ; bord : haut du rebord avant (ligne de l'image) — les post-it jetés dépassent au-dessus.
@@ -166,13 +179,18 @@ const G = (() => {
     A.v.push({ n: idx[b], d, voie }); B.v.push({ n: idx[a], d, voie });
   };
   const Y0 = 296;
-  const haut = [["h-gauche", 150], ["h-fenG", 318], ["h-biblio", 394], ["h-m1", 530], ["h-tab0", 650], ["h-tab1", 729], ["h-centre", 770],
-    ["h-tab2", 811], ["h-tab3", 890], ["h-m2", 992], ["h-font", 1108], ["h-impr", 1184], ["h-fenD", 1326]];
+  // (1.0.48 : h-reu0 et h-reu1, deux points de plus sur la même ligne droite, mènent au second rang de la réunion)
+  const haut = [["h-gauche", 150], ["h-fenG", 318], ["h-biblio", 394], ["h-m1", 530], ["h-tab0", 650], ["h-reu0", 690], ["h-tab1", 729], ["h-centre", 770],
+    ["h-tab2", 811], ["h-reu1", 850], ["h-tab3", 890], ["h-m2", 992], ["h-font", 1108], ["h-impr", 1184], ["h-fenD", 1326]];
   haut.forEach(([n, x]) => N(n, x, Y0));
   for (let i = 1; i < haut.length; i++) lier(haut[i - 1][0], haut[i][0], 7);
   [["fenetreG", "h-fenG", 277], ["biblio", "h-biblio", 278], ["tableau0", "h-tab0", 276], ["tableau1", "h-tab1", 276],
     ["tableau2", "h-tab2", 276], ["tableau3", "h-tab3", 276], ["fontaine", "h-font", 281], ["poubelle", "h-impr", 292, 1194],
     ["imprimante", "h-impr", 284], ["fenetreD", "h-fenD", 280, 1366]].forEach(([nom, acces, y, x]) => { N(nom, x ?? noeuds[idx[acces]].x, y); lier(acces, nom); });
+  // 1.0.48 — le second rang de la réunion d'équipe, devant le premier (les quatre postes du tableau) : au sol libre entre
+  // les deux colonnes de bureaux, chacun entre deux places du premier rang, à l'écart de l'allée centrale, et assez bas
+  // pour qu'on ne cache pas les jambes du premier rang (la tête arrive à ses pieds). On y descend tout droit depuis le couloir.
+  [["reunion0", "h-reu0"], ["reunion1", "h-reu1"]].forEach(([nom, acces]) => { N(nom, noeuds[idx[acces]].x, 395); lier(acces, nom); });
   ["g", "c"].forEach((cote) => {
     const x = cote === "g" ? 150 : 770, voie = cote === "g" ? 11 : 24;
     let prec = cote === "g" ? "h-gauche" : "h-centre";
@@ -228,6 +246,10 @@ const sortirDuCabinet = () => [A.fn((q) => { q.sort = true; q.bulle = null; }), 
 const REGARD = { fontaine: "gauche", imprimante: "droite", biblio: "droite", poubelle: "gauche" };
 const VOISINS = { poubelle: "imprimante", imprimante: "poubelle" };
 const POSTES_TABLEAU = ["tableau0", "tableau1", "tableau2", "tableau3"];
+// 1.0.48 — les places de la réunion d'équipe : le premier rang (les postes du tableau, du centre vers les bords), puis le
+// second ; et les endroits du couloir juste derrière, où le ménage ne vient pas frotter pendant qu'on s'y réunit.
+const REUNION = { avant: ["tableau1", "tableau2", "tableau0", "tableau3"], arriere: ["reunion0", "reunion1"],
+  calme: ["h-tab0", "h-reu0", "h-tab1", "h-tab2", "h-reu1", "h-tab3"] };
 const regard = (poste) => REGARD[poste] || "haut";
 
 /** Plus court chemin dans le réseau (Dijkstra, une quarantaine de nœuds). On ne traverse jamais une impasse. */
@@ -384,15 +406,20 @@ const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z
 // vidage ; jets : les post-it en vol vers la poubelle ; eclats : les étincelles du ménage ; menageApres : pas de
 // nouveau passage avant ; eau, croq : niveaux des distributeurs du chat (0 à 1) ; repasApres : pas de repas avant ;
 // saletes : les taches au sol (bornées) ; salirApres : pas de nouvelles traces de pas avant.
+// 1.0.48 — mission : la mission d'équipe telle que les données la donnent (nettoyée par lireMission, null sinon) ; grand :
+// son grand post-it dans la scène (un seul à la fois, voir piloterMission) ; reunionVue : le numéro de la dernière mission
+// dont l'équipe s'est réunie (une mission reprise après une question ne refait pas la réunion).
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
   bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false,
   commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
-  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0 };
+  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, mission: null, grand: null, reunionVue: -1 };
 const nouveauSeuil = () => (Math.random() < 0.5 ? 4 : 5);
 monde.seuil = nouveauSeuil();
 
 // pi : où en est le post-it de sa tâche — null (aucun), "attente" (le patron doit le coller), "tableau", "main" (il le
 // porte), "bureau" (collé sur son bureau). piCouleur : sa couleur, fixée quand la tâche est confiée.
+// tient : ce qu'il a en main — la couleur d'un post-it, ou (1.0.48) la liste des couleurs du grand post-it d'une mission.
+// missionN : le numéro de mission que porte son run (null : tâche individuelle) ; reunion : il est de la réunion en cours.
 function nouveauPerso(o) {
   return { id: "", nom: "", couleur: "#5AA9E6", sprite: 0, equipe: true, bureau: -1, etat: "en_attente", etatVu: undefined, prog: 0,
     x: 0, y: 0, dir: "bas", pose: "debout", assise: 0, chemin: null, ic: 0, noeud: -1, marche: 0, allure: 1, attente: 0,
@@ -400,7 +427,7 @@ function nouveauPerso(o) {
     part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
     sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
-    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0, ...o };
+    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, missionN: null, reunion: false, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -441,6 +468,7 @@ const alea = () => Math.floor(Math.random() * 1e6);
 function contexte() {
   const m = monde, a = ambiance(m.reglages);
   return { nuit: a.mode === "nuit", neige: a.neige, postits: m.postits.length, tour: m.contexte.tour, poubelle: m.poubelle.length, sale: m.saletes.length,
+    mission: Boolean(m.grand && m.grand.etape === "tableau"),
     distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.menage && !q.fini && q.alpha !== 0).length };
 }
 
@@ -509,7 +537,7 @@ function retirerPostit(p) {
  *  qui a une tâche en cours, nulle part sinon. */
 function regler(p) {
   retirerPostit(p);
-  p.pi = p.equipe && ACTIFS.includes(p.etat) ? "bureau" : null;
+  p.pi = p.equipe && ACTIFS.includes(p.etat) && !enMission(p) ? "bureau" : null;
   p.piCouleur = couleurSure(p.couleur);
 }
 /** Une tâche vient de lui être confiée : le patron devra coller son post-it au tableau. */
@@ -554,7 +582,7 @@ function posteVers(x, aussi = null) {
 }
 /** Où le patron va coller le prochain post-it : une place libre du tableau, et le poste libre qui en est le plus près. */
 function planCollage() {
-  const prises = new Set(monde.postits.map((e) => e.place)), postes = POSTES_TABLEAU.filter(libre);
+  const prises = new Set([...monde.postits.map((e) => e.place), ...placesDuGrand()]), postes = POSTES_TABLEAU.filter(libre);
   let mieux = null;
   POSTIT.places.forEach((_, place) => {
     if (prises.has(place)) return;
@@ -607,6 +635,287 @@ function debarrasser(p, fete) {
     return [...chercher(p, poste), ...versPoubelle(p, fete)];
   }
   return p.pi === "bureau" || p.pi === "main" ? versPoubelle(p, fete) : [];
+}
+
+// ------------------------------------------------------------------------------------ la mission d'équipe (1.0.48)
+// Une tâche confiée à plusieurs agents à la fois. Les données (contexte.mission, nettoyé par lireMission) disent où elle
+// en est ; la scène, elle, mène son grand post-it (monde.grand) d'étape en étape :
+//   « attente » (le patron doit le coller) → « route » (il le porte) → « tableau » (collé ; « pret » une fois annoncé).
+// Au tableau : la réunion (reunion : 0 à faire, 1 en cours, 2 faite ou sautée), puis le travail ; à la fin (« fin ») :
+// « fete » (mission réussie : fête d'équipe, puis le rapporteur — « preneur » — le décroche) ou « patron » (erreur,
+// question, ou pas de rapporteur : le patron vient le décrocher). Chaque étape a son garde-fou : rien ne reste bloqué,
+// aucun grand post-it ne reste orphelin.
+const ETATS_MISSION = ["travaille", "termine", "besoin_aide", "erreur", "annulee"];
+const PHASES_MISSION = ["reunion", "travail", "synthese", "fini"];
+const ETATS_MEMBRE = ["attend", "travaille", "termine", "erreur"];
+/** Membre d'une mission d'équipe : son run porte un numéro de mission, ou la mission en cours le compte parmi les siens.
+ *  Il n'a alors aucun post-it à lui (ni commande, ni post-it sur son bureau, ni boulette à la fin). */
+const enMission = (p) => Boolean(p.equipe && (p.missionN !== null || (monde.mission?.etat === "travaille" && monde.mission.ids.has(p.id))));
+/** Ce que la mission dit de lui (sa part, son état), s'il en est ; null sinon. */
+const membreDe = (p) => (p && monde.mission && monde.mission.etat !== "annulee" ? monde.mission.parId.get(p.id) || null : null);
+/** Un membre de la mission, présent dans la scène, avec son bureau. */
+const membrePresent = (p) => Boolean(p && p.equipe && !p.part && p.bureau >= 0 && membreDe(p));
+const membresPresents = () => (monde.mission ? monde.mission.membres.map((mb) => monde.persos.get(mb.id)).filter(membrePresent) : []);
+const couleursMission = (mi) => (mi ? mi.membres.map((mb) => mb.couleur) : []);
+const reunionEnCours = () => Boolean(monde.grand && monde.grand.reunion === 1);
+/** Pendant que la mission court, ce qu'elle dit de ce membre au travail (sa part) : de quoi marquer son bureau ; null sinon. */
+const marqueMission = (p) => (p && p.equipe && p.etat === "travaille" && monde.mission?.etat === "travaille" ? membreDe(p) : null);
+
+/**
+ * La mission telle que les données la donnent, nettoyée — ou null si elle est mal formée. On ne fait confiance à rien :
+ * numéro entier, états dans leurs listes, textes passés par propre(), couleurs par couleurSure(). Ses membres sont des
+ * agents de l'équipe reçue (rangés sous « e:<id> », comme synchroniser() les range) : un inconnu est ignoré, six au plus.
+ * Une mission sans aucun membre connu ne montre rien.
+ */
+function lireMission(v, equipe) {
+  try {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const n = v.n, etat = v.etat;
+    if (!Number.isSafeInteger(n) || n < 0 || !ETATS_MISSION.includes(etat)) return null;
+    const connus = new Map();
+    objets(equipe).slice(0, 6).forEach((a, i) => { const id = cleEquipe(a, i); if (!connus.has(id)) connus.set(id, couleurSure(a.couleur)); });
+    const membres = [], parId = new Map();
+    for (const x of objets(Array.isArray(v.membres) ? v.membres.slice(0, 64) : [])) {
+      if (typeof x.id !== "string" && !Number.isFinite(x.id)) continue;
+      const id = "e:" + String(x.id).slice(0, 48);
+      if (!connus.has(id) || parId.has(id)) continue;
+      const mb = { id, couleur: couleurSure(x.couleur, connus.get(id)), part: propre(x.part, 120), etat: ETATS_MEMBRE.includes(x.etat) ? x.etat : "attend" };
+      membres.push(mb); parId.set(id, mb);
+    }
+    if (!membres.length) return null;
+    const r = typeof v.rapporteur === "string" || Number.isFinite(v.rapporteur) ? "e:" + String(v.rapporteur).slice(0, 48) : "";
+    return { n, etat, phase: PHASES_MISSION.includes(v.phase) ? v.phase : "travail", tache: propre(v.tache, 200), resultat: propre(v.resultat, 300),
+      prog: borne(Number(v.progression) || 0, 0, 100), membres, parId, ids: new Set(parId.keys()), rapporteur: parId.has(r) ? r : null };
+  } catch { return null; }
+}
+
+/** Il ne garde aucun post-it individuel : à coller ou au tableau, il disparaît ; sur son bureau ou en main, il part à la poubelle. */
+function sansPostit(p) {
+  if (!p.pi) return;
+  if (p.pi === "bureau" || p.pi === "main") jeterDans(p.piCouleur);
+  retirerPostit(p); p.pi = null;
+}
+/** Les deux places du tableau que couvre le grand post-it, collé ou en route (aucune sinon). */
+const placesDuGrand = () => { const g = monde.grand; return g && g.paire >= 0 && g.etape !== "attente" ? GRAND.paires[g.paire] : []; };
+/** Deux places voisines du tableau pour le grand post-it : la première paire libre, du centre vers les bords. */
+function choisirPaire() {
+  const prises = new Set(monde.postits.map((e) => e.place));
+  const i = GRAND.paires.findIndex((paire) => paire.every((k) => !prises.has(k)));
+  return i >= 0 ? i : 0;      // dix paires, six post-it au plus : toutes prises seulement si ceux-ci alternent — jamais bloqué pour autant
+}
+/** Le carré du grand post-it au tableau, en pixels du décor : [x, y, côté] — centré sur sa paire de places. */
+function boiteGrand(paire) {
+  const [a, b] = GRAND.paires[paire] || GRAND.paires[0], [xa, ya] = POSTIT.places[a], [xb, yb] = POSTIT.places[b];
+  const cx = (Math.min(xa, xb) + Math.max(xa, xb) + POSTIT.c) / 2, cy = (ya + yb + POSTIT.c) / 2;
+  return [cx - GRAND.c / 2, cy - GRAND.c / 2, GRAND.c];
+}
+const centreGrand = (paire) => boiteGrand(paire)[0] + GRAND.c / 2;
+/** Le poste du tableau le plus proche du grand post-it : un libre, sinon le plus proche quand même (il attendra). */
+const posteGrand = (g, aussi) => posteVers(centreGrand(g.paire), aussi) || [...POSTES_TABLEAU].sort((a, b) => Math.abs(xPoste(a) - centreGrand(g.paire)) - Math.abs(xPoste(b) - centreGrand(g.paire)))[0];
+
+const nouveauGrand = (mi, t) => ({ n: mi.n, couleurs: couleursMission(mi), etape: "attente", paire: -1, t0: t, t1: t, pret: false,
+  reunion: monde.reunionVue === mi.n ? 2 : 0, r: null, fin: null, tFin: 0, tPatron: 0, preneur: null, patronApres: 0, redigeA: 0 });
+/** Il est collé au tableau (sur une paire de places encore libre), tout de suite. */
+function poserGrand(g, t) {
+  if (g.paire < 0 || GRAND.paires[g.paire].some((k) => monde.postits.some((e) => e.place === k))) g.paire = choisirPaire();
+  Object.assign(g, { etape: "tableau", t1: t, pret: true });
+}
+/** Les membres réunis devant le tableau retournent tout de suite à leur place. */
+function libererReunion() {
+  for (const p of monde.persos.values()) if (p.reunion) { p.reunion = false; if (p.equipe && !p.part) rentrer(p); }
+  if (monde.grand && monde.grand.reunion === 1) { monde.grand.reunion = 2; monde.grand.r = null; }
+}
+/** Le grand post-it disparaît, sans cérémonie (mission annulée, effacée ou remplacée). */
+function retirerGrand() { libererReunion(); monde.grand = null; }
+/** Sans cérémonie (chargement, page cachée, image fixe, remise en place) : le grand post-it est au tableau si la mission
+ *  court, nulle part sinon ; personne n'est en réunion ni n'en tient un en main. */
+function reglerMission() {
+  const m = monde, mi = m.mission;
+  for (const p of m.persos.values()) { p.reunion = false; if (Array.isArray(p.tient)) p.tient = null; }
+  if (mi && mi.etat === "travaille") {
+    const g = m.grand && m.grand.n === mi.n ? m.grand : nouveauGrand(mi, m.t);
+    Object.assign(g, { couleurs: couleursMission(mi), reunion: 2, r: null, fin: null, preneur: null });
+    if (g.etape !== "tableau") poserGrand(g, m.t - 1); else g.pret = true;
+    m.grand = g; m.reunionVue = mi.n;
+  } else m.grand = null;
+}
+
+/** Il le froisse et le lance dans la poubelle (une boule de la couleur de la première bande). */
+function lancerGrand(q, t) {
+  if (Array.isArray(q.tient) && q.tient.length) {
+    const h = main(q), m = monde;
+    m.jets.push({ x0: h.x, y0: h.y, x1: CORBEILLE.x + hasard(-4, 4), y1: CORBEILLE.y - CORBEILLE.h * CORBEILLE.echelle + 9, t0: t, d: 0.55, c: couleurSure(q.tient[0]) });
+    if (m.jets.length > 12) { const j = m.jets.shift(); if (j.rate) j.rate.cache = false; else jeterDans(j.c); }
+  }
+  q.tient = null;
+}
+/**
+ * Le patron colle au tableau le grand post-it (comme coller() pour un post-it de tâche) : il sort, le grand post-it à la
+ * main, va au poste le plus proche de sa place, le colle, l'annonce à toute l'équipe — et ce n'est qu'après (pret) que les
+ * membres viennent se réunir. La mission a échoué entre-temps : il ne le colle pas, dit pourquoi et le rapporte chez lui.
+ */
+function collerGrand(p, g, plan) {
+  const cache = p.alpha === 0;
+  interrompre(p);
+  p.mission = "postit";
+  occuper(p, plan.poste);
+  Object.assign(g, { etape: "route", paire: plan.paire, t1: monde.t });
+  p.file = cache ? [A.pause(0.45), A.fn((s) => { s.alpha = 1; s.dir = "gauche"; })] : [];      // le temps que la porte s'ouvre
+  p.file.push(A.fn((s) => { if (monde.grand === g) s.tient = g.couleurs.slice(); }), A.aller(plan.poste, 1.4), A.tourner("haut"), A.pause(0.45),
+    A.fn((s, tt) => {
+      const m = monde, mi = m.mission;
+      if (m.grand !== g || !mi || mi.n !== g.n) { s.tient = null; return; }      // annulée, effacée ou remplacée en chemin
+      if (mi.etat === "erreur" || mi.etat === "besoin_aide") { m.grand = null; parler(s, PAROLES.mission.retrait(mi.etat, alea()), 2.8); return; }
+      s.tient = null;
+      poserGrand(g, tt); g.pret = false;
+      // il recule d'un pas vers l'équipe (au second rang de la réunion, encore libre) et se tourne vers elle pour
+      // l'annoncer : sa bulle, plus bas, ne cache pas le grand post-it qu'il vient de coller
+      const x = centreGrand(g.paire), recul = [...REUNION.arriere].sort((a, b) => Math.abs(xPoste(a) - x) - Math.abs(xPoste(b) - x)).find(libre);
+      if (!recul) { s.tourne = null; s.dir = "bas"; parler(s, PAROLES.mission.annonce(mi, alea()), 2.8); return; }
+      occuper(s, recul);
+      s.file.splice(1, 0, A.aller(recul, 1.1), A.tourner("bas"), A.fn((q) => { if (monde.grand === g) parler(q, PAROLES.mission.annonce(monde.mission, alea()), 2.8); }));
+    }),
+    A.pause(2.4), A.fn((s) => { if (monde.grand === g) g.pret = true; quitter(s); }));
+}
+/** Le patron vient décrocher le grand post-it (erreur, question, ou réussite sans rapporteur) et le rapporte chez lui. */
+function decrocherPatron(p, g, poste) {
+  const cache = p.alpha === 0;
+  interrompre(p);
+  p.mission = "postit"; g.preneur = PATRON.id;
+  occuper(p, poste);
+  p.file = cache ? [A.pause(0.45), A.fn((s) => { s.alpha = 1; s.dir = "gauche"; })] : [];
+  p.file.push(A.aller(poste, 1.35), A.tourner("haut"), A.pause(0.45),
+    A.fn((s) => {
+      const m = monde;
+      if (m.grand !== g) return;
+      s.tient = g.couleurs.slice(); m.grand = null;
+      parler(s, PAROLES.mission.retrait(m.mission && m.mission.n === g.n ? m.mission.etat : "termine", alea()), 2.8);
+    }),
+    A.pause(2.4), A.fn(quitter));
+}
+/** Le rapporteur, la fête finie, va décrocher le grand post-it, dit la réponse de l'équipe, le jette, rentre s'asseoir. */
+function decrocherAgent(p, g) {
+  const poste = posteGrand(g, p.id), retour = [A.fn(quitter), A.aller("siege" + p.bureau), A.asseoir()];
+  return [A.lever(), A.pause(0.3), A.attendre(poste, 12), A.aller(poste, 1.2), A.tourner("haut"), A.pause(0.5),
+    A.fn((q) => {
+      const m = monde;
+      if (m.grand !== g) { q.file = retour; return "stop"; }      // déjà décroché (ou remplacé) : il rentre
+      q.tient = g.couleurs.slice(); m.grand = null;
+      parler(q, PAROLES.mission.bilan(m.mission && m.mission.n === g.n ? m.mission : null));
+    }),
+    A.pause(2.6), A.fn(quitter), A.attendre("poubelle", 25), A.aller("poubelle", 1.05), A.tourner(regard("poubelle")), A.pause(0.35),
+    A.fn(lancerGrand), A.pause(0.75), ...retour];
+}
+
+/** Les places de la réunion pour k membres : le premier rang (ses postes libres d'abord), le second rang s'il le faut ;
+ *  rangées de gauche à droite. Une place encore prise par un passant : on attendra qu'il s'en aille. */
+function placesReunion(k) {
+  const pool = k <= REUNION.avant.length ? REUNION.avant : [...REUNION.avant, ...REUNION.arriere];
+  return [...pool.filter(libre), ...pool.filter((n) => !libre(n))].slice(0, k).sort((a, b) => xPoste(a) - xPoste(b));
+}
+/** La réunion : chacun se lève et va à sa place devant le tableau (ceux de gauche à gauche), tourné vers lui. */
+function lancerReunion(g, t) {
+  const qui = membresPresents().sort((a, b) => SIEGES[a.bureau].x - SIEGES[b.bureau].x || a.bureau - b.bureau);
+  monde.reunionVue = g.n;
+  if (!qui.length) { g.reunion = 2; return; }
+  const places = placesReunion(qui.length);
+  g.reunion = 1; g.r = { debut: t, places: {}, dits: new Set(), parle: false, prochaine: 0, depart: false };
+  qui.forEach((p, k) => {
+    interrompre(p); sansPostit(p);
+    p.reunion = true; g.r.places[p.id] = places[k];
+    p.file = [A.lever(), A.pause(0.3 + k * 0.35), A.attendre(places[k], 15), A.aller(places[k], 1.15), A.tourner("haut")];
+  });
+}
+/** Tous là (ou 25 s passées) : chacun dit sa part, de gauche à droite ; le rapporteur lance « C'est parti ! » ; on se disperse. */
+function suivreReunion(g, t) {
+  const r = g.r, qui = [...monde.persos.values()].filter((p) => p.reunion);
+  if (!r || !qui.length) { g.reunion = 2; g.r = null; return; }
+  const la = qui.filter((p) => !p.file.length && !p.chemin && p.noeud === G.idx[r.places[p.id]]).sort((a, b) => a.x - b.x);
+  if (!r.parle && (la.length === qui.length || t - r.debut > 25)) { r.parle = true; r.prochaine = t + 0.5; }
+  if (r.parle && t >= r.prochaine) {
+    const p = la.find((q) => !r.dits.has(q.id));
+    if (p) {
+      r.dits.add(p.id);
+      const ph = PAROLES.mission.part(membreDe(p), alea()), d = Math.min(3, dureeLecture(ph));
+      parler(p, ph, d); r.prochaine = t + d + 0.3;
+    } else if (!r.depart && la.length) {
+      const q = la.find((x) => x.id === monde.mission?.rapporteur) || la[0];
+      parler(q, PAROLES.mission.depart(alea()), 2.2); r.depart = true; r.prochaine = t + 2.4;
+    } else { disperser(g); return; }
+  }
+  if (t - r.debut > 60) disperser(g);
+}
+/** Fin de la réunion : chacun retourne à son bureau, l'un après l'autre. */
+function disperser(g) {
+  let k = 0;
+  for (const p of monde.persos.values()) {
+    if (!p.reunion) continue;
+    const poste = p.poste;
+    p.reunion = false; interrompre(p); if (poste) occuper(p, poste);
+    p.file = [A.pause(0.2 + 0.35 * k++), A.fn(quitter), A.aller("siege" + p.bureau, 1.1), A.asseoir()];
+  }
+  g.reunion = 2; g.r = null;
+}
+/** Un membre saute de joie à son bureau, sous des confettis aux couleurs de l'équipe. */
+function feterEnEquipe(p, t) {
+  p.saut = t; parler(p, PAROLES.mission.joie(alea()), 2.6);
+  if (monde.confettis.length > 260) return;
+  const s = siegeDe(p), tons = [...(monde.grand?.couleurs || []), "#F6D34A", "#E5484D", couleurSure(p.couleur)];
+  for (let i = 0; i < 26; i++) monde.confettis.push({ x: (s ? s.x : p.x) + hasard(-14, 14), y: p.y - 118 + hasard(-8, 8), vx: hasard(-95, 95), vy: hasard(-250, -90), c: auHasard(tons), t0: t, d: hasard(1.2, 2), l: auHasard([5, 6, 7]) });
+}
+/** Mission réussie : chacun debout à son bureau, face à nous, la fête ; puis le rapporteur va décrocher le grand post-it
+ *  (sans rapporteur présent, c'est le patron qui viendra). */
+function demarrerFete(g, t) {
+  libererReunion();
+  const mi = monde.mission, qui = membresPresents(), r = qui.find((p) => p.id === mi.rapporteur) || null;
+  Object.assign(g, { fin: "fete", tFin: t, preneur: r ? r.id : null, patronApres: t + 4 });
+  qui.forEach((p, k) => {
+    rentrer(p, 1.25, false);
+    p.file.push(A.tourner("bas"), A.pause(0.15 + k * 0.22), A.fn(feterEnEquipe), A.pause(2.2),
+      p === r ? A.fn((q) => { q.file = monde.grand === g ? decrocherAgent(q, g) : [A.asseoir()]; return "stop"; }) : A.asseoir());
+  });
+}
+
+/** Une image de la mission d'équipe : son grand post-it, d'étape en étape (voir en tête de section). */
+function piloterMission(t) {
+  const m = monde, mi = m.mission;
+  // qui n'est plus de la réunion (elle est finie, ou il n'est plus de la mission) retourne à sa place
+  for (const p of m.persos.values()) if (p.reunion && (!m.grand || m.grand.reunion !== 1 || !membrePresent(p))) { p.reunion = false; if (p.equipe && !p.part) rentrer(p); }
+  let g = m.grand;
+  // plus de mission (effacée, annulée, mal formée), ou une autre déjà plus en cours : il disparaît, sans cérémonie
+  if (g && (!mi || mi.etat === "annulee" || (mi.n !== g.n && mi.etat !== "travaille"))) { retirerGrand(); g = null; }
+  // une nouvelle mission : son grand post-it remplace l'ancien (il n'y en a jamais qu'un)
+  if (mi && mi.etat === "travaille" && (!g || g.n !== mi.n)) { if (g) retirerGrand(); g = m.grand = nouveauGrand(mi, t); }
+  if (!g) return;
+  g.couleurs = couleursMission(mi);
+  const fin = mi.etat;
+  if (g.etape === "attente") {
+    if (fin === "erreur" || fin === "besoin_aide") { m.grand = null; return; }      // jamais collé : rien à décrocher
+    if (t - g.t0 <= 30) return;                                // le patron va venir le coller…
+    poserGrand(g, t);                                          // … ou, toujours occupé ailleurs : il y est quand même
+  }
+  if (g.etape === "route") {
+    const pat = m.persos.get(PATRON.id);
+    if (pat && pat.mission === "postit" && t - g.t1 <= 40) return;      // il le porte
+    poserGrand(g, t);
+  }
+  if (!g.pret) { if (t - g.t1 > 8) g.pret = true; else return; }      // le patron finit de l'annoncer
+  if (fin === "travaille") {
+    if (g.reunion === 0) lancerReunion(g, t);
+    else if (g.reunion === 1) suivreReunion(g, t);
+    else if (mi.phase === "synthese" && t >= g.redigeA) {      // la synthèse : le rapporteur rédige la réponse
+      const r = m.persos.get(mi.rapporteur);
+      if (membrePresent(r) && auSiege(r) && r.assise === 1 && !r.file.length && !r.bulle) { parler(r, PAROLES.mission.redige, 3.2); g.redigeA = t + 9; }
+    }
+    return;
+  }
+  if (fin === "termine" && !g.fin) demarrerFete(g, t);
+  else if ((fin === "erreur" || fin === "besoin_aide") && g.fin !== "patron") { libererReunion(); Object.assign(g, { fin: "patron", tFin: t, tPatron: t, preneur: null }); }
+  if (g.fin === "fete" && !g.preneur && t >= g.patronApres) Object.assign(g, { fin: "patron", tPatron: t });
+  // garde-fous : le rapporteur n'est plus là ou n'y arrive pas, le patron a été appelé ailleurs, personne ne vient
+  if (g.preneur && g.preneur !== PATRON.id && (!membrePresent(m.persos.get(g.preneur)) || t - g.tFin > 40)) Object.assign(g, { fin: "patron", tPatron: t, preneur: null });
+  if (g.preneur === PATRON.id && m.persos.get(PATRON.id)?.mission !== "postit") g.preneur = null;
+  if (g.fin === "patron" && t - g.tPatron > 40) m.grand = null;
 }
 
 /** Une petite occupation pour un agent qui n'a rien à faire. */
@@ -662,6 +971,14 @@ function occupation(p) {
 
 function reagir(p, avant, apres, t) {
   p.nRep = 0; p.repA = 0;
+  if (enMission(p)) {
+    // 1.0.48 — membre d'une mission d'équipe : pas de post-it à lui, pas de fête à lui, pas d'appel au patron depuis son
+    // bureau ; il retourne s'asseoir (sauf s'il est en réunion) et c'est piloterMission qui mène la suite (réunion, fête)
+    sansPostit(p);
+    if (!p.reunion) rentrer(p, 1.3);
+    p.prochainTour = t + hasard(14, 40);
+    return;
+  }
   if (apres === "travaille") {
     rentrer(p, 1.35);
     // 1.0.41 — une nouvelle tâche : le patron va coller son post-it au tableau. Une tâche relancée après une erreur ou
@@ -815,7 +1132,8 @@ function coller(p, q, plan) {
       m.commandes = m.commandes.filter((id) => id !== q.id);
       if (q.pi !== "attente" || m.persos.get(q.id) !== q) return;      // entre-temps : annulée, ou déjà sur son bureau
       let place = plan.place;
-      if (m.postits.some((e) => e.place === place)) place = POSTIT.places.findIndex((_, i) => !m.postits.some((e) => e.place === i));
+      const grand = placesDuGrand();
+      if (m.postits.some((e) => e.place === place) || grand.includes(place)) place = POSTIT.places.findIndex((_, i) => !m.postits.some((e) => e.place === i) && !grand.includes(i));
       if (place < 0) { q.pi = "bureau"; return; }
       m.postits.push({ id: q.id, couleur, place, t0: tt, pret: false });
       q.pi = "tableau"; q.piT0 = tt;
@@ -847,13 +1165,25 @@ function piloterPatron(p, t) {
     }
     return;                                                   // une fois à côté de lui, c'est l'agent qui mène la conversation (piloter)
   }
+  // 1.0.48 — une mission d'équipe : il va coller son grand post-it au tableau (avant les post-it des tâches) ; elle a
+  // échoué, ou réussi sans rapporteur : il vient le décrocher
+  const g = m.grand;
+  if (g && g.etape === "attente") {
+    const paire = choisirPaire(), poste = posteVers(centreGrand(paire));
+    if (poste) { collerGrand(p, g, { paire, poste }); return; }
+  }
+  if (g && g.etape === "tableau" && g.fin === "patron" && !g.preneur) {
+    const poste = posteVers(centreGrand(g.paire));
+    if (poste) { decrocherPatron(p, g, poste); return; }
+  }
   // 1.0.41 — personne à aider, mais une tâche vient d'être confiée : il va coller son post-it au tableau, puis le suivant
   const q = prochaineCommande(), plan = q && planCollage();
   if (q && plan) { coller(p, q, plan); return; }
   if (p.mission) {                                            // plus personne à aider : retour au bureau
     p.mission = null;
-    interrompre(p);
-    p.file = [A.aller("patron-dedans", 1.1), A.fn((q) => { q.alpha = 0; q.bulle = null; })];
+    const garde = p.tient;                                    // (1.0.48) le grand post-it qu'il vient de décrocher : il le rapporte chez lui
+    interrompre(p); p.tient = garde;
+    p.file = [A.aller("patron-dedans", 1.1), A.fn((q) => { q.alpha = 0; q.bulle = null; q.tient = null; })];
   }
 }
 
@@ -872,13 +1202,18 @@ function piloter(p, t) {
     return;
   }
   if (p.etat !== p.etatVu) { if (p.etatVu !== undefined) reagir(p, p.etatVu, p.etat, t); p.etatVu = p.etat; }
+  // 1.0.48 — membre d'une mission d'équipe : aucun post-it à lui (il a pu en avoir un d'une tâche d'avant) ; il n'est
+  // pas « coincé » seul (c'est la mission qui l'est : le patron va au tableau, pas à son bureau)
+  const membre = enMission(p);
+  if (membre) sansPostit(p);
   // garde-fous du post-it (1.0.41) : la scène ne reste jamais bloquée
   if (p.pi === "attente" && (t - p.piT0 > 30 || !ACTIFS.includes(p.etat))) {      // le patron n'a pas pu le coller : directement sur le bureau
     retirerPostit(p); p.pi = ACTIFS.includes(p.etat) ? "bureau" : null;
   }
-  const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
+  const bloque = (p.etat === "besoin_aide" || p.etat === "erreur") && !membre;
   if (p.file.length || p.chemin) return;
-  if (p.pi === "main" && auSiege(p)) p.pi = "bureau";         // rappelé à sa place avec son post-it en main : il le colle
+  if (p.reunion) return;                                      // en réunion devant le tableau : piloterMission mène
+  if (p.pi === "main" && auSiege(p)) p.pi = "bureau";        // rappelé à sa place avec son post-it en main : il le colle
   if (p.pi === "tableau" && !postitDe(p.id)) p.pi = ACTIFS.includes(p.etat) ? "bureau" : null;
   if (bloque) {
     if (p.pose === "assis") { p.file.push(A.lever(), A.tourner("bas")); return; }
@@ -953,8 +1288,10 @@ const epousseter = (poste, dit) => () => {
 /** La tache la plus proche de lui (à vol d'oiseau), parmi celles qui sont bien par terre. */
 function prochaineSalete(p) {
   let mieux = null;
+  const reunion = reunionEnCours();
   for (const s of monde.saletes) {
-    if (s.cache) continue;
+    if (s.cache || (reunion && REUNION.calme.includes(s.noeud))) continue;      // (1.0.48) pas sous les pieds de l'équipe réunie : plus tard
+
     const d = Math.hypot(s.x - p.x, s.y - p.y);
     if (!mieux || d < mieux.d) mieux = { s, d };
   }
@@ -995,7 +1332,7 @@ const ETAPES_MENAGE = [
   },
   // un coup de plumeau
   epousseter("biblio", PAROLES.menage.poussiere),
-  () => { const poste = POSTES_TABLEAU.find(libre); return poste ? epousseter(poste)() : null; },
+  () => { const poste = !reunionEnCours() && POSTES_TABLEAU.find(libre); return poste ? epousseter(poste)() : null; },      // (1.0.48) pas pendant une réunion
   // puis le balai dans l'allée centrale, jusqu'à la porte
   () => [A.fn((q) => { q.outil = null; }), A.aller("h-centre"), A.fn((q) => { q.outil = "balai"; }), A.aller("c3", 0.55)],
   () => [A.fn((q) => { q.outil = null; }), A.tourner("bas"), A.fn((q) => parler(q, PAROLES.menage.propre, 2.6)), A.pause(2.6),
@@ -1016,6 +1353,8 @@ function piloterMenage(p, t) {
 const MAX_PERSOS = 24;
 const objets = (t) => (Array.isArray(t) ? t.filter((x) => x && typeof x === "object") : []);
 const texte = (v, max, defaut) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : defaut);
+/** L'identifiant d'un agent de l'équipe dans la scène (son rang i s'il n'en a pas). */
+const cleEquipe = (a, i) => "e:" + String(a.id ?? i).slice(0, 48);
 
 function synchroniser(equipe, distants, anime = true) {
   const m = monde, t = m.t, direct = !m.amorce || !anime;
@@ -1035,25 +1374,26 @@ function synchroniser(equipe, distants, anime = true) {
   vus.add(CHAT.id);
   equipe = objets(equipe).slice(0, 6);
   distants = objets(distants).slice(0, 8);
-  const cle = (a, i) => "e:" + String(a.id ?? i).slice(0, 48);
   equipe.forEach((a, i) => {
-    const id = cle(a, i);
+    const id = cleEquipe(a, i);
     if (vus.has(id)) return;
     vus.add(id);
     let p = m.persos.get(id);
     const etat = ["travaille", "termine", "besoin_aide", "erreur"].includes(a.run?.etat) ? a.run.etat : "en_attente";
+    // 1.0.48 — le numéro de la mission d'équipe que porte son run (absent : tâche individuelle)
+    const missionN = Number.isSafeInteger(a.run?.mission) && a.run.mission >= 0 ? a.run.mission : null;
     if (!p) {
       if (m.persos.size >= MAX_PERSOS) return;
-      p = nouveauPerso({ id, equipe: true, bureau: i, etat, etatVu: etat, prochainTour: t + hasard(5, 14) + i * hasard(5, 9) });
+      p = nouveauPerso({ id, equipe: true, bureau: i, etat, etatVu: etat, missionN, prochainTour: t + hasard(5, 14) + i * hasard(5, 9) });
       m.persos.set(id, p);
       if (direct) {                                           // à l'ouverture : chacun déjà à sa place
         poser(p, "siege" + i);
-        if (etat === "besoin_aide" || etat === "erreur") { p.pose = "debout"; p.dir = "bas"; } else { p.pose = "assis"; p.assise = 1; p.dir = "haut"; }
+        if ((etat === "besoin_aide" || etat === "erreur") && !enMission(p)) { p.pose = "debout"; p.dir = "bas"; } else { p.pose = "assis"; p.assise = 1; p.dir = "haut"; }
       } else { poser(p, "dehors"); p.file = [A.aller("siege" + i), A.asseoir()]; }      // une recrue : elle entre par la porte
     } else if (p.bureau !== i) { p.bureau = i; rentrer(p); }
     if (p.part) { p.part = false; p.alpha = 1; rentrer(p); }
     p.nom = texte(a.nom, 24, "Agent"); p.couleur = couleurSure(a.couleur);
-    p.sprite = personnageDe(a.perso, i); p.etat = etat; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
+    p.sprite = personnageDe(a.perso, i); p.etat = etat; p.missionN = missionN; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
     const etapes = a.run?.etapes, neuf = !p.tache && !p.etape && p.etapeDite === "";
     p.tache = propre(a.run?.tache, 200); p.resultat = propre(a.run?.resultat, 300);
     p.etape = propre(Array.isArray(etapes) && etapes.length ? etapes[etapes.length - 1] : "", 200);
@@ -1116,9 +1456,12 @@ function synchroniser(equipe, distants, anime = true) {
   if (m.postits.some((e) => !present(e.id))) m.postits = m.postits.filter((e) => present(e.id));
   if (m.commandes.some((id) => !present(id))) m.commandes = m.commandes.filter(present);
   if (!anime) atterrirTout();
+  // 1.0.48 — la mission d'équipe, sans cérémonie : son grand post-it est déjà au tableau (ou nulle part)
+  if (direct) reglerMission();
   // qui est coincé ? Une erreur d'abord, sinon une question, dans l'ordre des bureaux (comme entraide()) : c'est lui
-  // que le patron va aider. On part de ceux qui sont réellement là, pas de la liste reçue.
-  const coinces = [...m.persos.values()].filter((p) => p.equipe && !p.part && p.bureau >= 0 && (p.etat === "erreur" || p.etat === "besoin_aide"))
+  // que le patron va aider. On part de ceux qui sont réellement là, pas de la liste reçue (1.0.48 : ni les membres d'une
+  // mission d'équipe — c'est elle qui est en erreur ou en question, et le patron va au tableau).
+  const coinces = [...m.persos.values()].filter((p) => p.equipe && !p.part && p.bureau >= 0 && (p.etat === "erreur" || p.etat === "besoin_aide") && !enMission(p))
     .sort((a, b) => (a.etat === "erreur" ? 0 : 1) - (b.etat === "erreur" ? 0 : 1) || a.bureau - b.bureau);
   m.bloque = coinces.length ? coinces[0].bureau : null;
   m.amorce = true;
@@ -1144,7 +1487,7 @@ function remettreEnPlace(fige = false) {
       else { poser(p, "patron-dedans"); p.alpha = 0; }
     } else if (p.equipe) {
       poser(p, "siege" + p.bureau); p.etatVu = p.etat; regler(p);      // son post-it : sur son bureau s'il a une tâche en cours
-      const bloque = p.etat === "besoin_aide" || p.etat === "erreur";
+      const bloque = (p.etat === "besoin_aide" || p.etat === "erreur") && !enMission(p);
       p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
       p.prochainTour = m.t + hasard(6, 30);
     } else if (p.visite) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; p.sort = false; }      // dans le bureau du patron
@@ -1152,6 +1495,7 @@ function remettreEnPlace(fige = false) {
   }
   m.confettis = []; m.porte = 0; m.porteP = 0;
   m.postits = []; m.commandes = []; m.eclats = []; atterrirTout();
+  reglerMission();                                            // (1.0.48) le grand post-it d'une mission en cours : au tableau
 }
 
 // --- un pas de simulation
@@ -1225,6 +1569,10 @@ function avancer(dt) {
       }
     }
   }
+  // 1.0.48 — la mission d'équipe : après chacun (un changement d'état vient d'être vu par piloter), son grand post-it avance
+  const avantMission = m.grand && `${m.grand.etape}${m.grand.reunion}${m.grand.fin}`;
+  piloterMission(t);
+  if (m.grand && `${m.grand.etape}${m.grand.reunion}${m.grand.fin}` !== avantMission) bouge = true;
   // 1.0.41 — les post-it lancés tombent dans la poubelle ; les étincelles s'éteignent ; le ménage passe quand elle est pleine
   if (m.jets.length) { bouge = true; m.jets = m.jets.filter((j) => { if (t - j.t0 < j.d) return true; if (j.rate) j.rate.cache = false; else jeterDans(j.c); return false; }); }
   if (m.eclats.length) { bouge = true; m.eclats = m.eclats.filter((e) => t - e.t0 < e.d); }
@@ -1277,7 +1625,8 @@ export const styleDecor = () => placeDecor;
 /**
  * Scène des bureaux dans un élément hôte (un <div data-fige>, ou directement un <canvas>).
  * maj(equipe, distants, reglages, contexte) à chaque nouvel état — contexte.tour : « ok », « warn » ou « crit », pour
- * que les conversations n'affirment rien de faux sur la tour ; demarrer() / arreter() selon que la page est affichée ou non.
+ * que les conversations n'affirment rien de faux sur la tour ; contexte.mission (1.0.48) : la mission d'équipe (bloc
+ * agents.mission de l'état, ou null) ; demarrer() / arreter() selon que la page est affichée ou non.
  */
 export function creerScene(hote) {
   const canvas = toileDe(hote);
@@ -1410,8 +1759,10 @@ export function creerScene(hote) {
   function ecran(i, p, t) {
     const [x, y, l, h] = BUREAUX[i].ecran;
     if (!p) return;                                           // bureau libre : écran éteint, tel que dessiné
-    const c = couleurSure(p.couleur), etat = p.etat;
-    if (etat === "travaille" && p.pose === "assis" && auSiege(p) && auTravail(p)) {
+    const c = couleurSure(p.couleur), etat = p.etat, part = marqueMission(p);
+    if (part?.etat === "termine") {                          // (1.0.48) mission d'équipe : sa part est faite, une coche discrète
+      rect(ctx, x, y, l, h, "#0F2B1C"); points(ctx, "ok", x + l / 2, y + h / 2, 2.6, "#57D98A");
+    } else if (etat === "travaille" && p.pose === "assis" && auSiege(p) && auTravail(p)) {
       rect(ctx, x, y, l, h, "#0E1626");
       const n = 5, pas = 5, u = t * 2.2 + p.frappe * 3, def = Math.floor(u);
       for (let r = 0; r < n; r++) {                            // des lignes de code qui défilent, la dernière s'écrit
@@ -1512,6 +1863,27 @@ export function creerScene(hote) {
       rect(ctx, lx, y + c * 0.32, ll, lh, trait); rect(ctx, lx, y + c * 0.57, ll, lh, trait);
     }
   }
+  /**
+   * 1.0.48 — le grand post-it d'une mission d'équipe, de côté c, coin haut-gauche en (x, y) : bordé sombre, une bande par
+   * membre (sa couleur, dans l'ordre), deux traits d'écriture blancs par-dessus. Couleurs déjà validées (couleurSure).
+   */
+  function grandPostit(x, y, c, couleurs) {
+    const cs = couleurs && couleurs.length ? couleurs.slice(0, 6) : [PATRON.couleur], b = Math.max(1.2, c * 0.08), h = (c - 2 * b) / cs.length;
+    rect(ctx, x, y, c, c, "#2B2C36");
+    cs.forEach((couleur, k) => rect(ctx, x + b, y + b + k * h, c - 2 * b, k === cs.length - 1 ? c - 2 * b - k * h : h + 0.5, teinte(couleur)[0]));
+    if (c >= 14) {
+      const lh = Math.max(1, c * 0.07);
+      rect(ctx, x + c * 0.22, y + c * 0.36, c * 0.56, lh, "rgba(255,255,255,0.85)"); rect(ctx, x + c * 0.22, y + c * 0.58, c * 0.4, lh, "rgba(255,255,255,0.85)");
+    }
+  }
+  /** Sur le bureau d'un membre, à la place du post-it d'une tâche : un petit grand post-it, et un badge pour sa part
+   *  (une coche verte : faite ; un point rouge : en erreur). */
+  function insigneMission(i, part) {
+    const [x, y] = POSTIT_BUREAU.places[i], c = GRAND.bureau;
+    grandPostit(x, y, c, monde.grand?.couleurs || couleursMission(monde.mission));
+    if (part.etat === "termine") { rect(ctx, x + c - 6, y + c - 6, 9, 8, "#1E7F45"); points(ctx, "ok", x + c - 1.5, y + c - 2, 1.05, "#FFFFFF"); }
+    else if (part.etat === "erreur") { rect(ctx, x + c - 5, y + c - 5, 7, 7, "#D0343B"); rect(ctx, x + c - 2.5, y + c - 3.5, 2, 4, "#FFFFFF"); }
+  }
   /** Une boule de papier froissé (un post-it jeté), de rayon r, centrée en (cx, cy) — en pixels du décor. */
   function boule(cx, cy, r, couleur) {
     const [clair, fonce, trait] = teinte(couleur), u = r / 4;
@@ -1550,8 +1922,9 @@ export function creerScene(hote) {
   function enMain(p) {
     const c = p.tient || (p.equipe && p.pi === "main" ? p.piCouleur : null);
     if (!c || (p.assise > 0.5 && !p.chemin)) return;
-    const h = main(p), z = POSTIT_MAIN * persp(p.y);
-    postit(h.x - z / 2, h.y - z / 2, z, c);
+    const h = main(p), z = (Array.isArray(c) ? GRAND.main : POSTIT_MAIN) * persp(p.y);
+    if (Array.isArray(c)) grandPostit(h.x - z / 2, h.y - z / 2, z, c);      // (1.0.48) le grand post-it d'une mission
+    else postit(h.x - z / 2, h.y - z / 2, z, c);
   }
   /** Une case de la planche du ménage, posée par le bas au milieu en (X, Y) pixels d'écran. */
   function caseMenage(img, X, Y, e, miroir = false) {
@@ -1890,6 +2263,11 @@ export function creerScene(hote) {
       const u = borne((t - q.t0) / 0.25, 0, 1), z = u < 1 ? 0.5 + u * 0.62 : 1, c = POSTIT.c * z, d = (POSTIT.c - c) / 2;
       postit(pl[0] + d, pl[1] + d, c, q.couleur);
     }
+    // 1.0.48 — le grand post-it multicolore d'une mission d'équipe, sur sa paire de places
+    if (m.grand && m.grand.etape === "tableau") {
+      const [gx, gy, gc] = boiteGrand(m.grand.paire), u = borne((t - m.grand.t1) / 0.3, 0, 1), c = gc * (u < 1 ? 0.5 + u * 0.62 : 1);
+      grandPostit(gx + (gc - c) / 2, gy + (gc - c) / 2, c, m.grand.couleurs);
+    }
     for (const sa of m.saletes) salete(sa);                      // la saleté est au sol ou sur les vitres : tout le monde passe devant
     porteDessous();
     portePatron();
@@ -1903,6 +2281,7 @@ export function creerScene(hote) {
       ecran(i, titulaire[i], t);
       const q = titulaire[i];                                   // le post-it de sa tâche, collé au cadre de l'écran
       if (q && q.pi === "bureau") postit(POSTIT_BUREAU.places[i][0], POSTIT_BUREAU.places[i][1], POSTIT_BUREAU.c, q.piCouleur);
+      else if (q && marqueMission(q)) insigneMission(i, marqueMission(q));      // (1.0.48) membre d'une mission d'équipe
     } }));
     liste.push({ y: CORBEILLE.y, f: poubelle });                // la poubelle, entre la fontaine et l'imprimante
     liste.push({ y: GAMELLES.y, f: gamelles });                 // les distributeurs du chat, à droite de l'imprimante
@@ -1990,7 +2369,7 @@ export function creerScene(hote) {
   }
   function fixe() {                                             // sans animation : chacun à sa place, une image
     remettreEnPlace(true);
-    for (const p of monde.persos.values()) if (p.equipe && (p.etat === "besoin_aide" || p.etat === "erreur")) { dire(p, p.etat === "erreur" ? "!" : "?", 1e7); p.bulle.t0 = monde.t - 1; }
+    for (const p of monde.persos.values()) if (p.equipe && (p.etat === "besoin_aide" || p.etat === "erreur") && !enMission(p)) { dire(p, p.etat === "erreur" ? "!" : "?", 1e7); p.bulle.t0 = monde.t - 1; }
     dessiner();
   }
 
@@ -2011,6 +2390,8 @@ export function creerScene(hote) {
     maj(equipe, distants, reglages, contexte) {
       monde.reglages = reglages || {};
       monde.contexte = { tour: ["ok", "warn", "crit"].includes(contexte?.tour) ? contexte.tour : "" };
+      // 1.0.48 — contexte.mission : la mission d'équipe (bloc agents.mission de l'état), nettoyée ; mal formée, ignorée
+      monde.mission = lireMission(contexte?.mission, equipe);
       synchroniser(equipe, distants, actif && !sansMouvement());
       disposer();
       if (pret && sansMouvement()) fixe();
@@ -2086,10 +2467,11 @@ export function apercuPerso(hote) {
  */
 export const _banc = {
   monde, avancer, remettreEnPlace, G, tracer, PORTE_PATRON, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
+  GRAND, REUNION, SIEGES, boiteGrand, lireMission,
   vider() {
     Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0,
       commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
-      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null });
+      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null, mission: null, grand: null, reunionVue: -1 });
     monde.persos.clear();
   },
 };
