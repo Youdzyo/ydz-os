@@ -83,6 +83,11 @@ def app_donne_root(app):
     return bool(app.get("hote", True))
 
 
+def nettoyer_nom(nom):
+    """Un nom d'app pour un message d'erreur : court, sans caractère de contrôle."""
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(nom))[:40]
+
+
 class Req:
     def __init__(self, params, query, body, ctx):
         self.p, self.q, self.b, self.ctx = params, query, body, ctx
@@ -373,7 +378,9 @@ def r_power(n, r):
 # --- routes d'agent ------------------------------------------------------------
 @route("GET", "/api/agent/apps", "agent")
 def a_apps(n, r):
-    return {"apps": n.apps.list(n._raw["docker"]["conteneurs"], secrets_ok=True)}
+    # 1.0.49 (G4-13) : les mots de passe des apps ne sont rendus en clair qu'avec la preuve forte (session PIN, ordre du
+    # hub, root). L'écran de la tour seul les voit masqués.
+    return {"apps": n.apps.list(n._raw["docker"]["conteneurs"], secrets_ok=preuve_forte(n, r.ctx, activite=False))}
 
 
 @route("POST", "/api/agent/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|"
@@ -383,8 +390,10 @@ def a_app_action(n, r):
     # 1.0.45 (P-01) : cette route d'agent répond aussi sur le hub, à l'écran local. Installer ou régler une app qui
     # tient le socket Docker ou des droits étendus = du code en root : preuve forte (le hub l'a déjà exigée quand
     # il relaie, d'où « interne » / ordre signé).
-    if a in ("installer", "reglages") and app_donne_root(n.apps.catalog.get(i)):
-        exiger_preuve_forte(n, r.ctx, "installer ou régler une app qui a des droits sur la tour")
+    # 1.0.49 (G4-02, G4-09) : la preuve forte vaut maintenant pour TOUTE app. Trier les apps « sans risque » s'est
+    # révélé fragile trois fois de suite (drapeaux, fichier de réglages, dossiers choisis par réglage, tunnels).
+    if a in ("installer", "reglages"):
+        exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
@@ -404,6 +413,8 @@ def a_apps_maj(n, r):
 
 @route("GET", "/api/agent/apps/(?P<id>[a-z0-9-]+)/journal", "agent")
 def a_app_logs(n, r):
+    # 1.0.49 (G4-07, G4-13) : plusieurs apps écrivent leur mot de passe de départ dans leur journal.
+    exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.apps.logs(r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000))
 
 
@@ -726,8 +737,8 @@ def h_app(n, r):
     if not app:
         raise ApiError(404, "Application inconnue.", "app_inconnue")
     inst = _installations(n, app["id"]).get(app["id"], [])
-    if r.ctx.get("local") or n.hub.auth.valid(r.ctx.get("token")):
-        for i in inst:                    # réglages en clair pour qui a le droit d'agir
+    if preuve_forte(n, r.ctx, activite=False):
+        for i in inst:                    # réglages en clair : seulement avec la preuve forte (1.0.49, G4-13)
             try:
                 full = n.hub.agent(i["noeud"], "GET", "/api/agent/apps")["apps"]
                 i["reglages"] = next((x["reglages"] for x in full if x["id"] == app["id"]), i["reglages"])
@@ -740,11 +751,10 @@ def h_app(n, r):
                "mettre-a-jour|desinstaller|reglages)", "action", hub=True)
 def h_app_action(n, r):
     app = n.apps.catalog.get(r.p["id"], {})
-    if r.p["action"] in ("installer", "reglages") and app_donne_root(app):
-        # Portainer, Home Assistant, Netdata… : qui les installe (ou en change les réglages) obtient des droits sur
-        # la tour elle-même (Docker, réseau, périphériques, fichiers de l'hôte), donc un chemin vers root.
-        exiger_preuve_forte(n, r.ctx, "installer ou régler %s (cette app a des droits sur la tour)"
-                            % app.get("nom", r.p["id"]))
+    if r.p["action"] in ("installer", "reglages"):
+        # 1.0.49 : installer une app ou changer ses réglages demande le code PIN, quelle que soit l'app, même sur
+        # l'écran de la tour. Démarrer, arrêter, redémarrer, mettre à jour et désinstaller restent libres.
+        exiger_preuve_forte(n, r.ctx, "installer ou régler %s" % nettoyer_nom(app.get("nom", r.p["id"])))
     body ={k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
@@ -754,6 +764,7 @@ def h_app_action(n, r):
 
 @route("GET", "/api/apps/(?P<id>[a-z0-9-]+)/journal", "action", hub=True)
 def h_app_logs(n, r):
+    exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.hub.agent(r.q.get("noeud"), "GET", "/api/agent/apps/%s/journal?lignes=%d"
                        % (r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000)))
 

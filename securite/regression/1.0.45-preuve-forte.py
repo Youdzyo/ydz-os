@@ -303,7 +303,8 @@ try:
     code, r = http("POST", "/api/apps/netdata/reglages", {"noeud": "forge"}, ECRAN)
     verifier("D3", code == 401, "régler une app à droits étendus (netdata) : refusé sans code", code)
     code, r = http("POST", "/api/apps/uptime-kuma/installer", {"noeud": "forge"}, ECRAN)
-    verifier("D4", code == 200 and r.get("tache"), "app ordinaire (Uptime Kuma) : toujours installable depuis l'écran sans code", (code, r.get("erreur")))
+    # 1.0.49 : la preuve forte vaut désormais pour toute app (voir 1.0.49-pin-apps.py) — avant, celle-ci passait sans code.
+    verifier("D4", code == 401 and r.get("preuve_forte"), "app ordinaire (Uptime Kuma) : le code est demandé aussi (depuis la 1.0.49)", (code, r.get("erreur")))
     code, r = http("POST", "/api/apps/portainer/installer", {"noeud": "forge"}, AVEC_PIN)
     verifier("D5", code == 200 and r.get("tache"), "Portainer avec la session PIN : accepté", (code, r.get("erreur")))
 
