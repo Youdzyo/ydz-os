@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.47 — Des questions toutes prêtes pour les agents",
-  "version": "1.0.47",
-  "description": "Sur chaque carte d'agent, quatre questions toutes prêtes à envoyer d'un appui. Corrigé : le chat ne traverse plus un bureau à pied quand le balai arrive, une grosse app a maintenant deux heures pour se télécharger (au lieu de trente minutes), et SFTPGo et Nginx Proxy Manager ne prennent plus un port utilisé par la tour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.48 — Correctif de sécurité : réglages des apps",
+  "version": "1.0.48",
+  "description": "Correctif de sécurité important, trouvé par l'audit complet : un réglage d'app pouvait, avec un caractère spécial, modifier un autre réglage de la même app sans que le code PIN soit demandé. Les réglages refusent maintenant ce caractère, et le fichier de réglages n'est plus écrit s'il peut être mal relu. Rien d'autre ne change. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

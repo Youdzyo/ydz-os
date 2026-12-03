@@ -337,6 +337,14 @@
    "taille": 3490861,
    "sha256": "34ace8abc31289bc23d31c3f268cd64dd287d32bffc4ff6d34f318186c933ee8",
    "notes": "notes/1.0.47.md"
+  },
+  {
+   "version": "1.0.48",
+   "titre": "YDZ OS 1.0.48 — Correctif de sécurité : réglages des apps",
+   "fichier": "ydz-1.0.48.zip",
+   "taille": 3491678,
+   "sha256": "2c2ab54433a98ed6b47a3c9edbd3fb1674ee2ec018a745d91b5651deee2fa5ee",
+   "notes": "notes/1.0.48.md"
   }
  ]
 }
