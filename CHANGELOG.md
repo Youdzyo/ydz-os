@@ -4,6 +4,23 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.47] — 2026-12-03 — Des questions toutes prêtes pour les agents
+
+### Ajouté (interface)
+- `vues/agents.js` : quatre questions toutes prêtes par carte (`IDEES`, action `ag-idee`), envoyées par la route existante des tâches ; cinq dernières étapes affichées au lieu de trois. `ydz.css` : `.ag-idees`.
+
+### Corrigé
+- **Scène** (`ui/js/bureaux.js`, `piloterChat`) : devant le balai, un chat qui vient de se poser sur un plateau (bond terminé, pas encore installé) saute d'abord au sol avant de filer au panier ; il partait à pied à travers le bureau (défaut de la 1.0.41).
+- **Apps** (`lib/ydz/apps.py`) : `PULL_TIMEOUT` = 7200 s pour `docker compose pull` (installation et mise à jour), au lieu de 1800 ; délai dépassé → erreur `docker_delai` avec un message clair.
+- **Catalogue** : SFTPGo publie 8091 (au lieu de 8090, port de l'espace visiteurs), Nginx Proxy Manager 8843 (au lieu de 8443, port Funnel de l'espace visiteurs). `demo-catalogue.js` aligné.
+
+### Tests
+- Nouveaux : `1.0.47-bureaux-chat-balai.mjs` (tirages fixés), `1.0.47-agents-idees.cjs`, `1.0.47-apps-delai.py`, `1.0.47-catalogue-ports.py`.
+- Stabilisés : `1.0.44-bureaux-chat.mjs` (CH2, seuil de visites aléatoire) et `1.0.41-bureaux-postit.mjs` (PI8b, attente du retour au calme portée à 8000 images).
+
+### Sécurité
+- Auto-audit (pas de route, pas de droit nouveau).
+
 ## [1.0.46] — 2026-12-02 — Les agents vont au bout de leur réponse
 
 ### Corrigé (démon, `lib/ydz/agents.py`)

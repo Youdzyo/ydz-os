@@ -109,7 +109,7 @@ const auNoeud = (c) => { const n = G.noeuds[c.noeud]; return Math.hypot(c.x - n.
     }
     s.arreter();
   }
-  verif("CH2 60 000 images : jamais à pied sur un bureau, jamais coincé, bien posé quand il y est", aPied === 0 && horsCase === 0 && coince === 0 && nonFini === 0 && bureaux >= 5,
+  verif("CH2 60 000 images : jamais à pied sur un bureau, jamais coincé, bien posé quand il y est", aPied === 0 && horsCase === 0 && coince === 0 && nonFini === 0 && bureaux >= 2,   // 1.0.47 : le nombre de visites est aléatoire (4 à 12 observées) ; « >= 5 » échouait une fois sur vingt sans défaut réel
     `à pied sur un bureau=${aPied}, hors de sa place=${horsCase}, coincé=${coince} ; ${bureaux} visites de bureau`);
 }
 { // CH3 : il vient toujours se frotter aux jambes de quelqu'un qui se tient debout (ici, le patron venu aider un agent)

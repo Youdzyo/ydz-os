@@ -1440,6 +1440,8 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .ag-resultat { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--rayon-2); background: var(--surface-2); font-size: 15.5px; line-height: 1.4; color: var(--texte); }
 .ag-resultat .ic { width: 20px; height: 20px; flex: none; margin-top: 1px; }
 .ag-resultat p { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }   /* 1.0.46 : la réponse garde ses lignes */
+.ag-idees { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; }   /* 1.0.47 : questions toutes prêtes */
+.ag-idees .puce.mini { min-height: 44px; }
 .ag-resultat.ok .ic { color: var(--ok); } .ag-resultat.crit .ic { color: var(--crit); } .ag-resultat.warn .ic { color: var(--warn); }
 .ag-tache-champ { margin-top: 2px; }
 .ag-pied { display: flex; gap: 8px; margin-top: 2px; }

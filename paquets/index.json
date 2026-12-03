@@ -329,6 +329,14 @@
    "taille": 3445624,
    "sha256": "185f2a56bc3e69c411de76ce52835d7251c2beb6c7fbaefcd8b6744511656e3b",
    "notes": "notes/1.0.46.md"
+  },
+  {
+   "version": "1.0.47",
+   "titre": "YDZ OS 1.0.47 — Des questions toutes prêtes pour les agents",
+   "fichier": "ydz-1.0.47.zip",
+   "taille": 3490861,
+   "sha256": "34ace8abc31289bc23d31c3f268cd64dd287d32bffc4ff6d34f318186c933ee8",
+   "notes": "notes/1.0.47.md"
   }
  ]
 }

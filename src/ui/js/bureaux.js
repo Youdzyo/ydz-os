@@ -715,7 +715,11 @@ function piloterChat(p, t) {
     interrompre(p);
     if (p.frotte) { p.x = p.frotte.x0; p.y = p.frotte.y0; p.frotte = null; }
     p.pose = "debout"; p.fuite = true; p.mange = 0; quitter(p); dire(p, "!", 1.2);
-    p.file = [A.aller("chat-panier", 1.6), A.sauter(PANIER.x, PANIER.y - 6, 18),
+    // 1.0.47 — le balai arrive à l'instant où il vient de se poser sur un bureau (pas encore installé) : il saute
+    // d'abord par terre, là d'où il venait, au lieu de partir à pied à travers le plateau.
+    const sol = p.noeud >= 0 ? G.noeuds[p.noeud] : null;
+    const perche = sol && Math.hypot(p.x - sol.x, p.y - sol.y) > 3;
+    p.file = [...(perche ? [A.sauter(sol.x, sol.y, 22)] : []), A.aller("chat-panier", 1.6), A.sauter(PANIER.x, PANIER.y - 6, 18),
       A.fn((c, tt) => { c.dodo = true; c.fuite = false; c.pose = "debout"; c.prochain = tt + hasard(20, 45); })];
     return;
   }
