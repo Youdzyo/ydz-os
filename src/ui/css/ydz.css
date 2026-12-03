@@ -1451,6 +1451,26 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .ag-ajouter .ic { width: 28px; height: 28px; }
 .ag-cerveau .bloc-titre .ic { color: var(--accent); }
 .ag-cerveau.attention { box-shadow: inset 0 0 0 1.5px rgba(233, 163, 61, .45); }
+/* 1.0.47 : le modèle local (présent, à télécharger, progression) — page Agents et Réglages > Agents */
+.mo-bloc { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 4px; min-width: 0; }
+.mo-bloc > .texte { display: flex; gap: 10px; align-items: flex-start; overflow-wrap: break-word; }
+.mo-bloc > .texte > span { min-width: 0; }
+.mo-bloc > .texte > .ic { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--accent); }
+.mo-bloc .bandeau, .mo-pret { overflow-wrap: anywhere; }
+.mo-pret, .mo-note { margin: 12px 0 4px; }
+.mo-note { overflow-wrap: break-word; }
+.mo-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--texte-2); font-size: 16px; min-width: 0; }
+.mo-tete > span { display: flex; gap: 8px; align-items: flex-start; min-width: 0; overflow-wrap: break-word; }
+.mo-tete > span > .ic { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--accent); }
+.mo-tete > span > span { min-width: 0; }
+.mo-tete b { color: var(--texte); }
+.mo-pct { font: 600 22px var(--titre); font-variant-numeric: tabular-nums; flex: none; }
+.mo-jauge .jauge { height: 10px; border-radius: 5px; }
+.mo-jauge .jauge i { border-radius: 5px; }
+.mo-detail { color: var(--texte-3); font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mo-reprise { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--rayon-2); background: rgba(233, 180, 76, 0.1); color: #f1cc84; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.mo-reprise .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.ag-local .note-fine code { white-space: normal; overflow-wrap: anywhere; }
 .ag-distants-liste { display: flex; flex-direction: column; gap: 10px; }
 .ag-distants-liste li { display: flex; align-items: center; gap: 10px; }
 .ag-distants-liste b { font-size: 16px; color: var(--texte); }
