@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.46 — Les agents vont au bout de leur réponse",
-  "version": "1.0.46",
-  "description": "Les agents (cerveau local Ollama ou API en ligne) concluent enfin : la tour ne colle plus les lignes de ce qu'elle échange avec le modèle, le dernier tour est réservé à la réponse, un agent qui demande de l'aide sans avoir rien consulté est d'abord renvoyé vers ses outils, et une réponse vide n'est plus acceptée. Nouvelle capacité en lecture seule : les mises à jour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.47 — Des questions toutes prêtes pour les agents",
+  "version": "1.0.47",
+  "description": "Sur chaque carte d'agent, quatre questions toutes prêtes à envoyer d'un appui. Corrigé : le chat ne traverse plus un bureau à pied quand le balai arrive, une grosse app a maintenant deux heures pour se télécharger (au lieu de trente minutes), et SFTPGo et Nginx Proxy Manager ne prennent plus un port utilisé par la tour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

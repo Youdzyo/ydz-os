@@ -9,7 +9,7 @@
   "ram_mo": 128,
   "ports": [
     {
-      "port": 8090,
+      "port": 8091,
       "proto": "tcp",
       "nom": "Administration"
     },
@@ -20,7 +20,7 @@
     }
   ],
   "web": {
-    "port": 8090,
+    "port": 8091,
     "chemin": "/web/admin",
     "schema": "http"
   },

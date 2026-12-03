@@ -17,6 +17,9 @@ TYPES = ("texte", "nombre", "choix", "booleen", "secret")
 APPS_DIR = "/var/lib/ydz/apps"
 DATA_DIR = "/var/lib/ydz/donnees"
 MASK = "••••••"
+# 1.0.47 : télécharger une grosse image (Ollama, Immich…) sur une connexion lente (partage 4G) dépassait les 30 minutes
+# accordées : l'installation échouait en route. Deux heures ; Docker garde les couches déjà reçues d'un essai à l'autre.
+PULL_TIMEOUT = 7200
 
 
 DIFFICULTES = ("facile", "moyen", "avancé")
@@ -323,6 +326,9 @@ class Apps:
         task.log((res.out + "\n" + res.err)[-1500:])
         if not res.ok:
             self._refresh()
+            if res.rc == 124:                       # délai dépassé (sysapi.run) : ce n'est pas une panne
+                raise ApiError(504, "%s a pris trop de temps et s'est arrêté. Relance : ce qui est déjà téléchargé "
+                                    "est gardé." % what, "docker_delai")
             raise ApiError(500, "%s a échoué. Ouvre le journal de la tâche pour le détail." % what, "docker")
 
     # --- actions (retournent une tâche) -----------------------------------
@@ -352,8 +358,8 @@ class Apps:
 
         def job(task):
             self._write(app, settings, data)
-            task.log("Téléchargement de %s…" % app["nom"])
-            self._step(task, self._dc(app_id, "pull", timeout=1800), "Le téléchargement")
+            task.log("Téléchargement de %s… (sur une connexion lente, cela peut prendre longtemps)" % app["nom"])
+            self._step(task, self._dc(app_id, "pull", timeout=PULL_TIMEOUT), "Le téléchargement")
             task.log("Démarrage…")
             self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le démarrage")
             apps = self._installed()
@@ -401,7 +407,7 @@ class Apps:
         imgs = self.maj.images(app_id)
         avant = {i: self.maj.id_local(i) for i in imgs}
         task.log("Téléchargement de la nouvelle version de %s…" % app["nom"])
-        self._step(task, self._dc(app_id, "pull", timeout=1800), "Le téléchargement")
+        self._step(task, self._dc(app_id, "pull", timeout=PULL_TIMEOUT), "Le téléchargement")
         task.log("Redémarrage de %s…" % app["nom"])
         self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le redémarrage")
         for img, ancien in avant.items():
