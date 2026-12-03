@@ -35,7 +35,7 @@ function carteDisque(d, occupe) {
         : btn("preparer", "Préparer", { icone: "wrench", classe: "plein", d: { disque: d.chemin }, off: occupe });
     }
   }
-  return `<article class="carte disque${d.systeme ? " systeme" : ""}" data-cle="d-${d.id}">
+  return `<article class="carte disque${d.systeme ? " systeme" : ""}" data-cle="d-${esc(d.id)}">
     <span class="disque-icone">${ic(icone)}</span>
     <div class="disque-textes">
       <h3>${d.nom ? `<b>${esc(d.nom)}</b>` : esc(nomDisque(d))}<small>${esc(d.id)} · ${typeNom} · ${octets(d.taille)}</small></h3>
@@ -50,7 +50,7 @@ function carteDisque(d, occupe) {
 function carteMiroir(m) {
   const tons = { sain: ["ok", "Sain"], degrade: ["crit", "Dégradé : un disque manque"], reconstruction: ["warn", "Synchronisation"] };
   const [ton, nom] = tons[m.etat] || ["off", m.etat];
-  return `<article class="carte miroir" data-cle="m-${m.nom}">
+  return `<article class="carte miroir" data-cle="m-${esc(m.nom)}">
     <span class="disque-icone">${ic("layers")}</span>
     <div class="disque-textes"><h3>Miroir ${esc(m.nom)}<small>${esc(m.niveau).toUpperCase()} · ${m.membres.map(esc).join(" + ")}</small></h3>
       ${m.etat === "reconstruction" ? `<div class="usage">${jauge(m.progression, "accent")}<span>${(m.progression ?? 0).toFixed(1)} % synchronisés, utilisable dès maintenant</span></div>` : `<p>Chaque fichier est écrit sur les deux disques.</p>`}
@@ -338,7 +338,7 @@ const vue = {
     const noeuds = (S.etat.noeuds || []).filter((n) => n.connu);
     const s = this.stockage && this.stockage.noeud === choisi ? this.stockage : null;
     const occupe = tachesEnCours().some((t) => t.type === "stockage" && t.noeud === choisi);
-    const onglets = `<div class="segments onglets">${noeuds.map((n) => `<button type="button" class="${n.nom === choisi ? "actif" : ""}" data-action="noeud" data-nom="${n.nom}"${n.en_ligne ? "" : " disabled"}>${NOM(n.nom)}</button>`).join("")}</div>`;
+    const onglets = `<div class="segments onglets">${noeuds.map((n) => `<button type="button" class="${n.nom === choisi ? "actif" : ""}" data-action="noeud" data-nom="${esc(n.nom)}"${n.en_ligne ? "" : " disabled"}>${NOM(n.nom)}</button>`).join("")}</div>`;
     let corps;
     if (!s) {
       corps = this.erreur ? vide("wifi-off", "Stockage indisponible", esc(this.erreur)) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`;

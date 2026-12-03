@@ -116,7 +116,7 @@ export function ouvrirAssistant() {
         <p>${pret} nœud${pret > 1 ? "s" : ""} sur ${liste.length} en ligne. Un nœud absent n'empêche rien : il rejoindra la tour tout seul après son installation.</p>
         <ul class="as-noeuds">${liste.map((n) => {
           const b = n.badge;
-          return `<li class="${n.en_ligne ? "ok" : ""}" data-cle="asn-${n.nom}">
+          return `<li class="${n.en_ligne ? "ok" : ""}" data-cle="asn-${esc(n.nom)}">
             <span class="voyant ${n.en_ligne ? "ok" : "off"}"></span>
             <div><b>${NOM(n.nom)}</b><small>${esc(n.role_nom || n.role)}${n.ip ? ` · ${esc(n.ip)}` : ""}</small></div>
             ${n.en_ligne ? pastille("ok", "En ligne") : pastille("off", n.connu ? "Hors ligne" : "Pas encore installé")}

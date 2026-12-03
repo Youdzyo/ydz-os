@@ -46,6 +46,21 @@ DELAI_ENTETES = 10.0                   # 1.0.49 : ligne de requête + en-têtes 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "font-src 'self'; connect-src 'self'; frame-src 'self' http://*:7681 https://*:7681; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
+RE_HOTE_CSP = __import__("re").compile(r"^(?:[a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}$|^\[[0-9a-f:.]{2,45}\]$")
+
+
+def csp_pour(host):
+    """1.0.49 (G3-08) : le cadre du terminal (ttyd, port 7681) n'est permis que sur l'HÔTE de la requête (celui que
+    l'interface utilise pour construire l'adresse du terminal), plus sur n'importe quel hôte. Hôte absent ou
+    inattendu : aucun cadre extérieur."""
+    h = authmod.hote(host)
+    if h and ":" in h:
+        h = "[%s]" % h                                   # IPv6
+    if not h or not RE_HOTE_CSP.match(h):
+        return CSP.replace(" http://*:7681 https://*:7681", "")
+    return CSP.replace("http://*:7681 https://*:7681", "http://%s:7681 https://%s:7681" % (h, h))
+
+
 # 1.0.25 : frame-ancestors 'self' + X-Frame-Options SAMEORIGIN autorisent l'AUTO-encadrement même origine
 # (aperçu « Voir l'écran de la tour » : un iframe /?affichage=1 dans l'appli) tout en bloquant toujours
 # l'encadrement par un site tiers (protection anti-clickjacking conservée).
@@ -94,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
     # --- en-têtes communs -------------------------------------------------------------
     def _secu(self):
         for k, v in ENTETES_SECU.items():
+            if k == "Content-Security-Policy":
+                v = csp_pour(self.headers.get("Host") if getattr(self, "headers", None) else None)
             self.send_header(k, v)
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):

@@ -1,5 +1,5 @@
 // Apps : catalogue, fiche d'une application, installation, réglages, journal, désinstallation.
-import { esc, ic, memoire, ilYA } from "../outils.js";
+import { esc, ic, memoire, ilYA, lienWeb } from "../outils.js";
 import {
   S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, choisir, informer, toast, tenter, rendre,
 } from "../noyau.js";
@@ -130,8 +130,8 @@ function carteApp(a, fav = false) {
   } else {
     pied = `<span class="sur">${esc(a.categorie)}</span>${dif ? `<span class="puce-diff ${DIFFICULTES[dif]?.[1] || ""}">${esc(DIFFICULTES[dif]?.[0] || dif)}</span>` : `<span class="installer">Installer${ic("chevron-right")}</span>`}`;
   }
-  return `<a class="carte app${principale ? " installee" : ""}${principale?.etat === "actif" ? " active" : ""}" href="#/apps/${a.id}" data-cle="a-${a.id}">
-    <span class="app-favori${fav ? " actif" : ""}" role="button" tabindex="0" data-action="favori" data-id="${a.id}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}" title="${fav ? "Retirer des favoris" : "Épingler en favori"}">${ic("star")}</span>
+  return `<a class="carte app${principale ? " installee" : ""}${principale?.etat === "actif" ? " active" : ""}" href="#/apps/${esc(a.id)}" data-cle="a-${esc(a.id)}">
+    <span class="app-favori${fav ? " actif" : ""}" role="button" tabindex="0" data-action="favori" data-id="${esc(a.id)}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}" title="${fav ? "Retirer des favoris" : "Épingler en favori"}">${ic("star")}</span>
     <span class="app-icone">${ic(a.icone)}</span>
     <div class="app-textes"><h2>${esc(a.nom)}${a.drapeaux?.length ? `<span class="app-drapeau" title="À lire avant d'installer">${ic("triangle-alert")}</span>` : ""}</h2><p>${esc(a.description)}</p></div>
     <div class="app-pied">${pied}</div>
@@ -207,7 +207,7 @@ function blocInstallation(a, i) {
   const t = tachePour(a.id, i.noeud);
   const d = { noeud: i.noeud };
   const actif = i.etat === "actif" || i.etat === "partiel";
-  return `<section class="carte installation" data-cle="i-${i.noeud}">
+  return `<section class="carte installation" data-cle="i-${esc(i.noeud)}">
     <header>
       <div><h3>Sur ${NOM(i.noeud)}</h3><p>Installée ${ilYA(i.installe_le)}</p></div>
       ${t ? `<span class="pastille cours">${ic("loader-circle", "tourne")}${esc(t.titre)}</span>` : pastille(ton, nom)}
@@ -240,7 +240,7 @@ function blocInstaller(vue, a) {
   return `<section class="carte installation nouvelle" data-cle="installer">
     <header><div><h3>Installer ${esc(a.nom)}</h3><p>Environ ${memoire(a.ram_mo * 2 ** 20)} de mémoire</p></div></header>
     <div class="reglage"><span class="reglage-nom">Sur quel nœud ?</span>
-      <div class="segments">${noeuds.map((n) => `<button type="button" class="${n === choisi ? "actif" : ""}" data-action="noeud" data-nom="${n.nom}"${n.en_ligne && n.docker ? "" : " disabled"}>
+      <div class="segments">${noeuds.map((n) => `<button type="button" class="${n === choisi ? "actif" : ""}" data-action="noeud" data-nom="${esc(n.nom)}"${n.en_ligne && n.docker ? "" : " disabled"}>
         ${NOM(n.nom)}${n.nom === a.noeud_conseille ? "<em>conseillé</em>" : ""}${n.en_ligne ? "" : "<em>hors ligne</em>"}</button>`).join("")}</div>
       ${manque ? `<small class="alerte">${ic("triangle-alert")}Mémoire libre sur ${NOM(choisi.nom)} : ${memoire(choisi.ram_libre)}. C'est juste pour cette application.</small>` : ""}
     </div>
@@ -283,7 +283,7 @@ function blocDetails(a) {
       ${d.alternative_a ? `<div><dt>Alternative à</dt><dd>${esc(d.alternative_a)}</dd></div>` : ""}
       <div><dt>Ports</dt><dd>${a.ports.map((p) => `${p.port}${p.proto === "udp" ? "/udp" : ""}`).join(", ") || "–"}</dd></div>
     </dl>
-    ${d.site ? `<a class="lien-site" href="${esc(d.site)}" target="_blank" rel="noopener noreferrer">${ic("book-open")}<span>Site officiel et documentation</span>${ic("external-link")}</a>` : ""}
+    ${lienWeb(d.site) ? `<a class="lien-site" href="${lienWeb(d.site)}" target="_blank" rel="noopener noreferrer">${ic("book-open")}<span>Site officiel et documentation</span>${ic("external-link")}</a>` : ""}
   </section>`;
 }
 
@@ -476,7 +476,7 @@ const vue = {
       if (session.auth.local) {
         return informer({ titre: "Ouvre-la sur ton appareil", icone: "smartphone", texte: `<p>L'écran de la tour reste sur YDZ OS. Depuis ton téléphone ou ton PC, va à l'adresse :</p><p class="adresse-grande">${esc(url)}</p>` });
       }
-      window.open(url, "_blank", "noopener");
+      if (/^https?:\/\//i.test(String(url || ""))) window.open(url, "_blank", "noopener");   // 1.0.49 : http(s) seulement
       return undefined;
     },
   },

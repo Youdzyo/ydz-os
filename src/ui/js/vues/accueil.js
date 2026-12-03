@@ -1,5 +1,5 @@
 // Accueil : la tour d'un coup d'œil.
-import { esc, ic, octets, memoire, debit, debitCourt, duree, pct, trace, ilYA } from "../outils.js";
+import { esc, ic, octets, memoire, debit, debitCourt, duree, pct, trace, ilYA, val } from "../outils.js";
 import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialogue, confirmer, toast } from "../noyau.js";
 import { etatCommun, heure, jour } from "../cadre.js";
 import { agir } from "../api.js";
@@ -32,8 +32,8 @@ function courbeTemp(nom, h) {
   const marge = Math.max(0, 12 - (hi - lo)) / 2 + 1;
   const d = trace(h.temp, 200, 72, lo - marge, hi + marge);
   return `<svg class="courbe" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="deg-${nom}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path class="aire" d="${d} L200 76 L0 76 Z" transform="translate(0 4)" fill="url(#deg-${nom})"/><path d="${d}" transform="translate(0 4)"/></svg>`;
+    <defs><linearGradient id="deg-${esc(nom)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <path class="aire" d="${d} L200 76 L0 76 Z" transform="translate(0 4)" fill="url(#deg-${esc(nom)})"/><path d="${d}" transform="translate(0 4)"/></svg>`;
 }
 
 // Appareils vus sur le réseau de la maison (balayage du hub toutes les 5 min) et via Tailscale.
@@ -47,7 +47,7 @@ function appareils(r) {
 
 function carteNoeud(n) {
   if (!n.connu) {
-    return `<article class="carte noeud libre" data-cle="n-${n.nom}">
+    return `<article class="carte noeud libre" data-cle="n-${esc(n.nom)}">
       <header><div><h2>${NOM(n.nom)}</h2><p>emplacement libre</p></div>${ic(ROLE_ICONE[n.role] || "server", "pale")}</header>
       <p class="libre-texte">Ce Pi n'a pas encore rejoint le labo. Il apparaîtra ici tout seul après son installation.</p>
     </article>`;
@@ -56,7 +56,7 @@ function carteNoeud(n) {
   const ton = n.en_ligne ? tonEtat[n.etat] || "ok" : "off";
   const actives = (n.apps || []).filter((a) => a.etat === "actif").length;
   const chaud = n.temp >= 80 ? "crit" : n.temp >= 70 ? "warn" : "";
-  return `<article class="carte noeud ${ton}${n.en_ligne ? "" : " hors-ligne"}" data-cle="n-${n.nom}" data-action="noeud" data-nom="${n.nom}" role="button" tabindex="0">
+  return `<article class="carte noeud ${ton}${n.en_ligne ? "" : " hors-ligne"}" data-cle="n-${esc(n.nom)}" data-action="noeud" data-nom="${esc(n.nom)}" role="button" tabindex="0">
     <header>
       <div><h2>${NOM(n.nom)}</h2><p>${esc(n.role_nom || n.role)}</p></div>
       ${n.en_ligne ? `<span class="voyant ${ton}" aria-label="${ton === "ok" ? "en ligne" : "alerte"}"></span>` : pastille("off", n.etat === "halt" ? "Arrêté" : "Hors ligne", "wifi-off")}
@@ -196,7 +196,7 @@ function rangs(html) {
 
 function meteoMini(m) {
   if (!m) return "";
-  return `<div class="meteo-mini" title="${esc(m.ville)} · ${esc(m.texte)}">${ic(m.icone)}<b>${m.temp}°</b></div>`;
+  return `<div class="meteo-mini" title="${esc(m.ville)} · ${esc(m.texte)}">${ic(m.icone)}<b>${val(m.temp)}°</b></div>`;
 }
 
 // 1.0.18 : prochain rendez-vous de l'agenda, discret, sous l'horloge de la page « tour ».
@@ -253,11 +253,11 @@ function carteMeteo(m) {
     <span class="tuile-nom">${ic("map-pin")}${esc(m.ville)}</span>
     <div class="meteo-maint">
       <span class="meteo-icone">${ic(m.icone)}</span>
-      <div><b class="meteo-temp">${m.temp}<sup>°C</sup></b><p>${esc(m.texte)} · ressenti ${m.ressenti}°</p>
-        <p class="meteo-plus">${ic("wind")}${m.vent} km/h${m.humidite != null ? ` · ${ic("droplets")}${m.humidite} %` : ""}</p></div>
-      <ul class="meteo-jours">${(m.jours || []).map((j, i) => `<li><span>${i ? jourNom(j.date) : "Auj."}</span>${ic(j.icone)}<b>${j.max}°</b><small>${j.min}°</small></li>`).join("")}</ul>
+      <div><b class="meteo-temp">${val(m.temp)}<sup>°C</sup></b><p>${esc(m.texte)} · ressenti ${val(m.ressenti)}°</p>
+        <p class="meteo-plus">${ic("wind")}${val(m.vent)} km/h${m.humidite != null ? ` · ${ic("droplets")}${val(m.humidite)} %` : ""}</p></div>
+      <ul class="meteo-jours">${(m.jours || []).map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     </div>
-    <ul class="meteo-heures">${(m.heures || []).map((h) => `<li><span>${h.h}</span>${ic(h.icone)}<b>${h.temp}°</b><small>${h.pluie ? `${ic("umbrella")}${h.pluie} %` : ""}</small></li>`).join("")}</ul>
+    <ul class="meteo-heures">${(m.heures || []).map((h) => `<li><span>${val(h.h)}</span>${ic(h.icone)}<b>${val(h.temp)}°</b><small>${h.pluie ? `${ic("umbrella")}${val(h.pluie)} %` : ""}</small></li>`).join("")}</ul>
   </article>`;
 }
 

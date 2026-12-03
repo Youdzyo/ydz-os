@@ -1140,7 +1140,8 @@ def h_visiteur_couper(n, r):
 # --- agenda du jour (iCloud, lecture seule), rappels, Wi-Fi invités (1.0.18) ------------------------------
 @route("GET", "/api/agenda", "lecture", hub=True)
 def h_agenda(n, r):
-    return n.hub.agenda.status_complet()
+    # 1.0.49 : l'adresse complète d'un calendrier public vaut un mot de passe : seulement avec la preuve forte
+    return n.hub.agenda.status_complet(avec_url=preuve_forte(n, r.ctx, activite=False))
 
 
 @route("POST", "/api/agenda", "action", hub=True)

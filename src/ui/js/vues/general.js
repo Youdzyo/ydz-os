@@ -148,7 +148,7 @@ function blocBluetooth(vue) {
   if (!b.present) return `${titre}<div class="carte bloc"><p class="texte">${esc(b.raison || "Pas de Bluetooth sur ce Pi.")}</p></div>`;
   const app = b.appareils || [];
   const appaires = app.filter((x) => x.appaire), autres = app.filter((x) => !x.appaire);
-  const ligne = (x) => `<li data-cle="bt-${x.mac}" class="${x.connecte ? "actif" : ""}">
+  const ligne = (x) => `<li data-cle="bt-${esc(x.mac)}" class="${x.connecte ? "actif" : ""}">
     <span class="app-icone mini">${ic(x.icone)}</span>
     <span class="g-bt-nom"><b>${esc(x.nom)}</b><small>${esc(x.type_nom)} · ${esc(x.mac)}${x.batterie != null ? ` · ${x.batterie} %` : ""}</small></span>
     <span class="actions">${x.appaire

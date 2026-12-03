@@ -58,18 +58,23 @@ def lire_devices(texte):
 
 
 def lire_info(texte):
+    """`bluetoothctl info <mac>` -> fiche. 1.0.49 (G3-11) : le nom annoncé par l'appareil est recopié tel quel par
+    bluetoothctl ; un nom avec des sauts de ligne fabriquait des lignes « Paired: yes ». Un champ n'est donc gardé
+    que s'il n'apparaît qu'UNE fois (sinon : ignoré, c'est-à-dire « no » pour un drapeau) et le nom est nettoyé."""
     t = propre(texte)
-    d = {}
+    vus = {}
     for l in t.splitlines():
         m = re.match(r"^\s+([A-Za-z][A-Za-z ]*?):\s*(.*)$", l)
-        if m and m.group(1) not in d:
-            d[m.group(1)] = m.group(2).strip()
-    if not d:
+        if m:
+            vus.setdefault(m.group(1), []).append(m.group(2).strip())
+    if not vus:
         return None
+    d = {k: v[0] for k, v in vus.items() if len(v) == 1}
     bat = re.search(r"\((\d+)\)", d.get("Battery Percentage", ""))
     def oui(k):
         return d.get(k, "no").startswith("yes")
-    return {"nom": d.get("Alias") or d.get("Name") or "", "icone_bluez": d.get("Icon", ""), "classe": d.get("Class", ""),
+    nom = re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]", "", d.get("Alias") or d.get("Name") or "")[:64]
+    return {"nom": nom, "icone_bluez": d.get("Icon", ""), "classe": d.get("Class", ""),
             "apparence": d.get("Appearance", ""), "appaire": oui("Paired") or oui("Bonded"), "confiance": oui("Trusted"),
             "connecte": oui("Connected"), "batterie": int(bat.group(1)) if bat else None}
 
