@@ -12,7 +12,7 @@ import { ouvrirAssistant } from "./assistant.js";
 import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./general.js";
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
-import { reglagesMusique } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js)
+import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 
 const SECTIONS = [
   ["ventilateur", "Ventilateur", "fan"],
@@ -887,6 +887,7 @@ const vue = {
     if (section === "general") await chargerGeneral(this);
     if (section === "iphone") await chargerIphone(this);
     if (section === "perso") this.perso = await lire("/api/agenda").catch(() => this.perso);
+    if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
   async lireJournal(protege) {

@@ -1191,6 +1191,19 @@ def h_musique_set(n, r):
     return dict(etat, ok=True)
 
 
+# --- flash info (1.0.49) : les titres du jour entre deux morceaux (voir ydz/infos.py) ------------------------
+@route("GET", "/api/infos", "lecture", hub=True)
+def h_infos(n, r):
+    """`?ecoute=1` : l'appareil qui demande joue la musique (seul cas où la tour va chercher des titres)."""
+    return n.hub.infos.lire(ecoute=str(r.q.get("ecoute")) == "1")
+
+
+@route("POST", "/api/infos", "action", hub=True)
+def h_infos_set(n, r):
+    """Même niveau que POST /api/musique : rien n'est exécuté ; aucune adresse ne vient du client."""
+    return dict(n.hub.infos.agir(r.b), ok=True)
+
+
 @route("GET", "/api/historique", "lecture", hub=True)
 def h_historique(n, r):
     h = n.hub.historique

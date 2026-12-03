@@ -22,6 +22,7 @@ from .wifi import Wifi
 from .bluetooth import Bluetooth
 from .iphone import IPhone
 from .musique import MusiqueTour
+from .infos import Infos
 from .general import Heure, Son
 from .agents import Agents
 from .majydz import MajYdz
@@ -343,6 +344,7 @@ class Hub:
         self.iphone = IPhone(self)        # 1.0.20 : notifications iPhone + musique en BLE (ANCS/AMS, affichage seul)
         self.agents = Agents(self)        # 1.0.19 : agents assistants + Canal Claude (ntfy signé)
         self.musique = MusiqueTour(self)  # 1.0.45 : musique de la tour (le téléphone choisit, l'écran joue)
+        self.infos = Infos(self)          # 1.0.49 : flash info entre les morceaux (titres du jour, éteint par défaut)
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}

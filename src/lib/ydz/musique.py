@@ -9,6 +9,11 @@ de la tour (dont l'écran n'est pas forcément tactile) :
                         d'un à chaque commande ; `id` est tiré au démarrage du démon (et quand `seq` atteindrait sa
                         borne) : l'écran exécute chaque (id, seq) une seule fois, y compris après un rechargement ;
   joue, numero          ce que l'ÉCRAN DE LA TOUR rapporte (lui seul : route `rapport`), volatile.
+  voix_ecran            1.0.49 : l'écran a-t-il une voix française (flash info) ? Rapporté par l'écran (booléen
+                        facultatif du `rapport`), volatile ; publié par /api/infos, pas par /api/musique.
+
+1.0.49 : commande « flash » (flash info tout de suite sur l'écran de la tour : « Écouter un flash maintenant »
+depuis le téléphone). Comme « suivant », elle rallume la musique : le flash se joue entre deux morceaux.
 
 Aucune chaîne libre venue d'un client n'est gardée : le titre d'un morceau se déduit de son numéro côté interface.
 Chaque champ est vérifié strictement (type exact, bornes ; un booléen n'est jamais pris pour un entier).
@@ -26,7 +31,8 @@ ACTIONS = {                      # action -> champs permis (en plus de « action
     "regler": {"allumee", "volume"},
     "suivant": set(),
     "choisir": {"morceau"},
-    "rapport": {"joue", "numero"},
+    "rapport": {"joue", "numero", "voix"},
+    "flash": set(),                  # 1.0.49 : flash info tout de suite (exécuté par l'écran de la tour)
 }
 
 
@@ -47,6 +53,7 @@ class MusiqueTour:
         self.joue = False
         self.numero = None
         self.rapport_t = None            # horloge monotone du dernier rapport de l'écran
+        self.voix_ecran = None           # 1.0.49 : l'écran a une voix française (True/False), None = jamais dit
 
     # --- réglages persistés ---------------------------------------------------------------------------
     def reglages(self):
@@ -80,7 +87,7 @@ class MusiqueTour:
         """Corps déjà décodé (dict). Lève ApiError(400/403). Renvoie (état, changé_pour_l_ecran)."""
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
-            raise ApiError(400, "Action inconnue (regler, suivant, choisir, rapport).", "action")
+            raise ApiError(400, "Action inconnue (regler, suivant, choisir, flash, rapport).", "action")
         en_trop = set(b) - {"action"} - ACTIONS[action]
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
@@ -99,6 +106,10 @@ class MusiqueTour:
                 r["allumee"] = True                  # comme sur l'appareil : « suivant » relance la lecture
                 self._sauver(r)
                 self._commande({"type": "suivant"})
+            elif action == "flash":                  # 1.0.49 : flash info tout de suite, sur l'écran
+                r["allumee"] = True
+                self._sauver(r)
+                self._commande({"type": "flash"})
             elif action == "choisir":
                 if not entier(b.get("morceau"), 0, NB_MORCEAUX - 1):
                     raise ApiError(400, "« morceau » : un entier de 0 à %d." % (NB_MORCEAUX - 1), "morceau")
@@ -112,6 +123,10 @@ class MusiqueTour:
                     raise ApiError(400, "« joue » doit valoir vrai ou faux.", "joue")
                 if b.get("numero") is not None and not entier(b.get("numero"), 0, NB_MORCEAUX - 1):
                     raise ApiError(400, "« numero » : un entier de 0 à %d, ou null." % (NB_MORCEAUX - 1), "numero")
+                if "voix" in b and not isinstance(b["voix"], bool):
+                    raise ApiError(400, "« voix » doit valoir vrai ou faux.", "voix")
                 self.joue, self.numero = b["joue"], b.get("numero")
+                if "voix" in b:
+                    self.voix_ecran = b["voix"]
                 self.rapport_t = self.sys.monotonic()
         return self.status(), action != "rapport"
