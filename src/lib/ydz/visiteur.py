@@ -14,6 +14,7 @@ Ce qui est publié est strictement la liste blanche de `etat_public()` : jamais 
 de SSID, de version, d'inventaire d'appareils, de journal, d'état du PIN ni de nom Tailscale.
 """
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -51,6 +52,13 @@ DELAI_LECTURE = 5.0                           # 5 s pour lire la requête (slowl
 FILS_MAX = 16                                 # connexions traitées en même temps
 PAR_IP_MIN = 60                               # requêtes/minute par visiteur (dernier saut X-Forwarded-For)
 GLOBAL_MIN = 600                              # requêtes/minute en tout
+# 1.0.49 (G1-14) : le budget global est découpé. Les requêtes SANS le bon secret (robots, balayages) ont leur propre
+# budget : les épuiser ne refuse plus rien aux vrais visiteurs. Les requêtes avec le bon secret partagent GLOBAL_MIN,
+# mais une même tranche d'adresses (IPv4 /16, IPv6 /48) n'en prend qu'un quart. Un visiteur IPv6 est compté par /64
+# (une seule box en distribue des milliards).
+REJETS_MIN = 600                              # requêtes/minute sans le bon secret, en tout
+PART_TRANCHE = GLOBAL_MIN // 4                # requêtes/minute d'une même tranche d'adresses (avec le bon secret)
+MAX_ADRESSES = 4096                           # taille maximale de la table de limitation
 ANNEAU = 200                                  # mémoire courte des dernières visites (horodatages seulement)
 
 
@@ -364,28 +372,66 @@ class _Compteurs:
         self.total = 0
         self.anneau = []
         self._ip = {}
-        self._global = []
+        self._global = []                     # requêtes avec le bon secret (vrais visiteurs)
+        self._rejets = []                     # 1.0.49 : requêtes sans le bon secret
+        self._tranches = {}                   # 1.0.49 : tranche d'adresses -> horodatages (bon secret)
         self._ecrit = 0
 
     def _fenetre(self, liste, maintenant):
         seuil = maintenant - 60
         liste[:] = [t for t in liste if t > seuil]
 
-    def autorise(self, ip, maintenant):
-        """Limite par IP (dernier saut) et budget global, sur une minute glissante."""
+    @staticmethod
+    def cle(ip):
+        """(visiteur, tranche) : IPv4 entière et son /16 ; IPv6 par /64 et son /48. Texte inattendu : tel quel."""
+        try:
+            a = ipaddress.ip_address(str(ip).strip())
+        except ValueError:
+            c = str(ip)[:64]
+            return c, c
+        if a.version == 6 and a.ipv4_mapped:
+            a = a.ipv4_mapped
+        if a.version == 4:
+            return str(a), str(ipaddress.ip_network("%s/16" % a, strict=False))
+        return (str(ipaddress.ip_network("%s/64" % a, strict=False)),
+                str(ipaddress.ip_network("%s/48" % a, strict=False)))
+
+    def _menage(self, table, maintenant):
+        """1.0.49 (G1-14) : retire les entrées PÉRIMÉES (avant, seules les listes vides partaient, et une liste n'était
+        vidée que si son adresse revenait). Plein malgré tout : les plus anciennes partent."""
+        seuil = maintenant - 60
+        for k in [k for k, v in table.items() if not v or v[-1] <= seuil]:
+            del table[k]
+        while len(table) > MAX_ADRESSES:
+            table.pop(next(iter(table)))
+
+    def autorise(self, ip, maintenant, bon=True):
+        """Limite par visiteur (dernier saut) et budget global (voir REJETS_MIN, PART_TRANCHE), minute glissante.
+        `bon` : la requête porte le bon secret."""
         with self.lock:
-            g = self._global
+            visiteur, tranche = self.cle(ip)
+            g = self._global if bon else self._rejets
             self._fenetre(g, maintenant)
-            if len(g) >= GLOBAL_MIN:
+            if len(g) >= (GLOBAL_MIN if bon else REJETS_MIN):
                 return False
-            l = self._ip.setdefault(ip, [])
+            t = None
+            if bon:
+                t = self._tranches.setdefault(tranche, [])
+                self._fenetre(t, maintenant)
+                if len(t) >= PART_TRANCHE:
+                    return False
+            l = self._ip.setdefault(visiteur, [])
             self._fenetre(l, maintenant)
             if len(l) >= PAR_IP_MIN:
                 return False
             g.append(maintenant)
             l.append(maintenant)
-            if len(self._ip) > 512:               # ménage : on oublie les IP sans activité récente
-                self._ip = {k: v for k, v in self._ip.items() if v}
+            if t is not None:
+                t.append(maintenant)
+            if len(self._ip) > 512:
+                self._menage(self._ip, maintenant)
+            if len(self._tranches) > 512:
+                self._menage(self._tranches, maintenant)
             return True
 
     def visite(self, maintenant):
@@ -481,18 +527,17 @@ class _Handler(BaseHTTPRequestHandler):
         if not serveur.places.acquire(blocking=False):
             return self._repondre(503, "Occupé.")
         try:
-            if not serveur.compteurs.autorise(self._dernier_saut(), maintenant):
-                return self._repondre(429, "Trop de requêtes.")
             actif, secret = _lire_config()
-            # off par défaut, ou secret invalide : tout est introuvable (URL publique indevinable)
-            if not actif or not secret or not RE_SECRET.match(secret):
-                return self._repondre(404, "Introuvable.")
             chemin = unquote(urlsplit(self.path).path)   # la chaîne de requête est ignorée (aucun paramètre)
             # le chemin doit être /g/<secret>/… ; le secret est comparé en temps constant (pas d'oracle de minutage)
-            if not chemin.startswith("/g/"):
-                return self._repondre(404, "Introuvable.")
             segment, _, reste = chemin[3:].partition("/")
-            if len(segment) != len(secret) or not hmac.compare_digest(segment, secret):
+            bon = bool(actif and secret and RE_SECRET.match(secret) and chemin.startswith("/g/")
+                       and len(segment) == len(secret) and hmac.compare_digest(segment, secret))
+            # 1.0.49 (G1-14) : la limite est appliquée AVANT de répondre, mais dans le budget de sa catégorie
+            if not serveur.compteurs.autorise(self._dernier_saut(), maintenant, bon):
+                return self._repondre(429, "Trop de requêtes.")
+            # off par défaut, ou secret invalide : tout est introuvable (URL publique indevinable)
+            if not bon:
                 return self._repondre(404, "Introuvable.")
             serveur.compteurs.visite(maintenant)
             lot = serveur.compteurs.peut_ecrire(maintenant)

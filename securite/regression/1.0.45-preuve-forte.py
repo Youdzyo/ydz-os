@@ -205,7 +205,7 @@ try:
     verifier("A5", code in (401, 403) and not os.path.exists(FICHIER_PAQUET), "requête relayée : refusée", code)
 
     # ======================================================================== 5. code PIN faux : refusé et compté
-    client = "127.0.0.1"
+    client = "ecran:127.0.0.1"      # 1.0.49 (G1-05) : la clé de limitation porte le canal (« ecran », « relais », « reseau »)
     reponses = [http("POST", "/api/auth/connexion", {"pin": "000001"}, ECRAN) for _ in range(5)]
     code_bon, r_bon = http("POST", "/api/auth/connexion", {"pin": PIN}, ECRAN)
     verifier("F1", [c for c, _ in reponses[:4]] == [401] * 4 and reponses[4][0] in (401, 429)

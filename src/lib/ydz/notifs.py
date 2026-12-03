@@ -15,6 +15,9 @@ import secrets
 import string
 import threading
 
+from urllib.parse import urlsplit
+
+from .agenda import hote_public
 from .core import ApiError
 
 MASQUE = "••••••"
@@ -177,6 +180,13 @@ class Notifications:
             v = b["ntfy_serveur"] or NTFY_SERVEUR
             if not isinstance(v, str) or not RE_SERVEUR.match(v.strip()):
                 raise ApiError(400, "Adresse du serveur ntfy invalide (exemple : https://ntfy.sh).", "ntfy_serveur")
+            # 1.0.49 (G1-13) : même contrôle « hôte public » que l'agenda et l'API des agents (pas de requête du démon
+            # vers le réseau local, le loopback ou une adresse de métadonnées). Exception : un Pi du labo, pour l'app
+            # ntfy installée sur la tour (http://pulse.local:8125).
+            hote = (urlsplit(v.strip()).hostname or "").lower().rstrip(".")
+            if self.reel and not hote_public(hote) and hote not in self._hotes_labo():
+                raise ApiError(400, "Serveur ntfy refusé : il doit être sur Internet (ou être un Pi du labo).",
+                               "ntfy_serveur")
             r["ntfy_serveur"] = v.strip().rstrip("/")
         if "types" in b:
             if not isinstance(b["types"], dict) or any(k not in IDS_TYPES or not isinstance(v, bool)
@@ -185,6 +195,25 @@ class Notifications:
             r["types"].update(b["types"])
         self.state.set("notifications", r)
         return self.status()
+
+    def _hotes_labo(self):
+        """Noms (avec et sans .local) et adresses des Pi du labo, hub compris. Jamais une adresse de bouclage, de lien
+        local (métadonnées) ou « non spécifiée », même si un pair l'annonce."""
+        import ipaddress
+        out = set()
+        try:
+            for n in self.hub.nodes(self.hub.node.status()):
+                if n.get("nom"):
+                    out |= {n["nom"], n["nom"] + ".local"}
+                try:
+                    ip = ipaddress.ip_address(str(n.get("ip") or ""))
+                except ValueError:
+                    continue
+                if not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast):
+                    out.add(str(ip))
+        except Exception:
+            pass
+        return out
 
     # --- relais (appelé par Hub.alerte pour chaque alerte) ------------------------------------------
     def relayer(self, a):
@@ -236,13 +265,14 @@ class Notifications:
         if canal == "discord":
             corps = {"username": "YDZ", "embeds": [{"title": titre, "description": a.get("texte", "")[:2000],
                                                     "color": niv[0]}]}
-            code, _ = self.sys.http("POST", r["discord"], corps, dict(ENTETES), timeout=8)
+            code, _ = self.sys.http("POST", r["discord"], corps, dict(ENTETES), timeout=8, suivre=False)
             err = None if 200 <= code < 300 else self._message(code, "Discord")
         elif canal == "ntfy":
             h = dict(ENTETES, Title=entete_utf8(titre), Priority=str(niv[1]), Tags=niv[2])
             h["Content-Type"] = "text/plain; charset=utf-8"
             url = "%s/%s" % (r["ntfy_serveur"].rstrip("/"), r["ntfy_sujet"])
-            code, _ = self.sys.http("POST", url, a.get("texte", "").encode("utf-8"), h, timeout=8)
+            code, _ = self.sys.http("POST", url, a.get("texte", "").encode("utf-8"), h, timeout=8,
+                                    suivre=False)          # 1.0.49 : une redirection ne contourne pas le contrôle d'hôte
             err = None if 200 <= code < 300 else self._message(code, "ntfy")
         else:
             return "Canal inconnu."

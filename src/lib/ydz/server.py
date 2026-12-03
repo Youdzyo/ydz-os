@@ -7,12 +7,22 @@ statiques de l'interface (port web du hub uniquement).
   - X-Forwarded-For n'est cru que sur l'écoute dédiée au relais `tailscale serve` (127.0.0.1:PORT_RELAIS) ;
   - l'accès et la taille sont vérifiés AVANT de lire le corps d'un paquet (40 Mo), un délai par connexion coupe
     les connexions traînantes (slowloris), et le nombre de connexions simultanées est borné.
+
+1.0.49 (audit G1-06, G1-16) :
+  - échéance GLOBALE de 10 s pour recevoir la ligne de requête et tous les en-têtes (un octet de temps en temps ne
+    suffit plus à garder une connexion) ; la même échéance ferme une connexion keep-alive inactive. Le corps garde
+    son échéance (DELAI_CORPS), le flux d'événements n'est pas concerné (ses en-têtes sont déjà reçus) ;
+  - 8 connexions au plus par adresse, et des places réservées à 127.0.0.1 (écran de la tour, CLI) : le réseau
+    saturé ne peut plus les priver de réponse ;
+  - en-têtes Cross-Origin-Resource-Policy et Permissions-Policy.
 """
 import json
 import mimetypes
 import os
 import queue
+import socket
 import threading
+import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, parse_qsl, urlsplit
@@ -24,8 +34,12 @@ MAX_BODY = 64 * 1024
 MAX_PAQUET = 40 * 1024 * 1024          # paquets de mise à jour (.zip), route /api/maj/paquet
 ROUTE_PAQUET = "/api/maj/paquet"
 MAX_CONNEXIONS = 64                    # connexions traitées en même temps (le reste attend un peu, puis 503)
-MAX_PAR_IP = 16                        # connexions ouvertes par adresse
+MAX_PAR_IP = 8                         # connexions ouvertes par adresse (1.0.49 : 16 -> 8)
+MAX_PAR_IP_LOCAL = 24                  # 127.0.0.1 : l'écran (Chromium ouvre jusqu'à 6 connexions + le flux), la CLI, et,
+                                       # sur l'écoute du relais, TOUS les visiteurs relayés par tailscaled
+PLACES_LOCALES = 8                     # 1.0.49 : places des 64 que seul 127.0.0.1 peut prendre
 DELAI_CORPS = 20.0                     # secondes pour recevoir le corps d'une requête (anti-slowloris)
+DELAI_ENTETES = 10.0                   # 1.0.49 : ligne de requête + en-têtes (et attente en keep-alive), en tout
 # Content-Security-Policy : l'interface n'a ni script ni gestionnaire en ligne (tout est dans des fichiers .js
 # chargés depuis la même origine). Les styles en ligne (largeur des jauges…) sont permis. Le terminal (ttyd,
 # port 7681) est affiché dans un cadre.
@@ -35,8 +49,15 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 # 1.0.25 : frame-ancestors 'self' + X-Frame-Options SAMEORIGIN autorisent l'AUTO-encadrement même origine
 # (aperçu « Voir l'écran de la tour » : un iframe /?affichage=1 dans l'appli) tout en bloquant toujours
 # l'encadrement par un site tiers (protection anti-clickjacking conservée).
+# 1.0.49 (G1-16) : aucune fonction sensible du navigateur n'est utilisée (la musique passe par Web Audio, qui n'en
+# demande aucune). Le presse-papiers n'est PAS listé : le cadre du terminal (ttyd, autre port donc autre origine) le
+# reçoit par allow="clipboard-read; clipboard-write", ce qu'une liste (self) interdirait. Plein écran et lecture
+# automatique non plus (aperçu de l'écran, musique de la tour).
+PERMISSIONS = ("camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), "
+               "payment=(), display-capture=(), magnetometer=(), gyroscope=(), accelerometer=()")
 ENTETES_SECU = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-                "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": CSP}
+                "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": CSP,
+                "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": PERMISSIONS}
 PLACEHOLDER = ("<!doctype html><meta charset=utf-8><title>YDZ OS</title>"
                "<body style='background:#000;color:#d9713f;font:20px sans-serif;padding:40px'>"
                "YDZ OS fonctionne. L'interface n'est pas encore installée (dossier ui/ vide).<br>"
@@ -54,6 +75,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):      # pas de journal par requête (carte SD)
         pass
+
+    # --- 1.0.49 (G1-06) : échéance globale des en-têtes ---------------------------------------------
+    def handle_one_request(self):
+        """Chaque requête (et chaque attente en keep-alive) a DELAI_ENTETES secondes, en tout, pour envoyer sa ligne de
+        requête et ses en-têtes ; passé ce délai, la veille du serveur coupe la connexion."""
+        self.server.surveiller(self, time.monotonic() + DELAI_ENTETES)
+        try:
+            BaseHTTPRequestHandler.handle_one_request(self)
+        finally:
+            self.server.oublier(self)
+
+    def parse_request(self):
+        ok = BaseHTTPRequestHandler.parse_request(self)      # lit aussi les en-têtes
+        self.server.oublier(self)            # en-têtes reçus : le corps et le flux ont leurs propres règles
+        return ok
 
     # --- en-têtes communs -------------------------------------------------------------
     def _secu(self):
@@ -99,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
         sig = False
         if not node.hub:
             sig = authmod.verify_sig(node.state.get("cle_tour"), self.headers.get("X-YDZ-Sig"),
-                                     self.command, node.name, self.path, raw, node.sys.now(), node.rejeu)
+                                     self.command, node.name, self.path, raw, node.sys.now(), node.rejeu,
+                                     getattr(node, "demarre", None))
         entete_local = self.headers.get("X-YDZ-Local")
         candidat = entete_local or self._cookie(node.local.COOKIE)
         local = node.local.trusted(pair, candidat) \
@@ -111,11 +148,12 @@ class Handler(BaseHTTPRequestHandler):
         # 1.0.45 (P-01) : « racine » = le jeton MAÎTRE (root seul, CLI `sudo ydz`) dans l'en-tête X-YDZ-Local.
         # Jamais par cookie (le cookie est celui du navigateur du kiosque), jamais relayé, jamais en simulation ouverte.
         racine = local and node.local.racine(pair, entete_local)
-        # identité du visiteur relayé : seulement sur l'écoute dédiée au relais (jamais fabriquée par un local)
-        login = (self.headers.get("Tailscale-User-Login") or "")[:120] if relais_fiable else ""
+        # identité du visiteur relayé : seulement sur l'écoute dédiée au relais. 1.0.49 (G1-10) : un programme local
+        # qui joint cette écoute peut écrire l'en-tête : simple libellé du journal (« non vérifié »), nettoyé, borné.
+        login = authmod.login_relais(self.headers.get("Tailscale-User-Login")) if relais_fiable else ""
         return {"client": client, "token": tok or None, "sig": bool(sig), "sig_nonce": sig or None,
                 "local": local, "racine": bool(racine), "ecran": bool(ecran), "relaye": relaye,
-                "tailscale": bool(login) or authmod.est_tailscale(client), "tailscale_login": login or None}
+                "tailscale": authmod.est_tailscale(client), "tailscale_login": login or None}
 
     def _cookie(self, name):
         try:
@@ -373,23 +411,56 @@ class Server(ThreadingHTTPServer):
     def __init__(self, addr, node, ui_dir=None, relais=False):
         ThreadingHTTPServer.__init__(self, addr, Handler)
         self.node, self.ui_dir, self.relais = node, ui_dir, relais
-        self._places = threading.BoundedSemaphore(MAX_CONNEXIONS)
         self._par_ip = {}
+        self._occupees = 0                   # connexions en cours (toutes adresses)
         self._lock = threading.Lock()
+        self._echeances = {}                 # 1.0.49 : handler -> échéance (monotonic) de ses en-têtes
+        self._veille = None
 
-    # 1.0.15 : borne les connexions simultanées (globale et par IP) contre l'épuisement des fils
+    # 1.0.15 : borne les connexions simultanées (globale et par IP) contre l'épuisement des fils.
+    # 1.0.49 (G1-06) : 8 par adresse ; les PLACES_LOCALES dernières places ne sont données qu'à 127.0.0.1.
     def process_request(self, request, client_address):
         ip = client_address[0]
-        if not self._places.acquire(blocking=False):
+        local = authmod.is_local(ip)
+        with self._lock:
+            plafond = MAX_CONNEXIONS if local else MAX_CONNEXIONS - PLACES_LOCALES
+            if self._occupees >= plafond or self._par_ip.get(ip, 0) >= (MAX_PAR_IP_LOCAL if local else MAX_PAR_IP):
+                refus = True
+            else:
+                refus = False
+                self._occupees += 1
+                self._par_ip[ip] = self._par_ip.get(ip, 0) + 1
+        if refus:
             self._refuser(request)
             return
-        with self._lock:
-            if self._par_ip.get(ip, 0) >= MAX_PAR_IP:
-                self._places.release()
-                self._refuser(request)
-                return
-            self._par_ip[ip] = self._par_ip.get(ip, 0) + 1
         ThreadingHTTPServer.process_request(self, request, client_address)
+
+    # --- 1.0.49 (G1-06) : veille des échéances d'en-têtes (un seul fil pour tout le serveur) ----------------
+    def surveiller(self, handler, echeance):
+        with self._lock:
+            self._echeances[handler] = echeance
+            if self._veille is None:
+                self._veille = threading.Thread(target=self._veiller, name="ydz-http-veille", daemon=True)
+                self._veille.start()
+
+    def oublier(self, handler):
+        with self._lock:
+            self._echeances.pop(handler, None)
+
+    def _veiller(self):
+        while True:
+            time.sleep(0.5)
+            now = time.monotonic()
+            with self._lock:
+                expires = [h for h, e in self._echeances.items() if e <= now]
+                for h in expires:
+                    self._echeances.pop(h, None)
+            for h in expires:
+                h.close_connection = True
+                try:
+                    h.connection.shutdown(socket.SHUT_RDWR)      # la lecture en cours rend « fin de flux »
+                except OSError:
+                    pass
 
     def finish_request(self, request, client_address):
         try:
@@ -402,7 +473,7 @@ class Server(ThreadingHTTPServer):
                     self._par_ip[ip] = n
                 else:
                     self._par_ip.pop(ip, None)
-            self._places.release()
+                self._occupees -= 1
 
     def _refuser(self, request):
         try:

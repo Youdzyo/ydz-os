@@ -389,8 +389,14 @@ class Cerveau:
         url = base + "/chat/completions"
         corps = {"model": reglages.get("modele") or "gpt-4o-mini", "messages": messages,
                  "max_tokens": JETONS_MAX, "temperature": 0.4}
+        # 1.0.49 (G1-04) : aucune redirection suivie (urllib recopierait l'en-tête Authorization vers la nouvelle
+        # adresse, que la vérification « hôte public » ci-dessus n'a jamais vue).
         code, d = self.sys.http("POST", url, corps, {"Content-Type": "application/json",
-                                                     "Authorization": "Bearer " + cle}, timeout=60)
+                                                     "Authorization": "Bearer " + cle}, timeout=60, suivre=False)
+        if 300 <= code < 400:
+            raise ApiError(502, "L'API en ligne a répondu par une redirection (code %d) : elle n'est pas suivie, pour "
+                                "ne pas envoyer ta clé ailleurs. Renseigne l'adresse exacte de l'API dans Réglages."
+                           % code, "api_redirection")
         if code == 0:
             raise ApiError(503, "L'API en ligne ne répond pas. Vérifie l'adresse et ta connexion.", "api_injoignable")
         if code in (401, 403):
@@ -858,6 +864,12 @@ class Agents:
             if v and self.reel and not hote_public(urlsplit(v).hostname or ""):
                 raise ApiError(400, "Adresse refusée : l'API doit être sur Internet, pas sur le réseau local.",
                                "online_base")
+            # 1.0.49 (G1-04) : la clé enregistrée appartient à l'adresse pour laquelle Justin l'a saisie. Changer
+            # l'adresse sans redonner de clé l'EFFACE (et coupe l'API en ligne) : sinon il suffirait de changer
+            # l'adresse pour que la clé parte, au prochain appel, vers un serveur choisi par quelqu'un d'autre.
+            nouvelle_cle = b.get("online_cle")
+            if v != r["online_base"] and (not isinstance(nouvelle_cle, str) or nouvelle_cle in ("", MASQUE)):
+                r["online_cle"], r["online_actif"] = "", False
             r["online_base"] = v
         if "online_cle" in b:
             v = b["online_cle"]

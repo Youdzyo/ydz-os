@@ -25,6 +25,16 @@ SUFFIXES = (".home", ".lan", ".local", ".localdomain", ".box", ".fritz.box", ".s
 PERSISTE_VU = 3600          # la date de dernière vue n'est réécrite sur la carte SD qu'une fois par heure
 NOMS_REVUS = 6 * 3600       # les noms trouvés automatiquement sont redemandés toutes les 6 h
 NOUVEAUX_MAX = 5
+# 1.0.49 (G1-15) : le nom d'un appareil vient du réseau (box, mDNS) : n'importe quel voisin choisit le sien. Il part
+# dans les alertes (interface, Discord, ntfy) : comme hub._propre, ni caractère de contrôle ou de direction (texte
+# retourné), ni balisage, ni « @ » (« @everyone » sur Discord), et borné.
+RE_SALE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff@]")
+REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "'": "’", "`": "ˋ", "\\": "/"})
+
+
+def propre(nom):
+    """Nom d'appareil sûr à afficher et à envoyer dans une alerte."""
+    return " ".join(RE_SALE.sub("", str(nom or "")[:200]).translate(REMPLACE).split())[:NOM_MAX]
 
 
 def lire_arp(texte, dev, net):
@@ -55,7 +65,7 @@ def joli_nom(brut, ip=""):
     if re.match(r"^[\d.]+$", n):          # une adresse, pas un nom
         return ""
     n = re.sub(r"[-_]+", " ", n).strip()
-    return n[:NOM_MAX]
+    return propre(n)
 
 
 def lire_getent(texte, ip):
@@ -114,7 +124,7 @@ class Voisins:
     # --- lecture ----------------------------------------------------------------------------
     @staticmethod
     def nom(a):
-        return a.get("nom_perso") or a.get("nom_auto") or ""
+        return propre(a.get("nom_perso") or a.get("nom_auto") or "")
 
     def liste(self):
         """Tous les appareils connus, en ligne d'abord, puis du plus récemment vu au plus ancien."""

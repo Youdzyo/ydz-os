@@ -9,6 +9,13 @@ STATES = ("ok", "warn", "crit", "boot", "halt")
 MAX_LINE = 512
 PAUSE_FILE = "/run/ydz/badge.pause"
 PORT_GLOBS = ("/dev/ttyACM*", "/dev/ttyUSB*")
+RE_PORT_FLASH = re.compile(r"/dev/ttyACM[0-9]{1,3}")
+
+
+def port_flashable(port):
+    """1.0.49 (G2-03) : seul un nom de port « /dev/ttyACM<1 à 3 chiffres> » est passé au script de programmation du
+    badge (pas d'option, d'espace, de retour à la ligne ni d'autre fichier de /dev)."""
+    return isinstance(port, str) and RE_PORT_FLASH.fullmatch(port) is not None
 
 
 def clip(text, max_bytes):
