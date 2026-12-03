@@ -836,10 +836,11 @@ function suivreReunion(g, t) {
     const p = la.find((q) => !r.dits.has(q.id));
     if (p) {
       r.dits.add(p.id);
-      const ph = PAROLES.mission.part(membreDe(p), alea()), d = Math.min(3, dureeLecture(ph));
-      parler(p, ph, d); r.prochaine = t + d + 0.3;
+      const ph = PAROLES.mission.part(membreDe(p), alea()), d = Math.min(2.6, dureeLecture(ph));
+      parler(p, ph, d); r.prochaine = t + d + 0.2;
     } else if (!r.depart && la.length) {
-      const q = la.find((x) => x.id === monde.mission?.rapporteur) || la[0];
+      // le mot de la fin : par celui qui se tient le plus loin du grand post-it (sa bulle et son nom ne le cachent pas)
+      const cx = centreGrand(g.paire), q = [...la].sort((a, b) => Math.abs(b.x - cx) - Math.abs(a.x - cx))[0];
       parler(q, PAROLES.mission.depart(alea()), 2.2); r.depart = true; r.prochaine = t + 2.4;
     } else { disperser(g); return; }
   }
