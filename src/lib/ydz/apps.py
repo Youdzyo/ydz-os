@@ -147,6 +147,21 @@ def validate_app(app, dirname):
             raise ValueError("réglage %s : « choix » vide" % s["cle"])
 
 
+# 1.0.48 (G2-01) — ce qui peut s'écrire dans le fichier .env d'une app. Chaque valeur y est mise entre apostrophes ;
+# Docker Compose laisse une barre oblique inverse « protéger » l'apostrophe qui suit : une valeur finissant par « \\ »
+# avalait donc l'apostrophe fermante, et la ligne suivante était relue comme une AUTRE variable (un dossier monté,
+# par exemple). Le filtre d'avant refusait l'apostrophe et le retour à la ligne, pas la barre oblique inverse.
+# Désormais : ni apostrophe, ni barre oblique inverse, ni aucun caractère de contrôle ou de fin de ligne.
+RE_CLE_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+FINS_DE_LIGNE = "\u0085\u2028\u2029"
+
+
+def valeur_env_sure(v, maxlen=256):
+    """Vrai si la chaîne peut être écrite telle quelle entre apostrophes dans un .env sans pouvoir en sortir."""
+    return (isinstance(v, str) and len(v) <= maxlen
+            and not any(c in "'\\" or ord(c) < 32 or ord(c) == 127 or c in FINS_DE_LIGNE for c in v))
+
+
 def check_settings(app, given, previous=None):
     """Valide les réglages fournis ; complète avec l'existant puis les défauts.
     Retourne le dict complet clé -> chaîne. Lève ApiError(400)."""
@@ -175,9 +190,9 @@ def check_settings(app, given, previous=None):
         nom = s["nom"]
         if s.get("requis") and not v:
             raise ApiError(400, "« %s » est obligatoire." % nom, "reglages", cle=k)
-        if any(c in v for c in "\n\r\x00'") or len(v) > 256:
-            raise ApiError(400, "« %s » contient un caractère interdit (apostrophe, retour à la ligne) "
-                                "ou est trop long." % nom, "reglages", cle=k)
+        if not valeur_env_sure(v):
+            raise ApiError(400, "« %s » contient un caractère interdit (apostrophe, barre oblique inverse « \\ », "
+                                "tabulation, retour à la ligne) ou est trop long." % nom, "reglages", cle=k)
         if v and typ == "choix" and v not in [str(c["valeur"] if isinstance(c, dict) else c) for c in s["choix"]]:
             raise ApiError(400, "Valeur non proposée pour « %s »." % nom, "reglages", cle=k)
         if v and typ == "nombre":
@@ -215,7 +230,18 @@ def check_settings(app, given, previous=None):
 
 
 def env_text(env):
-    return "".join("%s='%s'\n" % (k, env[k]) for k in sorted(env))
+    """Le contenu du fichier .env : une ligne CLE='valeur' par variable. Dernier rempart (1.0.48, G2-01) : rien n'est
+    écrit si une clé ou une valeur pouvait changer le sens d'une autre ligne — d'où qu'elle vienne (réglage, ancienne
+    valeur gardée, valeur par défaut du catalogue, variable interne YDZ_…)."""
+    lignes = []
+    for k in sorted(env):
+        v = env[k]
+        if not isinstance(k, str) or not RE_CLE_ENV.match(k) or not valeur_env_sure(v, 1024):
+            raise ApiError(400, "Le réglage « %s » contient un caractère interdit (apostrophe, barre oblique inverse, "
+                                "retour à la ligne) : corrige-le dans les réglages de l'app." % str(k)[:64],
+                           "reglages", cle=str(k)[:64])
+        lignes.append("%s='%s'\n" % (k, v))
+    return "".join(lignes)
 
 
 def mask_settings(app, settings):
@@ -313,8 +339,14 @@ class Apps:
             if re.match(r"^[a-z0-9][a-z0-9/_-]*$", sub) and ".." not in sub:
                 self.sys.makedirs("%s/%s" % (data, sub), 0o755)
         env = dict(settings)
-        env.update({"YDZ_DATA": data, "YDZ_HOTE": self.sys.hostname(), "YDZ_IP": self.sys.primary_ip(),
-                    "YDZ_TZ": (self.sys.read("/etc/timezone", "") or "Europe/Paris").strip() or "Europe/Paris"})
+        # 1.0.48 : les variables internes ne viennent pas d'un client, mais du système (nom de la machine, fuseau) :
+        # une forme inattendue est remplacée par une valeur neutre plutôt que d'empêcher l'installation.
+        hote, ip = str(self.sys.hostname() or ""), str(self.sys.primary_ip() or "")
+        tz = (self.sys.read("/etc/timezone", "") or "").strip()
+        env.update({"YDZ_DATA": data,
+                    "YDZ_HOTE": hote if re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$", hote) else "ydz",
+                    "YDZ_IP": ip if re.match(r"^[0-9A-Fa-f:.]{2,45}$", ip) else "127.0.0.1",
+                    "YDZ_TZ": tz if re.match(r"^[A-Za-z0-9_+/-]{1,64}$", tz) else "Europe/Paris"})
         self.sys.write(d + "/compose.yml", self.sys.read("%s/%s/compose.yml" % (self.base, app["id"])))
         self.sys.write(d + "/.env", env_text(env), mode=0o600)
 

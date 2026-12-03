@@ -4,6 +4,17 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.48] — 2026-12-03 — Correctif de sécurité : réglages des apps
+
+### Sécurité (`lib/ydz/apps.py`) — constat G2-01 de l'audit complet
+- `check_settings` refusait l'apostrophe et le retour à la ligne dans un réglage, pas la barre oblique inverse : dans le `.env` (lignes `CLE='valeur'`), elle protégeait l'apostrophe fermante et la ligne suivante était relue par Docker Compose comme une autre variable. Un réglage pouvait ainsi en remplacer un autre, validé par ailleurs (dossier monté), pour une app installable sans preuve forte.
+- `valeur_env_sure` : ni apostrophe, ni barre oblique inverse, ni caractère de contrôle, ni fin de ligne Unicode ; utilisée par `check_settings`.
+- `env_text` : dernier rempart, refuse d'écrire une clé ou une valeur qui ne se relit pas à l'identique (clé `^[A-Za-z_][A-Za-z0-9_]*$`).
+- Variables internes `YDZ_HOTE`, `YDZ_IP`, `YDZ_TZ` : forme vérifiée, valeur neutre sinon.
+
+### Tests
+- `securite/regression/1.0.48-env-apps.py` (relecture du `.env` avec la règle de Compose : cas de l'audit, 20 000 tirages fixés, 135 apps).
+
 ## [1.0.47] — 2026-12-03 — Des questions toutes prêtes pour les agents
 
 ### Ajouté (interface)
