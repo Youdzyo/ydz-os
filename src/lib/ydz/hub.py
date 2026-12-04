@@ -193,8 +193,10 @@ class Peers:
         for c in cands:
             if not c.addr:
                 continue
+            # 1.0.49 (G1-11) : jamais de redirection suivie (un candidat inconnu ferait sinon émettre au démon des
+            # requêtes vers l'adresse de son choix, sur le réseau local ou sur la tour elle-même).
             code, st = self.sys.http("GET", "http://%s:%d/api/status" % (c.addr, self.port), timeout=1.5,
-                                     max_octets=MAX_STATUS)
+                                     max_octets=MAX_STATUS, suivre=False)
             if code == 200 and isinstance(st, dict) and st.get("v") == 1:
                 c.status, c.seen = status_reduit(st, c.name, c.addr), self.sys.monotonic()
                 if st.get("appaire") is False and self.on_unpaired:
@@ -224,7 +226,9 @@ class Peers:
         if cle:
             n = authmod.nonce()
             hdr = {"X-YDZ-Sig": authmod.sig_header(cle, "GET", peer.name, "/api/status", self.sys.now(), b"", n)}
-        code, st = self.sys.http("GET", url + "/api/status", None, hdr, timeout=1.5, max_octets=MAX_STATUS)
+        # 1.0.49 (G1-11) : sans suivre de redirection : l'en-tête signé ne part que vers l'adresse visée.
+        code, st = self.sys.http("GET", url + "/api/status", None, hdr, timeout=1.5, max_octets=MAX_STATUS,
+                                 suivre=False)
         if code != 200 or not isinstance(st, dict) or st.get("v") != 1:
             if peer.seen is None or self.sys.monotonic() - peer.seen > 30:
                 peer.addr = None                      # l'adresse a pu changer (DHCP)
@@ -309,8 +313,10 @@ class Hub:
         self.noms = Noms(s, state, node.name)        # 1.0.13 : « Home Pi Lab », « Pi One »…
         self.peers.ignores.update(self.noms.anciens)
         self.peers.connus = lambda: set(self.noms.noeuds())        # 1.0.15 : seuls les Pi acceptés sont suivis
-        self.auth.sur_verrou_global = lambda: self.alerte(
-            "pin", "warn", "Trop de codes PIN faux sur la tour : connexion par code bloquée 15 minutes.")
+        # 1.0.49 (G1-05) : le verrou est propre à un canal (écran, accès HTTPS, réseau) : l'alerte dit lequel
+        self.auth.sur_verrou_global = lambda canal="reseau": self.alerte(
+            "pin", "warn", "Trop de codes PIN faux %s : connexion par code bloquée 15 minutes de ce côté-là."
+            % authmod.LIBELLES_CANAL.get(canal, "sur la tour"))
         for a in self.noms.anciens:                  # l'ancien nom du hub n'est pas un autre nœud
             self.peers.remove(a)
         self.wifi = Wifi(s, state, node.events)      # 1.0.13 : réglages généraux
@@ -373,6 +379,11 @@ class Hub:
         self.iphone.stop.set()
         self.agents.canal.stop.set()
         self.historique.sauver(force=True)
+        try:
+            with self.activite.lock:
+                self.activite._vider(float("inf"))
+        except Exception:
+            pass
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------
     def alerte(self, type_, niveau, texte, ui=True, **details):
@@ -415,6 +426,10 @@ class Hub:
             pass
         try:
             self.surveiller_maj_apps(nodes)
+        except Exception:
+            pass
+        try:
+            self.activite.vider()             # 1.0.49 : refus agrégés d'une minute finie -> disque
         except Exception:
             pass
 
@@ -531,7 +546,7 @@ class Hub:
                                % self.aff(name), "appairage_change")
             body = json.dumps({"cle": self.node.state.get("cle_tour"), "hub": self.node.name}).encode()
             url = self.peers.url(peer) if candidat is None else "http://%s:%d" % (peer.addr, self.peers.port)
-            code, _ = self.sys.http("POST", url + "/api/pair", body, timeout=3)
+            code, _ = self.sys.http("POST", url + "/api/pair", body, timeout=3, suivre=False)    # 1.0.49 (G1-11)
             if code != 200:
                 raise ApiError(502, "%s a refusé l'appairage." % self.aff(name), "appairage")
             self.pairing.pop(name, None)
@@ -722,9 +737,12 @@ class Hub:
         hdr = {"X-YDZ-Sig": authmod.sig_header(self.node.state.get("cle_tour"), method, name, path,
                                                self.sys.now(), raw)}
         code, data = self.sys.http(method, self.peers.url(peer) + path, raw if method == "POST" else None,
-                                   hdr, timeout=timeout)
+                                   hdr, timeout=timeout, suivre=False)     # 1.0.49 (G1-11) : signature jamais redirigée
         if code == 0:
             raise ApiError(503, "%s ne répond pas." % self.aff(name), "hors_ligne")
+        if 300 <= code < 400:
+            raise ApiError(502, "%s a répondu par une redirection : l'ordre n'a pas été suivi ailleurs." % self.aff(name),
+                           "redirection")
         if code == 401:
             peer.bad_key = True
             raise ApiError(502, "%s refuse les ordres du hub. Sur ce nœud, lance « sudo ydz appairer »."

@@ -205,7 +205,7 @@ try:
     verifier("A5", code in (401, 403) and not os.path.exists(FICHIER_PAQUET), "requête relayée : refusée", code)
 
     # ======================================================================== 5. code PIN faux : refusé et compté
-    client = "127.0.0.1"
+    client = "ecran:127.0.0.1"      # 1.0.49 (G1-05) : la clé de limitation porte le canal (« ecran », « relais », « reseau »)
     reponses = [http("POST", "/api/auth/connexion", {"pin": "000001"}, ECRAN) for _ in range(5)]
     code_bon, r_bon = http("POST", "/api/auth/connexion", {"pin": PIN}, ECRAN)
     verifier("F1", [c for c, _ in reponses[:4]] == [401] * 4 and reponses[4][0] in (401, 429)
@@ -303,7 +303,8 @@ try:
     code, r = http("POST", "/api/apps/netdata/reglages", {"noeud": "forge"}, ECRAN)
     verifier("D3", code == 401, "régler une app à droits étendus (netdata) : refusé sans code", code)
     code, r = http("POST", "/api/apps/uptime-kuma/installer", {"noeud": "forge"}, ECRAN)
-    verifier("D4", code == 200 and r.get("tache"), "app ordinaire (Uptime Kuma) : toujours installable depuis l'écran sans code", (code, r.get("erreur")))
+    # 1.0.49 : la preuve forte vaut désormais pour toute app (voir 1.0.49-pin-apps.py) — avant, celle-ci passait sans code.
+    verifier("D4", code == 401 and r.get("preuve_forte"), "app ordinaire (Uptime Kuma) : le code est demandé aussi (depuis la 1.0.49)", (code, r.get("erreur")))
     code, r = http("POST", "/api/apps/portainer/installer", {"noeud": "forge"}, AVEC_PIN)
     verifier("D5", code == 200 and r.get("tache"), "Portainer avec la session PIN : accepté", (code, r.get("erreur")))
 

@@ -2,6 +2,10 @@
 
 const ECHAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ECHAP[c]);
+// 1.0.49 (G3-10) : adresse d'un lien venue du catalogue ou du démon : seulement http(s)://, échappée ; sinon "".
+export const lienWeb = (u) => (typeof u === "string" && /^https?:\/\//i.test(u.trim()) ? esc(u.trim()) : "");
+// 1.0.49 (G3-01) : valeur affichée (nombre ou texte venu de l'extérieur) : échappée, « – » si absente.
+export const val = (v) => (v == null || v === "" ? "–" : esc(v));
 
 export const ic = (nom, classe = "") => `<svg class="ic ${classe}" aria-hidden="true"><use href="#i-${esc(nom)}"/></svg>`;
 

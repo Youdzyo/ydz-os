@@ -25,6 +25,20 @@ SUFFIXES = (".home", ".lan", ".local", ".localdomain", ".box", ".fritz.box", ".s
 PERSISTE_VU = 3600          # la date de dernière vue n'est réécrite sur la carte SD qu'une fois par heure
 NOMS_REVUS = 6 * 3600       # les noms trouvés automatiquement sont redemandés toutes les 6 h
 NOUVEAUX_MAX = 5
+# 1.0.49 (G3-02) : un invité qui change d'adresse MAC à chaque balayage ne doit pas faire grossir l'état sans fin.
+MAX_APPAREILS = 512         # appareils retenus au plus
+OUBLI_S = 90 * 86400        # un appareil sans nom choisi par Justin, non revu depuis 90 jours, est oublié
+NOUVEAUX_PAR_BALAYAGE = 16  # appareils inconnus ajoutés par balayage au plus (les suivants le seront aux balayages d'après)
+# 1.0.49 (G1-15) : le nom d'un appareil vient du réseau (box, mDNS) : n'importe quel voisin choisit le sien. Il part
+# dans les alertes (interface, Discord, ntfy) : comme hub._propre, ni caractère de contrôle ou de direction (texte
+# retourné), ni balisage, ni « @ » (« @everyone » sur Discord), et borné.
+RE_SALE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff@]")
+REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "'": "’", "`": "ˋ", "\\": "/"})
+
+
+def propre(nom):
+    """Nom d'appareil sûr à afficher et à envoyer dans une alerte."""
+    return " ".join(RE_SALE.sub("", str(nom or "")[:200]).translate(REMPLACE).split())[:NOM_MAX]
 
 
 def lire_arp(texte, dev, net):
@@ -55,7 +69,7 @@ def joli_nom(brut, ip=""):
     if re.match(r"^[\d.]+$", n):          # une adresse, pas un nom
         return ""
     n = re.sub(r"[-_]+", " ", n).strip()
-    return n[:NOM_MAX]
+    return propre(n)
 
 
 def lire_getent(texte, ip):
@@ -106,6 +120,7 @@ class Voisins:
         self.moi = None            # adresse MAC du Pi
         self.nouveaux = []         # dernières alertes « nouvel appareil » (en mémoire)
         self._noms_le = {}         # mac -> monotonic de la dernière recherche de nom
+        self._ecrit = 0            # 1.0.49 : heure de la dernière écriture de l'état (balayages)
 
     def start(self):
         if self.reel:
@@ -114,7 +129,7 @@ class Voisins:
     # --- lecture ----------------------------------------------------------------------------
     @staticmethod
     def nom(a):
-        return a.get("nom_perso") or a.get("nom_auto") or ""
+        return propre(a.get("nom_perso") or a.get("nom_auto") or "")
 
     def liste(self):
         """Tous les appareils connus, en ligne d'abord, puis du plus récemment vu au plus ancien."""
@@ -206,45 +221,64 @@ class Voisins:
         Retourne la liste des nouveaux appareils (vide au premier balayage, qui apprend)."""
         now = int(self.sys.now())
         mono = self.sys.monotonic()
-        vus = {m.lower(): ip for m, ip in vus.items() if RE_MAC.match(m.lower())}
+        vus = {m.lower(): ip for m, ip in list(vus.items())[:1024] if isinstance(m, str) and RE_MAC.match(m.lower())}
         if moi and moi[0]:
             self.moi = moi[0].lower()
             vus[self.moi] = moi[1]
         # noms cherchés hors verrou (getent peut prendre quelques secondes)
-        noms = {}
+        noms, inconnus = {}, 0
         for mac, ip in vus.items():
             if mac == self.moi and moi:
                 noms[mac] = moi[2]
                 continue
             a = self.connus.get(mac)
+            if a is None and not self.apprentissage:
+                inconnus += 1
+                if inconnus > NOUVEAUX_PAR_BALAYAGE:
+                    continue                  # 1.0.49 : pas de recherche de nom pour un flot d'inconnus
             if a is None or a.get("ip") != ip or mono - self._noms_le.get(mac, -1e9) > NOMS_REVUS:
                 try:
                     noms[mac] = self.chercher_nom(ip)
                 except Exception:
                     noms[mac] = (a or {}).get("nom_auto", "")
                 self._noms_le[mac] = mono
-        nouveaux, change = [], False
+        nouveaux, change, mineur = [], False, False
         with self.lock:
-            persiste = self.state.get("appareils") or {} if self.state is not None else {}
+            # 1.0.49 (G3-02) : oubli des appareils sans nom choisi, non revus depuis 90 jours (jamais ceux que Justin
+            # a nommés, jamais le Pi lui-même)
+            for mac in [m for m, a in self.connus.items() if not a.get("nom_perso") and m not in vus and m != self.moi
+                        and now - (a.get("derniere_vue") or 0) > OUBLI_S]:
+                del self.connus[mac]
+                change = True
+            ajoutes = 0
             for mac, ip in vus.items():
                 a = self.connus.get(mac)
                 if a is None:
+                    if not self.apprentissage and mac != self.moi and ajoutes >= NOUVEAUX_PAR_BALAYAGE:
+                        continue                      # le reste attendra les balayages suivants
+                    if len(self.connus) >= MAX_APPAREILS and not self._faire_place(vus):
+                        continue                      # plein d'appareils nommés ou présents : on n'ajoute rien
                     a = self.connus[mac] = {"nom_perso": "", "premiere_vue": now, "derniere_vue": now,
                                             "ip": ip, "nom_auto": noms.get(mac, "")}
                     change = True
+                    ajoutes += 1
                     if not self.apprentissage and mac != self.moi:
                         nouveaux.append(mac)
                     continue
                 if a.get("ip") != ip:
-                    a["ip"], change = ip, True
+                    a["ip"], mineur = ip, True       # 1.0.49 : une adresse qui change n'impose pas d'écrire tout de suite
                 if mac in noms and noms[mac] and noms[mac] != a.get("nom_auto"):
                     a["nom_auto"], change = noms[mac], True
                 a["derniere_vue"] = now
-                if now - ((persiste.get(mac) or {}).get("derniere_vue") or 0) >= PERSISTE_VU:
-                    change = True
+                mineur = True
             self.en_ligne = set(vus)
-            if change or self.apprentissage:
+            if len(self._noms_le) > 2 * MAX_APPAREILS:
+                self._noms_le = {m: t for m, t in self._noms_le.items() if m in self.connus}
+            # 1.0.49 : l'état (fichier entier) n'est réécrit que si quelque chose d'utile a changé (appareil nouveau ou
+            # oublié, nom trouvé) ; adresses et dates de dernière vue, au plus une fois par heure.
+            if change or self.apprentissage or (mineur and now - self._ecrit >= PERSISTE_VU):
                 self._sauver()
+                self._ecrit = now
             self.apprentissage = False
             for mac in nouveaux:
                 a = self.connus[mac]
@@ -252,6 +286,15 @@ class Voisins:
             del self.nouveaux[NOUVEAUX_MAX:]
         self._alerter(nouveaux)
         return nouveaux
+
+    def _faire_place(self, vus):
+        """Retire l'appareil sans nom choisi, absent de ce balayage, vu il y a le plus longtemps. Faux si aucun."""
+        cands = [(a.get("derniere_vue") or 0, m) for m, a in self.connus.items()
+                 if not a.get("nom_perso") and m not in vus and m != self.moi]
+        if not cands:
+            return False
+        del self.connus[min(cands)[1]]
+        return True
 
     def _alerter(self, macs):
         if not macs:

@@ -83,6 +83,11 @@ def app_donne_root(app):
     return bool(app.get("hote", True))
 
 
+def nettoyer_nom(nom):
+    """Un nom d'app pour un message d'erreur : court, sans caractère de contrôle."""
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(nom))[:40]
+
+
 class Req:
     def __init__(self, params, query, body, ctx):
         self.p, self.q, self.b, self.ctx = params, query, body, ctx
@@ -108,6 +113,7 @@ class Node:
             # l'écran se relance pour en obtenir un neuf (sinon il passerait en « mode réseau »).
             sys.spawn(["systemctl", "--no-block", "try-restart", "ydz-kiosk.service"])
         self.rejeu = authmod.AntiRejeu()  # 1.0.15 : nonces déjà vus (anti-rejeu des ordres signés)
+        self.demarre = sys.now()          # 1.0.49 (G1-12) : aucune signature d'avant ce démarrage (cache vidé)
         self.events = Events()
         self.tasks = Tasks(sys, self.name, self._task_changed, sync=sync_tasks)
         self.collector = Collector(sys, conf)
@@ -373,7 +379,9 @@ def r_power(n, r):
 # --- routes d'agent ------------------------------------------------------------
 @route("GET", "/api/agent/apps", "agent")
 def a_apps(n, r):
-    return {"apps": n.apps.list(n._raw["docker"]["conteneurs"], secrets_ok=True)}
+    # 1.0.49 (G4-13) : les mots de passe des apps ne sont rendus en clair qu'avec la preuve forte (session PIN, ordre du
+    # hub, root). L'écran de la tour seul les voit masqués.
+    return {"apps": n.apps.list(n._raw["docker"]["conteneurs"], secrets_ok=preuve_forte(n, r.ctx, activite=False))}
 
 
 @route("POST", "/api/agent/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|"
@@ -383,8 +391,12 @@ def a_app_action(n, r):
     # 1.0.45 (P-01) : cette route d'agent répond aussi sur le hub, à l'écran local. Installer ou régler une app qui
     # tient le socket Docker ou des droits étendus = du code en root : preuve forte (le hub l'a déjà exigée quand
     # il relaie, d'où « interne » / ordre signé).
-    if a in ("installer", "reglages") and app_donne_root(n.apps.catalog.get(i)):
-        exiger_preuve_forte(n, r.ctx, "installer ou régler une app qui a des droits sur la tour")
+    # 1.0.49 (G4-02, G4-09) : la preuve forte vaut maintenant pour TOUTE app. Trier les apps « sans risque » s'est
+    # révélé fragile trois fois de suite (drapeaux, fichier de réglages, dossiers choisis par réglage, tunnels).
+    if a in ("installer", "reglages"):
+        exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
+    if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
+        exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
@@ -404,6 +416,8 @@ def a_apps_maj(n, r):
 
 @route("GET", "/api/agent/apps/(?P<id>[a-z0-9-]+)/journal", "agent")
 def a_app_logs(n, r):
+    # 1.0.49 (G4-07, G4-13) : plusieurs apps écrivent leur mot de passe de départ dans leur journal.
+    exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.apps.logs(r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000))
 
 
@@ -436,6 +450,7 @@ def a_storage_prepare(n, r):
 
 @route("POST", "/api/agent/stockage/confirmer", "agent")
 def a_storage_confirm(n, r):
+    exiger_preuve_forte(n, r.ctx, "formater un disque")      # 1.0.49 (A49-03) : efface tout le disque
     return _task(n.storage.confirm(r.b.get("jeton"), r.b.get("phrase")))
 
 
@@ -458,6 +473,7 @@ def a_share_del(n, r):
 
 @route("POST", "/api/agent/stockage/samba/mot-de-passe", "agent")
 def a_smb_pw(n, r):
+    exiger_preuve_forte(n, r.ctx, "changer le mot de passe des partages")      # 1.0.49 (A49-03)
     n.storage.set_password(r.b.get("mot_de_passe"))
     return {"ok": True}
 
@@ -549,7 +565,10 @@ def h_system(n, r):
 
 
 # --- appairage des nœuds (confirmation explicite) -------------------------------------
-@route("GET", "/api/appairage", hub=True)
+# 1.0.49 (G1-07) : « lecture » (et plus libre) : la liste dit quels Pi frappent à la porte et à quelle adresse.
+# L'interface ne l'appelle jamais (elle lit les demandes dans /api/etat) ; la CLI `sudo ydz appairer` a le jeton maître.
+# Chaque demande porte l'adresse « ip » d'où le candidat a répondu (G1-02) : c'est ce que Justin accepte.
+@route("GET", "/api/appairage", "lecture", hub=True)
 def h_pairing(n, r):
     return {"demandes": n.hub.pending()}
 
@@ -557,6 +576,9 @@ def h_pairing(n, r):
 @route("POST", "/api/appairage/(?P<nom>[a-z0-9-]+)/(?P<action>accepter|refuser)", "action", hub=True)
 def h_pairing_answer(n, r):
     if r.p["action"] == "accepter":
+        # 1.0.49 (G1-02) : accepter un Pi lui donne de quoi recevoir (et signer) les ordres du hub, donc de faire tourner
+        # du code en root sur les nœuds : code PIN, même sur l'écran de la tour (la CLI root passe). Refuser reste libre.
+        exiger_preuve_forte(n, r.ctx, "accepter un Pi dans le labo")
         return n.hub.accept_pair(r.p["nom"], r.b.get("remplace") or None)   # 1.0.13 : « Remplace Pi X »
     return n.hub.refuse_pair(r.p["nom"])
 
@@ -566,7 +588,10 @@ def h_pairing_answer(n, r):
 def h_auth(n, r):
     a = n.hub.auth
     tok = r.ctx.get("token")
-    return {"pin_defini": a.pin_set, "pin_court": a.pin_court, "pin_min": authmod.PIN_MIN,
+    # 1.0.49 (G1-07) : /api/auth reste libre (page de connexion, écran de verrouillage) mais ne dit plus à un anonyme
+    # que le code est court (< 6 chiffres) ; l'interface lit cette information dans /api/etat, après connexion.
+    vu = bool(r.ctx.get("local") or r.ctx.get("sig")) or a.valid(tok)
+    return {"pin_defini": a.pin_set, "pin_court": a.pin_court if vu else False, "pin_min": authmod.PIN_MIN,
             "local": bool(r.ctx.get("local")),
             # 1.0.45 : ce client EST le navigateur de l'écran de la tour (jeton ou cookie de l'écran) : c'est lui
             # qui joue « la musique de la tour ». Jamais vrai pour un téléphone, ni pour 127.0.0.1 sans jeton.
@@ -575,7 +600,7 @@ def h_auth(n, r):
             # 1.0.45 : session ouverte par le code (la « preuve forte » des actions qui touchent au code root)
             "session_pin": a.valid(tok),
             "reste_s": a.reste(tok) if a.valid(tok) else 0, "verrou": a.verrou(),
-            "attente_s": a.attente(r.ctx.get("client"))}
+            "attente_s": a.attente(r.ctx.get("client"), authmod.canal_de(r.ctx))}
 
 
 @route("POST", "/api/auth/verrou", "action", hub=True)
@@ -597,7 +622,7 @@ def h_logout_all(n, r):
 
 @route("POST", "/api/auth/connexion", hub=True)
 def h_login(n, r):
-    tok, msg, wait = n.hub.auth.login(r.b.get("pin"), r.ctx.get("client"))
+    tok, msg, wait = n.hub.auth.login(r.b.get("pin"), r.ctx.get("client"), authmod.canal_de(r.ctx))
     if tok:
         return {"ok": True, "jeton": tok, "expire_s": authmod.SESSION_TTL}
     if wait:
@@ -608,6 +633,10 @@ def h_login(n, r):
 
 @route("POST", "/api/auth/deconnexion", hub=True)
 def h_logout(n, r):
+    # 1.0.49 (G1-08) : une « déconnexion » sans session ouverte ne ferme rien : elle n'écrit rien au journal (un
+    # anonyme pouvait sinon le remplir de « Appareil verrouillé »).
+    if not n.hub.auth.valid(r.ctx.get("token")):
+        r.ctx["pas_de_journal"] = True
     n.hub.auth.logout(r.ctx.get("token"))
     return {"ok": True}
 
@@ -626,7 +655,7 @@ def h_set_pin(n, r):
             raise ApiError(403, "Le premier code PIN se choisit sur l'écran de la tour.", "pin_non_defini")
         if not r.ctx.get("local") and not a.valid(r.ctx.get("token")):
             raise ApiError(401, "Code PIN demandé.", "pin_requis")
-        tok, msg, wait = a.login(r.b.get("ancien"), r.ctx.get("client"))
+        tok, msg, wait = a.login(r.b.get("ancien"), r.ctx.get("client"), authmod.canal_de(r.ctx))
         if not tok:
             raise ApiError(429 if wait else 401, "Ancien code incorrect." if not wait else msg,
                            "trop_d_essais" if wait else "pin_incorrect", attente_s=wait)
@@ -639,7 +668,9 @@ def h_set_pin(n, r):
 
 
 # --- ventilateur -------------------------------------------------------------------
-@route("GET", "/api/ventilo", hub=True)
+# 1.0.49 (G1-07) : « lecture ». Personne ne la lit sans session : l'interface prend le ventilateur dans /api/etat,
+# `ydz ventilo` passe par le jeton maître (sudo).
+@route("GET", "/api/ventilo", "lecture", hub=True)
 def h_fan(n, r):
     return n.hub.fan.status()
 
@@ -726,8 +757,8 @@ def h_app(n, r):
     if not app:
         raise ApiError(404, "Application inconnue.", "app_inconnue")
     inst = _installations(n, app["id"]).get(app["id"], [])
-    if r.ctx.get("local") or n.hub.auth.valid(r.ctx.get("token")):
-        for i in inst:                    # réglages en clair pour qui a le droit d'agir
+    if preuve_forte(n, r.ctx, activite=False):
+        for i in inst:                    # réglages en clair : seulement avec la preuve forte (1.0.49, G4-13)
             try:
                 full = n.hub.agent(i["noeud"], "GET", "/api/agent/apps")["apps"]
                 i["reglages"] = next((x["reglages"] for x in full if x["id"] == app["id"]), i["reglages"])
@@ -740,11 +771,14 @@ def h_app(n, r):
                "mettre-a-jour|desinstaller|reglages)", "action", hub=True)
 def h_app_action(n, r):
     app = n.apps.catalog.get(r.p["id"], {})
-    if r.p["action"] in ("installer", "reglages") and app_donne_root(app):
-        # Portainer, Home Assistant, Netdata… : qui les installe (ou en change les réglages) obtient des droits sur
-        # la tour elle-même (Docker, réseau, périphériques, fichiers de l'hôte), donc un chemin vers root.
-        exiger_preuve_forte(n, r.ctx, "installer ou régler %s (cette app a des droits sur la tour)"
-                            % app.get("nom", r.p["id"]))
+    if r.p["action"] in ("installer", "reglages"):
+        # 1.0.49 : installer une app ou changer ses réglages demande le code PIN, quelle que soit l'app, même sur
+        # l'écran de la tour. Démarrer, arrêter, redémarrer, mettre à jour et désinstaller restent libres.
+        exiger_preuve_forte(n, r.ctx, "installer ou régler %s" % nettoyer_nom(app.get("nom", r.p["id"])))
+    if r.p["action"] == "desinstaller" and r.b.get("supprimer_donnees") is True:
+        # 1.0.49 (G1-13) : désinstaller en EFFAÇANT les données (mondes, bases…) ne se rattrape pas : code PIN.
+        # Désinstaller en gardant les données reste possible depuis l'écran.
+        exiger_preuve_forte(n, r.ctx, "supprimer les données de %s" % nettoyer_nom(app.get("nom", r.p["id"])))
     body ={k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
@@ -754,6 +788,7 @@ def h_app_action(n, r):
 
 @route("GET", "/api/apps/(?P<id>[a-z0-9-]+)/journal", "action", hub=True)
 def h_app_logs(n, r):
+    exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.hub.agent(r.q.get("noeud"), "GET", "/api/agent/apps/%s/journal?lignes=%d"
                        % (r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000)))
 
@@ -774,6 +809,12 @@ def h_storage(n, r):
 @route("POST", "/api/stockage/(?P<sub>formater/preparer|miroir/preparer|confirmer|remonter|partages|"
                "partages/supprimer|samba/mot-de-passe|liberer/apercu|liberer)", "action", hub=True)
 def h_storage_action(n, r):
+    # 1.0.49 (A49-03) : effacer un disque ou remplacer le mot de passe des partages ne se rattrape pas : code PIN,
+    # même sur l'écran de la tour. Préparer (qui n'écrit rien), remonter, partager et libérer restent libres.
+    if r.p["sub"] == "confirmer":
+        exiger_preuve_forte(n, r.ctx, "formater un disque")
+    if r.p["sub"] == "samba/mot-de-passe":
+        exiger_preuve_forte(n, r.ctx, "changer le mot de passe des partages")
     body = {k: v for k, v in r.b.items() if k != "noeud"}
     return n.hub.agent(_storage_node(n, r.str("noeud")), "POST", "/api/agent/stockage/" + r.p["sub"], body,
                        timeout=30)
@@ -924,7 +965,7 @@ def h_maj_annuler(n, r):
 
 
 # --- écran, badges ---------------------------------------------------------------------------
-@route("GET", "/api/ecran", hub=True)
+@route("GET", "/api/ecran", "lecture", hub=True)          # 1.0.49 (G1-07) : le kiosque n'appelle que ping et billet
 def h_screen(n, r):
     return n.hub.screen.status()
 
@@ -1003,6 +1044,10 @@ def h_sauvegarde_set(n, r):
     # marche/arrêt) non.
     if "hote" in r.b or "partage" in r.b:
         exiger_preuve_forte(n, r.ctx, "changer la destination des sauvegardes")
+    # 1.0.49 (G1-13) : y ajouter les données des apps (bases, mots de passe de leurs comptes) fait sortir bien plus
+    # de la tour : code PIN pour l'activer (le couper reste libre).
+    if r.b.get("inclure_donnees_apps") is True:
+        exiger_preuve_forte(n, r.ctx, "inclure les données des apps dans la sauvegarde")
     return dict(n.hub.sauvegarde.regler(r.b), ok=True)
 
 
@@ -1027,7 +1072,19 @@ def h_notifs(n, r):
 
 @route("POST", "/api/notifications", "action", hub=True)
 def h_notifs_set(n, r):
+    # 1.0.49 (G1-13) : les alertes racontent la vie de la tour (connexions, appareils, sauvegardes). En changer la
+    # DESTINATION (webhook Discord, serveur ou sujet ntfy choisis) demande le code PIN. Allumer/couper un canal,
+    # effacer le webhook ou tirer un nouveau sujet au hasard (sujet vide) restent libres.
+    b = r.b
+    if b.get("discord") not in (None, "", _masque_notifs()) or "ntfy_serveur" in b \
+            or b.get("ntfy_sujet") not in (None, ""):
+        exiger_preuve_forte(n, r.ctx, "changer la destination des notifications")
     return dict(n.hub.notifs.regler(r.b), ok=True)
+
+
+def _masque_notifs():
+    from .notifs import MASQUE
+    return MASQUE
 
 
 @route("POST", "/api/notifications/test", "action", hub=True)
@@ -1035,7 +1092,7 @@ def h_notifs_test(n, r):
     return n.hub.notifs.tester(r.str("canal"))
 
 
-@route("GET", "/api/minecraft", hub=True)
+@route("GET", "/api/minecraft", "lecture", hub=True)       # 1.0.49 (G1-07) : joueurs, adresse ; l'espace visiteurs lit son fichier
 def h_minecraft(n, r):
     return {"minecraft": n.hub.minecraft.etat}
 
@@ -1049,6 +1106,9 @@ def h_acces(n, r):
 @route("POST", "/api/acces", "action", hub=True)
 def h_acces_set(n, r):
     if "https" in r.b:
+        # 1.0.49 (G1-13) : activer les adresses HTTPS ouvre la tour (et les apps) au tailnet ; les couper prive Justin
+        # de son accès à distance. Les deux demandent le code PIN. « Réappliquer » (corps vide) reste libre.
+        exiger_preuve_forte(n, r.ctx, "activer ou couper les adresses HTTPS")
         return dict(n.hub.acces.regler(r.b["https"]), ok=True)
     n.hub.acces.lire()
     n.hub.acces.appliquer()
@@ -1063,6 +1123,11 @@ def h_visiteur(n, r):
 
 @route("POST", "/api/visiteur", "action", hub=True)
 def h_visiteur_set(n, r):
+    # 1.0.49 (G1-13) : ouvrir l'espace visiteurs publie un lien sur Internet (Tailscale funnel), et l'adresse affichée
+    # aux visiteurs est choisie ici : code PIN. FERMER reste libre, comme l'interrupteur d'arrêt /api/visiteur/couper
+    # (fermer n'expose rien ; le bloquer ne protégerait de rien puisque « couper » fait la même chose).
+    if r.b.get("actif") or "app" in r.b:
+        exiger_preuve_forte(n, r.ctx, "ouvrir l'espace visiteurs ou changer ce qu'il affiche")
     if "actif" in r.b:
         return dict(n.hub.visiteur.regler(bool(r.b["actif"])), ok=True)
     if "app" in r.b:
@@ -1083,7 +1148,8 @@ def h_visiteur_couper(n, r):
 # --- agenda du jour (iCloud, lecture seule), rappels, Wi-Fi invités (1.0.18) ------------------------------
 @route("GET", "/api/agenda", "lecture", hub=True)
 def h_agenda(n, r):
-    return n.hub.agenda.status_complet()
+    # 1.0.49 : l'adresse complète d'un calendrier public vaut un mot de passe : seulement avec la preuve forte
+    return n.hub.agenda.status_complet(avec_url=preuve_forte(n, r.ctx, activite=False))
 
 
 @route("POST", "/api/agenda", "action", hub=True)
@@ -1168,6 +1234,11 @@ def h_agents_action(n, r):
 
 @route("POST", "/api/agents/cerveau", "action", hub=True)
 def h_agents_cerveau(n, r):
+    # 1.0.49 (G1-04) : tout ce qui décide OÙ part la clé d'API (adresse, clé, passage en ligne) demande le code PIN,
+    # même sur l'écran de la tour. Changer le modèle local ou revenir en « local » reste au niveau « action ».
+    b = r.b
+    if "online_base" in b or "online_cle" in b or b.get("mode") == "online" or b.get("online_actif") is True:
+        exiger_preuve_forte(n, r.ctx, "régler l'API en ligne des agents")
     return dict(n.hub.agents.regler_cerveau(r.b), ok=True)
 
 
@@ -1239,7 +1310,8 @@ def h_badges(n, r):
 
 
 # --- tâches, diagnostic ----------------------------------------------------------------------
-@route("GET", "/api/taches", hub=True)
+# 1.0.49 (G1-07) : « lecture » : les titres et journaux des tâches en cours (installations…) ne sont plus publics.
+@route("GET", "/api/taches", "lecture", hub=True)
 def h_tasks(n, r):
     return {"taches": n.hub.snapshot(n.status())["taches"]}
 

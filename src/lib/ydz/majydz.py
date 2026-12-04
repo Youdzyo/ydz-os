@@ -59,6 +59,7 @@ HEURE_NUIT = 4                    # installation automatique à 04:00
 MAX_REDIRECTIONS = 5
 MAX_LISTE = 2 * 1024 * 1024
 NOTES_MAX = 2000
+NOTES_BRUT_MAX = 8 * 1024
 RE_TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?$")
 RE_HEX = re.compile(r"^[0-9a-fA-F]{64}$")
 RE_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩]")
@@ -104,7 +105,8 @@ def valider_depot(depot):
 def nettoyer_notes(texte, n=NOTES_MAX):
     """Notes de version : texte simple (markdown léger gardé), sans balise HTML ni caractère de contrôle.
     L'interface échappe tout de même chaque caractère avant d'afficher."""
-    t = str(texte or "").replace("\r\n", "\n").replace("\r", "\n")
+    # 1.0.49 (G3-13) : 8 Ko au plus AVANT les expressions régulières (« <script> » répété sans fin : temps quadratique)
+    t = str(texte or "")[:NOTES_BRUT_MAX].replace("\r\n", "\n").replace("\r", "\n")
     t = RE_BALISE.sub("", RE_SCRIPT.sub("", t))
     t = RE_CTRL.sub("", t).replace("\t", "  ")
     t = re.sub(r"\n{3,}", "\n\n", t).strip()

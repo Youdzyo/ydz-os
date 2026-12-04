@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.48 — Correctif de sécurité : réglages des apps",
-  "version": "1.0.48",
-  "description": "Correctif de sécurité important, trouvé par l'audit complet : un réglage d'app pouvait, avec un caractère spécial, modifier un autre réglage de la même app sans que le code PIN soit demandé. Les réglages refusent maintenant ce caractère, et le fichier de réglages n'est plus écrit s'il peut être mal relu. Rien d'autre ne change. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.49 — Durcissement après l'audit complet",
+  "version": "1.0.49",
+  "description": "Suite de l'audit complet : le code PIN est demandé pour installer ou régler n'importe quelle app et pour quelques réglages sensibles de plus, même sur l'écran de la tour ; les essais de code sont comptés séparément pour l'écran et pour le réseau ; les données venues de l'extérieur (météo, agenda, Minecraft, appareils du réseau, Bluetooth) sont bornées et vérifiées. Les agents savent de nouveau décrire l'état de la tour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

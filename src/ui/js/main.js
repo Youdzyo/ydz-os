@@ -128,8 +128,10 @@ definirSources(() => (session.verrouille && verrou.estVerrouille()
   : [dialogueCourant(), vueCourante(), globales]).filter(Boolean));
 
 // ------------------------------------------------------------------------------------- routage
+// 1.0.49 (G3-14) : un « % » mal formé dans l'adresse (#/apps/%E0%A4%A) faisait planter le routage (URI malformed).
+function decoder(x) { try { return decodeURIComponent(x); } catch { return x; } }
 function lireRoute() {
-  let [vue = "accueil", ...args] = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  let [vue = "accueil", ...args] = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decoder);
   if (S.affichage) { vue = "accueil"; args = []; }
   // 1.0.13 : « Écran » est devenu « Général » (les anciens liens et raccourcis continuent de marcher)
   if (vue === "reglages" && args[0] === "ecran") { args[0] = "general"; history.replaceState(null, "", "#/reglages/general"); }

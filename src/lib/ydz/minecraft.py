@@ -62,32 +62,59 @@ def demande_statut():
 
 
 # --- réponse ----------------------------------------------------------------------------------------
-def texte_motd(d):
-    """Le message d'accueil peut être une chaîne ou un composant de texte JSON : on n'en garde que le texte."""
+# 1.0.49 (G3-07) : le statut vient d'un serveur qui peut mentir : tout texte est nettoyé et borné.
+RE_SALE_MC = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\ud800-\udfff<>\"`\\]")
+MOTD_MAX, VERSION_MAX = 120, 40
+
+
+def texte_propre(t, maxi):
+    return " ".join(RE_SALE_MC.sub("", re.sub(r"§.?", "", t[:maxi * 8])).split())[:maxi]
+
+
+def texte_motd(d, prof=0, reste=None):
+    """Le message d'accueil peut être une chaîne ou un composant de texte JSON : on n'en garde que le texte.
+    1.0.49 : profondeur (8) et longueur (2000 caractères) bornées."""
+    reste = [2000] if reste is None else reste
+    if prof > 8 or reste[0] <= 0:
+        return ""
     if isinstance(d, str):
-        t = d
+        t = d[:reste[0]]
     elif isinstance(d, dict):
-        t = str(d.get("text", "")) + "".join(texte_motd(x) for x in d.get("extra") or [])
+        t = str(d.get("text", ""))[:reste[0]] if isinstance(d.get("text", ""), (str, int, float)) else ""
+        reste[0] -= len(t)
+        extra = d.get("extra")
+        t += "".join(texte_motd(x, prof + 1, reste) for x in (extra[:64] if isinstance(extra, list) else []))
+        return re.sub(r"§.", "", t)
     elif isinstance(d, list):
-        t = "".join(texte_motd(x) for x in d)
+        t = "".join(texte_motd(x, prof + 1, reste) for x in d[:64])
     else:
         t = ""
+    reste[0] -= len(t)
     return re.sub(r"§.", "", t)
 
 
+def _entier(v, maxi=1000000):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maxi else 0
+
+
 def resume(statut):
-    """JSON de statut du serveur -> ce que YDZ affiche."""
-    j = (statut or {}).get("players") or {}
-    noms = [p.get("name") for p in j.get("sample") or [] if isinstance(p, dict) and isinstance(p.get("name"), str)]
+    """JSON de statut du serveur -> ce que YDZ affiche. 1.0.49 (G3-07) : chaque champ est vérifié (type, borne)."""
+    statut = statut if isinstance(statut, dict) else {}
+    j = statut.get("players") if isinstance(statut.get("players"), dict) else {}
+    sample = j.get("sample") if isinstance(j.get("sample"), list) else []
+    noms = [p.get("name") for p in sample[:64] if isinstance(p, dict) and isinstance(p.get("name"), str)]
     # certains serveurs mettent un faux échantillon (« et 12 autres… ») : on garde les vrais pseudos
-    noms = [n for n in noms if re.match(r"^[A-Za-z0-9_]{1,16}$", n)]
-    return {"en_ligne": True, "joueurs": int(j.get("online") or 0), "max": int(j.get("max") or 0),
-            "noms": sorted(noms, key=str.lower), "version": ((statut or {}).get("version") or {}).get("name"),
-            "motd": texte_motd((statut or {}).get("description")).strip()[:120]}
+    noms = [n for n in noms if re.match(r"^[A-Za-z0-9_]{1,16}$", n)][:20]
+    v = statut.get("version") if isinstance(statut.get("version"), dict) else {}
+    version = texte_propre(v["name"], VERSION_MAX) if isinstance(v.get("name"), str) else None
+    return {"en_ligne": True, "joueurs": _entier(j.get("online")), "max": _entier(j.get("max")),
+            "noms": sorted(noms, key=str.lower), "version": version or None,
+            "motd": texte_propre(texte_motd(statut.get("description")), MOTD_MAX)}
 
 
 def ping(hote, port=PORT, delai=DELAI):
     """Interroge le serveur. Retourne le JSON de statut (dict) ; lève OSError/ValueError sinon."""
+    echeance = time.monotonic() + delai      # 1.0.49 (G3-07) : échéance GLOBALE (un octet par seconde ne suffit plus)
     with socket.create_connection((hote, port), timeout=delai) as s:
         s.settimeout(delai)
         s.sendall(poignee_de_main(hote, port) + demande_statut())
@@ -95,7 +122,11 @@ def ping(hote, port=PORT, delai=DELAI):
 
         def lire(n):
             while len(tampon) < n:
-                b = s.recv(4096)
+                reste = echeance - time.monotonic()
+                if reste <= 0:
+                    raise TimeoutError("statut trop lent")
+                s.settimeout(reste)
+                b = s.recv(65536)
                 if not b:
                     break
                 tampon.extend(b)
@@ -166,8 +197,8 @@ class Minecraft:
         if ip and etat_app in ("actif", "partiel"):
             try:
                 res = resume(pinger(ip, PORT))
-            except (OSError, ValueError, EOFError):
-                pass                          # serveur qui démarre, ou arrêté : « hors ligne »
+            except Exception:                 # serveur qui démarre, arrêté, ou réponse absurde : « hors ligne »
+                pass                          # (1.0.49 : toute exception, l'état est quand même mis à jour)
         res.update(noeud=noeud, maj=int(self.sys.now()))
         self._annoncer(res)
         self.etat = res

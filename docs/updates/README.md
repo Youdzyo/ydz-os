@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.49 | Durcissement après l'audit complet | [PDF](1.0.49/YDZ-OS-1.0.49.pdf) |
 | 1.0.48 | Correctif de sécurité : réglages des apps | [PDF](1.0.48/YDZ-OS-1.0.48.pdf) |
 | 1.0.47 | Des questions toutes prêtes pour les agents | [PDF](1.0.47/YDZ-OS-1.0.47.pdf) |
 | 1.0.46 | Les agents vont au bout de leur réponse | [PDF](1.0.46/YDZ-OS-1.0.46.pdf) |

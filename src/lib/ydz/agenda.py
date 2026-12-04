@@ -72,16 +72,24 @@ def _propre(s, maxi=200):
 # =====================================================================================================
 # Analyseur iCalendar minimal (bibliothèque standard seule)
 # =====================================================================================================
+LIGNE_MAX = 8000                   # 1.0.49 (G3-03) : caractères d'une ligne dépliée (le reste est ignoré)
+
+
 def deplier(texte):
     """Déplie les lignes repliées (RFC 5545 : une ligne suivante qui commence par une espace ou une
-    tabulation continue la précédente)."""
-    lignes = []
+    tabulation continue la précédente).
+    1.0.49 (G3-03) : les morceaux sont rassemblés dans une liste puis joints (« += » sur une chaîne recopiait toute
+    la ligne à chaque morceau : 349 000 morceaux = des minutes de calcul), et une ligne est bornée à LIGNE_MAX."""
+    lignes = []                        # chaque ligne : [morceaux, longueur]
     for brute in (texte or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if brute[:1] in (" ", "\t") and lignes:
-            lignes[-1] += brute[1:]
+            cur = lignes[-1]
+            if cur[1] < LIGNE_MAX:
+                cur[0].append(brute[1:])
+                cur[1] += len(brute) - 1
         else:
-            lignes.append(brute)
-    return lignes
+            lignes.append([[brute], len(brute)])
+    return ["".join(m)[:LIGNE_MAX] for m, _ in lignes]
 
 
 def _decouper_ligne(ligne):
@@ -204,7 +212,18 @@ def _epoch(dt):
 
 def occurrences(ev, debut_fenetre, fin_fenetre):
     """Epochs de début de l'événement `ev` tombant dans [debut_fenetre, fin_fenetre]. Développe une RRULE
-    simple (quotidienne/hebdomadaire). Pour un événement unique, au plus une occurrence."""
+    simple (quotidienne/hebdomadaire). Pour un événement unique, au plus une occurrence.
+    1.0.49 (G3-03) : le calcul part directement de la fenêtre utile (avant : jusqu'à 800 jours parcourus depuis le
+    premier jour de la série, pour chaque événement et à chaque calcul — et une série commencée il y a plus de 800 jours
+    disparaissait). COUNT reste respecté : les occurrences d'avant la fenêtre sont comptées par calcul. Une règle
+    absurde (date impossible, intervalle gigantesque) ne donne rien, sans erreur."""
+    try:
+        return _occurrences(ev, debut_fenetre, fin_fenetre)
+    except (ValueError, OverflowError, TypeError, KeyError):
+        return []
+
+
+def _occurrences(ev, debut_fenetre, fin_fenetre):
     import datetime as _dt
     d0 = ev["debut"]
     base = _epoch(d0)
@@ -214,35 +233,55 @@ def occurrences(ev, debut_fenetre, fin_fenetre):
     if not rr:
         return [base] if debut_fenetre <= base <= fin_fenetre else []
     date0 = _dt.date(d0["annee"], d0["mois"], d0["jour"])
+    deb_date = _dt.date(*time.localtime(debut_fenetre)[:3])
     fin_date = _dt.date(*time.localtime(fin_fenetre)[:3])
-    until = None
     if rr["until"]:
-        until = _dt.date(rr["until"]["annee"], rr["until"]["mois"], rr["until"]["jour"])
-    out, compte = [], 0
-    jour = date0
-    limite = 0
-    while jour <= fin_date and limite < 800:
-        limite += 1
-        ok = False
-        if rr["freq"] == "DAILY":
-            delta = (jour - date0).days
-            ok = delta >= 0 and delta % rr["interval"] == 0
-        else:   # WEEKLY
-            jours = rr["byday"] or [date0.weekday()]
-            semaine = ((jour - date0).days + date0.weekday()) // 7
-            ok = jour.weekday() in jours and semaine % rr["interval"] == 0 and jour >= date0
-        if ok:
-            compte += 1
-            if rr["count"] and compte > rr["count"]:
+        fin_date = min(fin_date, _dt.date(rr["until"]["annee"], rr["until"]["mois"], rr["until"]["jour"]))
+    debut = max(date0, deb_date)
+    iv, count = rr["interval"], rr["count"]
+    if iv > 100000 or (count is not None and count <= 0):
+        return [base] if iv > 100000 and debut_fenetre <= base <= fin_fenetre else []
+    out = []
+
+    def poser(jour):
+        e = _epoch({"annee": jour.year, "mois": jour.month, "jour": jour.day, "heure": d0["heure"],
+                    "minute": d0["minute"], "journee": d0["journee"], "utc": False})
+        if e is not None and debut_fenetre <= e <= fin_fenetre:
+            out.append(e)
+
+    if rr["freq"] == "DAILY":
+        k = -(-(debut - date0).days // iv)          # premier rang dont le jour est dans la fenêtre
+        while len(out) < 400:
+            if count is not None and k >= count:
                 break
-            if until and jour > until:
+            jour = date0 + _dt.timedelta(days=k * iv)
+            if jour > fin_date:
                 break
-            e = _epoch({"annee": jour.year, "mois": jour.month, "jour": jour.day,
-                        "heure": d0["heure"], "minute": d0["minute"], "journee": d0["journee"],
-                        "utc": False})
-            if e is not None and debut_fenetre <= e <= fin_fenetre:
-                out.append(e)
-        jour += _dt.timedelta(days=1)
+            poser(jour)
+            k += 1
+        return out
+    # WEEKLY : semaines numérotées depuis le lundi de la semaine du premier jour ; une semaine sur `iv` est active
+    jours = sorted(set(rr["byday"] or [date0.weekday()]))
+    lundi0 = date0 - _dt.timedelta(days=date0.weekday())
+    w = (debut - lundi0).days // 7
+    # occurrences d'avant la semaine w : semaines actives 0..w-1, moins les jours de la 1re semaine avant date0
+    rang = ((w + iv - 1) // iv) * len(jours) - (len([j for j in jours if j < date0.weekday()]) if w > 0 else 0)
+    while len(out) < 400:
+        lundi = lundi0 + _dt.timedelta(days=7 * w)
+        if lundi > fin_date:
+            break
+        if w % iv == 0:
+            for j in jours:
+                jour = lundi + _dt.timedelta(days=j)
+                if jour < date0:
+                    continue
+                if count is not None and rang >= count:
+                    return out
+                rang += 1
+                if jour < debut or jour > fin_date:
+                    continue
+                poser(jour)
+        w += 1
     return out
 
 
@@ -263,6 +302,8 @@ class Agenda:
         self.lock = threading.Lock()
         self.caches = {}               # id -> {"evs": [...], "maj": epoch, "erreur": str|None}
         self._alertes_envoyees = set()
+        self._version = 0              # 1.0.49 (G3-03) : change avec les calendriers (vue mise en cache 60 s)
+        self._vue_cache = None
 
     # --- réglages persistants ---------------------------------------------------------------------
     def _calendriers(self):
@@ -291,6 +332,7 @@ class Agenda:
         hote = urlsplit(url).hostname or ""
         cals.append({"id": cid, "url": url, "hote": hote, "nom": _propre(nom, 40) or hote})
         self.state.set("agenda_calendriers", cals)
+        self._version += 1
         if self.reel:
             threading.Thread(target=self._fetch_un, args=(cals[-1],), daemon=True).start()
         return self.status_complet()
@@ -300,6 +342,7 @@ class Agenda:
         self.state.set("agenda_calendriers", cals)
         with self.lock:
             self.caches.pop(cid, None)
+            self._version += 1
         return self.status_complet()
 
     def regler_alerte(self, minutes):
@@ -351,6 +394,7 @@ class Agenda:
             c["maj"] = int(self.sys.now())
             c["erreur"] = erreur
             self.caches[cid] = c
+            self._version += 1
 
     # --- construction de la vue -------------------------------------------------------------------
     def _tous_evenements(self):
@@ -358,8 +402,19 @@ class Agenda:
             return [(cid, c.get("evs") or []) for cid, c in self.caches.items()]
 
     def vue(self):
-        """Prochain événement, événements du jour, nombre d'événements à venir dans la fenêtre."""
+        """Prochain événement, événements du jour, nombre d'événements à venir dans la fenêtre.
+        1.0.49 (G3-03) : calculée au plus une fois par minute (l'instantané d'état la demande toutes les 2 s), et à
+        nouveau dès qu'un calendrier change."""
         now = int(self.sys.now())
+        cle = (now // 60, self._version)
+        c = self._vue_cache
+        if c is not None and c[0] == cle:
+            return dict(c[1])
+        v = self._calculer_vue(now)
+        self._vue_cache = (cle, v)
+        return dict(v)
+
+    def _calculer_vue(self, now):
         lt = time.localtime(now)
         debut_jour = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
         fin_jour = debut_jour + 86400
@@ -412,17 +467,20 @@ class Agenda:
         v.update(actif=bool(self._calendriers()), erreur=erreurs[0] if erreurs else None)
         return v
 
-    def status_complet(self):
-        """Pour la route /api/agenda (lecture) et les actions : liste des calendriers (URL comprise : ce
-        n'est pas un secret, mais la route reste derrière « lecture »)."""
+    def status_complet(self, avec_url=False):
+        """Pour la route /api/agenda (lecture) et les actions : liste des calendriers.
+        1.0.49 : l'adresse complète d'un calendrier public iCloud vaut un mot de passe (qui l'a lit tout le
+        calendrier) : seuls l'hôte et le nom sont rendus, l'adresse complète seulement avec `avec_url` (preuve forte)."""
         s = self.status()
         cals = []
         with self.lock:
             for c in self._calendriers():
                 cache = self.caches.get(c["id"]) or {}
-                cals.append({"id": c["id"], "nom": c.get("nom"), "hote": c.get("hote"), "url": c.get("url"),
+                cals.append({"id": c["id"], "nom": c.get("nom"), "hote": c.get("hote"),
                              "maj": cache.get("maj"), "erreur": cache.get("erreur"),
                              "evenements_n": len(cache.get("evs") or [])})
+                if avec_url:
+                    cals[-1]["url"] = c.get("url")
         s["calendriers"] = cals
         s["alerte_min"] = self.alerte_min
         return s

@@ -37,8 +37,8 @@ const ICONE_TACHE = { app: "layout-grid", stockage: "hard-drive", maj: "download
 function ligneTache(t, ouvert, journal) {
   const ton = t.etat === "en_cours" ? "cours" : t.etat === "ok" ? "ok" : "crit";
   const lignes = ouvert ? journal || t.journal : t.etat === "en_cours" ? t.journal.slice(-1) : [];
-  return `<li class="tache ${ton}" data-cle="t${t.id}">
-    <button type="button" class="tache-tete" data-action="detail" data-id="${t.id}" data-noeud="${t.noeud}">
+  return `<li class="tache ${ton}" data-cle="t${esc(t.id)}">
+    <button type="button" class="tache-tete" data-action="detail" data-id="${esc(t.id)}" data-noeud="${esc(t.noeud)}">
       <span class="tache-icone">${t.etat === "en_cours" ? ic("loader-circle", "tourne") : ic(t.etat === "ok" ? "circle-check" : "circle-x")}</span>
       <span class="tache-textes"><b>${esc(t.titre)}</b>
         <small>${NOM(t.noeud)} · ${t.etat === "en_cours" ? "en cours" : esc(t.message || (t.etat === "ok" ? "terminé" : "échec"))}${t.fin ? ` · ${ilYA(t.fin)}` : ""}</small></span>

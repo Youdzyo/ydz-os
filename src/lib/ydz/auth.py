@@ -8,6 +8,18 @@
   - une session se referme après N minutes sans action de l'utilisateur (réglage, 15 min par défaut) : les
     lectures automatiques (/api/etat, flux) ne la prolongent pas ;
   - signatures v2 : méthode, nœud visé, chemin, heure DU HUB, nonce à usage unique (cache anti-rejeu), corps.
+
+1.0.49 (audit G1-05, G1-09, G1-10, G1-12) :
+  - le verrou global n'est plus UN verrou pour toute la tour : chaque CANAL a son budget (« ecran » : l'écran de la
+    tour, reconnu à son jeton ; « relais » : l'écoute HTTPS de tailscale serve ; « reseau » : le reste). Des essais
+    ratés venus du réseau ne ferment plus que le réseau : l'écran de la tour garde son code. `sudo ydz pin` (jeton
+    maître) n'est jamais limité ;
+  - un essai est RÉSERVÉ sous verrou avant le calcul PBKDF2 (compté comme raté d'avance, remboursé s'il réussit) :
+    un seul essai en vol par client, et une salve simultanée ne dépasse plus le budget annoncé ;
+  - relais : X-Forwarded-For n'est cru que s'il donne une adresse du tailnet ; sinon tous ces appels partagent la
+    clé « relais » ;
+  - une signature datée d'avant le démarrage du démon est refusée (le cache anti-rejeu est en mémoire : sans cela,
+    un ordre capturé pouvait être rejoué dans les 45 s suivant un redémarrage).
 """
 import hashlib
 import hmac
@@ -30,6 +42,22 @@ PIN_MAX = 8
 VERROU_CHOIX = (5, 15, 30, 60)          # minutes sans action avant que la session se referme
 VERROU_FOND_CHOIX = (1, 5, 15, 30)      # minutes en arrière-plan (app fermée/cachée) avant de reverrouiller
 VERROU_DEFAUT, VERROU_FOND_DEFAUT = 15, 5
+CANAUX = ("ecran", "relais", "reseau")  # 1.0.49 (G1-05) : un budget d'essais (et un verrou global) par canal
+LIBELLES_CANAL = {"ecran": "sur l'écran de la tour", "relais": "par l'accès HTTPS (Tailscale)",
+                  "reseau": "depuis le réseau"}
+
+
+def canal_de(ctx):
+    """Canal d'une requête pour la limitation des essais : « racine » (CLI root, jamais limitée), « ecran »,
+    « relais » ou « reseau ». `local` n'est vrai que pour l'écran reconnu à son jeton (ou la simulation ouverte)."""
+    ctx = ctx or {}
+    if ctx.get("racine"):
+        return "racine"
+    if ctx.get("local"):
+        return "ecran"
+    if ctx.get("relais"):                  # A49-01 : l'écoute du relais, pas un en-tête que le client écrit
+        return "relais"
+    return "reseau"
 
 
 def hash_pin(pin, salt=None, iterations=PBKDF2_ITER):
@@ -66,52 +94,98 @@ def weak_pin(pin):
 
 class RateLimiter:
     """Par client : 5 essais, puis verrou de 30 s qui double à chaque nouvelle série ratée (15 min au plus).
-    Global (clé « * ») : 20 ratés en 15 min, tous clients confondus -> 15 min de verrou pour tout le monde."""
+    Par canal (1.0.49) : 20 ratés en 15 min, tous clients du canal confondus -> 15 min de verrou pour CE canal.
+
+    1.0.49 (G1-09) : `reserver` compte l'essai comme raté AVANT le calcul du code (sous verrou) ; `succes` le
+    rembourse. Un client n'a qu'un essai en vol à la fois : les requêtes simultanées sont refusées sans calcul."""
 
     def __init__(self, sys):
         self.sys = sys
         self.d = {}
-        self.globaux = []          # instants (monotonic) des derniers essais ratés
-        self.verrou_global = 0
+        self.globaux = {c: [] for c in CANAUX}        # instants (monotonic) des derniers essais ratés, par canal
+        self.verrou_global = {c: 0 for c in CANAUX}
+        self.en_vol = set()                           # clients dont un essai est en cours de calcul
+        self.alertes = []                             # canaux dont le verrou vient de se fermer (pour une alerte)
         self.lock = threading.Lock()
 
-    def wait(self, key):
-        with self.lock:
-            now = self.sys.monotonic()
-            if key == "*":
-                return max(0, int(self.verrou_global - now + 0.999))
-            e = self.d.get(key)
-            if not e:
-                return 0
-            return max(0, int(e["until"] - now + 0.999))
+    def _attente(self, key, canal, now):
+        if key == "*":
+            return max(0, int(self.verrou_global.get(canal, 0) - now + 0.999))
+        e = self.d.get(key)
+        return max(0, int(e["until"] - now + 0.999)) if e else 0
 
-    def fail(self, key):
-        """Un essai raté pour `key` ; compte aussi dans le compteur global. Renvoie les essais restants."""
+    def wait(self, key, canal="reseau"):
+        with self.lock:
+            return self._attente(key, canal, self.sys.monotonic())
+
+    def _compter(self, key, canal, now):
+        """Un raté pour `key` et pour le canal. Renvoie (essais restants, verrou global fermé à l'instant)."""
+        ferme = False
+        g = [t for t in self.globaux[canal] if now - t < GLOBAL_FENETRE] + [now]
+        self.globaux[canal] = g
+        if len(g) >= GLOBAL_MAX and self.verrou_global[canal] <= now:
+            self.verrou_global[canal] = now + GLOBAL_VERROU
+            self.globaux[canal] = []
+            ferme = True
+        if len(self.d) > 4096:                      # pas de croissance sans fin (adresses fabriquées)
+            self.d = {k: v for k, v in self.d.items() if v["until"] > now or v["n"]}
+            while len(self.d) > 4096:
+                self.d.pop(next(iter(self.d)))
+        e = self.d.setdefault(key, {"n": 0, "series": 0, "until": 0})
+        e["n"] += 1
+        if e["n"] >= MAX_TRIES:
+            e["n"] = 0
+            e["series"] += 1
+            e["until"] = now + min(LOCK_BASE * 2 ** (e["series"] - 1), LOCK_MAX)
+        return (MAX_TRIES - e["n"] if e["n"] else 0), ferme
+
+    def reserver(self, key, canal):
+        """Réserve un essai. Renvoie (None, attente_s, motif) si refusé — motif « client », « canal » ou « en_vol » —,
+        sinon (jeton de réservation, essais restants si celui-ci rate, None)."""
         with self.lock:
             now = self.sys.monotonic()
-            self.globaux = [t for t in self.globaux if now - t < GLOBAL_FENETRE] + [now]
-            if len(self.globaux) >= GLOBAL_MAX and self.verrou_global <= now:
-                self.verrou_global = now + GLOBAL_VERROU
-                self.globaux = []
-                self.alerte_globale = True
-            if len(self.d) > 4096:                      # pas de croissance sans fin (adresses fabriquées)
-                self.d = {k: v for k, v in self.d.items() if v["until"] > now or v["n"]}
-                while len(self.d) > 4096:
-                    self.d.pop(next(iter(self.d)))
-            e = self.d.setdefault(key, {"n": 0, "series": 0, "until": 0})
-            e["n"] += 1
-            if e["n"] >= MAX_TRIES:
-                e["n"] = 0
-                e["series"] += 1
-                e["until"] = now + min(LOCK_BASE * 2 ** (e["series"] - 1), LOCK_MAX)
-            return MAX_TRIES - e["n"] if e["n"] else 0
+            w = self._attente(key, canal, now)
+            if w:
+                return None, w, "client"
+            w = self._attente("*", canal, now)
+            if w:
+                return None, w, "canal"
+            if key in self.en_vol:
+                return None, 1, "en_vol"
+            avant = (dict(self.d[key]) if key in self.d else None, self.verrou_global[canal],
+                     list(self.globaux[canal]))
+            left, ferme = self._compter(key, canal, now)
+            self.en_vol.add(key)
+            return {"key": key, "canal": canal, "avant": avant, "ferme": ferme}, left, None
+
+    def terminer(self, res, ok):
+        """Fin du calcul : un essai réussi est remboursé (le client repart à zéro, le compteur du canal aussi pour
+        cet essai) ; un essai raté reste compté (et l'alerte part si le verrou du canal vient de se fermer)."""
+        with self.lock:
+            self.en_vol.discard(res["key"])
+            if ok:
+                self.d.pop(res["key"], None)
+                _, verrou, globaux = res["avant"]
+                if res["ferme"]:
+                    self.verrou_global[res["canal"]] = verrou
+                    self.globaux[res["canal"]] = globaux
+                elif self.globaux[res["canal"]]:
+                    self.globaux[res["canal"]].pop()
+            elif res["ferme"]:
+                self.alertes.append(res["canal"])
+
+    def fail(self, key, canal="reseau"):
+        """Un essai raté pour `key` (sans réservation). Renvoie les essais restants."""
+        with self.lock:
+            left, ferme = self._compter(key, canal, self.sys.monotonic())
+            if ferme:
+                self.alertes.append(canal)
+            return left
 
     def prendre_alerte(self):
-        """Vrai une fois quand le verrou global vient de se fermer (pour une alerte)."""
+        """Canal dont le verrou vient de se fermer (une fois), ou None."""
         with self.lock:
-            a = getattr(self, "alerte_globale", False)
-            self.alerte_globale = False
-            return a
+            return self.alertes.pop(0) if self.alertes else None
 
     def success(self, key):
         with self.lock:
@@ -165,31 +239,50 @@ class Auth:
         with self.lock:
             self.sessions.clear()
 
-    def attente(self, client):
-        return max(self.limiter.wait(client), self.limiter.wait("*"))
+    @staticmethod
+    def _cle(client, canal):
+        return "%s:%s" % (canal, client)
 
-    def login(self, pin, client):
-        """Retourne (jeton|None, message, attente_s)."""
-        for key in (client, "*"):
-            w = self.limiter.wait(key)
-            if w:
-                return None, ("Trop d'essais. Réessaie dans %d s." % w if key != "*" else
-                              "Trop d'essais ratés sur la tour : la connexion par code est bloquée %d min."
-                              % max(1, (w + 59) // 60)), w
+    def attente(self, client, canal="reseau"):
+        if canal == "racine":
+            return 0
+        return max(self.limiter.wait(self._cle(client, canal), canal), self.limiter.wait("*", canal))
+
+    def login(self, pin, client, canal="reseau"):
+        """Retourne (jeton|None, message, attente_s). `canal` : voir canal_de (1.0.49)."""
         if not self.pin_set:
             return None, "Aucun code PIN n'est encore défini.", 0
-        if not (pin_saisi_valide(pin) and check_pin(pin, self.state.get("pin"))):
-            left = self.limiter.fail(client)
-            if self.limiter.prendre_alerte() and self.sur_verrou_global:
+        res = None
+        if canal != "racine":                         # la CLI root n'est jamais limitée
+            canal = canal if canal in CANAUX else "reseau"
+            res, left, motif = self.limiter.reserver(self._cle(client, canal), canal)
+            if res is None:
+                w = left
+                if motif == "canal":
+                    return None, ("Trop d'essais ratés %s : la connexion par code y est bloquée %d min."
+                                  % (LIBELLES_CANAL[canal], max(1, (w + 59) // 60))), w
+                if motif == "en_vol":
+                    return None, "Un essai est déjà en cours. Réessaie dans une seconde.", w
+                return None, "Trop d'essais. Réessaie dans %d s." % w, w
+        ok = False
+        try:
+            ok = pin_saisi_valide(pin) and check_pin(pin, self.state.get("pin"))
+        finally:
+            if res is not None:
+                self.limiter.terminer(res, ok)
+        if not ok:
+            ferme = self.limiter.prendre_alerte()
+            if ferme and self.sur_verrou_global:
                 try:
-                    self.sur_verrou_global()
+                    self.sur_verrou_global(ferme)
                 except Exception:
                     pass
-            w = self.attente(client)
+            if canal == "racine":
+                return None, "Code incorrect.", 0
+            w = self.attente(client, canal)
             if w:
                 return None, "Trop d'essais. Réessaie dans %d s." % w, w
             return None, "Code incorrect. Encore %d essai%s." % (left, "s" if left > 1 else ""), 0
-        self.limiter.success(client)
         if len(pin) < PIN_MIN and not self.state.get("pin_court"):
             self.state.set("pin_court", True)           # ancien code à 4 chiffres : l'interface demandera d'en changer
         tok = secrets.token_urlsafe(32)
@@ -282,7 +375,9 @@ def client_reel(pair, headers, relais=False):
     n'importe quel programme local pourrait fabriquer l'en-tête : il est ignoré."""
     if relais and is_local(pair):
         xff = (headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
-        if xff and len(xff) <= 45 and all(c in "0123456789abcdefABCDEF.:" for c in xff):
+        # 1.0.49 (G1-10) : seule une adresse du tailnet est crue (c'est ce que tailscaled écrit). N'importe quel
+        # programme local qui joint cette écoute pouvait sinon choisir une adresse neuve à chaque essai.
+        if xff and len(xff) <= 45 and all(c in "0123456789abcdefABCDEF.:" for c in xff) and est_tailscale(xff):
             return xff
         return "relais"
     return pair
@@ -296,6 +391,15 @@ def est_tailscale(ip):
     except ValueError:
         return False
     return a in ipaddress.ip_network("100.64.0.0/10") or a in ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
+RE_LOGIN_SALE = re.compile(r"[^A-Za-z0-9@._+-]")
+
+
+def login_relais(v):
+    """1.0.49 (G1-10) : Tailscale-User-Login n'est qu'un LIBELLÉ de journal (tout programme local qui joint l'écoute
+    du relais peut l'écrire) : caractères sûrs seulement, 64 au plus."""
+    return RE_LOGIN_SALE.sub("", str(v or ""))[:64]
 
 
 def est_ip(h):
@@ -497,9 +601,11 @@ class AntiRejeu:
             return True
 
 
-def verify_sig(cle_tour, header, method, noeud, path, body, now, rejeu=None):
+def verify_sig(cle_tour, header, method, noeud, path, body, now, rejeu=None, depuis=None):
     """Vrai si la signature est valable pour CE nœud, maintenant, et jamais vue (si `rejeu` est donné).
-    Renvoie le nonce (chaîne vraie) en cas de succès, sinon False."""
+    Renvoie le nonce (chaîne vraie) en cas de succès, sinon False.
+    1.0.49 (G1-12) : `depuis` = heure (murale) du démarrage du démon : une signature plus ancienne est refusée.
+    Le cache des nonces vit en mémoire ; sans cela, un ordre capturé se rejouait juste après un redémarrage."""
     if not cle_tour or not noeud:
         return False
     p = lire_sig(header)
@@ -507,6 +613,8 @@ def verify_sig(cle_tour, header, method, noeud, path, body, now, rejeu=None):
         return False
     ts, n, mac = p
     if abs(now - ts) > SIG_SKEW:
+        return False
+    if depuis is not None and ts < int(depuis):
         return False
     if not hmac.compare_digest(sign(cle_tour, method, noeud, path, ts, n, body), mac):
         return False

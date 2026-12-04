@@ -1,15 +1,15 @@
 // Réseau : Wi-Fi du Pi, débit Internet, Pi-hole, appareils de la maison, nœuds, Wake-on-LAN, accès à distance.
-import { esc, ic, debit, ilYA, trace } from "../outils.js";
+import { esc, ic, debit, ilYA, trace, lienWeb } from "../outils.js";
 import { S, NOM, btn, champ, pastille, jauge, ouvrir, enteteDialogue, confirmer, choisir, interrupteur, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir } from "../api.js";
 
 function ligneNoeud(n) {
   if (!n.connu) {
-    return `<li class="ligne-noeud libre" data-cle="r-${n.nom}"><span class="voyant off"></span><div><b>${NOM(n.nom)}</b><small>emplacement libre</small></div></li>`;
+    return `<li class="ligne-noeud libre" data-cle="r-${esc(n.nom)}"><span class="voyant off"></span><div><b>${NOM(n.nom)}</b><small>emplacement libre</small></div></li>`;
   }
   const r = n.reseau || {};
-  return `<li class="ligne-noeud${n.en_ligne ? "" : " hors-ligne"}" data-cle="r-${n.nom}">
+  return `<li class="ligne-noeud${n.en_ligne ? "" : " hors-ligne"}" data-cle="r-${esc(n.nom)}">
     <span class="voyant ${n.en_ligne ? "ok" : "off"}"></span>
     <div class="ln-nom"><b>${NOM(n.nom)}</b><small>${esc(n.nom)}.local</small></div>
     <div class="ln-adresse"><b>${esc(n.ip || n.adresse || "–")}</b><small>${esc((n.mac || "").toUpperCase() || "MAC inconnue")}</small></div>
@@ -279,13 +279,13 @@ function carteControle(c) {
 
 function cartePihole(p) {
   const app = S.apps?.catalogue.find((a) => a.id === "pihole");
-  const url = app?.installations?.[0]?.url;
+  const url = lienWeb(app?.installations?.[0]?.url);
   return `<section class="carte bloc reseau-pihole" data-cle="r-pihole">
     <h2 class="bloc-titre">${ic("shield-ban")}Pubs bloquées</h2>
     ${p ? `<div class="pihole-chiffre"><b class="chiffre">${nf(p.bloquees)}</b><span>pubs et traqueurs bloqués ces dernières 24 h</span></div>
       ${jauge(p.pourcentage, "accent")}
       <p class="texte">${nf(p.pourcentage, 1)} % des ${nf(p.requetes)} requêtes DNS de la maison · ${nf(p.domaines_liste)} domaines dans la liste de blocage.</p>
-      ${url ? `<a class="btn seul" href="${esc(url)}" target="_blank" rel="noopener">${ic("external-link")}<span>Ouvrir Pi-hole</span></a>` : ""}`
+      ${url ? `<a class="btn seul" href="${url}" target="_blank" rel="noopener">${ic("external-link")}<span>Ouvrir Pi-hole</span></a>` : ""}`
     : `<div class="tuile-corps colonne"><b class="chiffre petit">Pi-hole ne répond pas</b><p>${app?.installations?.length ? "Il est installé mais YDZ n'arrive pas à lire ses chiffres. Ils reviendront tout seuls dans quelques minutes." : "Installe l'app Pi-hole pour bloquer les pubs sur tout le réseau et voir ici combien sont arrêtées."}</p></div>
       <a class="btn seul" href="#/apps/pihole">${ic("shield")}<span>Pi-hole dans les apps</span></a>`}
   </section>`;
@@ -293,7 +293,7 @@ function cartePihole(p) {
 
 function ligneAppareil(a, nouveaux) {
   const nouveau = nouveaux.has(a.mac);
-  return `<li class="appareil${a.en_ligne ? "" : " absent"}" data-cle="ap-${a.mac}">
+  return `<li class="appareil${a.en_ligne ? "" : " absent"}" data-cle="ap-${esc(a.mac)}">
     <span class="appareil-icone">${ic(iconeAppareil(a))}</span>
     <div class="appareil-textes">
       <b>${esc(nomAppareil(a))}${a.moi ? `<em class="etiquette">ce Pi</em>` : ""}${nouveau ? `<em class="etiquette nouveau">nouveau</em>` : ""}</b>

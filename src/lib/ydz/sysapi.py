@@ -299,9 +299,11 @@ class System:
         finally:
             s.close()
 
-    def http(self, method, url, body=None, headers=None, timeout=2.0, max_octets=1024 * 1024):
+    def http(self, method, url, body=None, headers=None, timeout=2.0, max_octets=1024 * 1024, suivre=True):
         """Requête HTTP simple. Retourne (code, dict|None). code 0 = injoignable.
-        1.0.15 : la réponse est bornée (`max_octets`, 1 Mo par défaut) : un pair menteur ne remplit pas la mémoire."""
+        1.0.15 : la réponse est bornée (`max_octets`, 1 Mo par défaut) : un pair menteur ne remplit pas la mémoire.
+        1.0.49 (G1-04, G1-11) : `suivre=False` ne suit AUCUNE redirection : le code 3xx est rendu tel quel à l'appelant
+        (urllib recopierait sinon nos en-têtes — clé d'API, signature du hub — vers l'adresse choisie par le serveur)."""
         data = None
         h = {"Accept": "application/json"}
         if headers:
@@ -311,7 +313,7 @@ class System:
             h.setdefault("Content-Type", "application/json")
         req = urllib.request.Request(url, data=data, method=method, headers=h)
         try:
-            opener = urllib.request.build_opener(*_ouvre_ipv4())
+            opener = urllib.request.build_opener(*((() if suivre else (_SansRedirection,)) + tuple(_ouvre_ipv4())))
             with opener.open(req, timeout=timeout) as r:
                 raw = r.read(max_octets + 1)
                 code = r.status
@@ -765,7 +767,7 @@ class FakeSystem(System):
             return 0, {}, None
         return h(method, url, headers or {}) if callable(h) else h
 
-    def http(self, method, url, body=None, headers=None, timeout=2.0, max_octets=None):
+    def http(self, method, url, body=None, headers=None, timeout=2.0, max_octets=None, suivre=True):
         h = self.http_routes.get(url) or self.http_routes.get((method, url))
         if h is None:
             return 0, None

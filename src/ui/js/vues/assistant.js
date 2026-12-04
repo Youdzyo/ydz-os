@@ -95,12 +95,12 @@ export function ouvrirAssistant() {
     }
     if (pinDefini()) {
       return { html: `<div class="as-centre"><span class="grand-icone ok">${ic("shield-check")}</span><h1>La tour est protégée</h1>
-        <p>Sur cet écran, tout reste permis sans code. Depuis ton téléphone ou ton PC, le code sera demandé pour agir. Tu peux le changer dans Réglages, Code PIN.</p></div>`, suite: suivant() };
+        <p>Depuis ton téléphone ou ton PC, le code est demandé pour agir. Sur cet écran, il n'est demandé que pour les actions sensibles : installer ou régler une app, envoyer un paquet, changer le code. Tu peux le changer dans Réglages, Code PIN.</p></div>`, suite: suivant() };
     }
     return {
       html: `<div class="as-deux">
         <div><h1>${x.premier ? "Encore une fois" : "Choisis un code PIN"}</h1>
-          <p>${x.premier ? "Retape le même code pour vérifier." : "Il sera demandé pour agir sur la tour depuis un téléphone ou un ordinateur. Sur cet écran, il n'est jamais demandé."}</p>
+          <p>${x.premier ? "Retape le même code pour vérifier." : "Il sera demandé pour agir sur la tour depuis un téléphone ou un ordinateur. Sur cet écran, seulement pour les actions sensibles (installer une app, par exemple)."}</p>
           <p class="note-fine">${ic("info")}4 à 8 chiffres. 1234 et 0000 sont refusés.</p></div>
         ${pave(x.pin, { erreur: x.erreur, secoue: x.secoue })}
       </div>`,
@@ -116,7 +116,7 @@ export function ouvrirAssistant() {
         <p>${pret} nœud${pret > 1 ? "s" : ""} sur ${liste.length} en ligne. Un nœud absent n'empêche rien : il rejoindra la tour tout seul après son installation.</p>
         <ul class="as-noeuds">${liste.map((n) => {
           const b = n.badge;
-          return `<li class="${n.en_ligne ? "ok" : ""}" data-cle="asn-${n.nom}">
+          return `<li class="${n.en_ligne ? "ok" : ""}" data-cle="asn-${esc(n.nom)}">
             <span class="voyant ${n.en_ligne ? "ok" : "off"}"></span>
             <div><b>${NOM(n.nom)}</b><small>${esc(n.role_nom || n.role)}${n.ip ? ` · ${esc(n.ip)}` : ""}</small></div>
             ${n.en_ligne ? pastille("ok", "En ligne") : pastille("off", n.connu ? "Hors ligne" : "Pas encore installé")}

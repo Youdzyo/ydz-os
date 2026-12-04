@@ -1,7 +1,7 @@
 // Réglages : ventilateur, écran, mises à jour (et historique des paquets), sauvegarde vers le PC, notifications,
 // accès à distance (HTTPS Tailscale, 1.0.12), alimentation, code PIN, badges, terminal, diagnostic,
 // journal d'activité (1.0.12), à propos.
-import { esc, ic, ilYA, borne } from "../outils.js";
+import { esc, ic, ilYA, borne, lienWeb } from "../outils.js";
 import {
   S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, choisir, toast, pave, actionsPave, toucheClavierPave, demanderPin, rendre,
 } from "../noyau.js";
@@ -270,7 +270,9 @@ function majYdz(vue) {
 function misesAJour(vue) {
   const m = vue.maj;
   if (!m) return `${majYdz(vue)}<div class="attente">${ic("loader-circle", "tourne")}</div>`;
-  const total = m.noeuds.reduce((s, n) => s + (n.paquets || 0), 0);
+  // 1.0.49 (A49-04) : ces lignes viennent d'un autre nœud, relayées telles quelles : un nombre reste un nombre.
+  const nbPaquets = (n) => (Number.isFinite(Number(n.paquets)) && n.paquets != null ? Math.max(0, Math.trunc(Number(n.paquets))) : null);
+  const total = m.noeuds.reduce((s, n) => s + (nbPaquets(n) || 0), 0);
   const enCours = m.noeuds.some((n) => n.en_cours);
   return `
     ${majYdz(vue)}
@@ -287,13 +289,13 @@ function misesAJour(vue) {
     </div>
     ${historiquePaquets(vue)}
     <div class="pile">${m.noeuds.map((n) => n.erreur
-      ? `<div class="carte ligne-reglage" data-cle="mj-${n.noeud}"><span class="voyant off"></span><div><h3>${NOM(n.noeud)}</h3><p>Injoignable : ${esc(n.erreur)}</p></div></div>`
-      : `<div class="carte ligne-reglage colonne" data-cle="mj-${n.noeud}">
-          <div class="ligne"><span class="voyant ${n.paquets ? "warn" : "ok"}"></span>
-            <div><h3>${NOM(n.noeud)}</h3><p>${n.paquets == null ? "Jamais vérifié" : n.paquets ? `${n.paquets} paquet${n.paquets > 1 ? "s" : ""} à mettre à jour` : "À jour"} · vérifié ${ilYA(n.derniere_verif)}</p></div>
+      ? `<div class="carte ligne-reglage" data-cle="mj-${esc(n.noeud)}"><span class="voyant off"></span><div><h3>${NOM(n.noeud)}</h3><p>Injoignable : ${esc(n.erreur)}</p></div></div>`
+      : `<div class="carte ligne-reglage colonne" data-cle="mj-${esc(n.noeud)}">
+          <div class="ligne"><span class="voyant ${nbPaquets(n) ? "warn" : "ok"}"></span>
+            <div><h3>${NOM(n.noeud)}</h3><p>${nbPaquets(n) == null ? "Jamais vérifié" : nbPaquets(n) ? `${nbPaquets(n)} paquet${nbPaquets(n) > 1 ? "s" : ""} à mettre à jour` : "À jour"} · vérifié ${ilYA(n.derniere_verif)}</p></div>
             ${n.en_cours ? `<span class="pastille cours">${ic("loader-circle", "tourne")}Installation</span>` : n.redemarrage_requis ? pastille("warn", "Redémarrage requis", "rotate-cw") : ""}</div>
           ${n.en_cours && n.journal?.length ? `<pre class="journal mini">${n.journal.slice(-4).map(esc).join("\n")}</pre>` : ""}
-          ${!n.en_cours && n.liste?.length ? `<p class="paquets">${n.liste.slice(0, 6).map((p) => esc(p.paquet)).join(", ")}${n.liste.length > 6 ? `, et ${n.liste.length - 6} autres` : ""}</p>` : ""}
+          ${!n.en_cours && n.liste?.length ? `<p class="paquets">${n.liste.slice(0, 6).map((p) => esc(p.paquet)).join(", ")}${n.liste.length > 6 ? `, et ${Number(n.liste.length) - 6} autres` : ""}</p>` : ""}
         </div>`).join("")}</div>`;
 }
 
@@ -485,7 +487,7 @@ function blocAcces(vue) {
         <div class="lien-textes"><b>${esc(l.nom)}${l.app !== "ydz" ? ` <small>${NOM(l.noeud)}</small>` : ""}</b><code>${esc(l.url.replace(/^https:\/\//, ""))}</code>${l.app !== "ydz" && l.port_app ? `<small>port ${esc(l.port)} dans Tailscale · ${esc(l.port_app)} à la maison</small>` : ""}</div>
         ${l.actif === false ? `<em class="etiquette">en attente</em>` : ""}
         ${btn("ac-copier", "", { icone: "copy", classe: "rond discret", titre: `Copier l'adresse de ${l.nom}`, d: { url: l.url } })}
-        <a class="btn rond" href="${esc(l.url)}" target="_blank" rel="noopener" title="Ouvrir ${esc(l.nom)}" aria-label="Ouvrir ${esc(l.nom)}">${ic("external-link")}</a>
+        <a class="btn rond" href="${lienWeb(l.url)}" target="_blank" rel="noopener" title="Ouvrir ${esc(l.nom)}" aria-label="Ouvrir ${esc(l.nom)}">${ic("external-link")}</a>
       </li>`).join("")}</ul>
       ${a.migration?.ports?.length ? `<p class="bandeau">${ic("info")}<span>Les adresses ont changé : chaque app a maintenant son propre port dans Tailscale (${esc((a.plage_https || [18400, 18799]).join("–"))}), différent de celui qu'elle utilise à la maison. Mets à jour tes favoris.</span></p>` : ""}
       <p class="note-fine">${ic("info")}Chaque app a son propre port dans Tailscale, jamais celui qu'elle utilise à la maison : ainsi l'adresse HTTPS ne peut pas empêcher l'app de démarrer. Une app qui n'est pas sur ${esc(NOM(S.etat.hub))} passe par lui (relais local). Home Assistant et Nextcloud demandent parfois d'autoriser cette adresse dans leurs propres réglages (proxy de confiance, domaines autorisés).</p></div>` : ""}
@@ -658,7 +660,7 @@ function blocJournal(vue) {
 function blocAlimentation() {
   const e = S.etat;
   return `
-    <div class="pile">${e.noeuds.filter((n) => n.connu).map((n) => `<div class="carte ligne-reglage" data-cle="al-${n.nom}">
+    <div class="pile">${e.noeuds.filter((n) => n.connu).map((n) => `<div class="carte ligne-reglage" data-cle="al-${esc(n.nom)}">
       <span class="voyant ${n.en_ligne ? "ok" : "off"}"></span>
       <div><h3>${NOM(n.nom)}</h3><p>${n.en_ligne ? `${esc(n.role_nom || n.role)}${n.redemarrage_requis ? " · redémarrage requis" : ""}` : "Hors ligne"}</p></div>
       <div class="actions">${btn("n-redemarrer", "Redémarrer", { icone: "rotate-cw", d: { nom: n.nom }, off: !n.en_ligne })}${btn("n-eteindre", "Éteindre", { icone: "power", classe: "danger-texte", d: { nom: n.nom }, off: !n.en_ligne })}</div>
@@ -767,7 +769,7 @@ function badges(vue) {
       <div class="pastilles-couleur">${ACCENTS.map(([hex, nom]) => `<button type="button" class="${accent === hex ? "actif" : ""}" style="--c:#${hex}" data-action="badge-accent" data-hex="${hex}" aria-label="${nom}"><i></i><span>${nom}</span></button>`).join("")}</div></div>
     <div class="pile">${noeuds.map((n) => {
       const b = n.badge || {};
-      return `<div class="carte ligne-reglage" data-cle="bd-${n.nom}">
+      return `<div class="carte ligne-reglage" data-cle="bd-${esc(n.nom)}">
         <span class="mini-badge" style="--c:#${esc(b.accent || "D9713F")}"><b>${NOM(n.nom)}</b><i>${n.temp != null ? Math.round(n.temp) : "–"}°</i></span>
         <div><h3>${NOM(n.nom)}</h3><p>${!n.en_ligne ? "Nœud hors ligne" : b.present ? `Branché · firmware ${esc(b.fw || "?")}` : b.actif === false ? "Badge désactivé dans ydz.conf" : esc(b.erreur || "Badge non détecté : vérifie le câble USB")}</p></div>
         <label class="retourne"><span>Retourné</span>${interrupteur("badge-retourne", !!retournes()[n.nom], { nom: n.nom }, `Retourner le badge de ${n.nom}`)}</label>
@@ -785,7 +787,7 @@ function diagnostic(vue) {
   const soucis = r ? r.controles.filter((c) => c.etat === "warn" || c.etat === "err").length : 0;
   return `
     <div class="carte bloc diag-tete">
-      <div class="segments">${noeuds.map((n) => `<button type="button" class="${n.nom === choisi ? "actif" : ""}" data-action="diag-noeud" data-nom="${n.nom}"${n.en_ligne ? "" : " disabled"}>${NOM(n.nom)}</button>`).join("")}</div>
+      <div class="segments">${noeuds.map((n) => `<button type="button" class="${n.nom === choisi ? "actif" : ""}" data-action="diag-noeud" data-nom="${esc(n.nom)}"${n.en_ligne ? "" : " disabled"}>${NOM(n.nom)}</button>`).join("")}</div>
       <div class="actions"><a class="btn" href="#/historique/${esc(choisi)}">${ic("chart-line")}<span>Historique 7 jours</span></a>
       ${btn("diag-lancer", r ? "Relancer" : "Lancer le diagnostic", { icone: "heart-pulse", classe: "plein", d: { nom: choisi } })}</div>
     </div>
@@ -822,7 +824,7 @@ function blocAgents(vue) {
   return `
     <div class="carte bloc" data-cle="ag-cerveau">
       <h2 class="bloc-titre">${ic("brain")}Cerveau des agents</h2>
-      <p class="texte">Les agents réfléchissent grâce à un modèle de langage. Au choix : <b>en local</b> sur ta tour (Ollama, rien ne sort), ou une <b>API en ligne</b> (plus rapide, mais tes questions partent chez le fournisseur). Dans tous les cas, un agent ne peut jamais lancer de commande ni rien modifier : il ne lit que l'état de la tour.</p>
+      <p class="texte">Les agents réfléchissent grâce à un modèle de langage. Au choix : <b>en local</b> sur ta tour (Ollama, rien ne sort), ou une <b>API en ligne</b> (plus rapide, mais tes questions <b>et ce que l'agent consulte sur la tour</b> partent chez le fournisseur). Dans tous les cas, un agent ne peut jamais lancer de commande ni rien modifier : il ne lit que l'état de la tour.</p>
       <div class="segments">${[["local", "Local (Ollama)"], ["online", "API en ligne"]].map(([v, n]) => `<button type="button" class="${c.mode === v ? "actif" : ""}" data-action="ce-mode" data-v="${v}">${n}</button>`).join("")}</div>
       ${!enLigne ? `<div class="ag-local">
         ${c.ollama_installe ? `<p class="bandeau ok">${ic("circle-check")}L'app Ollama est installée.</p>` : `<p class="bandeau warn">${ic("triangle-alert")}L'app Ollama n'est pas installée. <a href="#/apps/ollama">Installe-la depuis le catalogue</a>, puis télécharge un petit modèle.</p>`}
@@ -833,7 +835,7 @@ function blocAgents(vue) {
         <div class="ligne-champ">${champ("online_cle", vue.donnees.online_cle ?? "", { type: "secret", placeholder: c.online_cle_definie ? "•••••• (déjà enregistrée)" : "Clé d'API", max: 200, label: "Clé d'API", entree: "ce-online" })}${btn("ce-online", "Enregistrer", { icone: "check" })}</div>
         <div class="ligne-champ"><span class="libelle-champ">Modèle</span>${champ("modele", vue.donnees.modele ?? c.modele ?? "", { placeholder: "gpt-4o-mini", max: 60, entree: "ce-modele", label: "Modèle API" })}${btn("ce-modele", "", { icone: "check", classe: "rond", titre: "Enregistrer le modèle" })}</div>
         <div class="reglage-ligne-sw"><span>${ic("power")}Utiliser l'API en ligne</span>${interrupteur("ce-online-actif", c.online_actif, {}, "Activer l'API en ligne")}</div>
-        <p class="note-fine">${ic("lock")}La clé est rangée sur la tour, jamais réaffichée en entier. ${ic("triangle-alert")}En ligne, le contenu de tes tâches sort vers le fournisseur.</p>`}</div>
+        <p class="note-fine">${ic("lock")}La clé est rangée sur la tour, jamais réaffichée en entier. ${ic("triangle-alert")}En ligne, ce qui part chez le fournisseur : ta tâche, et ce que l'agent consulte pour y répondre — état de la tour, nœuds, alertes et notifications récentes, apps installées, réseau de la maison (appareils, débit), journal d'activité, rendez-vous du jour, mises à jour.</p>`}</div>
     </div>
     <div class="carte bloc" data-cle="ag-canal">
       <div class="nt-tete"><h2 class="bloc-titre">${ic("sparkles")}Canal Claude</h2>${interrupteur("ca-actif", ca.actif, {}, "Activer le Canal Claude")}</div>
@@ -977,7 +979,7 @@ const vue = {
     async paquet({ fichier }) {
       if (!fichier) return;
       if (!/\.zip$/i.test(fichier.name)) { toast("Choisis un fichier .zip (paquet YDZ).", "erreur"); return; }
-      if (!(await confirmer({ titre: "Installer ce paquet ?", texte: `${fichier.name} (${Math.max(1, Math.round(fichier.size / 1024))} Ko). YDZ copie les fichiers, garde une sauvegarde de l'ancienne version, puis se recharge.`, libelle: "Installer", icone: "download" }))) return;
+      if (!(await confirmer({ titre: "Installer ce paquet ?", texte: `${esc(fichier.name)} (${Math.max(1, Math.round(fichier.size / 1024))} Ko). YDZ copie les fichiers, garde une sauvegarde de l'ancienne version, puis se recharge.`, libelle: "Installer", icone: "download" }))) return;
       toast("Installation du paquet…");
       const r = await envoyerPaquet(fichier);
       toast(`Paquet « ${r.nom} » installé : ${r.fichiers} fichier${r.fichiers > 1 ? "s" : ""}${r.script ? ", script lancé" : ""}.`, "ok");

@@ -8,6 +8,15 @@ d'app trouvée…) arrivent par Hub.alerte.
 Stockage : /var/log/ydz/activite.jsonl, une ligne JSON par événement, ajoutée en fin de fichier (une petite
 écriture, pas de réécriture : carte SD). Le fichier est réduit aux 2000 dernières lignes quand il en dépasse
 2200. Il révèle des adresses IP : la route de lecture est de niveau « action ».
+
+1.0.49 (audit G1-08) : un anonyme ne peut plus ni noyer le journal ni user la carte SD.
+  - une « déconnexion » sans session n'écrit rien (Node la marque « pas_de_journal ») ;
+  - les codes PIN refusés et les refus « trop d'essais » (429) sont AGRÉGÉS : une ligne par client et par minute,
+    avec un compteur (« Code PIN refusé (12 fois) »), écrite sur le disque quand sa minute est finie ;
+    au-delà de 20 clients distincts dans la même minute, les suivants partagent une ligne « plusieurs adresses » ;
+  - ces lignes agrégées ne sont jamais plus de 200 en mémoire : elles ne chassent pas les vraies lignes ;
+  - au plus 60 lignes par minute sont ajoutées au fichier (le reste reste en mémoire, et une ligne le signale) :
+    la réécriture complète du fichier (toutes les 200 lignes) ne peut donc plus tourner en boucle.
 """
 import json
 import re
@@ -18,6 +27,9 @@ FICHIER = "/var/log/ydz/activite.jsonl"
 GARDER = 2000
 MARGE = 200
 TYPES = ("action", "auto")
+ECRITURES_MIN = 60             # 1.0.49 : lignes ajoutées au fichier par minute, au plus
+MAX_AGREGEES = 200             # 1.0.49 : lignes agrégées (refus anonymes) gardées en mémoire, au plus
+MAX_CLES_MIN = 20              # 1.0.49 : clients distincts agrégés par minute avant de les regrouper
 
 # routes POST jamais notées : bruit (appui sur l'écran), échanges internes, routes d'agent
 IGNOREES = re.compile(r"^/api/(ecran/activite|ecran/billet|pair|agent/.*|appairage/oublier)$")
@@ -212,8 +224,11 @@ def origine(ctx):
     if ctx.get("local"):
         return "ecran", "Écran du Pi"
     client = str(ctx.get("client") or "?")[:45]
-    if ctx.get("tailscale") or ctx.get("tailscale_login"):
-        return "tailscale", (ctx.get("tailscale_login") or client)[:120]
+    if ctx.get("tailscale_login"):
+        # 1.0.49 (G1-10) : le compte annoncé par le relais n'est pas vérifié par YDZ (en-tête) : dit comme tel
+        return "tailscale", "%s (non vérifié, %s)" % (str(ctx["tailscale_login"])[:64], client)
+    if ctx.get("tailscale"):
+        return "tailscale", client
     return "reseau", client
 
 
@@ -223,6 +238,10 @@ class Activite:
         self.lock = threading.Lock()
         self.lignes = deque(maxlen=GARDER)
         self.n_fichier = 0
+        self.agreges = {}              # 1.0.49 : (origine, qui, sorte) -> {"e": ligne, "minute", "base"}
+        self.n_agregees = 0            # lignes agrégées en mémoire (recompté quand le plafond semble atteint)
+        self.budget = [None, 0]        # [minute, lignes ajoutées au fichier pendant cette minute]
+        self.non_ecrites = 0
         for l in (sys.read(chemin, "") or "").splitlines():
             try:
                 e = json.loads(l)
@@ -236,21 +255,79 @@ class Activite:
     def ajouter(self, e):
         e = {k: v for k, v in e.items() if v is not None}
         with self.lock:
+            self._vider(int(self.sys.now()) // 60)
             self.lignes.append(e)
-            try:
-                self.sys.append(self.chemin, json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n")
-                self.n_fichier += 1
-                if self.n_fichier > GARDER + MARGE:          # rotation : on garde les 2000 dernières lignes
-                    self.sys.write(self.chemin, "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":"))
-                                                        + "\n" for x in self.lignes), mode=0o640)
-                    self.n_fichier = len(self.lignes)
-            except Exception:
-                pass                                         # un journal en panne ne bloque jamais une action
+            self._ecrire(e)
         return e
+
+    def _ecrire(self, e):
+        """Ajout au fichier, dans la limite de ECRITURES_MIN lignes par minute (appelé sous self.lock)."""
+        minute = int(self.sys.now()) // 60
+        if self.budget[0] != minute:
+            self.budget = [minute, 0]
+            if self.non_ecrites:
+                n, self.non_ecrites = self.non_ecrites, 0
+                self._ecrire({"t": int(self.sys.now()), "type": "auto", "origine": "auto", "qui": "YDZ", "ok": False,
+                              "texte": "%d ligne%s du journal gardée%s en mémoire seulement (trop d'activité)"
+                                       % (n, "s" if n > 1 else "", "s" if n > 1 else "")})
+        if self.budget[1] >= ECRITURES_MIN:
+            self.non_ecrites += 1
+            return False
+        self.budget[1] += 1
+        try:
+            self.sys.append(self.chemin, json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n")
+            self.n_fichier += 1
+            if self.n_fichier > GARDER + MARGE:          # rotation : on garde les 2000 dernières lignes
+                self.sys.write(self.chemin, "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+                                                    + "\n" for x in self.lignes), mode=0o640)
+                self.n_fichier = len(self.lignes)
+        except Exception:
+            pass                                         # un journal en panne ne bloque jamais une action
+        return True
+
+    # --- refus agrégés (1.0.49, G1-08) ---------------------------------------------------------------
+    def _vider(self, minute):
+        """Écrit sur le disque les lignes agrégées dont la minute est finie (sous self.lock)."""
+        for k in [k for k, a in self.agreges.items() if a["minute"] < minute]:
+            self._ecrire(self.agreges.pop(k)["e"])
+
+    def vider(self):
+        """Appelé par la boucle du hub : les lignes agrégées d'une minute finie partent sur le disque."""
+        with self.lock:
+            self._vider(int(self.sys.now()) // 60)
+
+    def refus(self, sorte, texte, path, o, qui, err):
+        """Un refus anonyme (code faux, trop d'essais) : compté dans la ligne de ce client pour cette minute."""
+        t = int(self.sys.now())
+        minute = t // 60
+        with self.lock:
+            self._vider(minute)
+            cle = (o, qui, sorte)
+            if cle not in self.agreges and sum(1 for a in self.agreges.values() if a["minute"] == minute) >= MAX_CLES_MIN:
+                qui = "plusieurs adresses"
+                cle = (o, qui, sorte)
+            a = self.agreges.get(cle)
+            if a:
+                a["e"]["n"] += 1
+                a["e"]["texte"] = "%s (%d fois)" % (a["base"], a["e"]["n"])
+                return a["e"]
+            self.n_agregees += 1
+            if self.n_agregees > MAX_AGREGEES:           # recompte exact, puis la plus ancienne laisse sa place
+                self.n_agregees = sum(1 for x in self.lignes if x.get("agrege")) + 1
+                if self.n_agregees > MAX_AGREGEES:
+                    vieille = next(x for x in self.lignes if x.get("agrege"))
+                    self.lignes.remove(vieille)
+                    self.n_agregees -= 1
+            e = {"t": t, "type": "action", "texte": texte, "route": path[:80], "origine": o, "qui": qui,
+                 "ok": False, "erreur": err, "n": 1, "agrege": True}
+            self.lignes.append(e)
+            self.agreges[cle] = {"e": e, "minute": minute, "base": texte}
+            return e
 
     def action(self, node, path, body, ctx, code, data):
         """Appelé par Node.dispatch après chaque POST."""
-        if IGNOREES.match(path) or (ctx or {}).get("client") == "interne" or (ctx or {}).get("sig"):
+        if IGNOREES.match(path) or (ctx or {}).get("client") == "interne" or (ctx or {}).get("sig") \
+                or (ctx or {}).get("pas_de_journal"):
             return None
         # 1.0.45 : l'écran de la tour redit ce qu'il joue (toutes les 20 s au plus) : ce n'est pas une action
         if path == "/api/musique" and isinstance(body, dict) and body.get("action") == "rapport":
@@ -261,6 +338,11 @@ class Activite:
             if c in ("pin_requis", "pin_non_defini"):
                 return None                                  # l'interface redemande le code puis rejoue
             err = nettoyer((data or {}).get("erreur") if isinstance(data, dict) else "Erreur")
+            if code == 429 or (path == "/api/auth/connexion" and not (ctx or {}).get("local")):
+                o, qui = origine(ctx)
+                if code == 429:
+                    return self.refus("429", "Trop d'essais : demande refusée", path, o, qui, err)
+                return self.refus("pin", "Code PIN refusé", path, o, qui, err)
         try:
             texte = libelle(node, path, body, data)
         except Exception:

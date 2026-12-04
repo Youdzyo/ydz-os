@@ -43,10 +43,42 @@ METEO = {
 
 
 def meteo_texte(code, jour=True):
+    code = nombre_meteo(code, -1, 1000)
     txt, ico = METEO.get(int(code) if code is not None else -1, ("—", "cloud"))
     if not jour and ico in ("sun", "cloud-sun"):
         ico = "moon" if ico == "sun" else "cloud-moon"
     return txt, ico
+
+
+# --- 1.0.49 (G3-01) : la réponse du service météo n'est pas de confiance -------------------------------------
+RE_SALE_METEO = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff<>\"'`\\]")
+RE_HEURE_METEO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+RE_DATE_METEO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def nombre_meteo(v, lo, hi):
+    """Un nombre fini (pas un booléen) entre lo et hi, sinon None."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if v != v or v in (float("inf"), float("-inf")) or not lo <= v <= hi:
+        return None
+    return v
+
+
+def arrondi_meteo(v, lo, hi):
+    v = nombre_meteo(v, lo, hi)
+    return None if v is None else round(v)
+
+
+def liste_meteo(d, cle, n):
+    """La liste `cle` de `d` si c'en est une d'au moins `n` éléments, sinon None."""
+    v = d.get(cle) if isinstance(d, dict) else None
+    return v if isinstance(v, list) and len(v) >= n else None
+
+
+def ville_propre(v):
+    """Nom de ville rendu par le géocodeur : texte simple, 60 caractères au plus."""
+    return " ".join(RE_SALE_METEO.sub("", v if isinstance(v, str) else "").split())[:60]
 
 
 def minutes(hhmm):
@@ -242,10 +274,13 @@ class Maison:
         from urllib.parse import quote
         code, d = self.sys.http("GET", "https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name="
                                 + quote(ville), timeout=6)
-        res = (d or {}).get("results") or []
-        if code != 200 or not res:
-            raise ApiError(404, "Ville introuvable : %s." % ville, "meteo_ville")
-        return round(res[0]["latitude"], 4), round(res[0]["longitude"], 4), res[0].get("name", ville)
+        res = (d or {}).get("results") if isinstance(d, dict) else None
+        r0 = res[0] if isinstance(res, list) and res and isinstance(res[0], dict) else {}
+        lat, lon = nombre_meteo(r0.get("latitude"), -90, 90), nombre_meteo(r0.get("longitude"), -180, 180)
+        if code != 200 or lat is None or lon is None:
+            raise ApiError(404, "Ville introuvable : %s." % ville_propre(ville), "meteo_ville")
+        # 1.0.49 (G3-01) : coordonnées vérifiées, nom nettoyé et borné
+        return round(lat, 4), round(lon, 4), ville_propre(r0.get("name")) or ville_propre(ville)
 
     # --- nuit ----------------------------------------------------------------------------
     def nuit(self):
@@ -317,11 +352,16 @@ class Maison:
                 except Exception:
                     pass
             if tours % 15 == 0 or self.meteo is None and tours % 3 == 0:   # météo : 15 min
-                self._meteo_maj()
+                try:                               # 1.0.49 (G3-04) : une réponse inattendue tuait ce fil
+                    self._meteo_maj()
+                except Exception:
+                    pass
             tours += 1
             self.stop.wait(60)
 
     def _meteo_maj(self):
+        """1.0.49 (G3-01) : de la réponse d'Open-Meteo, on ne garde que des nombres finis et bornés (sinon None), des
+        heures et dates au bon format, des listes dont la longueur est vérifiée. Le nom de ville est déjà nettoyé."""
         r = self.reglages()
         url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
                "&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m"
@@ -332,27 +372,41 @@ class Maison:
             code, d = self.sys.http("GET", url, timeout=8)
         except Exception:
             return
-        if code != 200 or not d or "current" not in d:
+        if code != 200 or not isinstance(d, dict) or not isinstance(d.get("current"), dict):
             return
         c = d["current"]
-        txt, ico = meteo_texte(c.get("weather_code"), c.get("is_day", 1))
+        txt, ico = meteo_texte(c.get("weather_code"), nombre_meteo(c.get("is_day", 1), 0, 1) != 0)
         heures = []
-        h = d.get("hourly") or {}
-        maint = c.get("time", "")
-        for i, t in enumerate(h.get("time") or []):
-            if t >= maint[:13] and len(heures) < 8:
-                _, hi = meteo_texte(h["weather_code"][i], h["is_day"][i])
-                heures.append({"h": t[11:13] + "h", "temp": round(h["temperature_2m"][i]), "icone": hi,
-                               "pluie": (h.get("precipitation_probability") or [None] * (i + 1))[i]})
+        h = d.get("hourly") if isinstance(d.get("hourly"), dict) else {}
+        maint = c.get("time") if isinstance(c.get("time"), str) and RE_HEURE_METEO.match(c["time"]) else ""
+        temps = liste_meteo(h, "time", 0) or []
+        n = len(temps)
+        codes, jours_h = liste_meteo(h, "weather_code", n), liste_meteo(h, "is_day", n)
+        t2m, pluies = liste_meteo(h, "temperature_2m", n), liste_meteo(h, "precipitation_probability", n)
+        if maint and codes is not None and jours_h is not None and t2m is not None:
+            for i, t in enumerate(temps[:96]):
+                if not (isinstance(t, str) and RE_HEURE_METEO.match(t)) or t < maint[:13] or len(heures) >= 8:
+                    continue
+                _, hi = meteo_texte(codes[i], nombre_meteo(jours_h[i], 0, 1) != 0)
+                heures.append({"h": t[11:13] + "h", "temp": arrondi_meteo(t2m[i], -90, 70), "icone": hi,
+                               "pluie": arrondi_meteo(pluies[i], 0, 100) if pluies is not None else None})
         jours = []
-        dj = d.get("daily") or {}
-        for i, t in enumerate(dj.get("time") or []):
-            _, ji = meteo_texte(dj["weather_code"][i])
-            jours.append({"date": t, "min": round(dj["temperature_2m_min"][i]),
-                          "max": round(dj["temperature_2m_max"][i]), "icone": ji})
-        self.meteo = {"ville": r["meteo_ville"], "temp": round(c.get("temperature_2m", 0)),
-                      "ressenti": round(c.get("apparent_temperature", 0)), "texte": txt, "icone": ico,
-                      "vent": round(c.get("wind_speed_10m", 0)), "humidite": c.get("relative_humidity_2m"),
+        dj = d.get("daily") if isinstance(d.get("daily"), dict) else {}
+        dates = liste_meteo(dj, "time", 0) or []
+        n = len(dates)
+        jc, jmin, jmax = liste_meteo(dj, "weather_code", n), liste_meteo(dj, "temperature_2m_min", n), \
+            liste_meteo(dj, "temperature_2m_max", n)
+        if jc is not None and jmin is not None and jmax is not None:
+            for i, t in enumerate(dates[:7]):
+                if not (isinstance(t, str) and RE_DATE_METEO.match(t)):
+                    continue
+                _, ji = meteo_texte(jc[i])
+                jours.append({"date": t, "min": arrondi_meteo(jmin[i], -90, 70),
+                              "max": arrondi_meteo(jmax[i], -90, 70), "icone": ji})
+        self.meteo = {"ville": ville_propre(r["meteo_ville"]), "temp": arrondi_meteo(c.get("temperature_2m"), -90, 70),
+                      "ressenti": arrondi_meteo(c.get("apparent_temperature"), -90, 70), "texte": txt, "icone": ico,
+                      "vent": arrondi_meteo(c.get("wind_speed_10m"), 0, 500),
+                      "humidite": arrondi_meteo(c.get("relative_humidity_2m"), 0, 100),
                       "heures": heures, "jours": jours, "maj": int(self.sys.now())}
 
     def _pc_maj(self):

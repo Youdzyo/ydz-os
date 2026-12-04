@@ -36,6 +36,11 @@ class Api:
                                  self.hdr, timeout=timeout)
         if code == 0:
             fail("Le service YDZ ne répond pas sur ce nœud. Essaie : sudo systemctl restart ydzd ; ydz journal")
+        if code in (401, 403) and not self.hdr.get("X-YDZ-Local") \
+                and (data or {}).get("code") in ("pin_requis", "pin_non_defini", "signature"):
+            # 1.0.49 (G1-07) : sans sudo, la CLI n'a pas le jeton local (fichier lisible par root seul) : elle parle à la
+            # tour comme un appareil du réseau. Plusieurs lectures (ventilateur, tâches…) ne sont plus publiques.
+            fail("Cette commande demande les droits administrateur : relance-la avec « sudo ».")
         if code >= 400:
             fail((data or {}).get("erreur", "Erreur %d." % code))
         return data or {}
@@ -311,6 +316,10 @@ def cmd_badge(api, a, hub):
                 tries = {"n": tries.get("n", 0) + 1 if fresh else 1, "t": time.time()}
                 with open(stamp, "w") as f:
                     json.dump(tries, f)
+            if not badgemod.port_flashable(port):          # 1.0.49 (G2-03) : nom de port validé avant le script
+                print(col("err", "Port refusé : %r (attendu : /dev/ttyACM0 à /dev/ttyACM999)." % port[:40]))
+                rc = rc or 2
+                continue
             print("Flash du badge sur %s…" % port)
             r = subprocess.call(["bash", flash, port])
             badgemod.log_flash(sysx, "FLASH %s %s (%s) : %s" % (port, ident, why, "réussi" if r == 0 else "échec code %d" % r))

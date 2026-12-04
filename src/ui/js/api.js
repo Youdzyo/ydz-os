@@ -179,7 +179,9 @@ export async function demarrer() {
   }
   simulateur = await import("./demo.js");
   session.demo = true;
-  memoriserJeton(null);
+  // 1.0.49 (G3-14) : la démonstration n'utilise pas le jeton, mais ne l'EFFACE plus du stockage de l'onglet (une simple
+  // visite en démonstration fermait la session PIN ouverte sur la vraie tour).
+  session.jeton = null;
   await rafraichirAuth();
   // démonstration : écran de verrouillage seulement si on le force (captures d'écran)
   if (window.YDZ_VERROU_DEMO) { session.verrouille = true; return { verrouille: true }; }
