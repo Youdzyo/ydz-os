@@ -120,14 +120,25 @@ class Handler(BaseHTTPRequestHandler):
         Ce corps resterait dans la connexion et serait relu comme la requête SUIVANTE : derrière un relais qui partage
         ses connexions entre visiteurs, c'est la requête d'un autre. Tant qu'il n'est pas lu en entier, la réponse
         ferme la connexion (voir end_headers)."""
-        if self.headers.get("Transfer-Encoding"):
+        if self._entetes_douteux():
             return True
         cl = self._longueurs()
         return len(cl) > 1 or (len(cl) == 1 and cl[0] != "0")
 
+    @staticmethod
+    def _longueur_nette(v):
+        """Content-Length en chiffres seuls : « +0 », « -0 », vide ou « 0, 0 » se lisent différemment selon le relais."""
+        return 0 < len(v) <= 12 and v.isascii() and v.isdigit()
+
+    def _entetes_douteux(self):
+        """A49-10 : Transfer-Encoding présent (même vide), ou ligne d'en-tête mal formée : Python cesse alors de lire
+        les en-têtes, et un Content-Length placé après passerait inaperçu."""
+        return "Transfer-Encoding" in self.headers or bool(getattr(self.headers, "defects", None))
+
     def _ambigu(self):
         """Longueur du corps que deux lecteurs pourraient comprendre différemment : jamais traitée."""
-        return bool(self.headers.get("Transfer-Encoding")) or len(self._longueurs()) > 1
+        cl = self._longueurs()
+        return self._entetes_douteux() or len(cl) > 1 or (len(cl) == 1 and not self._longueur_nette(cl[0]))
 
     def end_headers(self):
         if getattr(self, "_corps_restant", False):

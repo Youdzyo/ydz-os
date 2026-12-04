@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Régression 1.0.49 — suites de l'audit indépendant de la version (constats A49-01, A49-02, A49-03, A49-05).
+"""Régression 1.0.49 — suites de l'audit indépendant de la version (constats A49-01, A49-02, A49-03, A49-05, A49-10, A49-11).
 
     python3 securite/regression/1.0.49-audit.py [dossier src]
 
@@ -8,6 +8,8 @@
   A49-01 : le budget d'essais « accès HTTPS » ne se choisit pas depuis le port web avec un en-tête de relais.
   A49-03 : formater un disque et changer le mot de passe des partages demandent le code PIN, même sur l'écran.
   A49-05 : les réglages d'une app absente du catalogue sont masqués sans preuve forte.
+  A49-10 : une ligne d'en-tête mal formée (le reste des en-têtes est alors ignoré) ferme la connexion.
+  A49-11 : le serveur de l'espace visiteurs ferme la connexion quand une requête annonce un corps.
 Le démon tourne en simulation, en mémoire, sur des ports libres, sans aucune commande réelle.
 """
 import http.client
@@ -244,6 +246,39 @@ try:
     verifier("S7", c == 200, "avec le code PIN : le mot de passe des partages change", (c, r.get("erreur")))
     c, r = b.http("POST", "/api/stockage/liberer/apercu", {}, b.ECRAN)
     verifier("S8", c != 401, "écran seul : l'aperçu « libérer de la place » reste possible", c)
+
+    # ================================================================== A49-10 : en-têtes mal formés
+    b = Banc()
+    bancs.append(b)
+    suite = ("GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % b.port).encode()
+    for ident, texte, entete in (("E1", "espace avant les deux-points", b"Content-Length : %d\r\n"),
+                                 ("E2", "ligne sans deux-points puis Content-Length", b"cassee\r\nContent-Length: %d\r\n"),
+                                 ("E3", "Transfer-Encoding vide", b"Transfer-Encoding:\r\nContent-Length: %d\r\n")):
+        for methode in (b"GET /api/ping", b"POST /nimporte"):
+            octets = (methode + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n" % b.port + entete % len(suite) + b"\r\n") + suite
+            statuts, ferme = b.reponses(octets)
+            verifier(ident, len(statuts) == 1 and ferme, "%s (%s) : une seule réponse, connexion fermée"
+                     % (texte, methode.split()[0].decode()), (statuts, ferme))
+
+    # ================================================================== A49-11 : serveur de l'espace visiteurs
+    import threading
+    from ydz import visiteur
+    pv = port_libre()
+    sv = visiteur.ServeurVisiteur(os.path.join(BASE, "ui"), port=pv)
+    threading.Thread(target=sv.serve_forever, daemon=True).start()
+    try:
+        cachee = b"GET /CACHEE HTTP/1.1\r\nHost: x.ts.net\r\n\r\n"
+        for ident, ligne in (("V1", b"POST /g/x HTTP/1.1"), ("V2", b"GET /g/x HTTP/1.1"), ("V3", b"OPTIONS / HTTP/1.1")):
+            statuts, ferme = b.reponses(ligne + b"\r\nHost: x.ts.net\r\nContent-Length: %d\r\n\r\n" % len(cachee) + cachee, pv)
+            verifier(ident, len(statuts) == 1 and ferme, "espace visiteurs, %s avec un corps : une seule réponse, connexion fermée"
+                     % ligne.split()[0].decode(), (statuts, ferme))
+        g = b"GET /g/x HTTP/1.1\r\nHost: x.ts.net\r\n\r\n"
+        statuts, ferme = b.reponses(g + g, pv)
+        verifier("V4", statuts == [404, 404], "témoin : deux visites sans corps sur la même connexion, servies toutes les deux",
+                 (statuts, ferme))
+    finally:
+        sv.shutdown()
+        sv.server_close()
 
     # ================================================================== A49-05 : app absente du catalogue
     b = Banc()

@@ -13,7 +13,8 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 
 ### Sécurité — accès et serveur (`auth.py`, `server.py`, `hub.py`, `node.py`, `notifs.py`, `visiteur.py`, `activite.py`, constats G1)
 - Essais du code PIN verrouillés **par canal** (écran, relais, réseau) ; essai réservé avant le calcul ; `X-Forwarded-For` du relais cru seulement dans le tailnet ; signatures antérieures au démarrage refusées (`Node.demarre`).
-- Serveur (A49-02) : une requête qui annonce un corps non lu (hors `/api/`, origine refusée, GET, méthode non permise) reçoit `Connection: close` ; `Transfer-Encoding` et `Content-Length` en double refusés (400).
+- Serveur (A49-02) : une requête qui annonce un corps non lu (hors `/api/`, origine refusée, GET, méthode non permise) reçoit `Connection: close` ; `Transfer-Encoding` (même vide), `Content-Length` en double ou non numérique, et lignes d'en-tête mal formées (`headers.defects`) refusés en 400 ou connexion fermée (A49-10).
+- Espace visiteurs (A49-11, `visiteur.py`) : connexion fermée quand une requête annonce un corps.
 - Canal des essais (A49-01) : « relais » ne vaut que pour l'écoute dédiée au relais (`ctx["relais"]`) ; des en-têtes de relais sur le port web restent comptés « réseau ».
 - Serveur : échéance globale de 10 s pour les en-têtes et le keep-alive, 8 connexions par adresse, places réservées au loopback ; en-têtes `Cross-Origin-Resource-Policy` et `Permissions-Policy`.
 - Preuve forte pour : accepter un Pi, régler l'API en ligne des agents (la clé est effacée quand l'adresse change), ouvrir l'espace visiteurs, activer ou couper les adresses HTTPS, changer la destination des notifications, inclure les données des apps dans la sauvegarde.
@@ -42,7 +43,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - Nouveaux : `1.0.49-pin-apps.py`, `1.0.49-durcissement.py` et `.cjs`, `1.0.49-donnees.py` et `.cjs`, `1.0.49-audit.py` (constats A49 de l'audit indépendant). `1.0.45-preuve-forte.py` suit le nouveau comportement (D4 : 401).
 
 ### Sécurité
-- Corrections issues de l'audit complet (quatre auditeurs), puis audit indépendant de cette version, en simulation, sur une copie : constats A49-01 à A49-05 corrigés, A49-06 et A49-07 (revérification de l'hôte à chaque envoi, horloges à l'anti-rejeu) reportés.
+- Corrections issues de l'audit complet (quatre auditeurs), puis audit indépendant de cette version, en simulation, sur une copie : constats A49-01 à A49-05, A49-10 et A49-11 corrigés (contre-vérification derrière un relais Go de la bibliothèque standard), A49-06 et A49-07 (revérification de l'hôte à chaque envoi, horloges à l'anti-rejeu) reportés.
 
 ## [1.0.48] — 2026-12-03 — Correctif de sécurité : réglages des apps
 

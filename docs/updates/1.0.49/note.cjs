@@ -65,7 +65,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul>
     <li>Les essais ratés sont comptés <b>séparément</b> pour l'écran de la tour, pour le réseau et pour l'accès à distance : quelqu'un qui se trompe exprès depuis le réseau ne bloque plus ton écran, et inversement.</li>
     <li>Un appareil ne peut plus garder des connexions ouvertes sans rien envoyer, ni en ouvrir des dizaines à la fois. L'écran de la tour et les commandes locales gardent toujours leur place.</li>
-    <li>Par l'accès HTTPS (Tailscale), les demandes de deux appareils ne peuvent plus se mélanger sur une même connexion.</li>
+    <li>Par l'accès HTTPS (Tailscale), les demandes de deux appareils ne peuvent plus se mélanger sur une même connexion. Même chose pour la page de l'espace visiteurs ouverte sur Internet.</li>
     <li>Les mots de passe enregistrés dans les réglages d'une app ne sont affichés qu'après le code PIN, y compris pour une app qui n'est plus au catalogue.</li>
     <li>L'adresse complète de tes calendriers (qui vaut mot de passe) n'est plus renvoyée sans le code PIN.</li>
   </ul>
@@ -96,7 +96,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   </ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — Corrections issues de l'audit complet (accès, données, apps), puis audit indépendant de cette version, en simulation et sur une copie, sans toucher à ta tour. L'auditeur indépendant a confirmé que les nouveaux verrous tiennent et a trouvé cinq défauts (un élevé, deux moyens, deux faibles), tous corrigés avant publication ; ses preuves ont été rejouées contre le code corrigé. Six nouveaux essais rejouent les cas trouvés. <b>Restent à décider avec toi</b> : les actions les plus sensibles réservées à l'écran ou à l'adresse HTTPS, l'appairage des Pi, la signature des paquets de mise à jour, le code PIN pour changer de Wi-Fi depuis l'écran. Viendront ensuite les apps fermées au réseau par défaut.</div>
+  <div class="secu"><b>Sécurité</b> — Corrections issues de l'audit complet (accès, données, apps), puis audit indépendant de cette version, en simulation et sur une copie, sans toucher à ta tour. L'auditeur indépendant a confirmé que les nouveaux verrous tiennent et a trouvé cinq défauts (un élevé, deux moyens, deux faibles), tous corrigés avant publication ; ses preuves ont été rejouées contre le code corrigé. Une contre-vérification derrière un vrai relais du même type que Tailscale a confirmé les corrections et trouvé deux derniers points, corrigés eux aussi. Six nouveaux essais rejouent les cas trouvés. <b>Restent à décider avec toi</b> : les actions les plus sensibles réservées à l'écran ou à l'adresse HTTPS, l'appairage des Pi, la signature des paquets de mise à jour, le code PIN pour changer de Wi-Fi depuis l'écran. Viendront ensuite les apps fermées au réseau par défaut.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.49 · 2026-12-03</span></footer>
 </body></html>`;
 

@@ -494,6 +494,16 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):          # jamais de journal par requête (pas d'IP sur la carte SD)
         pass
 
+    def _corps_annonce(self):
+        """1.0.49 (A49-11) : ce serveur ne lit jamais de corps. S'il en annonce un, il resterait dans la connexion et
+        serait relu comme la requête du visiteur suivant (le relais funnel partage ses connexions) : on ferme."""
+        h = self.headers
+        if h is None:
+            return False
+        cl = [v.strip() for v in (h.get_all("Content-Length") or [])]
+        return ("Transfer-Encoding" in h or bool(getattr(h, "defects", None))
+                or len(cl) > 1 or (len(cl) == 1 and cl[0] != "0"))
+
     def _entetes(self, code, ctype, longueur):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -501,6 +511,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         for k, v in ENTETES.items():
             self.send_header(k, v)
+        if self._corps_annonce():
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
 
     def _repondre(self, code, corps, ctype="text/plain; charset=utf-8"):
