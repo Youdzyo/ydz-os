@@ -409,6 +409,14 @@
    "taille": 3719480,
    "sha256": "72dade1b93ed9b964a75ad3c083466ccdcb74a68c2a7d272e4a4065ec3f3010b",
    "notes": "notes/1.0.56.md"
+  },
+  {
+   "version": "1.0.57",
+   "titre": "YDZ OS 1.0.57 — Minuteur, réveil, rapport du matin",
+   "fichier": "ydz-1.0.57.zip",
+   "taille": 3749495,
+   "sha256": "27847371c046de7dd24568ce10b7dc169770a2ec8bd0509999051fb9da176844",
+   "notes": "notes/1.0.57.md"
   }
  ]
 }

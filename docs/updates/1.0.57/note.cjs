@@ -54,6 +54,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul>
     <li>Le matin (de 06:30 à 10:00, réglable), l'écran de la tour affiche en premier : la date, la météo du jour, tes rendez-vous, l'état de la tour, ce qui s'est passé cette nuit (mise à jour, sauvegarde, alertes, appareil nouveau), les mises à jour en attente, et le résultat de ta mission programmée du matin.</li>
     <li>Un bloc qui n'a rien à dire disparaît. Tu peux aussi l'ouvrir à tout moment depuis l'accueil.</li>
+    <li>La page qui tourne sur l'écran ne montre que le <b>résumé</b> des alertes de la nuit et de la mission : quelqu'un qui passe devant ne lit pas le détail. Le détail s'ouvre depuis l'accueil ; un réglage le remet à l'écran.</li>
     <li>Réglage dans Réglages → Général (allumé par défaut).</li>
   </ul>
   </section>
@@ -64,7 +65,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <li>Je n'ai pas pu entendre la sonnerie ni voir ton vrai écran se rallumer : dis-moi si le son est trop fort ou trop faible, et si l'écran se rallume bien la nuit.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucune injection, aucun contournement d'accès. Huit constats corrigés avant publication. Les sonneries ont leur propre quota de notifications (six par heure) : elles ne peuvent plus empêcher une alerte critique de partir. La nuit, une sonnerie rallume l'écran quatre fois par heure au plus. Le minuteur ne dépend plus de l'heure de la tour (un changement d'heure ne le fausse pas). Et la page du matin qui tourne sur l'écran ne montre que le résumé des alertes et de la mission : le détail s'ouvre d'un appui, ou se remet à l'écran par un réglage.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.57 · 2026-12-06</span></footer>
 </body></html>`;
 

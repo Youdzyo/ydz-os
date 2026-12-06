@@ -11,6 +11,11 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - `maison.py` : réglages `matin_actif`, `matin_debut`, `matin_fin` ; heures validées jusqu'à la fin de la chaîne.
 - Interface : `horloge.js` (panneau, pastille, sonnerie par-dessus tout, cloche synthétisée), `vues/matin.js` (rapport du matin, calculé depuis l'état publié), accueil, palette, réglages, démonstration.
 
+### Sécurité (audit indépendant, constats A57)
+- A57-01 : budgets de notifications séparés (`crit`, `warn`, `info`, `horloge` : 6 par heure). A57-02, A57-08 : le nom ne part que dans `texte_envoi`, neutralisé ; libellés fixes au journal.
+- A57-03 : la page du matin en rotation ne montre que des résumés ; réglage `matin_detail` (éteint par défaut).
+- A57-04 : quatre rallumages de l'écran par heure au plus la nuit. A57-05 : 30 actions qui écrivent par minute et par client (429). A57-06 : échéance monotone des minuteurs, réveil manqué journalisé. A57-07 : réglages et état abîmés repris sur leurs défauts.
+
 ### Tests
 - Nouveaux : `1.0.57-horloge.py`, `1.0.57-horloge.cjs`.
 
