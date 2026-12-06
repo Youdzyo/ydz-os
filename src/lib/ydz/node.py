@@ -73,6 +73,15 @@ def exiger_preuve_forte(node, ctx, quoi):
         raise ApiError(code, corps["erreur"], corps["code"], **extra)
 
 
+def exiger_preuve_forte_si_pin(node, ctx, quoi):
+    """1.0.50 : comme exiger_preuve_forte, mais tant qu'aucun code PIN n'est choisi (premier démarrage, la tour
+    n'est peut-être reliée à rien), l'action reste libre : il n'y a encore rien à protéger, et sans Wi-Fi on ne
+    pourrait même pas ouvrir l'interface depuis un téléphone pour choisir le code."""
+    if node.hub and not node.hub.auth.pin_set:
+        return
+    exiger_preuve_forte(node, ctx, quoi)
+
+
 # Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
 # 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
 # toute app dont le compose sort de ses propres données (apps.touche_hote : réseau de l'hôte, périphérique,
@@ -1226,6 +1235,8 @@ def h_agents_action(n, r):
     if a == "annuler":
         return dict(ag.annuler(r.str("id")), ok=True)
     if a == "canal":
+        if "serveur" in r.b:                          # 1.0.50 (A49-06) : comme le serveur ntfy des notifications
+            exiger_preuve_forte(n, r.ctx, "changer le serveur du Canal Claude")
         return dict(ag.regler_canal(r.b), ok=True)
     if a == "bureaux":
         return dict(bureaux=ag.regler_bureaux(r.b), ok=True)
@@ -1390,18 +1401,23 @@ def h_wifi_scan(n, r):
 
 @route("POST", "/api/wifi/connecter", "action", hub=True)
 def h_wifi_connecter(n, r):
-    """Mot de passe : lu ici, écrit seulement dans le profil NetworkManager (0600), jamais renvoyé."""
+    """Mot de passe : lu ici, écrit seulement dans le profil NetworkManager (0600), jamais renvoyé.
+    1.0.50 : code PIN demandé, même sur l'écran (changer de réseau peut couper la tour de tout)."""
+    exiger_preuve_forte_si_pin(n, r.ctx, "changer le réseau Wi-Fi de la tour")
     d = n.hub.wifi.connecter(r.str("ssid"), r.b.get("mot_de_passe"), r.str("uuid"))
     return {"ok": True, "ssid": d["ssid"], "ancien": d["ancien"], "en_cours": True, "delai_s": 60}
 
 
 @route("POST", "/api/wifi/oublier", "action", hub=True)
 def h_wifi_oublier(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "oublier un réseau Wi-Fi")      # 1.0.50
     return {"ok": True, "ssid": n.hub.wifi.oublier(r.str("uuid"))}
 
 
 @route("POST", "/api/wifi/radio", "action", hub=True)
 def h_wifi_radio(n, r):
+    if r.b.get("actif") is not True:                  # 1.0.50 : couper le Wi-Fi demande le code ; le rallumer, non
+        exiger_preuve_forte_si_pin(n, r.ctx, "couper le Wi-Fi de la tour")
     return {"ok": True, "actif": n.hub.wifi.regler_radio(r.b.get("actif"))}
 
 

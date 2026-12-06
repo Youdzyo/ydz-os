@@ -4,6 +4,16 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.50] — 2026-12-06 — Code PIN pour le Wi-Fi
+
+### Sécurité
+- `node.py` : nouvelle garde `exiger_preuve_forte_si_pin` (preuve forte dès qu'un code PIN est choisi). Appliquée à `wifi/connecter`, `wifi/oublier` et `wifi/radio` quand il coupe la radio. `wifi/scan` et rallumer restent libres.
+- `node.py` : preuve forte pour changer le serveur du Canal Claude (`/api/agents`, action `canal` avec `serveur`) (A49-06).
+- `notifs.py`, `agents.py` : `Notifs.hote_permis()` revérifie l'hôte du serveur ntfy avant chaque envoi d'alerte et chaque relevé du Canal (A49-06).
+
+### Tests
+- Nouveau : `1.0.50-wifi-canal.py` (W1-W8, K1-K3, N1-N4).
+
 ## [1.0.49] — 2026-12-03 — Durcissement après l'audit complet
 
 ### Sécurité — apps (`lib/ydz/node.py`, constats G4)

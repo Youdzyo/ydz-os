@@ -196,6 +196,12 @@ class Notifications:
         self.state.set("notifications", r)
         return self.status()
 
+    def hote_permis(self, url):
+        """1.0.50 (A49-06) : revérifié à CHAQUE envoi, pas seulement à l'enregistrement : un nom dont le DNS change
+        de réponse ne doit pas faire écrire le démon vers le réseau local."""
+        hote = (urlsplit(url).hostname or "").lower().rstrip(".")
+        return bool(hote) and (hote_public(hote) or hote in self._hotes_labo())
+
     def _hotes_labo(self):
         """Noms (avec et sans .local) et adresses des Pi du labo, hub compris. Jamais une adresse de bouclage, de lien
         local (métadonnées) ou « non spécifiée », même si un pair l'annonce."""
@@ -271,6 +277,9 @@ class Notifications:
             h = dict(ENTETES, Title=entete_utf8(titre), Priority=str(niv[1]), Tags=niv[2])
             h["Content-Type"] = "text/plain; charset=utf-8"
             url = "%s/%s" % (r["ntfy_serveur"].rstrip("/"), r["ntfy_sujet"])
+            if self.reel and not self.hote_permis(url):
+                self.erreur[canal] = "Serveur ntfy refusé : son adresse ne mène plus sur Internet ni vers un Pi du labo."
+                return self.erreur[canal]
             code, _ = self.sys.http("POST", url, a.get("texte", "").encode("utf-8"), h, timeout=8,
                                     suivre=False)          # 1.0.49 : une redirection ne contourne pas le contrôle d'hôte
             err = None if 200 <= code < 300 else self._message(code, "ntfy")
