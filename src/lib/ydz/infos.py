@@ -46,6 +46,7 @@ NOMBRE = (1, 5, 3)               # titres lus par flash
 
 TAILLE_MAX = 512 * 1024          # octets d'un flux, au plus
 DELAI = 8                        # secondes (connexion, puis chaque lecture)
+ECHEANCE = 30                    # secondes au total pour lire un flux (A52-03)
 MAX_REDIRECTIONS = 3
 APRES_REUSSITE = 30 * 60         # une récupération toutes les 30 min au plus
 APRES_ECHEC = 5 * 60             # une tentative toutes les 5 min au plus après un échec
@@ -195,6 +196,7 @@ class Infos:
         self.erreur = None               # catégorie de la dernière erreur
         self.tentative_t = None          # horloge monotone de la dernière tentative
         self.tentative_ok = False
+        self.tentatives = {}             # 1.0.52 (A52-01, A52-02) : source -> (horloge monotone, réussie ?)
         self.ecoute_t = None             # horloge monotone : un appareil qui joue a demandé les titres
         self.en_cours = False
         self.fils = 0                    # nombre de fils de récupération lancés (essais)
@@ -202,7 +204,7 @@ class Infos:
         self.n_simule = 0
         # Couche « récupérer des octets » : Systeme.http_brut sur la tour ; flux factice en simulation. Les essais
         # la remplacent (faux serveur local) : même signature (méthode, url, en-têtes, timeout=, max_octets=).
-        self.brut = self._brut_simule if getattr(self.sys, "sim", False) else self.sys.http_brut
+        self.brut = self._brut_simule if getattr(self.sys, "sim", False) else self._brut_reel
 
     # --- réglages persistés -------------------------------------------------------------------------------
     def reglages(self):
@@ -246,15 +248,18 @@ class Infos:
         return d
 
     # --- cadence -----------------------------------------------------------------------------------------
-    def _attente(self, force=False):
-        """Secondes avant la prochaine tentative permise (0 : permise maintenant). À appeler sous le verrou."""
-        if self.tentative_t is None:
-            return 0
-        ecoule = self.sys.monotonic() - self.tentative_t
-        if force:
-            return max(0, int(ENTRE_DEUX - ecoule + 0.999))
-        pas = APRES_REUSSITE if self.tentative_ok else APRES_ECHEC
-        return max(0, int(pas - ecoule + 0.999))
+    def _attente(self, cle, force=False):
+        """Secondes avant la prochaine tentative permise pour CETTE source (0 : permise maintenant). Sous le verrou.
+        Deux bornes : jamais deux tentatives à moins de 60 s, toutes sources confondues ; et, sans « actualiser »,
+        30 min après une réussite ou 5 min après un échec de la MÊME source (changer de source n'y échappe pas)."""
+        now = self.sys.monotonic()
+        attente = 0
+        if self.tentative_t is not None:
+            attente = max(attente, ENTRE_DEUX - (now - self.tentative_t))
+        vu = self.tentatives.get(cle)
+        if vu is not None and not force:
+            attente = max(attente, (APRES_REUSSITE if vu[1] else APRES_ECHEC) - (now - vu[0]))
+        return max(0, int(attente + 0.999))
 
     def lire(self, ecoute=False):
         """GET /api/infos. `ecoute` : l'appareil qui demande joue la musique ; si c'est l'heure, une récupération
@@ -274,23 +279,28 @@ class Infos:
         with self.lock:
             if self.en_cours:
                 return False, 0
-            if self.titres_source != r["source"] and not force:
-                attente = self._attente(force=True)          # nouvelle source : 60 s suffisent
-            else:
-                attente = self._attente(force=force)
+            attente = self._attente(r["source"], force=force)
             if attente > 0:
                 return False, attente
             self.en_cours = True
             self.tentative_t = self.sys.monotonic()
+            self.tentatives[r["source"]] = (self.tentative_t, False)
             self.fils += 1
-        t = threading.Thread(target=self._recuperer, args=(r["source"],), name="ydz-infos", daemon=True)
-        t.start()
+        try:
+            threading.Thread(target=self._recuperer, args=(r["source"],), name="ydz-infos", daemon=True).start()
+        except Exception:                             # plus de fil disponible : la place est rendue (A52-05)
+            with self.lock:
+                self.en_cours = False
+            return False, APRES_ECHEC
         return True, 0
 
     # --- récupération (fil à part) -------------------------------------------------------------------------
     def _brut_simule(self, methode, url, entetes=None, timeout=DELAI, max_octets=None):
         self.n_simule += 1
         return 200, {"content-type": "application/rss+xml"}, flux_simule(self.n_simule)
+
+    def _brut_reel(self, methode, url, entetes=None, timeout=DELAI, max_octets=None):
+        return self.sys.http_brut(methode, url, entetes, timeout=timeout, max_octets=max_octets, echeance=ECHEANCE)
 
     def _telecharger(self, cle):
         url = SOURCES[cle][1]
@@ -329,7 +339,9 @@ class Infos:
             categorie = "injoignable"
         with self.lock:
             self.en_cours = False
-            if self.reglages()["source"] != cle:       # la source a changé pendant la récupération : on jette
+            self.tentatives[cle] = (self.tentatives.get(cle, (self.sys.monotonic(), False))[0], bool(titres))
+            reg = self.reglages()
+            if reg["source"] != cle or not reg["actif"]:   # source changée ou flash éteint entre-temps : on jette
                 self.tentative_ok = False
                 return
             if titres:

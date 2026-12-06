@@ -369,6 +369,14 @@
    "taille": 3636626,
    "sha256": "09061336cf732c306d701645709cde456887c94b43cbd454f297584d41eaa771",
    "notes": "notes/1.0.51.md"
+  },
+  {
+   "version": "1.0.52",
+   "titre": "YDZ OS 1.0.52 — Flash info entre les musiques",
+   "fichier": "ydz-1.0.52.zip",
+   "taille": 3653192,
+   "sha256": "09e340df696ee46f067f96029ce0a4270fc82b5ee078ce26b10ec9cb8daf7ced",
+   "notes": "notes/1.0.52.md"
   }
  ]
 }

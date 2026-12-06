@@ -67,7 +67,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans contacter les sites ni toucher à ta tour : la tour ne peut contacter que les trois sites de la liste, un flux piégé est refusé ou sans effet, et un titre piégé s'affiche comme du texte. Un défaut corrigé avant publication : quand un site était en panne, la tour le relançait chaque minute au lieu de toutes les cinq minutes. La cadence est maintenant tenue site par site, et la lecture d'un flux est limitée à 30 secondes.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.52 · 2026-12-06</span></footer>
 </body></html>`;
 
