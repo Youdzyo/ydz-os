@@ -168,6 +168,10 @@ def libelle(node, path, b, d):
         nom = d.get("nom") if isinstance(d.get("nom"), str) else None
         v = re.search(r"\d+\.\d+\.\d+", nom or "")
         return "Paquet %s installé" % v.group(0) if v else "Paquet YDZ installé"
+    if path == "/api/photos":                 # 1.0.60 : jamais le nom d'origine (il n'est même pas transmis)
+        return "Photo déjà dans le cadre" if d.get("deja") is True else "Photo ajoutée au cadre"
+    if path == "/api/photos/supprimer":
+        return "Toutes les photos du cadre retirées" if b.get("tout") is True else "Photo retirée du cadre"
     if path == "/api/maj/ydz/verifier":
         return "Recherche de mises à jour de YDZ OS"
     if path == "/api/maj/ydz/installer":

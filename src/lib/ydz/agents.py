@@ -1046,7 +1046,18 @@ class Agents:
                               resultat=nettoyer_lignes(resultat, RESULTAT_MAX), fin=int(self.sys.now()))
         if vivante and run.get("tache"):                     # 1.0.56 : une tâche annulée n'est pas retenue
             self.memoriser(agent_id, run.get("tache"), run.get("resultat"), etat)
+        if vivante and etat == "termine":
+            self._compter_rapport("taches_agents")
         return run
+
+    def _compter_rapport(self, cle):
+        """1.0.60 : rapport du mois (tâches d'agents et missions d'équipe terminées)."""
+        r = getattr(self.hub, "rapport", None)
+        if r is not None:
+            try:
+                r.compter(cle)
+            except Exception:
+                pass
 
     def assigner(self, agent_id, prompt):
         """Lance la tâche. Sur le vrai système, dans un fil (l'appel au modèle est lent) ; sinon tout de
@@ -1208,6 +1219,8 @@ class Agents:
         self._mission_maj(m, f)
         if fini:                                             # 1.0.56 : hors de self.lock (ordre des verrous)
             self.memoriser(None, m["tache"], resultat, etat)
+            if etat == "termine":
+                self._compter_rapport("missions")
             if m.get("programme"):
                 self._passage_fini(m, etat, resultat)
 

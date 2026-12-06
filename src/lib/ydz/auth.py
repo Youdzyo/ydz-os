@@ -45,6 +45,10 @@ VERROU_DEFAUT, VERROU_FOND_DEFAUT = 15, 5
 CANAUX = ("ecran", "relais", "reseau")  # 1.0.49 (G1-05) : un budget d'essais (et un verrou global) par canal
 LIBELLES_CANAL = {"ecran": "sur l'écran de la tour", "relais": "par l'accès HTTPS (Tailscale)",
                   "reseau": "depuis le réseau"}
+# 1.0.60 : alerte « Code PIN » vers le téléphone quand un canal (ou un client de ce canal) se verrouille
+LIBELLES_ALERTE = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
+PIN_ALERTE_S = 900                      # au plus une alerte par canal et par quart d'heure
+PIN_REPETE_N, PIN_REPETE_S = 3, 3600    # 3 verrouillages du même canal en une heure : alerte critique
 
 
 def canal_de(ctx):
@@ -119,8 +123,9 @@ class RateLimiter:
             return self._attente(key, canal, self.sys.monotonic())
 
     def _compter(self, key, canal, now):
-        """Un raté pour `key` et pour le canal. Renvoie (essais restants, verrou global fermé à l'instant)."""
-        ferme = False
+        """Un raté pour `key` et pour le canal. Renvoie (essais restants, verrou global fermé à l'instant, verrou du
+        client posé à l'instant)."""
+        ferme = serie = False
         g = [t for t in self.globaux[canal] if now - t < GLOBAL_FENETRE] + [now]
         self.globaux[canal] = g
         if len(g) >= GLOBAL_MAX and self.verrou_global[canal] <= now:
@@ -137,7 +142,8 @@ class RateLimiter:
             e["n"] = 0
             e["series"] += 1
             e["until"] = now + min(LOCK_BASE * 2 ** (e["series"] - 1), LOCK_MAX)
-        return (MAX_TRIES - e["n"] if e["n"] else 0), ferme
+            serie = True
+        return (MAX_TRIES - e["n"] if e["n"] else 0), ferme, serie
 
     def reserver(self, key, canal):
         """Réserve un essai. Renvoie (None, attente_s, motif) si refusé — motif « client », « canal » ou « en_vol » —,
@@ -154,9 +160,9 @@ class RateLimiter:
                 return None, 1, "en_vol"
             avant = (dict(self.d[key]) if key in self.d else None, self.verrou_global[canal],
                      list(self.globaux[canal]))
-            left, ferme = self._compter(key, canal, now)
+            left, ferme, serie = self._compter(key, canal, now)
             self.en_vol.add(key)
-            return {"key": key, "canal": canal, "avant": avant, "ferme": ferme}, left, None
+            return {"key": key, "canal": canal, "avant": avant, "ferme": ferme, "serie": serie}, left, None
 
     def terminer(self, res, ok):
         """Fin du calcul : un essai réussi est remboursé (le client repart à zéro, le compteur du canal aussi pour
@@ -172,18 +178,22 @@ class RateLimiter:
                 elif self.globaux[res["canal"]]:
                     self.globaux[res["canal"]].pop()
             elif res["ferme"]:
-                self.alertes.append(res["canal"])
+                self.alertes.append((res["canal"], "canal"))
+            elif res.get("serie"):
+                self.alertes.append((res["canal"], "client"))     # 1.0.60 : verrou d'un client (5 essais ratés)
+            del self.alertes[:-16]
 
     def fail(self, key, canal="reseau"):
         """Un essai raté pour `key` (sans réservation). Renvoie les essais restants."""
         with self.lock:
-            left, ferme = self._compter(key, canal, self.sys.monotonic())
-            if ferme:
-                self.alertes.append(canal)
+            left, ferme, serie = self._compter(key, canal, self.sys.monotonic())
+            if ferme or serie:
+                self.alertes.append((canal, "canal" if ferme else "client"))
+                del self.alertes[:-16]
             return left
 
     def prendre_alerte(self):
-        """Canal dont le verrou vient de se fermer (une fois), ou None."""
+        """(canal, « canal » | « client ») d'un verrou qui vient de se fermer (une fois), ou None."""
         with self.lock:
             return self.alertes.pop(0) if self.alertes else None
 
@@ -198,7 +208,9 @@ class Auth:
         self.sessions = {}         # jeton -> {"fin": monotonic absolu, "vu": dernière action}
         self.limiter = RateLimiter(sys)
         self.lock = threading.Lock()
-        self.sur_verrou_global = None   # fonction appelée quand le verrou global se ferme (alerte)
+        # 1.0.60 : fonction(canal, nature) appelée quand un verrou se ferme : celui du canal entier (« canal ») ou celui
+        # d'un client après 5 essais ratés (« client ») ; le hub en fait l'alerte « Code PIN » (voir AlertesPin)
+        self.sur_verrou = None
 
     @property
     def pin_set(self):
@@ -271,10 +283,10 @@ class Auth:
             if res is not None:
                 self.limiter.terminer(res, ok)
         if not ok:
-            ferme = self.limiter.prendre_alerte()
-            if ferme and self.sur_verrou_global:
+            ev = self.limiter.prendre_alerte()
+            if ev and self.sur_verrou:
                 try:
-                    self.sur_verrou_global(ferme)
+                    self.sur_verrou(*ev)
                 except Exception:
                     pass
             if canal == "racine":
@@ -328,6 +340,47 @@ class Auth:
     def logout_partout(self):
         with self.lock:
             self.sessions.clear()
+
+
+class AlertesPin:
+    """1.0.60 : de chaque verrouillage (canal entier ou client) à l'alerte « Code PIN ».
+    A60-03 : le verrou de TOUT un canal est toujours annoncé (il arrive au plus une fois par 15 min et par canal, c'est
+    sa durée) ; le premier passage au niveau critique (3 verrous du même canal en une heure) aussi. La limite d'une
+    alerte par canal et par quart d'heure ne s'applique qu'aux verrous de client répétés.
+    Le texte ne dit que le canal, en clair : jamais le code tapé, jamais l'adresse d'un client."""
+
+    def __init__(self, monotonic):
+        self.mono = monotonic
+        self.derniere = {}                # canal -> instant de la dernière alerte
+        self.crit = {}                    # canal -> instant de la dernière alerte critique
+        self.verrous = {c: [] for c in CANAUX}
+        self.lock = threading.Lock()
+
+    def evenement(self, canal, nature="canal"):
+        """(niveau, texte) de l'alerte à envoyer, ou None (verrou de client déjà annoncé il y a moins d'un quart d'heure)."""
+        canal = canal if canal in CANAUX else "reseau"
+        t = self.mono()
+        with self.lock:
+            l = [x for x in self.verrous[canal] if t - x < PIN_REPETE_S] + [t]
+            self.verrous[canal] = l[-PIN_REPETE_N * 4:]
+            repete = len(l) >= PIN_REPETE_N
+            c = self.crit.get(canal)
+            premier_crit = repete and (c is None or t - c >= PIN_REPETE_S)
+            d = self.derniere.get(canal)
+            if nature != "canal" and not premier_crit and d is not None and t - d < PIN_ALERTE_S:
+                return None
+            self.derniere[canal] = t
+            if premier_crit:
+                self.crit[canal] = t
+        ou = LIBELLES_ALERTE[canal]
+        if repete:
+            return "crit", ("Code PIN verrouillé %d fois en une heure %s : quelqu'un essaie peut-être de deviner ton "
+                            "code." % (len(l), ou)) + (" La connexion par code y est bloquée 15 minutes."
+                                                        if nature == "canal" else "")
+        if nature == "canal":
+            return "warn", ("Code PIN verrouillé %s : trop d'essais ratés, la connexion par code y est bloquée "
+                            "15 minutes." % ou)
+        return "warn", "Code PIN faux plusieurs fois %s : les essais sont bloqués un moment." % ou
 
 
 def is_local(addr):

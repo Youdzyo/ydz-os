@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.60 | Cadre photo, rapport du mois, alerte code PIN | [PDF](1.0.60/YDZ-OS-1.0.60.pdf) |
 | 1.0.59 | Données 4G et modes en un bouton | [PDF](1.0.59/YDZ-OS-1.0.59.pdf) |
 | 1.0.58 | Suivi : appareils, clé Tailscale, sauvegarde vérifiée | [PDF](1.0.58/YDZ-OS-1.0.58.pdf) |
 | 1.0.57 | Minuteur, réveil, rapport du matin | [PDF](1.0.57/YDZ-OS-1.0.57.pdf) |

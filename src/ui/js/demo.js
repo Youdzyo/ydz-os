@@ -2,6 +2,7 @@
 // (mêmes routes, mêmes formes de JSON, mêmes codes d'erreur). Rien ne sort de la page, rien n'est gardé.
 import DONNEES from "./demo-donnees.js";
 import CATALOGUE_COMPLET from "./demo-catalogue.js";
+import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -259,7 +260,50 @@ function etat() {
     maj_ydz: majYdzDemo(),
     donnees: donneesResume(),   // 1.0.59
     mode: modeDemo(),           // 1.0.59
+    photos: photosResume(),     // 1.0.60 : cadre photo
+    rapport: rapportResumeDemo(DEMO_Q.get("rapport") === "1"),   // 1.0.60 : rapport du mois (?rapport=1 : « le 1er »)
   };
+}
+
+// 1.0.60 : cadre photo (démonstration). ?cadre=1 : le cadre est dans la rotation ; ?cadre=seul : l'écran ne montre que lui.
+const PHOTOS = PHOTOS_DEMO.map(({ scene, ...p }) => p);
+function photosResume() {
+  return { nombre: PHOTOS.length, version: PHOTOS.map((p) => p.id.slice(0, 4)).join("").slice(0, 12) || "vide" };
+}
+function photosListe() {
+  const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);
+  return { photos: PHOTOS.slice().sort((a, b) => b.ajout - a.ajout), nombre: PHOTOS.length, octets, max_photos: 500, max_octets: 2e9,
+    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"] };
+}
+function photoAjouter(fichier) {
+  if (!(typeof Blob !== "undefined" && fichier instanceof Blob)) return err(400, "photo_vide", "Envoie le fichier de la photo tel quel.");
+  if (!/^image\/(jpeg|png|webp)$/.test(fichier.type)) return err(415, "photo_type", "Ce fichier n'est pas une photo JPEG, PNG ou WebP.");
+  if (PHOTOS.length >= 500) return err(409, "plein", "Le cadre est plein : 500 photos au plus. Retire-en d'abord.");
+  const id = Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+  const p = { id, type: fichier.type.slice(6), octets: fichier.size, largeur: 1600, hauteur: 1200, ajout: maintenant() };
+  PHOTOS.unshift(p);
+  const r = new FileReader();
+  r.onload = () => { photosDemoAjoutees.set(id, String(r.result)); };
+  r.readAsDataURL(fichier);
+  noterAction("Photo ajoutée au cadre");
+  return ok({ ...p, deja: false });
+}
+function photoRetirer(corps) {
+  if (corps.tout === true) { const n = PHOTOS.length; PHOTOS.splice(0); noterAction("Toutes les photos du cadre retirées"); return ok({ retirees: n }); }
+  const i = PHOTOS.findIndex((p) => p.id === corps.id);
+  if (i < 0) return err(404, "photo", "Photo introuvable.");
+  PHOTOS.splice(i, 1);
+  noterAction("Photo retirée du cadre");
+  return ok({ retirees: 1 });
+}
+function cadreDemo() {
+  const R = DEMO_REG;
+  const m = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+  const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
+  const a = m(R.cadre_debut), b = m(R.cadre_fin);
+  const dedans = !R.cadre_plage || (a < b ? a <= t && t < b : t >= a || t < b);
+  return { actif: R.cadre_actif, duree_s: R.cadre_duree_s, ordre: R.cadre_ordre, plage: R.cadre_plage, debut: R.cadre_debut, fin: R.cadre_fin,
+    seul: R.cadre_seul, horloge: R.cadre_horloge, en_cours: R.cadre_actif && dedans };
 }
 
 
@@ -292,6 +336,7 @@ function affichageDemo(noeuds) {
   return {
     nuit: nuitDemo(R, nuit),
     matin: matinDemo(),
+    cadre: cadreDemo(),
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
       icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
@@ -318,6 +363,9 @@ function matinDemo() {
   return { actif: R.matin_actif, debut: R.matin_debut, fin: R.matin_fin, en_cours: R.matin_actif && (dedans || DEMO_Q.get("matin") === "1"), detail: R.matin_detail };
 }
 Object.assign(DEMO_REG, { matin_actif: true, matin_debut: "06:30", matin_fin: "10:00", matin_detail: DEMO_Q.get("detail") === "1" });
+Object.assign(DEMO_REG, { cadre_actif: ["1", "seul"].includes(DEMO_Q.get("cadre")), cadre_seul: DEMO_Q.get("cadre") === "seul",
+  cadre_duree_s: Number(DEMO_Q.get("cadre_s")) || 30, cadre_ordre: "aleatoire", cadre_plage: false, cadre_debut: "08:00", cadre_fin: "22:00",
+  cadre_horloge: DEMO_Q.get("horloge_cadre") || "bas-droite" });
 
 // 1.0.57 : minuteur et réveil (démonstration). Même contrat que ydz/horloge.py : un minuteur « Pâtes » en cours, deux
 // réveils ; ?sonnerie=1 : le réveil sonne dès l'ouverture (et ?sonnerie=minuteur : un minuteur).
@@ -1806,6 +1854,10 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/donnees") return donneesAgir(corps);
   if (G && voie === "/api/mode") return lu(modeDemo());               // 1.0.59 : modes en un bouton
   if (P && voie === "/api/mode") return modeAgir(corps);
+  if (G && voie === "/api/photos") return lu(photosListe());          // 1.0.60 : cadre photo
+  if (P && voie === "/api/photos") return photoAjouter(corps);
+  if (P && voie === "/api/photos/supprimer") return photoRetirer(corps);
+  if (G && voie === "/api/rapport") return lu(rapportDemo());          // 1.0.60 : rapport du mois
   if (G && voie === "/api/horloge") return lu(horlogeDemo());
   if (P && voie === "/api/horloge") return horlogeAgir(corps);
   // Flash info (1.0.49)

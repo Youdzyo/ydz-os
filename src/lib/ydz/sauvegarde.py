@@ -44,7 +44,8 @@ DONNEES_APPS = "/var/lib/ydz/donnees"
 # clé SSH d'extinction du PC, sauvegardes/caches. La clé de la tour (cle_tour dans etat.json) reste incluse mais
 # l'archive est chiffrée.
 EXCLUS = ("/var/lib/ydz/sauvegardes", "/var/lib/ydz/tmp", "/var/lib/ydz/cache",
-          "/var/lib/ydz/jeton-local", "/var/lib/ydz/cle-pc", "/var/lib/ydz/cle-pc.pub")
+          "/var/lib/ydz/jeton-local", "/var/lib/ydz/cle-pc", "/var/lib/ydz/cle-pc.pub",
+          "/var/lib/ydz/cadre-photo")       # 1.0.60 (A60-01) : photos du cadre (jusqu'à 2 Go) : hors de la sauvegarde
 DOSSIERS_CACHE = ("cache", ".cache", "__pycache__")
 DOSSIER_PC = "C:\\YDZ-Sauvegardes"
 REGLE_PC = "YDZ-SMB-forge"
@@ -884,6 +885,16 @@ class Sauvegarde:
         if ok:
             e["dernier_ok"] = e["derniere"]["t"]
         self.state.set("sauvegarde_etat", e)
+        self._compter("sauvegardes_ok" if ok else "sauvegardes_ratees")
+
+    def _compter(self, cle):
+        """1.0.60 : rapport du mois (sauvegardes réussies, ratées, vérifiées)."""
+        r = getattr(self.hub, "rapport", None)
+        if r is not None:
+            try:
+                r.compter(cle)
+            except Exception:
+                pass
 
     # --- 1.0.58 : vérification ---------------------------------------------------------------------------
     @staticmethod
@@ -1154,6 +1165,8 @@ class Sauvegarde:
         raison = raison if raison in RAISONS.values() else None
         if d.get("verifiee") == etat and d.get("verif_raison") == raison and etat in ("impossible", "annulee"):
             return
+        if etat == "oui" and d.get("verifiee") != "oui":
+            self._compter("sauvegardes_verifiees")
         d.update(verifiee=etat, verifiee_le=int(self.sys.now()), verif_raison=raison)
         e["derniere"] = d
         if etat in ("oui", "non"):                    # une vérification a abouti : le compte des 3 jours repart

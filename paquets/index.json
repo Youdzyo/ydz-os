@@ -433,6 +433,14 @@
    "taille": 3825067,
    "sha256": "fd77f113938005fa83f539f38209cf171357bf0072eeca774da9da00747388da",
    "notes": "notes/1.0.59.md"
+  },
+  {
+   "version": "1.0.60",
+   "titre": "YDZ OS 1.0.60 — Cadre photo, rapport du mois, alerte code PIN",
+   "fichier": "ydz-1.0.60.zip",
+   "taille": 3871465,
+   "sha256": "72862cd6cacb44eb145ef26ccdc6908707385de9ed2ce0a4367a1a0eac1b7f10",
+   "notes": "notes/1.0.60.md"
   }
  ]
 }

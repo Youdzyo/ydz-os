@@ -30,6 +30,8 @@ from .agents import Agents
 from .majydz import MajYdz
 from .donnees import Donnees
 from .modes import Modes
+from .photos import Photos
+from .rapport import Rapport
 from . import paquet
 
 from . import auth as authmod
@@ -318,10 +320,10 @@ class Hub:
         self.noms = Noms(s, state, node.name)        # 1.0.13 : « Home Pi Lab », « Pi One »…
         self.peers.ignores.update(self.noms.anciens)
         self.peers.connus = lambda: set(self.noms.noeuds())        # 1.0.15 : seuls les Pi acceptés sont suivis
-        # 1.0.49 (G1-05) : le verrou est propre à un canal (écran, accès HTTPS, réseau) : l'alerte dit lequel
-        self.auth.sur_verrou_global = lambda canal="reseau": self.alerte(
-            "pin", "warn", "Trop de codes PIN faux %s : connexion par code bloquée 15 minutes de ce côté-là."
-            % authmod.LIBELLES_CANAL.get(canal, "sur la tour"))
+        # 1.0.49 (G1-05) : le verrou est propre à un canal (écran, accès HTTPS, réseau) : l'alerte dit lequel.
+        # 1.0.60 : type « pin » (Code PIN) dans les notifications ; au plus une par canal et par quart d'heure.
+        self.alertes_pin = authmod.AlertesPin(s.monotonic)
+        self.auth.sur_verrou = self._alerte_pin
         for a in self.noms.anciens:                  # l'ancien nom du hub n'est pas un autre nœud
             self.peers.remove(a)
         self.wifi = Wifi(s, state, node.events)      # 1.0.13 : réglages généraux
@@ -335,11 +337,14 @@ class Hub:
         self.relais = []                  # fonctions(alerte) appelées pour chaque alerte (Discord/ntfy : 1.0.11)
         self.activite = Activite(s)       # 1.0.12 : journal d'activité (actions + événements automatiques)
         self.relais.append(self.activite.relayer)
+        self.rapport = Rapport(self)      # 1.0.60 : cumuls du mois (rapport du mois) ; compte les alertes ci-dessous
+        self.relais.append(self.rapport.relayer)
         self.historique = Historique(s)   # 1.0.12 : 7 jours de mesures
         for a in self.noms.anciens:       # 1.0.13 : l'historique de « forge » continue sous « pi-one »
             self.historique.renommer(a, node.name)
         self.acces = Acces(self)          # 1.0.12 : adresses HTTPS dans le tailnet (tailscale serve)
         self.voisins = Voisins(s, state, self.alerte)
+        self.voisins.sur_nouveaux = lambda n: self.rapport.compter("inconnus", n)   # 1.0.60 : rapport du mois
         self.maison = Maison(self)
         self.reseau = Reseau(self)
         self.notifs = Notifications(self)
@@ -360,6 +365,7 @@ class Hub:
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
         self.donnees = Donnees(self)      # 1.0.59 : compteur de données, forfait 4G, mode économie de données
         self.modes = Modes(self)          # 1.0.59 : modes en un bouton (Nuit, Absent, Cinéma, Normal)
+        self.photos = Photos(self)        # 1.0.60 : cadre photo de l'écran de la tour
         self.voisins.mode_absent = self.modes.absent
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
@@ -371,6 +377,7 @@ class Hub:
         self.peers.start()
         self.voisins.start()
         self.maison.start()
+        self.photos.start()               # 1.0.60 (A60-05) : index des photos chargé dans un fil à part
         self.reseau.start()
         self.sauvegarde.start()
         self.minecraft.start()
@@ -393,6 +400,10 @@ class Hub:
         try:
             self.donnees.sauver(force=True)            # 1.0.59 : cumuls du compteur de données
             self.modes.sauver_retenues(force=True)     # 1.0.59 (A59-02) : notifications retenues par le mode Cinéma
+        except Exception:
+            pass
+        try:
+            self.rapport.sauver(force=True)            # 1.0.60 : cumuls du mois
         except Exception:
             pass
         try:
@@ -483,6 +494,17 @@ class Hub:
             self.modes.tick()                 # 1.0.59 : fin de durée d'un mode, chaleur pendant Cinéma
         except Exception:
             pass
+        try:
+            self.rapport.tick(nodes)          # 1.0.60 : relevé par minute, écriture au plus une fois par jour
+        except Exception:
+            pass
+
+    def _alerte_pin(self, canal, nature="canal"):
+        """1.0.60 : un verrou de code PIN vient de se fermer (canal entier, ou un client après 5 essais ratés)."""
+        r = self.alertes_pin.evenement(canal, nature)
+        if r:
+            self.alerte("pin", r[0], r[1], canal=canal if canal in authmod.CANAUX else "reseau",
+                        cle_limite=("pin", canal, int(self.sys.monotonic())))
 
     def _extra_historique(self, nodes):
         moi = self.node.name
@@ -736,6 +758,8 @@ class Hub:
                 "terminal": self._bloc(self.terminal.snapshot),
                 "donnees": self._bloc(self.donnees.resume),       # 1.0.59 : données 4G (résumé)
                 "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)
+                "photos": self._bloc(self.photos.resume),         # 1.0.60 : cadre photo (nombre, version de la liste)
+                "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 
     @staticmethod

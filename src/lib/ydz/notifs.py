@@ -46,6 +46,10 @@ TYPES = [
     ("horloge", "Minuteur et réveil", "Un minuteur ou un réveil sonne (si « prévenir aussi par notification » est coché).", True),
     ("donnees", "Données 4G", "Forfait à 80 % et à 100 %, mode économie activé tout seul, mise à jour de YDZ OS en attente "
                               "depuis 3 jours pendant le mode économie.", True),
+    # 1.0.60
+    ("pin", "Code PIN", "Quelqu'un rate le code plusieurs fois et le verrouille (écran de la tour, réseau ou accès à "
+                        "distance). Critique si cela se répète 3 fois en une heure.", True),
+    ("rapport", "Rapport du mois", "Le 1er du mois à 9 h : le bilan du mois écoulé est prêt.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -61,7 +65,7 @@ TITRES = {
     "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
-    "mode": "Modes",
+    "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois",
 }
 
 
@@ -100,7 +104,8 @@ class Limiteur:
     critique de sa place : « crit », « warn », « info » (niveaux info et ok, notification de test, missions des agents
     quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
 
-    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6}
+    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
+               "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -121,6 +126,14 @@ class Limiteur:
         # 1.0.59 : forfait 4G, économie de données : budget à part (6 par heure), jamais pris sur « crit » ni « warn »
         if type_ == "donnees":
             return "donnees"
+        # 1.0.60 : rapport du mois : budget à part. Code PIN (B60-07) : un budget PAR CANAL (10 par heure : au pire
+        # 4 verrous du canal entier, 4 verrous de client et un passage en critique par heure), jamais pris sur « crit »
+        # ni « warn » : attaquer deux canaux ne peut jamais faire perdre l'alerte (verrou, critique) du troisième.
+        if type_ == "rapport":
+            return type_
+        if type_ == "pin":
+            canal = a.get("canal")
+            return "pin_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau

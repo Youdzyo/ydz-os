@@ -44,7 +44,8 @@ async function brut(methode, chemin, corps, delai = 20000) {
   const entetes = {};
   if (session.jeton) entetes.Authorization = `Bearer ${session.jeton}`;
   const fichier = typeof Blob !== "undefined" && corps instanceof Blob;
-  if (fichier) { entetes["Content-Type"] = "application/zip"; delai = Math.max(delai, 180000); }
+  // 1.0.60 : une photo du cadre part en octets bruts ; la tour reconnaît son type à ses octets (jamais à ce qu'on annonce)
+  if (fichier) { entetes["Content-Type"] = chemin === "/api/photos" ? "application/octet-stream" : "application/zip"; delai = Math.max(delai, 180000); }
   else if (corps !== undefined) entetes["Content-Type"] = "application/json";
   const ctl = new AbortController();
   const minuterie = setTimeout(() => ctl.abort(), delai);
@@ -127,6 +128,60 @@ export async function envoyerPaquet(fichier) {
     }
   }
   return appel("POST", "/api/maj/paquet", fichier, true);
+}
+
+// 1.0.60 : cadre photo. Une photo (le fichier) : session PIN en en-tête (pas de cookie hors de l'écran de la tour).
+export async function lirePhoto(id) {
+  if (!/^[0-9a-f]{32}$/.test(String(id))) throw new ErreurApi("Photo introuvable.", "photo", 404);
+  const entetes = {};
+  if (session.jeton) entetes.Authorization = `Bearer ${session.jeton}`;
+  const rep = await fetch(`api/photos/${id}`, { headers: entetes });
+  if (!rep.ok) throw new ErreurApi("Photo illisible.", "photo", rep.status);
+  return rep.blob();
+}
+
+// Envoi de plusieurs photos, une par requête. Écrire des fichiers sur la tour demande la preuve forte dès qu'un code est
+// choisi (même sur l'écran) : le code est demandé UNE fois avant le premier envoi (la tour refuse le corps sans lui) ;
+// sur l'écran de la tour, la session ouverte pour l'occasion est refermée à la fin. 429 (trop vite) : on attend, puis on
+// reprend ; une tour pleine arrête l'envoi.
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function envoyerPhotos(fichiers, surProgres) {
+  const res = { ajoutees: 0, deja: 0, refusees: [] };
+  let eleve = null;
+  if (!session.demo) {
+    await rafraichirAuth().catch(() => {});
+    if (session.auth.pin_defini && !session.auth.session_pin) {
+      eleve = new ErreurApi("Code PIN demandé pour ajouter des photos sur la tour.", "pin_requis", 401, { preuve_forte: true });
+      memoriserJeton(null);
+      if (!surPinRequis || !(await surPinRequis(eleve))) throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
+    } else if (!session.auth.pin_defini && !session.auth.local) {
+      throw new ErreurApi("Aucun code PIN n'est défini. Choisis-le d'abord sur l'écran de la tour : Réglages, Code PIN.", "pin_non_defini", 403);
+    }
+  }
+  try {
+    for (let i = 0; i < fichiers.length; i++) {
+      surProgres?.(i, fichiers.length);
+      for (let essai = 0; ; essai++) {
+        try {
+          const r = await brut("POST", "/api/photos", fichiers[i]);
+          if (r.deja) res.deja += 1; else res.ajoutees += 1;
+          break;
+        } catch (e) {
+          if ((e.statut === 429 || e.code === "occupe") && essai < 4) { await attendre(e.statut === 429 ? 20000 : 1500); continue; }
+          if (e.code === "pin_requis" || e.code === "reseau") throw e;
+          res.refusees.push({ message: e.message, code: e.code });
+          if (["plein", "quota", "disque_plein", "dossier_photos"].includes(e.code)) return res;
+          break;
+        }
+      }
+    }
+  } finally {
+    if (eleve && session.auth.local) {
+      memoriserJeton(null);
+      brut("POST", "/api/auth/deconnexion", {}).catch(() => {}).finally(() => rafraichirAuth().catch(() => {}));
+    }
+  }
+  return res;
 }
 
 export async function rafraichirAuth() {

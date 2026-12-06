@@ -155,6 +155,7 @@ class Voisins:
         self.mode_absent = lambda: False
         self._absent_vus = None    # mac inconnu -> dernière fois vu (epoch) pendant le mode Absent ; None = hors mode
         self._absent_dernier = set()   # inconnus présents au balayage précédent (mode Absent)
+        self.sur_nouveaux = None   # 1.0.60 : fonction(n) : n appareils inconnus vus pour la première fois (rapport du mois)
 
     def start(self):
         if self.reel:
@@ -422,6 +423,11 @@ class Voisins:
                 self.nouveaux.insert(0, {"t": now, "mac": mac, "ip": a["ip"], "nom": self.nom(a)})
             del self.nouveaux[NOUVEAUX_MAX:]
         self._envoyer(alertes)
+        if nouveaux and self.sur_nouveaux is not None:      # 1.0.60 : rapport du mois (appareils inconnus vus)
+            try:
+                self.sur_nouveaux(len(nouveaux))
+            except Exception:
+                pass
         return nouveaux
 
     def _faire_place(self, vus):
