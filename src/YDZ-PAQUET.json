@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.56 — Missions programmées, mémoire des agents",
-  "version": "1.0.56",
-  "description": "L'équipe d'agents peut faire une mission toute seule à heure fixe (par exemple un point sur la tour tous les matins, avec une alerte), et chaque agent se souvient de ses dernières tâches pour comparer. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.57 — Minuteur, réveil, rapport du matin",
+  "version": "1.0.57",
+  "description": "Minuteur et réveil réglés depuis le téléphone ou l'écran tactile : l'écran de la tour sonne et se rallume. Le matin, l'écran affiche un rapport : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

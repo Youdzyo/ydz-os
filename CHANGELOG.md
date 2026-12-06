@@ -4,6 +4,16 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.57] — 2026-12-06 — Minuteur, réveil, rapport du matin
+
+### Ajouté
+- `lib/ydz/horloge.py` : 3 minuteurs et 5 réveils au plus (clé `horloge`), `GET/POST /api/horloge` (actions `minuteur`, `minuteur_annuler`, `reveil_regler`, `reveil_supprimer`, `arreter`, `repeter`, `regler`), bloc `horloge` dans l'état ; sonnerie de 3 minutes au plus ; l'écran est rallumé pendant une sonnerie (`screen.activity()`, `/run/ydz/ecran-nuit`) ; alerte optionnelle (type `horloge`).
+- `maison.py` : réglages `matin_actif`, `matin_debut`, `matin_fin` ; heures validées jusqu'à la fin de la chaîne.
+- Interface : `horloge.js` (panneau, pastille, sonnerie par-dessus tout, cloche synthétisée), `vues/matin.js` (rapport du matin, calculé depuis l'état publié), accueil, palette, réglages, démonstration.
+
+### Tests
+- Nouveaux : `1.0.57-horloge.py`, `1.0.57-horloge.cjs`.
+
 ## [1.0.56] — 2026-12-06 — Missions programmées, mémoire des agents
 
 ### Ajouté
