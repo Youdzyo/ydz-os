@@ -212,6 +212,17 @@ class State:
             self.d[k] = v
             self._save()
 
+    def set_plusieurs(self, valeurs):
+        """1.0.56 : plusieurs clés, une seule écriture (aucune si rien ne change)."""
+        with self.lock:
+            change = False
+            for k, v in valeurs.items():
+                if self.d.get(k) != v:
+                    self.d[k] = v
+                    change = True
+            if change:
+                self._save()
+
     def delete(self, k):
         with self.lock:
             if k in self.d:

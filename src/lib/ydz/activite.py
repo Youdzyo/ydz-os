@@ -229,7 +229,11 @@ def libelle(node, path, b, d):
     if path == "/api/agents":                     # 1.0.48 : aucun texte du client n'est repris
         a = b.get("action") if isinstance(b.get("action"), str) else None
         return {"mission": "Mission d'équipe confiée aux agents", "mission_annuler": "Mission d'équipe annulée",
-                "mission_effacer": "Mission d'équipe effacée"}.get(a, "Action agents")
+                "mission_effacer": "Mission d'équipe effacée",
+                # 1.0.56
+                "programme_regler": "Mission programmée enregistrée", "programme_supprimer": "Mission programmée supprimée",
+                "memoire_effacer": "Mémoire des agents effacée", "memoire_regler": "Réglage de la mémoire des agents",
+                }.get(a, "Action agents")
     return "Action %s" % path[len("/api/"):][:60]
 
 
