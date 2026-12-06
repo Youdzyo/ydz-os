@@ -361,6 +361,14 @@
    "taille": 3615621,
    "sha256": "f6509b492cef246e5952a57c4ab93b54f280bea0042ee392a3bd971e6c040fcf",
    "notes": "notes/1.0.50.md"
+  },
+  {
+   "version": "1.0.51",
+   "titre": "YDZ OS 1.0.51 — Mission d'équipe",
+   "fichier": "ydz-1.0.51.zip",
+   "taille": 3636626,
+   "sha256": "09061336cf732c306d701645709cde456887c94b43cbd454f297584d41eaa771",
+   "notes": "notes/1.0.51.md"
   }
  ]
 }

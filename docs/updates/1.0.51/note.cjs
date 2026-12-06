@@ -46,7 +46,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
       <li>Chacun consulte sa part et rend une <b>note courte</b>. Le premier, le <b>rapporteur</b>, rédige la <b>réponse commune</b>.</li>
       <li>Tu peux <b>annuler</b> à tout moment, puis <b>effacer</b> la mission terminée.</li>
       <li>Comme pour une tâche, les agents ne font que <b>lire</b> : ils ne changent rien sur la tour.</li>
-      <li>Une mission dure <b>dix minutes au plus</b>. Si le modèle ne répond pas, la carte te dit pourquoi.</li>
+      <li>Une mission dure <b>une dizaine de minutes au plus</b>. Si le modèle ne répond pas, la carte te dit pourquoi.</li>
     </ul>
     </div>
   </div>
@@ -71,7 +71,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <li>Il faut un <b>cerveau réglé</b> (Ollama sur la tour, ou une API en ligne) et <b>au moins deux agents</b>.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans toucher à ta tour : rien de bloquant dans la mission. L'auditeur a aussi trouvé un défaut plus ancien, corrigé ici : en lançant puis annulant une tâche en boucle, on pouvait faire travailler le modèle plusieurs fois en même temps (et faire grimper la facture d'une API en ligne). Désormais un agent n'a qu'une tâche vivante à la fois, et une tâche annulée n'écrit plus rien.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.51 · 2026-12-06</span></footer>
 </body></html>`;
 
