@@ -29,24 +29,117 @@ function carteAgent(a, rang) {
   const run = a.run || {};
   const [nom, ton] = ETAT[run.etat] || ETAT.en_attente;
   const occupe = run.etat === "travaille";
-  return `<article class="carte ag-carte" data-cle="ag-${esc(a.id)}">
+  // 1.0.48 : un agent enrôlé dans la mission d'équipe en cours n'accepte ni tâche ni question (le démon refuse aussi)
+  const enMission = run.mission != null && occupe;
+  const deMission = run.mission != null;
+  return `<article class="carte ag-carte${enMission ? " en-mission" : ""}" data-cle="ag-${esc(a.id)}">
     <header class="ag-tete">
       <span class="ag-avatar" style="${portrait(personnageDe(a.perso, rang))};--c:${esc(a.couleur || "#5AA9E6")}" role="img" aria-label="${esc(PERSONNAGES[personnageDe(a.perso, rang)].nom)}"></span>
-      <div class="ag-titres"><h2>${esc(a.nom)}</h2><p class="pastille ${ton}">${occupe ? ic("loader-circle", "tourne") : "<i></i>"}${nom}${run.progression ? ` · ${run.progression}%` : ""}</p></div>
+      <div class="ag-titres"><h2>${esc(a.nom)}</h2><p class="pastille ${ton}">${occupe ? ic("loader-circle", "tourne") : "<i></i>"}${enMission ? "En mission d'équipe" : nom}${run.progression ? ` · ${Number(run.progression) || 0}%` : ""}</p></div>
       ${btn("ag-perso", "", { icone: "palette", classe: "rond discret", d: { id: a.id }, titre: "Personnaliser" })}
     </header>
     ${occupe ? barre(run.progression, a.couleur) : ""}
-    ${run.tache ? `<p class="ag-tache">${ic("clipboard-list")}${esc(run.tache)}</p>` : ""}
+    ${run.tache ? `<p class="ag-tache">${ic(deMission ? "users" : "clipboard-list")}<span>${deMission ? "<b>Mission d'équipe :</b> " : ""}${esc(run.tache)}</span></p>` : ""}
     ${run.etapes?.length ? `<ul class="ag-etapes">${run.etapes.slice(-5).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
     ${run.resultat ? `<div class="ag-resultat ${ton}">${ic(run.etat === "termine" ? "circle-check" : run.etat === "erreur" ? "circle-x" : "circle-help")}<p>${esc(run.resultat)}</p></div>` : ""}
-    <div class="ligne-champ ag-tache-champ">
+    ${enMission ? `<p class="note-fine ag-en-mission">${ic("users")}Il travaille avec l'équipe : suis la mission en haut de la page.</p>` : `<div class="ligne-champ ag-tache-champ">
       ${champ("tache_" + a.id, "", { placeholder: "Donner une tâche à " + a.nom + "…", max: 600, entree: "ag-donner", label: "Tâche" })}
       ${btn("ag-donner", "", { icone: "send", classe: "rond", d: { id: a.id }, off: occupe, titre: "Lancer" })}
-    </div>
+    </div>`}
     ${occupe ? "" : `<div class="puces ag-idees" role="group" aria-label="Questions toutes prêtes">${IDEES.map(([court], i) => `<button type="button" class="puce mini" data-action="ag-idee" data-id="${esc(a.id)}" data-i="${i}">${esc(court)}</button>`).join("")}</div>`}
-    <footer class="ag-pied">
+    ${enMission ? "" : `<footer class="ag-pied">
       ${run.etat && run.etat !== "en_attente" ? btn("ag-annuler", "Réinitialiser", { icone: "rotate-ccw", classe: "discret petit", d: { id: a.id } }) : ""}
       ${btn("ag-supprimer", "Retirer", { icone: "trash-2", classe: "discret petit danger-texte", d: { id: a.id } })}
+    </footer>`}
+  </article>`;
+}
+
+// --- mission d'équipe (1.0.48) : une demande pour toute l'équipe, « déposée » comme un post-it multicolore ---
+// Contrat de données : S.etat.agents.mission et GET /api/agents → mission (voir ydz/agents.py, mission_publique).
+const MISSIONS_PRETES = [
+  ["Point complet", "Fais le point complet sur la tour."],
+  ["À corriger ?", "Y a-t-il quelque chose à corriger ou à mettre à jour ?"],
+  ["Résumé du jour", "Prépare un résumé de la journée."],
+];
+const ETAT_MISSION = { travaille: ["En cours", "cours"], termine: ["Terminée", "ok"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Échec", "crit"], annulee: ["Annulée", ""] };
+const ETAT_MEMBRE = { attend: ["Attend son tour", ""], travaille: ["Fait sa part", "cours"], termine: ["Note rendue", "ok"], erreur: ["Erreur", "crit"] };
+const PALETTE_DEF = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7"];
+// Une couleur venue du démon n'entre dans un style que si c'est exactement « #RRGGBB » (sinon une couleur par défaut).
+const coul = (c, i = 0) => (/^#[0-9A-Fa-f]{6}$/.test(c || "") ? c : PALETTE_DEF[i % PALETTE_DEF.length]);
+
+// Le petit post-it : une bande par agent, à ses couleurs (6 au plus), dessiné en CSS.
+function postit(couleurs, classe = "") {
+  const c = (couleurs.length ? couleurs : PALETTE_DEF).slice(0, 6);
+  return `<span class="ag-postit ${classe}" aria-hidden="true">${c.map((x, i) => `<i style="--c:${coul(x, i)}"></i>`).join("")}</span>`;
+}
+
+function phaseMission(m, membres) {
+  const FIN = { termine: "Mission accomplie", besoin_aide: "L'équipe a besoin de toi", erreur: "La mission a échoué", annulee: "Mission annulée" };
+  if (m.etat !== "travaille") return [FIN[m.etat] || "Mission finie", m.etat === "termine" ? "circle-check" : m.etat === "annulee" ? "circle-slash" : m.etat === "erreur" ? "circle-x" : "circle-help"];
+  if (m.phase === "reunion") return ["Réunion devant le tableau", "users"];
+  if (m.phase === "synthese") return [`${membres.find((x) => x.id === m.rapporteur)?.nom || "Le rapporteur"} rédige la réponse commune`, "pen-tool"];
+  return ["Chacun fait sa part", "workflow"];
+}
+
+// Bouton « Mission d'équipe » (+ champ quand il est ouvert). Explique pourquoi il ne peut pas servir, au lieu d'échouer.
+function lanceurMission(equipe, cerveau, mission) {
+  const libres = equipe.filter((a) => a.run?.etat !== "travaille").length;
+  const enLigne = cerveau.mode === "online" && (cerveau.online_actif || cerveau.en_ligne_actif);
+  const pret = enLigne || cerveau.ollama_installe;
+  const raison = equipe.length < 2 ? "Il faut au moins deux agents dans l'équipe : ajoute un agent plus bas."
+    : libres < 2 ? "Il faut au moins deux agents libres : attends que les autres aient fini leur tâche."
+    : !pret ? "Le cerveau des agents n'est pas prêt : installe l'app Ollama (ou active une API en ligne dans Réglages)."
+    : "";
+  if (mission && mission.etat === "travaille") return "";
+  const ouvert = vue.missionOuverte && !raison;
+  const texte = vue.donnees.mission_texte || "";
+  return `<section class="carte ag-mission-lanceur${ouvert ? " ouvert" : ""}" data-cle="ag-mission-lanceur">
+    <button type="button" class="ag-mission-btn" data-action="ag-mission-ouvrir" aria-expanded="${ouvert}"${raison ? ' aria-disabled="true"' : ""}>
+      ${postit(equipe.map((a) => a.couleur))}
+      <span class="ag-mission-btn-txt"><b>Mission d'équipe</b><small>${raison ? esc(raison) : `Une demande pour toute l'équipe (${Math.min(libres, 6)} agents) : ils se partagent le travail.`}</small></span>
+      ${ic(ouvert ? "chevron-down" : "chevron-right")}
+    </button>
+    ${ouvert ? `<div class="ag-mission-form">
+      <label class="libelle-champ" for="ag-mission-texte">Qu'est-ce que l'équipe doit faire ?</label>
+      <textarea id="ag-mission-texte" class="champ zone" data-champ="mission_texte" rows="2" maxlength="600" placeholder="ex. Fais le point complet sur la tour." value="${esc(texte)}">${esc(texte)}</textarea>
+      <div class="puces ag-idees" role="group" aria-label="Missions toutes prêtes">${MISSIONS_PRETES.map(([court, long], i) => `<button type="button" class="puce mini${texte === long ? " actif" : ""}" data-action="ag-mission-prete" data-i="${i}">${esc(court)}</button>`).join("")}</div>
+      <div class="actions">${btn("ag-mission-lancer", "Lancer pour toute l'équipe", { icone: "users", classe: "plein" })}${btn("ag-mission-fermer", "Fermer", { classe: "discret" })}</div>
+    </div>` : ""}
+  </section>`;
+}
+
+function carteMission(m, equipe) {
+  const membres = Array.isArray(m.membres) ? m.membres : [];
+  const [etatNom, etatTon] = ETAT_MISSION[m.etat] || ETAT_MISSION.travaille;
+  const [phase, phaseIc] = phaseMission(m, membres);
+  const enCours = m.etat === "travaille";
+  const prog = Math.max(0, Math.min(100, Number(m.progression) || 0));
+  return `<article class="carte ag-mission ${esc(m.etat || "")}" data-cle="ag-mission">
+    <div class="ag-mission-bandes" aria-hidden="true">${membres.map((x, i) => `<i style="--c:${coul(x.couleur, i)}"></i>`).join("")}</div>
+    <header class="ag-mission-tete">
+      ${postit(membres.map((x) => x.couleur), "petit")}
+      <div class="ag-titres"><h2>Mission d'équipe</h2><p class="pastille ${etatTon}">${enCours ? ic("loader-circle", "tourne") : "<i></i>"}${etatNom}${enCours ? ` · ${prog}%` : ""}</p></div>
+    </header>
+    <p class="ag-mission-demande">${esc(m.tache || "")}</p>
+    <p class="ag-mission-phase ${enCours ? "cours" : etatTon}">${ic(phaseIc)}<span>${esc(phase)}</span></p>
+    ${enCours ? barre(prog, "#E8A33D") : ""}
+    <ul class="ag-membres">${membres.map((x, i) => {
+      const [en, et] = ETAT_MEMBRE[x.etat] || ETAT_MEMBRE.attend;
+      const a = equipe.find((y) => y.id === x.id);
+      const rang = Math.max(0, equipe.indexOf(a));
+      const avatar = a ? `<span class="ag-avatar petit" style="${portrait(personnageDe(a.perso, rang))};--c:${coul(x.couleur, i)}" aria-hidden="true"></span>` : `<span class="ag-membre-pastille" style="--c:${coul(x.couleur, i)}" aria-hidden="true"></span>`;
+      return `<li class="ag-membre ${esc(x.etat || "")}">
+        ${avatar}
+        <div class="ag-membre-txt">
+          <p class="ag-membre-nom"><b>${esc(x.nom)}</b>${x.id === m.rapporteur ? `<small class="ag-rapporteur">rapporteur</small>` : ""}<span class="pastille ${et}">${x.etat === "travaille" && enCours ? ic("loader-circle", "tourne") : "<i></i>"}${en}</span></p>
+          ${x.part ? `<p class="ag-membre-part">${ic("file-search")}<span>${esc(x.part)}</span></p>` : ""}
+          ${x.note ? `<p class="ag-membre-note">${esc(x.note)}</p>` : ""}
+        </div>
+      </li>`;
+    }).join("")}</ul>
+    ${m.resultat ? `<div class="ag-mission-reponse ${etatTon}"><h3>${ic(m.etat === "termine" ? "sparkles" : m.etat === "erreur" ? "circle-x" : "circle-help")}${m.etat === "termine" ? "Réponse commune" : "Message de l'équipe"}</h3><p>${esc(m.resultat)}</p></div>` : ""}
+    <footer class="ag-pied">
+      ${enCours ? btn("ag-mission-annuler", "Annuler la mission", { icone: "x", classe: "discret" }) : btn("ag-mission-effacer", "Effacer", { icone: "trash-2", classe: "discret" })}
     </footer>
   </article>`;
 }
@@ -153,17 +246,35 @@ const vue = {
   donnees: {},
   agents: null,
   plein: false,                      // la scène des bureaux agrandie à tout l'écran
+  missionOuverte: false,             // 1.0.48 : le champ de la mission d'équipe est déplié
+  tAgents: 0,                        // moment du dernier GET /api/agents
+  tEtat: 0,                          // moment où le dernier /api/etat a été vu
+  etatVu: null,
   async charger() {
-    this.agents = await lire("/api/agents").catch(() => this.agents);
+    const r = await lire("/api/agents").catch(() => null);
+    if (r) { this.agents = r; this.tAgents = Date.now(); }
     rendre();
+  },
+  // 1.0.48 : l'équipe et la mission viennent de la source la plus récente (/api/agents juste après une action,
+  // /api/etat entre deux, poussé toutes les 2 s) : les phases de la mission avancent à l'écran sans attendre.
+  frais() {
+    const ag = S.etat?.agents;
+    if (S.etat !== this.etatVu) { this.etatVu = S.etat; this.tEtat = Date.now(); }
+    const d = this.agents;
+    if (d && (!ag?.equipe || this.tAgents >= this.tEtat)) return d;
+    return ag?.equipe ? ag : (d || { equipe: [] });
   },
   rendu() {
     const d = this.agents;
     const ag = S.etat.agents || { equipe: [] };
-    const equipe = d?.equipe || ag.equipe || [];
+    const f = this.frais();
+    const equipe = f.equipe || d?.equipe || ag.equipe || [];
+    const mission = f.mission && typeof f.mission === "object" ? f.mission : null;
     const distants = (d?.distants || ag.distants || []);
     return `${entete("Agents", { sous: "Une petite équipe de mini-Claude à qui confier une tâche.", droite: `<a class="btn discret etroit-cache" href="#/reglages/agents">${ic("settings")}<span>Réglages</span></a>` })}
     <div class="agents-vue">
+      ${lanceurMission(equipe, (d || ag).cerveau || {}, mission)}
+      ${mission ? carteMission(mission, equipe) : ""}
       ${sceneBureaux()}
       ${banniereCerveau(d || ag)}
       <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i)).join("")}
@@ -191,6 +302,35 @@ const vue = {
       await this.charger();
     },
     async "ag-annuler"({ id }) { await agir("/api/agents", { action: "annuler", id }); await this.charger(); },
+    // --- mission d'équipe (1.0.48) ---
+    "ag-mission-ouvrir"(_d, el) {
+      if (el?.getAttribute?.("aria-disabled") === "true") { toast(el.querySelector("small")?.textContent || "Mission d'équipe indisponible.", "erreur"); return; }
+      this.missionOuverte = !this.missionOuverte; rendre();
+    },
+    "ag-mission-fermer"() { this.missionOuverte = false; rendre(); },
+    "ag-mission-prete"({ i }) {
+      const m = MISSIONS_PRETES[Number(i)];
+      if (!m) return;
+      this.donnees.mission_texte = m[1]; rendre();
+    },
+    async "ag-mission-lancer"() {
+      const tache = (this.donnees.mission_texte || "").trim();
+      if (!tache) { toast("Écris ce que l'équipe doit faire, ou choisis une mission toute prête.", "erreur"); return; }
+      try {
+        await agir("/api/agents", { action: "mission", tache });
+        this.donnees.mission_texte = ""; this.missionOuverte = false;
+        toast("Mission confiée à toute l'équipe.", "ok");
+      } catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
+    async "ag-mission-annuler"() {
+      try { await agir("/api/agents", { action: "mission_annuler" }); } catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
+    async "ag-mission-effacer"() {
+      try { await agir("/api/agents", { action: "mission_effacer" }); } catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
     async "ag-ajouter"() {
       const r = await agir("/api/agents", { action: "creer", nom: "Agent" });
       await this.charger();

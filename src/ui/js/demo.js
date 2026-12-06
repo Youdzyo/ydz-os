@@ -1213,13 +1213,91 @@ function agentPublic(a) { return { id: a.id, nom: a.nom, couleur: a.couleur, per
 function agentsSnapshot() {
   return { equipe: AGENTS.map((a) => ({ id: a.id, nom: a.nom, couleur: a.couleur, perso: a.perso, bureau: a.bureau, run: a.run })),
     distants: AGENTS_DISTANTS, bureaux: AGENTS_BUREAUX,
-    cerveau: { mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, en_ligne_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe }, canal_actif: AGENTS_CANAL.actif };
+    cerveau: { mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, en_ligne_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe }, canal_actif: AGENTS_CANAL.actif,
+    mission: missionPublique() };
 }
 function agentsStatus(avecSecret) {
   const canal = { actif: AGENTS_CANAL.actif, sujet: AGENTS_CANAL.sujet, serveur: AGENTS_CANAL.serveur, cle_definie: true, erreur: null };
   if (avecSecret) canal.cle = AGENTS_CANAL.cle;
-  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: AGENTS_CERVEAU, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG };
+  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: AGENTS_CERVEAU, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG, mission: missionPublique() };
 }
+
+// 1.0.48 — mission d'équipe simulée : mêmes états, mêmes phases et même forme de données que le vrai service
+// (ydz/agents.py, mission_publique), pour montrer la page Agents ET la scène sans tour. ?demo=1&mission=1 en lance une
+// dès l'ouverture. Réunion ~6 s, puis chaque membre ~9 s (consultations, note), puis ~7 s de réponse commune.
+const ORDRE_PARTAGE_AG = ["etat_tour", "alertes", "mises_a_jour", "apps", "journal", "agenda", "noeuds", "reseau"];
+const LIBELLES_AG = { etat_tour: "état actuel de la tour (processeur, température, disque)", alertes: "alertes et notifications récentes", mises_a_jour: "mises à jour de YDZ OS et des apps", apps: "applications installées et leur état", journal: "dernières actions enregistrées", agenda: "rendez-vous du jour", noeuds: "liste des nœuds du labo et leur état", reseau: "réseau de la maison et dernier test de débit" };
+const NOTES_AG = {
+  etat_tour: "La tour va bien : processeur à 14 %, 49 °C, disque système utilisé à 38 %.",
+  alertes: "Aucune alerte en cours ; dernière notification : sauvegarde du PC réussie.",
+  mises_a_jour: "YDZ OS est à jour. Jellyfin a une nouvelle version à installer.",
+  apps: "Les 9 applications installées tournent, aucune n'est arrêtée.",
+  journal: "Ce matin : une sauvegarde lancée et le ventilateur passé en mode Silence.",
+  agenda: "Rien de prévu aujourd'hui dans le calendrier.",
+  noeuds: "Les 3 nœuds du labo sont en ligne, le plus chaud à 49 °C.",
+  reseau: "12 appareils en ligne ; dernier test : 412 Mbit/s en réception.",
+};
+let MISSION = null, MISSION_N = 0, MISSION_MINUTERIES = [];
+function missionPublique() {
+  if (!MISSION) return null;
+  return { n: MISSION.n, tache: MISSION.tache, etat: MISSION.etat, phase: MISSION.phase, progression: MISSION.progression,
+    membres: MISSION.membres.map(({ id, nom, couleur, part, etat, note }) => ({ id, nom, couleur, part, etat, note })),
+    rapporteur: MISSION.rapporteur, resultat: MISSION.resultat, debut: MISSION.debut, fin: MISSION.fin };
+}
+const runLibre = () => ({ etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null });
+function libererMembres(n) { AGENTS.forEach((a) => { if (a.run?.mission === n) a.run = runLibre(); }); }
+function lancerMission(tache) {
+  if (MISSION?.etat === "travaille") return err(409, "mission_en_cours", "Une mission d'équipe est déjà en cours : attends qu'elle finisse ou annule-la.");
+  const libres = AGENTS.filter((a) => a.run?.etat !== "travaille").slice(0, 6);
+  if (libres.length < 2) return AGENTS.length < 2 ? err(409, "equipe_trop_petite", "Il faut au moins deux agents dans l'équipe pour une mission d'équipe : ajoute un agent.")
+    : err(409, "agents_occupes", "Il faut au moins deux agents libres pour une mission d'équipe : attends que les autres aient fini leur tâche.");
+  if (MISSION) libererMembres(MISSION.n);
+  MISSION_MINUTERIES.forEach(clearTimeout); MISSION_MINUTERIES = [];
+  const n = ++MISSION_N, k = libres.length;
+  const caps = libres.map(() => []);
+  ORDRE_PARTAGE_AG.slice(0, k * 2).forEach((c, j) => caps[j % k].push(c));
+  const m = { n, tache, etat: "travaille", phase: "reunion", progression: 5, rapporteur: libres[0].id, resultat: null, debut: maintenant(), fin: null,
+    membres: libres.map((a, i) => ({ id: a.id, nom: a.nom, couleur: a.couleur, part: caps[i].map((c) => LIBELLES_AG[c]).join(" ; "), etat: "attend", note: null, caps: caps[i] })) };
+  MISSION = m;
+  libres.forEach((a) => { a.run = { etat: "travaille", tache, progression: 5, resultat: null, etapes: [], fin: null, mission: n }; });
+  const plus = (ms, fn) => MISSION_MINUTERIES.push(setTimeout(() => { if (MISSION === m && m.etat === "travaille") { fn(); diffuser("surEtat", etat()); } }, ms));
+  const run = (mb) => AGENTS.find((a) => a.id === mb.id && a.run?.mission === n)?.run;
+  const progres = (p) => { m.progression = p; m.membres.forEach((mb) => { const r = run(mb); if (r) r.progression = p; }); };
+  const etape = (mb, e) => { const r = run(mb); if (r) r.etapes = [...r.etapes, e].slice(-8); };
+  let t = 6000;
+  m.membres.forEach((mb, i) => {
+    plus(t, () => { m.phase = "travail"; mb.etat = "travaille"; progres(10 + Math.floor(75 * i / k)); });
+    mb.caps.forEach((c, j) => plus(t + 2500 * (j + 1), () => etape(mb, `consulte : ${LIBELLES_AG[c]}`)));
+    plus(t + 6000, () => etape(mb, "rédige sa note"));
+    plus(t + 9000, () => { mb.etat = "termine"; mb.note = mb.caps.map((c) => NOTES_AG[c]).join(" "); etape(mb, "note rendue"); progres(10 + Math.floor(75 * (i + 1) / k)); });
+    t += 9000;
+  });
+  plus(t + 1000, () => { m.phase = "synthese"; progres(90); etape(m.membres[0], "rédige la réponse commune"); });
+  plus(t + 8000, () => {
+    const notes = m.membres.map((mb) => mb.note).join(" ");
+    Object.assign(m, { etat: "termine", phase: "fini", progression: 100, fin: maintenant(),
+      resultat: `Tout va bien sur la tour, Justin.\n${notes}\nUne seule chose à faire : installer la mise à jour de Jellyfin quand tu veux.` });
+    m.membres.forEach((mb) => { const r = run(mb); if (r) Object.assign(r, { etat: "termine", progression: 100, resultat: mb.note, fin: m.fin }); });
+    notifier("Mission d'équipe accomplie.", "ok");
+  });
+  return ok({ mission: missionPublique() });
+}
+function annulerMission() {
+  if (!MISSION || MISSION.etat !== "travaille") return err(409, "mission", "Aucune mission d'équipe en cours.");
+  MISSION_MINUTERIES.forEach(clearTimeout); MISSION_MINUTERIES = [];
+  Object.assign(MISSION, { etat: "annulee", phase: "fini", fin: maintenant() });
+  MISSION.membres.forEach((mb) => { if (mb.etat === "travaille") mb.etat = "attend"; });
+  libererMembres(MISSION.n);
+  return ok({ mission: missionPublique() });
+}
+function effacerMission() {
+  if (MISSION?.etat === "travaille") return err(409, "mission_en_cours", "La mission est en cours : annule-la d'abord.");
+  if (MISSION) libererMembres(MISSION.n);
+  MISSION = null;
+  return ok({ mission: null });
+}
+const enMissionAg = (id) => MISSION?.etat === "travaille" && MISSION.membres.some((mb) => mb.id === id);
+if (DEMO_Q.get("mission") === "1") setTimeout(() => lancerMission("Fais le point complet sur la tour."), 1500);
 // Petite tâche simulée : l'agent « travaille » puis « termine » (comme le vrai, mais sans modèle).
 function lancerTacheAgent(a, tache) {
   a.run = { etat: "travaille", tache, progression: 10, resultat: null, etapes: [], fin: null };
@@ -1569,17 +1647,28 @@ function router(methode, chemin, corps) {
       if (corps.bureau && typeof corps.bureau === "object") ag.bureau = { ...ag.bureau, ...corps.bureau };
       return ok({ agent: agentPublic(ag) });
     }
-    if (a === "supprimer") { AGENTS = AGENTS.filter((x) => x.id !== corps.id); return ok(); }
+    if (a === "supprimer") {
+      if (enMissionAg(corps.id)) return err(409, "mission", "Cet agent est en mission d'équipe : annule la mission avant de le retirer.");
+      AGENTS = AGENTS.filter((x) => x.id !== corps.id); return ok();
+    }
+    if (a === "mission") {
+      const t = String(corps.tache || "").trim();
+      if (!t) return err(400, "tache", "Écris ce que l'équipe doit faire.");
+      return lancerMission(t.slice(0, 4000));
+    }
+    if (a === "mission_annuler") return annulerMission();
+    if (a === "mission_effacer") return effacerMission();
     if (a === "tache") {
       const ag = AGENTS.find((x) => x.id === corps.id);
       if (!ag) return err(404, "agent", "Agent inconnu.");
+      if (enMissionAg(ag.id)) return err(409, "mission", "Cet agent est en mission d'équipe : attends la fin de la mission ou annule-la.");
       if (ag.run?.etat === "travaille") return err(409, "occupe", "Cet agent travaille déjà.");
       const t = String(corps.tache || "").trim();
       if (!t) return err(400, "tache", "Écris une tâche pour l'agent.");
       lancerTacheAgent(ag, t.slice(0, 4000));
       return ok({ agent: ag.id, etat: ag.run.etat });
     }
-    if (a === "annuler") { const ag = AGENTS.find((x) => x.id === corps.id); if (ag) ag.run = { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null }; return ok(); }
+    if (a === "annuler") { if (enMissionAg(corps.id)) return err(409, "mission", "Cet agent est en mission d'équipe : annule la mission (en haut de la page)."); const ag = AGENTS.find((x) => x.id === corps.id); if (ag) ag.run = { etat: "en_attente", tache: null, progression: 0, resultat: null, etapes: [], fin: null }; return ok(); }
     if (a === "canal") {
       if (typeof corps.actif === "boolean") AGENTS_CANAL.actif = corps.actif;
       if (corps.rotation === true) { AGENTS_CANAL.cle = "demo-cle-" + id8() + id8(); AGENTS_CANAL.sujet = "ydz-claude-" + id8(); }
