@@ -4,6 +4,17 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.58] — 2026-12-06 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée
+
+### Ajouté
+- **Appareils** (`voisins.py`) : statut `connu` et `prevenir` ; `POST /api/appareils/<mac>`, `/reconnaitre-tout`, `/reglages` sous preuve forte dès qu'un code est choisi ; alerte « appareil inconnu » au plus une fois par jour ; alertes de présence (5 appareils, départ après 10 minutes, type `presence`).
+- **Clé Tailscale** (`acces.py`) : `Self.KeyExpiry` lu dans l'appel `tailscale status` existant, publié dans `acces.cle` ; alertes à 14 jours, 3 jours et moins de 24 h (type `cle_tailscale`, paliers persistés).
+- **Sauvegarde vérifiée** (`sauvegarde.py`, `sysapi.py`) : empreinte SHA-256 à l'envoi ; relecture par `smbclient get`, déchiffrement et lecture en flux de l'archive sans extraction ; `POST /api/sauvegarde/verifier` ; `verifiee`, `verif_raison` dans l'état.
+- Interface : page Réseau (inconnus en haut), panneaux Accès à distance et Sauvegarde, accueil, rapport du matin, démonstration.
+
+### Tests
+- Nouveaux : `1.0.58-suivi.py`, `1.0.58-suivi.cjs`.
+
 ## [1.0.57] — 2026-12-06 — Minuteur, réveil, rapport du matin
 
 ### Ajouté

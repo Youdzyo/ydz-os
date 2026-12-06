@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.57 — Minuteur, réveil, rapport du matin",
-  "version": "1.0.57",
-  "description": "Minuteur et réveil réglés depuis le téléphone ou l'écran tactile : l'écran de la tour sonne et se rallume. Le matin, l'écran affiche un rapport : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.58 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée",
+  "version": "1.0.58",
+  "description": "La page Réseau sépare les appareils de la maison des inconnus et t'alerte quand un inconnu arrive ; la tour te prévient avant l'expiration de la clé Tailscale ; chaque sauvegarde est relue et vérifiée. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
