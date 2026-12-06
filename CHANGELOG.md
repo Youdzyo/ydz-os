@@ -4,6 +4,20 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.51] — 2026-12-06 — Mission d'équipe
+
+### Ajouté
+- **Mission d'équipe** (`lib/ydz/agents.py`) : `lancer_mission`, `executer_mission`, `annuler_mission`, `effacer_mission`, `mission_publique`. 2 à 6 agents libres, une ou deux capacités de lecture par membre, N + 1 appels au modèle, 600 s au plus, annulation vue entre deux appels. `POST /api/agents` actions `mission`, `mission_annuler`, `mission_effacer` ; `mission` dans l'état des agents.
+- Page Agents (`vues/agents.js`, `ydz.css`, `demo.js`) : bouton, carte de mission, démonstration `?demo=1&mission=1`.
+- Scène (`bureaux.js`, `bureaux-paroles.js`, `vues/accueil.js`) : grand post-it rayé, réunion au tableau, coches, fête d'équipe, décrochage.
+- Ce que les membres lisent et les notes remises au rapporteur sont marqués comme des données (même règle que 1.0.49, G3-05).
+
+### Corrigé
+- Notes PDF 1.0.49 et 1.0.50 : numéros de version erronés dans trois phrases.
+
+### Tests
+- Nouveaux : `1.0.48-mission.py`, `1.0.48-mission.cjs`, `1.0.48-bureaux-mission.mjs`.
+
 ## [1.0.50] — 2026-12-06 — Code PIN pour le Wi-Fi
 
 ### Sécurité

@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.50 — Code PIN pour le Wi-Fi",
-  "version": "1.0.50",
-  "description": "Changer de réseau Wi-Fi, en oublier un ou couper le Wi-Fi demande maintenant le code PIN, même sur l'écran de la tour (sauf au premier démarrage, avant d'avoir choisi un code). Le serveur des alertes et du Canal Claude est revérifié à chaque envoi. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.51 — Mission d'équipe",
+  "version": "1.0.51",
+  "description": "Un bouton « Mission d'équipe » sur la page Agents : une seule demande pour toute l'équipe, qui se partage le travail et rend une réponse commune. Dans la scène, le patron accroche un grand post-it multicolore et l'équipe se réunit au tableau. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

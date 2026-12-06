@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
 </style></head><body>
   <header><div class="kicker">YDZ OS · Note de mise à jour</div>
   <h1>1.0.49 — Durcissement après l'audit complet <span class="badge">Sécurité</span></h1>
-  <p class="sous">Les quatre auditeurs ont rendu leurs constats. La 1.0.49 a corrigé le plus grave ; cette version corrige tous ceux qui pouvaient l'être sans rien te demander. Un cinquième auditeur, indépendant, a ensuite relu l'ensemble : ce qu'il a trouvé est corrigé ici aussi.</p></header>
+  <p class="sous">Les quatre auditeurs ont rendu leurs constats. La 1.0.48 a corrigé le plus grave ; cette version corrige tous ceux qui pouvaient l'être sans rien te demander. Un cinquième auditeur, indépendant, a ensuite relu l'ensemble : ce qu'il a trouvé est corrigé ici aussi.</p></header>
 
   <section>
   <h2>Le code PIN est demandé à plus d'endroits</h2>

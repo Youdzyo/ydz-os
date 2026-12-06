@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
 </style></head><body>
   <header><div class="kicker">YDZ OS · Note de mise à jour</div>
   <h1>1.0.50 — Code PIN pour le Wi-Fi <span class="badge">Sécurité</span></h1>
-  <p class="sous">Petite version de sécurité, comme convenu après la 1.0.50.</p></header>
+  <p class="sous">Petite version de sécurité, comme convenu après la 1.0.49.</p></header>
 
   <section>
   <h2>Le code PIN est demandé pour le Wi-Fi</h2>
@@ -51,7 +51,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <section>
   <h2>Alertes et Canal Claude</h2>
   <ul>
-    <li>Changer le <b>serveur du Canal Claude</b> demande le code PIN, comme celui des alertes depuis la 1.0.50.</li>
+    <li>Changer le <b>serveur du Canal Claude</b> demande le code PIN, comme celui des alertes depuis la 1.0.49.</li>
     <li>L'adresse du serveur des alertes et du Canal est <b>revérifiée à chaque envoi</b> : si son nom se met à mener vers le réseau de la maison, rien n'est envoyé et l'erreur s'affiche dans les réglages.</li>
     <li>Un serveur ntfy installé sur un Pi du labo n'est accepté que si ce Pi a prouvé qu'il fait partie du labo.</li>
   </ul>
@@ -62,7 +62,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — Suite de l'audit de la 1.0.50 (constat A49-06) et ta décision pour le Wi-Fi. Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucun contournement trouvé, et ses deux constats faibles sont corrigés. Un nouvel essai rejoue ces cas à chaque version.</div>
+  <div class="secu"><b>Sécurité</b> — Suite de l'audit de la 1.0.49 (constat A49-06) et ta décision pour le Wi-Fi. Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucun contournement trouvé, et ses deux constats faibles sont corrigés. Un nouvel essai rejoue ces cas à chaque version.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.50 · 2026-12-06</span></footer>
 </body></html>`;
 
