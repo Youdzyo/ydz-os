@@ -104,7 +104,14 @@ def libelle(node, path, b, d):
         if a == "regler" and isinstance(b.get("allumee"), bool):
             return "Musique de la tour : %s" % ("lecture" if b["allumee"] else "pause")
         return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
-                "choisir": "Musique de la tour : morceau choisi"}.get(a, "Musique de la tour")
+                "choisir": "Musique de la tour : morceau choisi",
+                "flash": "Musique de la tour : flash info"}.get(a, "Musique de la tour")
+    if path == "/api/infos":                      # 1.0.49 : flash info (aucun texte du client n'est repris)
+        if b.get("action") == "actualiser":
+            return "Flash info : titres actualisés"
+        if isinstance(b.get("actif"), bool):
+            return "Flash info : %s" % ("activé" if b["actif"] else "désactivé")
+        return "Flash info : réglages"
     if path == "/api/apps/maj/verifier":
         return "Recherche de mises à jour des apps"
     if path == "/api/apps/maj/tout":
