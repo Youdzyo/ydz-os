@@ -60,7 +60,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <li>Le terminal reste <b>réservé au réseau de la maison</b> : il n'est jamais ouvert sur Internet.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucune valeur envoyée par un appareil n'atteint une commande, et chaque action est au bon niveau de code. L'auditeur a relevé un piège, corrigé avant publication : le paquet ttyd de Raspberry Pi OS lance son propre service sur le même port, ce qui aurait rendu le terminal installé injoignable depuis le téléphone tout en l'affichant en état de marche. Autres corrections : une relance à la fois, journal nettoyé. À savoir : le terminal écoute sur le réseau de la maison et sur Tailscale si tu l'utilises ; son seul verrou est ton mot de passe Linux, comme avant.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.53 · 2026-12-06</span></footer>
 </body></html>`;
 

@@ -377,6 +377,14 @@
    "taille": 3653192,
    "sha256": "09e340df696ee46f067f96029ce0a4270fc82b5ee078ce26b10ec9cb8daf7ced",
    "notes": "notes/1.0.52.md"
+  },
+  {
+   "version": "1.0.53",
+   "titre": "YDZ OS 1.0.53 — Le terminal se répare depuis l'appli",
+   "fichier": "ydz-1.0.53.zip",
+   "taille": 3671071,
+   "sha256": "670356e279871d2f88948db2b54e542d8414097ca78d95117002d95c1b717626",
+   "notes": "notes/1.0.53.md"
   }
  ]
 }
