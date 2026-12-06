@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.53 — Le terminal se répare depuis l'appli",
-  "version": "1.0.53",
-  "description": "La page Terminal dit pourquoi le terminal ne répond pas et propose de le relancer, ou de l'installer s'il manque, depuis ton téléphone avec ton code PIN. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.54 — La scène vit avec la maison",
+  "version": "1.0.54",
+  "description": "Dans la scène des bureaux : la vraie météo aux fenêtres (pluie, orage, neige, brouillard…), des décors de saison (sapin et guirlande en décembre), et des signes de l'état de la tour (chaleur, mise à jour en attente, sauvegarde). Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
