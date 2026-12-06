@@ -8,6 +8,12 @@ statiques de l'interface (port web du hub uniquement).
   - l'accès et la taille sont vérifiés AVANT de lire le corps d'un paquet (40 Mo), un délai par connexion coupe
     les connexions traînantes (slowloris), et le nombre de connexions simultanées est borné.
 
+1.0.61 (raccourcis Siri, voir raccourcis.py) : sur /api/raccourci/<action>, AVANT de lire le corps (2 Ko au plus) :
+  aucun en-tête Origin (un navigateur n'a rien à faire là), aucune chaîne de requête (le jeton ne va jamais dans
+  l'adresse), un seul en-tête Authorization, puis le contrôle du jeton (Raccourcis.controler). Le cookie de session n'est
+  jamais lu pour ces routes ; le jeton n'est accepté nulle part ailleurs (ce n'est pas une session). Réponse en
+  text/plain si l'appelant le demande (Accept), pour que Siri lise la phrase telle quelle.
+
 1.0.49 (audit G1-06, G1-16) :
   - échéance GLOBALE de 10 s pour recevoir la ligne de requête et tous les en-têtes (un octet de temps en temps ne
     suffit plus à garder une connexion) ; la même échéance ferme une connexion keep-alive inactive. Le corps garde
@@ -36,6 +42,8 @@ MAX_PAQUET = 40 * 1024 * 1024          # paquets de mise à jour (.zip), route /
 ROUTE_PAQUET = "/api/maj/paquet"
 MAX_PHOTO = 12 * 1024 * 1024           # 1.0.60 : une photo du cadre (route /api/photos), voir photos.py
 ROUTE_PHOTOS = "/api/photos"
+ROUTE_RACCOURCI = "/api/raccourci/"    # 1.0.61 : appels des raccourcis Siri (jeton par raccourci)
+MAX_RACCOURCI = 2048                   # corps d'un appel de raccourci (raccourcis.CORPS_MAX)
 MAX_CONNEXIONS = 64                    # connexions traitées en même temps (le reste attend un peu, puis 503)
 MAX_PAR_IP = 8                         # connexions ouvertes par adresse (1.0.49 : 16 -> 8)
 MAX_PAR_IP_LOCAL = 24                  # 127.0.0.1 : l'écran (Chromium ouvre jusqu'à 6 connexions + le flux), la CLI, et,
@@ -244,9 +252,28 @@ class Handler(BaseHTTPRequestHandler):
         ctx = self._ctx(raw)
         if u.path == "/api/events" and self.command == "GET":
             return self._sse(ctx)
+        raccourci = u.path.startswith(ROUTE_RACCOURCI)
+        if raccourci:
+            # 1.0.61 : seule preuve de ces routes, l'autorisation posée par _raccourci_refuse (jeton contrôlé avant le
+            # corps). Jamais la session : le jeton de session éventuel est retiré du contexte.
+            ctx["token"] = None
+            ctx["raccourci"] = getattr(self, "_autorisation", None) if self.command == "POST" else None
         code, data = node.dispatch(self.command, u.path, dict(parse_qsl(u.query)), body, ctx)
         if isinstance(data, Fichier):
             return self._send_fichier(data)
+        if raccourci:
+            return self._send_raccourci(code, data)
+        self._send(code, data)
+
+    def _veut_texte(self):
+        a = (self.headers.get("Accept") or "").lower()
+        return "text/plain" in a and "json" not in a
+
+    def _send_raccourci(self, code, data):
+        """1.0.61 : JSON {ok, texte} ; la phrase seule en text/plain si l'appelant le demande (Accept)."""
+        if self._veut_texte() and isinstance(data, dict):
+            t = data.get("texte") if isinstance(data.get("texte"), str) else data.get("erreur")
+            return self._send(code, str(t or "").encode("utf-8", "replace"), "text/plain; charset=utf-8")
         self._send(code, data)
 
     def _send_fichier(self, f):
@@ -406,6 +433,7 @@ class Handler(BaseHTTPRequestHandler):
         return b"".join(morceaux)
 
     def do_POST(self):
+        self._autorisation = None            # 1.0.61 : jamais celle d'une requête précédente (keep-alive)
         try:
             if not self._garde():
                 return
@@ -426,6 +454,13 @@ class Handler(BaseHTTPRequestHandler):
                 n = -1
             paquet = urlsplit(self.path).path == ROUTE_PAQUET
             photo = urlsplit(self.path).path == ROUTE_PHOTOS
+            raccourci = urlsplit(self.path).path.startswith(ROUTE_RACCOURCI)
+            # 1.0.61 : raccourci Siri : origine, adresse, taille et jeton contrôlés AVANT de lire le corps
+            if raccourci:
+                refus = self._raccourci_refuse(n)
+                if refus:
+                    self.close_connection = True
+                    return self._send_raccourci(*refus)
             limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_BODY
             if n < 0 or n > limite:
                 self.close_connection = True
@@ -460,6 +495,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.connection.settimeout(self.timeout)
             except OSError:
                 pass
+
+    def _raccourci_refuse(self, taille):
+        """1.0.61 : (statut, corps) du refus d'un appel de raccourci, ou None (self._autorisation est alors posée)."""
+        node = self.server.node
+        u = urlsplit(self.path)
+        texte = lambda m, c, **x: dict(x, erreur=m, code=c, ok=False, texte=m)      # noqa: E731
+        if not node.hub:
+            return 404, texte("Ce nœud n'est pas le hub.", "pas_hub")
+        if self.headers.get("Origin") is not None:
+            return 403, texte("Origine refusée : un raccourci ne s'appelle pas depuis une page web.", "origine")
+        if u.query or "?" in self.path:
+            return 400, texte("Rien après « ? » dans l'adresse d'un raccourci : le jeton va dans l'en-tête "
+                              "Authorization, jamais dans l'adresse.", "adresse")
+        action = u.path[len(ROUTE_RACCOURCI):]
+        from .raccourcis import ACTIONS
+        if action not in ACTIONS:
+            return 404, texte("Action de raccourci inconnue.", "inconnu")
+        if taille < 0 or taille > MAX_RACCOURCI:
+            return 413, texte("Corps trop gros pour un raccourci (2 Ko au plus).", "taille")
+        if len(self.headers.get_all("Authorization") or []) > 1:
+            return 400, texte("Un seul en-tête Authorization, s'il te plaît.", "jeton")
+        ctx = self._ctx(b"")
+        try:
+            self._autorisation = node.hub.raccourcis.controler(self.headers.get("Authorization"), action, ctx)
+        except ApiError as ex:
+            return ex.status, ex.body()
+        return None
 
     def _photo_refusee(self, taille):
         """(statut, corps) du refus d'un envoi de photo, ou None si le corps peut être lu."""

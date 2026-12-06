@@ -1120,10 +1120,11 @@ class Agents:
                 self.runs[aid] = {"etat": "en_attente", "tache": None, "progression": 0, "resultat": None,
                                   "etapes": [], "outils": [], "fin": None}
 
-    def lancer_mission(self, tache, cerveau=None, programme=None):
+    def lancer_mission(self, tache, cerveau=None, programme=None, notifier=False):
         """POST /api/agents {action: "mission", tache}. Enrôle les agents libres, partage le travail, lance la mission.
         Sur le vrai système (ou en simulation avec un faux modèle) dans UN fil ; sinon tout de suite (essais).
-        1.0.56 : `programme` = (id du programme, moment du passage) quand c'est une mission programmée."""
+        1.0.56 : `programme` = (id du programme, moment du passage) quand c'est une mission programmée.
+        1.0.61 : `notifier` = la réponse part en notification (question dictée à Siri : « demande à l'équipe … »)."""
         tache = nettoyer(tache, PROMPT_MAX)
         if not tache:
             raise ApiError(400, "Écris ce que l'équipe doit faire.", "tache")
@@ -1162,6 +1163,8 @@ class Agents:
             if programme:
                 m["programme"] = programme[0]               # 1.0.56 : clé publique, seulement pour une programmée
                 m["_passage"] = programme[1]
+            if notifier:
+                m["_notifier"] = True                       # 1.0.61 : clé privée (jamais publiée)
             self.mission = m
             faux_sim = not self.reel and cerveau is None and type(self.cerveau).interroger is not _INTERROGER_ORIGINAL
             en_fil = self.reel or faux_sim
@@ -1223,6 +1226,21 @@ class Agents:
                 self._compter_rapport("missions")
             if m.get("programme"):
                 self._passage_fini(m, etat, resultat)
+            elif m.get("_notifier"):
+                self._notifier_reponse(etat, resultat)
+
+    def _notifier_reponse(self, etat, resultat):
+        """1.0.61 : question posée par un raccourci Siri. Comme pour une mission programmée (A56-05) : l'interface, les
+        alertes récentes et le journal ne gardent que le libellé fixe ; le début de la réponse, rendu sûr par
+        texte_alerte, ne part que dans l'envoi (ntfy, Discord). La question elle-même n'y est jamais."""
+        quoi = {"termine": "la réponse est prête", "besoin_aide": "l'équipe a besoin de toi",
+                "erreur": "échec", "annulee": "annulée"}.get(etat, "terminée")
+        libelle = "Question à l'équipe : %s" % quoi
+        try:
+            self.hub.alerte("agents", "ok" if etat == "termine" else "warn", libelle,
+                            texte_envoi="%s. %s" % (libelle, texte_alerte(resultat, 300)))
+        except Exception:                                   # noqa: BLE001
+            pass
 
     @staticmethod
     def _assemblage(membres):

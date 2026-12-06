@@ -1433,6 +1433,44 @@ def h_rapport(n, r):
     return n.hub.rapport.status()
 
 
+# --- raccourcis Siri et « Parler à la tour » (1.0.61) : voir ydz/raccourcis.py ---------------------------------------
+@route("GET", "/api/raccourcis", "lecture", hub=True)
+def h_raccourcis(n, r):
+    """Liste des raccourcis (nom, permissions, dates, usages), jamais un jeton ni une empreinte."""
+    return n.hub.raccourcis.status()
+
+
+@route("POST", "/api/raccourcis", "action", hub=True)
+def h_raccourcis_set(n, r):
+    """Créer un jeton : preuve forte STRICTE (session PIN ou CLI root ; sans code PIN choisi, refusé). Révoquer : preuve
+    forte dès qu'un code existe."""
+    a = r.b.get("action")
+    if a == "creer":
+        exiger_preuve_forte(n, r.ctx, "créer un raccourci Siri")
+        return dict(n.hub.raccourcis.creer(r.b), ok=True)
+    if a == "revoquer":
+        exiger_preuve_forte_si_pin(n, r.ctx, "révoquer un raccourci Siri")
+        return dict(n.hub.raccourcis.revoquer(r.b), ok=True)
+    raise ApiError(400, "Action inconnue (creer, revoquer).", "action")
+
+
+# Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
+# pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
+# Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|parler"
+
+
+@route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)
+def h_raccourci(n, r):
+    return n.hub.raccourcis.route(r.p["action"], r.b, r.ctx)
+
+
+@route("POST", "/api/parler", "action", hub=True)
+def h_parler(n, r):
+    """« Parler à la tour » depuis l'interface (session PIN ou écran de la tour) : mêmes phrases, mêmes réponses."""
+    return n.hub.raccourcis.parler_session(r.b, r.ctx)
+
+
 # --- flash info (1.0.49) : les titres du jour entre deux morceaux (voir ydz/infos.py) ------------------------
 @route("GET", "/api/infos", "lecture", hub=True)
 def h_infos(n, r):

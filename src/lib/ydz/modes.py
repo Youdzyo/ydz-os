@@ -46,7 +46,7 @@ CLE_RETENUES = "mode_retenues"           # A59-02 : la file retenue survit à un
 ECRITURE_RETENUES_S = 60                 # au plus une écriture de la file par minute (plus l'entrée et la sortie)
 # A59-02 : liste FERMÉE des types jamais retenus par le mode Cinéma (en plus de tout ce qui est critique) : alertes de
 # sécurité. « sauvegarde » seulement pour un échec (warn ou crit), pas pour « sauvegarde réussie ».
-JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin")
+JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin", "raccourci")   # 1.0.61
 RE_TYPE = re.compile(r"[a-z_]{1,24}")
 DEBIT_FENETRE, DEBIT_MAX = 60, 20
 
