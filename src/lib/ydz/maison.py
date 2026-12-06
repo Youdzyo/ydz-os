@@ -26,7 +26,12 @@ DEFAUTS = {
     "nuit_decalage_coucher": 60, "nuit_decalage_lever": 0,
     # 1.0.57 : rapport du matin (une page de plus dans la rotation de l'écran, seulement dans cette plage horaire)
     "matin_actif": True, "matin_debut": "06:30", "matin_fin": "10:00",
+    # 1.0.57 (A57-03) : sur l'écran de la tour (vu par quiconque passe devant), le rapport ne montre le détail (texte de
+    # la mission, des alertes de la nuit, de l'erreur de sauvegarde) que si Justin le demande
+    "matin_detail": False,
 }
+HEURES_REGLAGES = ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin")
+BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail")
 DECALAGE_MIN, DECALAGE_MAX = -120, 240
 
 # codes météo WMO (Open-Meteo) -> (texte, icône)
@@ -208,7 +213,25 @@ class Maison:
     # --- réglages ------------------------------------------------------------------------
     def reglages(self):
         r = dict(DEFAUTS)
-        r.update(self.state.get("affichage", {}) or {})
+        lu = self.state.get("affichage", {})
+        r.update(lu if isinstance(lu, dict) else {})
+        # A57-07 : un état abîmé (fichier modifié à la main) ne fait plus tomber /api/etat : repli sur les défauts
+        for k in HEURES_REGLAGES:
+            if not (isinstance(r.get(k), str) and RE_HEURE.fullmatch(r[k])):
+                r[k] = DEFAUTS[k]
+        for k in BOOLEENS_REGLAGES:
+            if not isinstance(r.get(k), bool):
+                r[k] = DEFAUTS[k]
+        if r.get("nuit_mode") not in ("eteint", "horloge"):
+            r["nuit_mode"] = DEFAUTS["nuit_mode"]
+        for k in ("nuit_decalage_coucher", "nuit_decalage_lever"):
+            if type(r.get(k)) is not int or not DECALAGE_MIN <= r[k] <= DECALAGE_MAX:
+                r[k] = DEFAUTS[k]
+        for k, lim in (("meteo_lat", 90), ("meteo_lon", 180)):
+            if nombre_meteo(r.get(k), -lim, lim) is None:
+                r[k] = DEFAUTS[k]
+        if type(r.get("rotation_s")) is not int or not 0 <= r["rotation_s"] <= 600:
+            r["rotation_s"] = DEFAUTS["rotation_s"]
         if r.get("nuit_plage") not in ("heures", "soleil"):
             # 1.0.13 : qui n'a jamais touché aux heures (00:00 -> 07:00) suit désormais le soleil
             r["nuit_plage"] = "soleil" if (r["nuit_debut"], r["nuit_fin"]) == ("00:00", "07:00") else "heures"
@@ -220,10 +243,11 @@ class Maison:
             if not isinstance(b["nuit_actif"], bool):
                 raise ApiError(400, "Champ « nuit_actif » invalide.", "nuit_actif")
             r["nuit_actif"] = b["nuit_actif"]
-        if "matin_actif" in b:
-            if not isinstance(b["matin_actif"], bool):
-                raise ApiError(400, "Champ « matin_actif » invalide (vrai ou faux).", "matin_actif")
-            r["matin_actif"] = b["matin_actif"]
+        for k in ("matin_actif", "matin_detail"):
+            if k in b:
+                if not isinstance(b[k], bool):
+                    raise ApiError(400, "Champ « %s » invalide (vrai ou faux)." % k, k)
+                r[k] = b[k]
         for k in ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin"):
             if k in b:
                 if not isinstance(b[k], str) or not RE_HEURE.fullmatch(b[k]):   # 1.0.57 : fullmatch (« 07:30\n » refusé)
@@ -472,7 +496,8 @@ class Maison:
         r = self.reglages()
         t = time.localtime(self.sys.now())
         en_cours = bool(r["matin_actif"]) and dans_plage(t.tm_hour * 60 + t.tm_min, r["matin_debut"], r["matin_fin"])
-        return {"actif": bool(r["matin_actif"]), "debut": r["matin_debut"], "fin": r["matin_fin"], "en_cours": en_cours}
+        return {"actif": bool(r["matin_actif"]), "debut": r["matin_debut"], "fin": r["matin_fin"], "en_cours": en_cours,
+                "detail": bool(r["matin_detail"])}
 
     def status(self, nodes=None):
         r = self.reglages()

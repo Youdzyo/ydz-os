@@ -1308,7 +1308,8 @@ def h_horloge(n, r):
 def h_horloge_set(n, r):
     """Niveau « action » ordinaire (écran local ou session PIN), sans preuve forte : rien n'est exécuté, rien de coûteux
     ni de sensible ; tailles et nombres bornés dans ydz/horloge.py."""
-    etat, pour_ecran = n.hub.horloge.agir(r.b)
+    # A57-05 : débit par client (adresse ; l'écran local compte pour un client)
+    etat, pour_ecran = n.hub.horloge.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
     if pour_ecran and n.events.listeners:
         try:
             n.events.publish("etat", n.hub.snapshot(n.status()))

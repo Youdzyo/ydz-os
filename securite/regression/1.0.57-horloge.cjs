@@ -218,7 +218,7 @@ const FAUX_AC = () => {
     await ctx.route('**/api/events', (rt) => rt.abort());
     await ctx.route('**/api/activite**', async (rt) => {
       const now = Math.floor(Date.now() / 1000);
-      return rt.fulfill({ json: { filtre: 'auto', entrees: mode === 'plein' ? [
+      return rt.fulfill({ json: { filtre: 'auto', entrees: mode !== 'vide' ? [
         { t: now - 3600, type: 'auto', texte: 'PULSE ne répond plus ' + XSS, origine: 'auto', qui: 'YDZ', ok: false, categorie: 'noeud', niveau: 'warn' },
         { t: now - 3500, type: 'auto', texte: 'Nouvel appareil', origine: 'auto', qui: 'YDZ', ok: true, categorie: 'nouvel_appareil', niveau: 'warn' },
         { t: now - 5 * 86400, type: 'auto', texte: 'Très vieille alerte', origine: 'auto', qui: 'YDZ', ok: false, categorie: 'noeud', niveau: 'crit' },
@@ -229,17 +229,17 @@ const FAUX_AC = () => {
       const e = await rep.json();
       const now = Math.floor(Date.now() / 1000);
       const minuit = new Date(); minuit.setHours(0, 1, 0, 0);
-      e.affichage.matin = { actif: true, debut: '06:30', fin: '10:00', en_cours: true };
+      e.affichage.matin = { actif: true, debut: '06:30', fin: '10:00', en_cours: true, detail: mode !== 'masque' };
       e.affichage.rotation_s = 0;
       e.horloge = { minuteurs: [], reveils: [], sonnerie: null, repetition: null, notifier: false, heure: now };
-      if (mode === 'plein') {
+      if (mode === 'plein' || mode === 'masque') {
         e.affichage.meteo = { ville: 'Toulouse', temp: 9, ressenti: 7, texte: 'Pluie ' + XSS, icone: 'cloud-rain', vent: 10, humidite: 80, maj: now,
           heures: [{ h: '08h', temp: 9, icone: 'cloud-rain', pluie: 70 }], jours: [{ date: '2026-12-06', min: 4, max: 12, icone: 'cloud-rain' }] };
         e.agenda = { actif: true, aujourdhui: [{ heure: '09:15', titre: 'Dentiste ' + XSS, lieu: 'Cabinet ' + XSS }], prochain: null };
         e.maj_ydz = Object.assign({}, e.maj_ydz || {}, { en_cours: false, disponibles: [{ version: '1.0.58' + XSS, prete: true }],
           progression: { etat: 'fini', origine: 'nuit', fin: now - 60, installees: ['1.0.57' + XSS] } });
         e.maj_apps = [{ id: 'jellyfin', noeud: 'forge', nom: 'Jellyfin ' + XSS }];
-        e.sauvegarde = Object.assign({}, e.sauvegarde || {}, { derniere: { t: now - 120, ok: true, taille: 3000000 } });
+        e.sauvegarde = Object.assign({}, e.sauvegarde || {}, { derniere: mode === 'masque' ? { t: now - 120, ok: false, erreur: 'Mot de passe refusé par PC-JUSTIN' } : { t: now - 120, ok: true, taille: 3000000 } });
         e.reseau_maison = Object.assign({}, e.reseau_maison || {}, { recents: [{ nom: 'Tablette ' + XSS, ip: '192.168.1.80', en_ligne: true, premiere_vue: now - 600 }] });
         e.agents = Object.assign({}, e.agents || {}, { programmes: [{ id: 'a1b2c3d4', heure: '07:00', tache: 'x', jours: [], actif: true, passages: [{ quand: Math.floor(minuit.getTime() / 1000), etat: 'termine', resultat: 'Résultat de la mission ' + XSS }] }] });
       } else {
@@ -269,6 +269,17 @@ const FAUX_AC = () => {
     verifier('T13', r.texte.includes('installé à') && r.texte.includes('Sauvegarde faite') && r.texte.includes('Tablette ') && r.texte.includes('PULSE ne répond plus')
       && !r.texte.includes('Très vieille alerte') && !r.texte.includes('Nouvel appareil'), 'cette nuit : mise à jour, sauvegarde, appareil nouveau, alerte de la nuit (ni les vieilles, ni les doublons)', r.texte.slice(0, 120).replace(/\n/g, ' | '));
     verifier('T14', !r.actifs && !r.xss && r.texte.includes('<img src=x data-xss') && !r.deborde, 'données hostiles (météo, agenda, versions, apps, appareil, alerte, mission) : du texte, rien d\'injecté');
+    // A57-03 : sur l'écran de la tour, sans « matin_detail » : ni résultat de mission, ni texte d'alerte, ni erreur de sauvegarde
+    mode = 'masque';
+    await p.reload();
+    await p.waitForFunction(() => document.documentElement.classList.contains('pret'), null, { timeout: 15000 });
+    await p.waitForSelector('.matin', { timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => /alerte cette nuit/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
+    await pause(600);
+    r = await blocs();
+    verifier('A57-03', r.blocs.includes('mb-matin-mission') && /terminée/.test(r.texte) && !r.texte.includes('Résultat de la mission')
+      && r.texte.includes('1 alerte cette nuit') && !r.texte.includes('PULSE ne répond plus') && r.texte.includes('Sauvegarde : échec')
+      && !r.texte.includes('Mot de passe'), 'rapport en rotation sans « détail » : « Mission … terminée », « 1 alerte cette nuit », « Sauvegarde : échec », aucun texte détaillé', r.texte.slice(0, 160).replace(/\n/g, ' | '));
     mode = 'vide';
     await p.reload();
     await p.waitForFunction(() => document.documentElement.classList.contains('pret'), null, { timeout: 15000 });

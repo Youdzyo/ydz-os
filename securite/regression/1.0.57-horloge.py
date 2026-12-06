@@ -314,7 +314,7 @@ h.agir({"action": "minuteur", "duree_s": 5, "nom": "Thé"})
 avancer(s, 5)
 h.tick()
 r2 = [x for x in node.hub.notifs.recentes if x.get("type") == "horloge"]
-verifier("S7", r1 == [] and st["notifier"] is True and len(r2) == 1 and r2[0]["texte"] == "Minuteur terminé : Thé"
+verifier("S7", r1 == [] and st["notifier"] is True and len(r2) == 1 and r2[0]["texte"] == "Minuteur terminé"
          and "notification" not in publies,
          "notification : rien par défaut ; cochée, une alerte « horloge » par le canal habituel, sans bulle", r2)
 verifier("S8", any(t[0] == "horloge" for t in __import__("ydz.notifs", fromlist=["TYPES"]).TYPES),
@@ -351,7 +351,9 @@ codes.update({
     "nom 201": refus(h, {"action": "minuteur", "duree_s": 60, "nom": "x" * 201}),
     "nom liste": refus(h, {"action": "minuteur", "duree_s": 60, "nom": ["x"]}),
     "id ../": refus(h, {"action": "minuteur_annuler", "id": "../etc/x"}),
-    "id majuscules": refus(h, {"action": "reveil_supprimer", "id": rid.upper()}),
+    # (un id tout en chiffres est égal à sa version en majuscules : on en prend alors un autre, sinon cet appel
+    # supprimait VRAIMENT le réveil — c'était la cause de l'échec intermittent de B4, environ 2 passages sur 100)
+    "id majuscules": refus(h, {"action": "reveil_supprimer", "id": rid.upper() if rid.upper() != rid else "ABCDEF12"}),
     "id nombre": refus(h, {"action": "reveil_supprimer", "id": 12345678}),
     "id inconnu": refus(h, {"action": "reveil_supprimer", "id": "deadbeef"}),
     "heure 7:30": refus(h, {"action": "reveil_regler", "heure": "7:30"}),
@@ -392,7 +394,7 @@ mai = node.hub.maison
 m1 = mai.status()["matin"]
 s.t = heure(2027, 3, 1, 11, 0)
 m2 = mai.status()["matin"]
-verifier("A1", m1 == {"actif": True, "debut": "06:30", "fin": "10:00", "en_cours": True} and m2["en_cours"] is False,
+verifier("A1", m1 == {"actif": True, "debut": "06:30", "fin": "10:00", "en_cours": True, "detail": False} and m2["en_cours"] is False,
          "rapport du matin : allumé par défaut, 06:30 à 10:00 ; « en_cours » à l'heure locale", (m1, m2))
 r = []
 for corps in ({"matin_debut": "07:30\n"}, {"matin_fin": "25:00"}, {"matin_actif": "oui"}, {"matin_actif": 1},
@@ -404,9 +406,147 @@ for corps in ({"matin_debut": "07:30\n"}, {"matin_fin": "25:00"}, {"matin_actif"
         r.append(e.status)
 mai.regler({"matin_actif": False, "matin_debut": "05:00", "matin_fin": "12:00"})
 s.t = heure(2027, 3, 1, 7, 0)
-verifier("A2", r == [400] * 5 and mai.status()["matin"] == {"actif": False, "debut": "05:00", "fin": "12:00", "en_cours": False}
+verifier("A2", r == [400] * 5 and mai.status()["matin"] == {"actif": False, "debut": "05:00", "fin": "12:00", "en_cours": False, "detail": False}
          and node.state.get("affichage")["matin_debut"] == "05:00",
          "refus (heure avec saut de ligne, 25:00, booléens faux) ; réglage persisté comme les autres réglages de l'écran", r)
+
+# ======================================================================================= 7. constats de l'audit 1.0.57
+from ydz import notifs as NT                                                         # noqa: E402
+
+# A57-01 / A57-02 / A57-08 : budget à part, texte envoyé neutralisé, libellé fixe au journal
+s, node, h = nouveau()
+node.state.set("notifications", {"ntfy_sujet": "ydz-essai", "ntfy_actif": True})
+vus = []
+vrai_relais = node.hub.notifs.relayer
+node.hub.relais[node.hub.relais.index(vrai_relais)] = lambda a: (vus.append((dict(a), vrai_relais(a))), vus[-1][1])[1]
+h.agir({"action": "regler", "notifier": True})
+for i in range(10):
+    h.agir({"action": "minuteur", "duree_s": 1, "nom": "[Voir](https://e.io/%d) @everyone" % i})
+    avancer(s, 2)
+    h.tick()
+    h.agir({"action": "arreter"})
+parties = [a for a, ok in vus if a.get("type") == "horloge" and ok]
+for i in range(25):
+    node.hub.alerte("maj_apps", "info", "Mise à jour disponible n° %d" % i)
+node.hub.alerte("temperature", "crit", "Pi One : 86 °C")
+crit = vus[-1][1]
+verifier("A57-01", len(parties) == 6 and crit is True and NT.Limiteur.budget({"type": "agents", "niveau": "warn"}) == "info",
+         "budgets séparés : 6 sonneries par heure au plus, puis 25 « info » ; l'alerte critique part quand même ; agents = info",
+         (len(parties), crit))
+envoi = parties[0].get("texte_envoi", "")
+verifier("A57-02", envoi.startswith("Minuteur terminé : ") and "Voir" in envoi and not any(x in envoi for x in ("](", "://", "e.io", "@", "["))
+         and parties[0]["texte"] == "Minuteur terminé", "texte envoyé : nom neutralisé (ni lien, ni balisage, ni mention)", envoi)
+journal = [x.get("texte") for x in node.hub.activite.liste(80, "tout")]
+verifier("A57-08", "Minuteur terminé" in journal and not any("Voir" in (t or "") or "e.io" in (t or "") for t in journal)
+         and all(x.get("texte") == "Minuteur terminé" for x in node.hub.notifs.recentes if x.get("type") == "horloge"),
+         "« notifier » coché : libellé fixe au journal et dans la liste des alertes, le nom seulement dans l'envoi")
+
+# A57-03 : réglage « montrer le détail sur l'écran de la tour »
+s, node, h = nouveau()
+mai = node.hub.maison
+d1 = mai.status()["matin"]["detail"]
+try:
+    mai.regler({"matin_detail": "oui"})
+    c = 200
+except ApiError as ex:
+    c = ex.status
+mai.regler({"matin_detail": True})
+verifier("A57-03", d1 is False and c == 400 and mai.status()["matin"]["detail"] is True
+         and node.state.get("affichage")["matin_detail"] is True,
+         "matin_detail : éteint par défaut, booléen strict, persisté avec les réglages de l'écran")
+
+# A57-04 : la nuit, 4 rallumages par heure ; un arrêt par l'API rend l'écran à sa veille
+s, node, h = nouveau(t=heure(2027, 3, 1, 23, 0))
+node.state.set("affichage", dict(node.state.get("affichage", {}) or {}, nuit_actif=True, nuit_plage="heures",
+                                 nuit_debut="22:00", nuit_fin="07:00", nuit_mode="eteint"))
+mai = node.hub.maison
+mai.reel = True
+sc = node.hub.screen
+sc.path = sc.path or "/sys/class/backlight/essai"
+rallumes, nuit_jour = 0, 0
+for i in range(6):
+    sc.asleep = True
+    sc.last = s.m - 3600
+    h.agir({"action": "minuteur", "duree_s": 1})
+    avancer(s, 2)
+    node.hub.tick(node.status())
+    rallumes += sc.asleep is False
+    nuit_jour += s.files.get(MA.FICHIER_NUIT) == "jour\n"
+    h.agir({"action": "arreter"})
+    sc.tick()
+    avancer(s, 300)
+verifier("A57-04a", rallumes == 4 and nuit_jour == 4 and h.status()["sonnerie"] is None,
+         "nuit : 6 sonneries dans l'heure, l'écran éteint n'est rallumé que 4 fois", (rallumes, nuit_jour))
+s.t, s.m = s.t + 3600, s.m + 3600
+sc.asleep = True
+sc.last = s.m - 3600
+h.agir({"action": "minuteur", "duree_s": 1})
+avancer(s, 2)
+node.hub.tick(node.status())
+eveille = sc.asleep is False
+h.agir({"action": "arreter"}, client="192.168.1.30")          # depuis un téléphone
+avancer(s, 2)
+sc.tick()
+verifier("A57-04b", eveille and sc.asleep is True and s.files.get(MA.FICHIER_NUIT) == "eteint\n",
+         "sonnerie arrêtée depuis un autre appareil : l'écran retourne à sa veille aussitôt (pas compté comme activité)")
+mai.reel = False
+
+# A57-05 : débit par client sur les actions qui écrivent
+s, node, h = nouveau()
+codes = []
+for i in range(31):
+    try:
+        h.agir({"action": "regler", "notifier": i % 2 == 0}, client="192.168.1.50")
+        codes.append(200)
+    except ApiError as ex:
+        codes.append((ex.status, ex.code))
+autre = h.agir({"action": "regler", "notifier": True}, client="192.168.1.51")[0]["notifier"]
+arret = refus(h, {"action": "arreter"})
+avancer(s, 61)
+apres = h.agir({"action": "regler", "notifier": False}, client="192.168.1.50")[0]["notifier"]
+verifier("A57-05", codes[:30] == [200] * 30 and codes[30] == (429, "trop_vite") and autre is True and arret == (409, "silence")
+         and apres is False, "30 écritures par minute et par client, 429 au-delà ; un autre client, « arrêter » et la minute suivante passent",
+         codes[28:])
+
+# A57-06 : échéance monotone, « modifie » au présent, réveil manqué journalisé
+s, node, h = nouveau()
+h.agir({"action": "minuteur", "duree_s": 300})
+avancer(s, 10)
+s.t += 3600                                  # l'heure murale saute d'une heure
+h.tick()
+a1 = h.status()["sonnerie"] is None and h.status()["minuteurs"][0]["reste_s"] == 290
+avancer(s, 290)
+h.tick()
+verifier("A57-06a", a1 and h.status()["sonnerie"] is not None, "minuteur de 5 min : sonne au bout de 5 min malgré un saut d'heure d'1 h")
+s, node, h = nouveau(t=heure(2027, 3, 1, 9, 0))           # horloge en avance au réglage, puis corrigée
+h.agir({"action": "reveil_regler", "heure": "07:30", "jours": ["lun", "mar"]})
+s.t = heure(2027, 3, 1, 7, 29)
+vus = balayage(h, s, s.t, heure(2027, 3, 1, 7, 33))
+verifier("A57-06b", vus == ["07:30 CET"], "réveil réglé quand l'horloge avançait, horloge corrigée : il sonne à l'heure", vus)
+s, node, h = nouveau(t=heure(2027, 3, 1, 6, 59, 50))
+h.agir({"action": "reveil_regler", "heure": "07:00", "nom": "Train"})
+avancer(s, 135)
+h.tick()
+journal = [x.get("texte") for x in node.hub.activite.liste(10, "auto")]
+verifier("A57-06c", h.status()["sonnerie"] is None and h.status()["reveils"][0]["actif"] is False
+         and any(t and t.startswith("Réveil manqué") and "Train" not in t for t in journal),
+         "réveil unique manqué (boucle en retard de 2 min 15) : désactivé, une ligne fixe au journal", journal[:2])
+
+# A57-07 : état persisté abîmé
+s, node, h = nouveau()
+node.state.set("horloge", {"minuteurs": [{"id": "0123abcd", "nom": "x" * 300, "fin": int(s.t) + 60, "duree_s": 60},
+                                         {"id": "0123abce", "nom": "ok", "fin": 2 ** 40, "duree_s": 60}],
+                           "reveils": [{"id": "0123abcf", "heure": "07:00", "jours": [], "nom": "y", "actif": True,
+                                        "modifie": 2 ** 40}]})
+st = h.status()
+node.state.set("affichage", {"matin_debut": None, "matin_fin": ["a"], "nuit_debut": "99:99", "nuit_actif": "x",
+                             "nuit_decalage_lever": "z", "meteo_lat": "nord"})
+c, e = node.dispatch("GET", "/api/etat", {}, {}, {"local": True})
+verifier("A57-07", [m["nom"] for m in st["minuteurs"]] == ["ok"] and st["minuteurs"][0]["reste_s"] <= 86400
+         and st["reveils"][0]["prochain"] is not None and c == 200
+         and e["affichage"]["matin"]["debut"] == "06:30" and e["affichage"]["nuit"]["debut"] == "00:00",
+         "état abîmé : nom de 300 caractères écarté, fin bornée à 24 h, « modifie » au présent, réglages de l'écran par défaut",
+         (st["minuteurs"], c))
 
 # ======================================================================================= 6. HTTP, journal, visiteurs
 

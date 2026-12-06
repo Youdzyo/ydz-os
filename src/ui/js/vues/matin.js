@@ -35,7 +35,9 @@ export function relireJournal(force = false) {
 }
 
 /** Ce qui s'est passé cette nuit : une liste de lignes { icone, ton, texte } (texte NON échappé : esc au rendu). */
-export function lignesNuit(e, entrees = journal, maintenant = Date.now()) {
+// 1.0.57 (A57-03) : `detail` faux (page en rotation sur l'écran de la tour, vue par quiconque passe devant) : ni le texte
+// des alertes (seulement leur nombre et leur gravité), ni le texte d'erreur de la sauvegarde.
+export function lignesNuit(e, entrees = journal, maintenant = Date.now(), detail = true) {
   const depuis = debutNuit(maintenant);
   const out = [];
   const p = e?.maj_ydz?.progression;
@@ -47,6 +49,7 @@ export function lignesNuit(e, entrees = journal, maintenant = Date.now()) {
   const sv = e?.sauvegarde?.derniere;
   if (sv && nombre(sv.t) && sv.t >= depuis) {
     out.push(sv.ok === true ? { icone: "hard-drive-upload", ton: "ok", texte: `Sauvegarde faite à ${hm(sv.t)}` }
+      : !detail ? { icone: "triangle-alert", ton: "warn", texte: "Sauvegarde : échec" }
       : { icone: "triangle-alert", ton: "warn", texte: `Sauvegarde ratée à ${hm(sv.t)}${sv.erreur ? ` : ${coupe(sv.erreur, 90)}` : ""}` });
   }
   const neufs = (Array.isArray(e?.reseau_maison?.recents) ? e.reseau_maison.recents : []).filter((a) => a && nombre(a.premiere_vue) && a.premiere_vue >= depuis);
@@ -55,6 +58,14 @@ export function lignesNuit(e, entrees = journal, maintenant = Date.now()) {
   }
   const alertes = (Array.isArray(entrees) ? entrees : []).filter((x) => x && x.type === "auto" && nombre(x.t) && x.t >= depuis
     && (x.niveau === "warn" || x.niveau === "crit") && !ECARTEES.has(x.categorie) && typeof x.texte === "string");
+  if (!detail) {
+    if (alertes.length) {
+      const crit = alertes.filter((a) => a.niveau === "crit").length;
+      out.push({ icone: crit ? "octagon-alert" : "triangle-alert", ton: crit ? "crit" : "warn",
+        texte: `${alertes.length === 1 ? "1 alerte" : `${alertes.length} alertes`} cette nuit${crit ? ` (dont ${crit} critique${crit > 1 ? "s" : ""})` : ""}` });
+    }
+    return out;
+  }
   for (const a of alertes.slice(0, 3)) out.push({ icone: a.niveau === "crit" ? "octagon-alert" : "triangle-alert", ton: a.niveau, texte: `${hm(a.t)} · ${coupe(a.texte, 110)}` });
   if (alertes.length > 3) out.push({ icone: "scroll-text", ton: "", texte: `et ${alertes.length - 3} autre${alertes.length > 4 ? "s" : ""} alerte${alertes.length > 4 ? "s" : ""} (journal d'activité)` });
   return out;
@@ -101,7 +112,8 @@ const bloc = (cle, icone, titre, corps, ton = "") => `<article class="carte mati
   <span class="tuile-nom">${ic(icone)}${titre}</span>${corps}</article>`;
 
 /** Les blocs du rapport, dans l'ordre (chaque bloc absent s'il n'a rien à dire). */
-export function blocsMatin(e, entrees = journal, maintenant = Date.now()) {
+const ETAT_MISSION = { termine: "terminée", besoin_aide: "l'équipe a besoin de toi", erreur: "échec" };
+export function blocsMatin(e, entrees = journal, maintenant = Date.now(), detail = true) {
   const out = [];
   const tb = tourBloc(e);
   out.push(bloc("matin-tour", tb.ton === "ok" ? "circle-check" : "triangle-alert", "La tour",
@@ -110,7 +122,7 @@ export function blocsMatin(e, entrees = journal, maintenant = Date.now()) {
   if (auj.length) {
     out.push(bloc("matin-agenda", "calendar", "Aujourd'hui", `<ul class="mb-agenda">${auj.slice(0, 4).map((ev) => `<li><b>${ev.journee_entiere ? "journée" : val(ev.heure)}</b><span>${esc(coupe(ev.titre, 60))}${ev.lieu ? `<small>${ic("map-pin")}${esc(coupe(ev.lieu, 40))}</small>` : ""}</span></li>`).join("")}</ul>${auj.length > 4 ? `<p class="mb-plus">+ ${auj.length - 4} autre${auj.length > 5 ? "s" : ""}</p>` : ""}`));
   }
-  const nuit = lignesNuit(e, entrees, maintenant);
+  const nuit = lignesNuit(e, entrees, maintenant, detail);
   if (nuit.length) {
     out.push(bloc("matin-nuit", "moon", "Cette nuit", `<ul class="mb-nuit">${nuit.map((l) => `<li class="${l.ton}">${ic(l.icone)}<span>${esc(l.texte)}</span></li>`).join("")}</ul>`));
   }
@@ -118,7 +130,8 @@ export function blocsMatin(e, entrees = journal, maintenant = Date.now()) {
   if (majs.length) out.push(bloc("matin-maj", "download", "Mises à jour en attente", `<ul class="mb-lignes">${majs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`));
   const mi = missionDuMatin(e, maintenant);
   if (mi) {
-    out.push(bloc("matin-mission", "bot", `Mission de ${esc(mi.heure)}`, `<p class="mb-mission">${esc(mi.texte)}</p>`, mi.etat === "termine" ? "" : "warn"));
+    out.push(bloc("matin-mission", "bot", `Mission de ${esc(mi.heure)}`, detail ? `<p class="mb-mission">${esc(mi.texte)}</p>`
+      : `<p class="mb-grand ${mi.etat === "termine" ? "ok" : "warn"}">${ETAT_MISSION[mi.etat] || "finie"}</p><p class="mb-plus">Le détail : sur l'accueil, « Rapport du matin ».</p>`, mi.etat === "termine" ? "" : "warn"));
   }
   return out;
 }
@@ -154,10 +167,11 @@ function salut(e) {
   </header>`;
 }
 
-/** La page de l'écran de la tour. */
+/** La page de l'écran de la tour : sans détail, sauf si Justin l'a demandé (affichage.matin.detail). */
 export function pageMatin(e) {
   relireJournal();
-  return `<section class="matin" data-cle="p-matin">${salut(e)}<div class="matin-blocs">${blocsMatin(e).join("")}</div></section>`;
+  const detail = e?.affichage?.matin?.detail === true;
+  return `<section class="matin" data-cle="p-matin">${salut(e)}<div class="matin-blocs">${blocsMatin(e, journal, Date.now(), detail).join("")}</div></section>`;
 }
 
 /** Depuis l'accueil (ou la recherche) : le même rapport, dans un dialogue. */

@@ -313,9 +313,9 @@ function matinDemo() {
   const m = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
   const d = new Date(), t = d.getHours() * 60 + d.getMinutes();
   const dedans = R.matin_actif && m(R.matin_debut) <= t && t < m(R.matin_fin);
-  return { actif: R.matin_actif, debut: R.matin_debut, fin: R.matin_fin, en_cours: R.matin_actif && (dedans || DEMO_Q.get("matin") === "1") };
+  return { actif: R.matin_actif, debut: R.matin_debut, fin: R.matin_fin, en_cours: R.matin_actif && (dedans || DEMO_Q.get("matin") === "1"), detail: R.matin_detail };
 }
-Object.assign(DEMO_REG, { matin_actif: true, matin_debut: "06:30", matin_fin: "10:00" });
+Object.assign(DEMO_REG, { matin_actif: true, matin_debut: "06:30", matin_fin: "10:00", matin_detail: DEMO_Q.get("detail") === "1" });
 
 // 1.0.57 : minuteur et réveil (démonstration). Même contrat que ydz/horloge.py : un minuteur « Pâtes » en cours, deux
 // réveils ; ?sonnerie=1 : le réveil sonne dès l'ouverture (et ?sonnerie=minuteur : un minuteur).

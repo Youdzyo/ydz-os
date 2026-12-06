@@ -221,6 +221,8 @@ function blocMatinHorloge(a) {
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le résumé sur l'écran le matin</span>${interrupteur("matin-actif", m.actif, {}, "Rapport du matin sur l'écran")}</label>
       ${m.actif ? `<div class="plage-nuit">De <input type="time" class="champ" value="${esc(m.debut)}" data-fin="matin-heure" data-cle-heure="matin_debut" aria-label="Début du rapport du matin">
         à <input type="time" class="champ" value="${esc(m.fin)}" data-fin="matin-heure" data-cle-heure="matin_fin" aria-label="Fin du rapport du matin"></div>` : ""}
+      ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le détail sur l'écran de la tour</span>${interrupteur("matin-detail", m.detail === true, {}, "Montrer le détail sur l'écran de la tour")}
+        <small class="note-fine">${m.detail ? "Résultat de la mission, texte des alertes et de l'erreur de sauvegarde : visibles par qui passe devant l'écran." : "Sur l'écran, seulement « Mission terminée », le nombre d'alertes, « Sauvegarde : échec ». Le détail reste sur l'accueil."}</small></label>` : ""}
       <p class="note-fine">${m.actif ? `Une page de plus dans le défilement, de ${esc(m.debut)} à ${esc(m.fin)} : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit.${m.en_cours ? " C'est le moment en ce moment." : ""}` : "Le rapport reste visible depuis l'accueil, à tout moment."}</p>
       <div class="actions">${btn("voir-matin", "Voir le rapport du matin", { icone: "sunrise" })}</div></div>
     <div class="carte bloc" data-cle="bloc-horloge"><h2 class="bloc-titre">${ic("timer")}Minuteur et réveil</h2>
@@ -984,6 +986,10 @@ const vue = {
     "voir-matin"() { ouvrirMatin(); },
     async "matin-actif"() {
       const r = await agir("/api/affichage", { matin_actif: !(S.etat.affichage?.matin?.actif ?? true) });
+      Object.assign(S.etat.affichage, r);
+    },
+    async "matin-detail"() {
+      const r = await agir("/api/affichage", { matin_detail: !(S.etat.affichage?.matin?.detail === true) });
       Object.assign(S.etat.affichage, r);
     },
     async "matin-heure"({ valeur, cleHeure }) {
