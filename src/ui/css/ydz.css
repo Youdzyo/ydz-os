@@ -803,6 +803,23 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .term-stat b { font-variant-numeric: tabular-nums; }
 .term-stats .btn { margin-left: auto; }
 .vue-terminal .terminal-cadre { height: min(70vh, 720px); }
+/* 1.0.53 : terminal qui ne répond pas (à la place du cadre blanc) */
+.term-panne { display: grid; gap: 16px; margin-top: 14px; padding: 20px; border-radius: 12px; border: 1px solid var(--trait, rgba(127,127,127,.25)); background: var(--surface-2); min-width: 0; }
+.term-panne-tete { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
+.term-panne-icone { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; color: var(--crit); background: rgba(240, 100, 90, 0.14); }
+.term-panne-icone.warn { color: var(--warn); background: rgba(233, 180, 76, 0.13); }
+.term-panne-icone .ic { width: 24px; height: 24px; }
+.term-panne-textes { min-width: 0; }
+.term-panne-textes h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.25; }
+.term-message { margin: 0; color: var(--texte-2); font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.term-diag { display: flex; flex-wrap: wrap; gap: 8px; }
+.term-diag .pastille { white-space: normal; }
+.term-panne .note-fine { margin: 0; }
+@media (max-width: 760px) {
+  .term-panne { padding: 16px; }
+  .term-actions { flex-direction: column; align-items: stretch; }
+  .term-actions .btn { width: 100%; justify-content: center; }
+}
 .tuile { min-width: 0; }
 .tuile-corps { min-width: 0; }
 .commande-pc { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; font: 12px/1.45 ui-monospace, monospace; color: var(--texte); background: #000; border: 1px solid var(--trait-fort); border-radius: 10px; padding: 10px; }

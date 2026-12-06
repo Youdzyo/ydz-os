@@ -1119,6 +1119,34 @@ const WIFI = {
   ],
   enregistres: [{ nom: "MensHome5GHz", uuid: "4f6a1c2e-1b7d-4c55-9a3e-0d8e2b7c1a01", ssid: "MensHome5GHz" }, { nom: "preconfigured", uuid: "9b2d7e40-5c1a-4e8f-b6d3-71a2c4e9f002", ssid: "MensHome" }],
 };
+// 1.0.53 : terminal web (ttyd). ?terminal=panne|arrete|absent|casse pour essayer la carte « ne répond pas ».
+const TERM = (() => {
+  const q = DEMO_Q.get("terminal");
+  const t = { unite: true, ttyd: true, actif: "active", au_demarrage: true, casse: q === "casse" };
+  if (q === "panne" || q === "casse") t.actif = "failed";
+  if (q === "arrete") Object.assign(t, { actif: "inactive", au_demarrage: false });
+  if (q === "absent") Object.assign(t, { unite: false, ttyd: false, actif: "inactive", au_demarrage: false });
+  return t;
+})();
+function terminalEtat() {
+  const t = TERM, ecoute = t.unite && t.ttyd && t.actif === "active";
+  const installation = taches.some((x) => x.cible === "terminal" && x.etat === "en_cours");
+  let etat = "ok", message = "Le terminal répond.";
+  if (!ecoute && !t.unite) {
+    etat = "absent";
+    message = t.ttyd ? "Le service ydz-terminal n'existe pas sur cette tour (le programme ttyd, lui, est là). Installe-le : YDZ OS le crée et le lance au démarrage."
+      : "Le terminal n'est pas installé sur cette tour : ni le service ydz-terminal, ni le programme ttyd. Installe-le : YDZ OS télécharge ttyd (Internet nécessaire), puis le lance au démarrage.";
+  } else if (!ecoute && t.actif === "failed") {
+    etat = "en_panne"; message = "Le service ydz-terminal s'est arrêté sur une erreur. Relance-le ; s'il retombe, regarde son journal.";
+  } else if (!ecoute) {
+    etat = "arrete"; message = `Le service ydz-terminal est arrêté${t.au_demarrage ? "" : " et ne démarre pas avec la tour"}. Relance-le.`;
+  }
+  return { unite: t.unite, ttyd: t.ttyd, actif: t.actif, active_au_demarrage: t.au_demarrage, ecoute, etat, message, port: 7681, installation };
+}
+const JOURNAL_TERMINAL = ["Started ydz-terminal.service - YDZ OS : terminal web.", "[2026/12/06 07:58:12:4410] N: ttyd 1.7.7 (libwebsockets 4.3.3)",
+  "[2026/12/06 07:58:12:4415] N:   Listening on port: 7681", "[2026/12/06 09:41:03:0021] E: lws_create_context failed",
+  "ydz-terminal.service: Main process exited, code=exited, status=1/FAILURE", "ydz-terminal.service: Failed with result 'exit-code'."];
+
 function wifiEtat() {
   const b = WIFI.bascule;
   if (b && b.etat === "en_cours" && Date.now() >= WIFI.fin) {
@@ -1781,6 +1809,25 @@ function router(methode, chemin, corps) {
     if (corps.sortie !== undefined) { if (!SON.sorties.some((x) => x.id === corps.sortie)) return err(400, "sortie", "Sortie son inconnue."); SON.sortie = corps.sortie; }
     if (corps.volume !== undefined) { if (!(corps.volume >= 0 && corps.volume <= 100)) return err(400, "volume", "Le volume va de 0 à 100."); SON.volume = corps.volume; }
     return ok(generalDemo().son);
+  }
+  if (G && voie === "/api/terminal") return lu(terminalEtat());
+  if (G && voie === "/api/terminal/journal") return lu({ lignes: TERM.unite ? JOURNAL_TERMINAL.slice(-20) : [], vide: !TERM.unite });
+  if (P && voie === "/api/terminal/relancer") {
+    if (!TERM.unite) return err(409, "absent", "Le service ydz-terminal n'est pas installé : installe-le d'abord.");
+    TERM.actif = TERM.casse ? "failed" : "active";
+    const r = terminalEtat();
+    noterAction(r.ecoute ? "Terminal relancé" : "Relance du terminal", r.ecoute);
+    return ok({ ...r, relance_ok: r.ecoute, message: r.ecoute ? r.message : `systemd n'a pas pu relancer le service. ${r.message}` });
+  }
+  if (P && voie === "/api/terminal/installer") {
+    if (TERM.unite) return err(409, "deja", "Le service ydz-terminal existe déjà sur cette tour : il n'est pas remplacé. Relance-le plutôt.");
+    if (occupe("terminal", "forge")) return err(409, "occupe", "Une opération est déjà en cours ici. Attends qu'elle se termine.");
+    noterAction("Installation du terminal lancée");
+    const etapes = [...(TERM.ttyd ? [] : [[900, "Installation de ttyd (apt)…"], [1600, "Paramétrage de ttyd (1.7.7-1) …"]]), [500, "Création du service ydz-terminal…"]];
+    return ok({ tache: vueTache(tache({ type: "terminal", titre: "Installation du terminal", cible: "terminal", noeud: "forge" }, etapes, () => {
+      Object.assign(TERM, { unite: true, ttyd: true, actif: "active", au_demarrage: true });
+      return "Terminal installé : il répond.";
+    })) });
   }
   if (G && voie === "/api/wifi") return lu(wifiEtat());
   if (P && voie === "/api/wifi/scan") return ok(wifiEtat());

@@ -19,6 +19,7 @@ from .acces import Acces
 from .visiteur import Visiteur
 from .noms import Noms
 from .wifi import Wifi
+from .terminal import Terminal
 from .bluetooth import Bluetooth
 from .iphone import IPhone
 from .musique import MusiqueTour
@@ -351,6 +352,7 @@ class Hub:
         self.agents = Agents(self)        # 1.0.19 : agents assistants + Canal Claude (ntfy signé)
         self.musique = MusiqueTour(self)  # 1.0.45 : musique de la tour (le téléphone choisit, l'écran joue)
         self.infos = Infos(self)          # 1.0.49 : flash info entre les morceaux (titres du jour, éteint par défaut)
+        self.terminal = Terminal(s, node.tasks, node.base)   # 1.0.53 : terminal web (ttyd) : état, relance, installation
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
@@ -683,6 +685,7 @@ class Hub:
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
+                "terminal": self._bloc(self.terminal.snapshot),
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 
     @staticmethod
