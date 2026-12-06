@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.53 | Le terminal se répare depuis l'appli | [PDF](1.0.53/YDZ-OS-1.0.53.pdf) |
 | 1.0.52 | Flash info entre les musiques | [PDF](1.0.52/YDZ-OS-1.0.52.pdf) |
 | 1.0.51 | Mission d'équipe | [PDF](1.0.51/YDZ-OS-1.0.51.pdf) |
 | 1.0.50 | Code PIN pour le Wi-Fi | [PDF](1.0.50/YDZ-OS-1.0.50.pdf) |

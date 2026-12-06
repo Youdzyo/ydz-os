@@ -4,6 +4,16 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.53] — 2026-12-06 — Le terminal se répare depuis l'appli
+
+### Ajouté
+- `lib/ydz/terminal.py` : état du terminal web (unité, binaire, `is-active`, port 7681 en local), `relancer()` (`reset-failed` puis `restart`), `installer()` (seulement si aucune unité `ydz-terminal` n'existe, y compris hors de `/etc` : `apt-get install ttyd` si besoin, unité livrée `systemd/ydz-terminal.service`, `enable --now`), `journal()` (20 lignes nettoyées). Commandes fixes, aucune valeur du client.
+- Routes : `GET /api/terminal` (lecture), `POST /api/terminal/relancer` (preuve forte dès qu'un code est choisi), `POST /api/terminal/installer` et `GET /api/terminal/journal` (preuve forte).
+- Page Terminal (`vues/terminal.js`, `ydz.css`, `demo.js`) : carte de diagnostic à la place du cadre blanc, boutons Relancer, Installer, Voir le journal, Vérifier.
+
+### Tests
+- Nouveaux : `1.0.53-terminal.py`, `1.0.53-terminal.cjs`.
+
 ## [1.0.52] — 2026-12-06 — Flash info entre les musiques
 
 ### Ajouté
