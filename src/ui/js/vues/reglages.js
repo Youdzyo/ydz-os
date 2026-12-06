@@ -837,6 +837,7 @@ function blocAgents(vue) {
         <div class="reglage-ligne-sw"><span>${ic("power")}Utiliser l'API en ligne</span>${interrupteur("ce-online-actif", c.online_actif, {}, "Activer l'API en ligne")}</div>
         <p class="note-fine">${ic("lock")}La clé est rangée sur la tour, jamais réaffichée en entier. ${ic("triangle-alert")}En ligne, ce qui part chez le fournisseur : ta tâche, et ce que l'agent consulte pour y répondre — état de la tour, nœuds, alertes et notifications récentes, apps installées, réseau de la maison (appareils, débit), journal d'activité, rendez-vous du jour, mises à jour.</p>`}</div>
     </div>
+    ${blocMemoireAgents(d, c)}
     <div class="carte bloc" data-cle="ag-canal">
       <div class="nt-tete"><h2 class="bloc-titre">${ic("sparkles")}Canal Claude</h2>${interrupteur("ca-actif", ca.actif, {}, "Activer le Canal Claude")}</div>
       <p class="texte">Quand Claude (dans l'appli) fait tourner des agents pour toi, ils peuvent apparaître dans les Bureaux, avec un badge « depuis l'appli Claude ». Transmis par un sujet ntfy secret et <b>signés</b> : seul ce qui porte la bonne signature s'affiche, et <b>rien n'est jamais exécuté</b> sur la tour.</p>
@@ -847,6 +848,20 @@ function blocAgents(vue) {
       </div>
       <p class="note-fine">${ic("info")}Donne-moi une fois ce sujet et cette clé (dans l'appli Claude) pour que je puisse animer mes agents chez toi. Garde-les secrets : qui les a peut faire bouger des personnages à l'écran (rien de plus).</p>
       <div class="actions">${btn("ca-rotation", "Changer la clé", { icone: "refresh-cw", classe: "discret" })}</div>
+    </div>`;
+}
+
+// 1.0.56 : mémoire des agents (réglage général : activée par défaut)
+function blocMemoireAgents(d, c) {
+  const m = d.memoire || {};
+  const actif = m.actif !== false;
+  const nb = Object.values(m.agents || {}).reduce((t, x) => t + (Array.isArray(x) ? x.length : Number(x) || 0), 0) + (Array.isArray(m.equipe) ? m.equipe.length : Number(m.equipe) || 0);
+  const enLigne = c.mode === "online" && c.online_actif;
+  return `<div class="carte bloc" data-cle="ag-memoire-reg">
+      <div class="nt-tete"><h2 class="bloc-titre">${ic("history")}Mémoire des agents</h2>${interrupteur("me-actif", actif, {}, "Mémoire des agents")}</div>
+      <p class="texte">Chaque agent se souvient de ses 5 dernières tâches, l'équipe de ses 5 dernières missions. Au début d'une tâche, un court rappel est donné au modèle pour qu'il compare (« 49 °C hier, 61 °C aujourd'hui ») ; il relit toujours l'état de la tour. ${enLigne ? "Avec l'API en ligne, ce rappel part avec la question chez le fournisseur." : "Tout reste sur la tour."}</p>
+      <p class="note-fine">${ic("info")}${actif ? (nb ? `${nb} souvenir${nb > 1 ? "s" : ""} en mémoire. Chaque carte d'agent montre les siens.` : "Rien en mémoire pour l'instant.") : "Coupée : les agents ne se souviennent de rien et n'enregistrent rien."}</p>
+      ${nb ? `<div class="actions">${btn("me-effacer", "Effacer toute la mémoire", { icone: "trash-2", classe: "discret" })}</div>` : ""}
     </div>`;
 }
 
@@ -1150,6 +1165,16 @@ const vue = {
       this.agentsReg = await agir("/api/agents", { action: "canal", rotation: true });
       this.agentsReg = await lire("/api/agents").catch(() => this.agentsReg);
       toast("Nouvelle clé générée.", "ok");
+    },
+    async "me-actif"() {
+      const actif = this.agentsReg?.memoire?.actif !== false;
+      try { await agir("/api/agents", { action: "memoire_regler", actif: !actif }); } catch (e) { toast(e.message, "erreur"); }
+      this.agentsReg = await lire("/api/agents").catch(() => this.agentsReg);
+    },
+    async "me-effacer"() {
+      if (!(await confirmer({ titre: "Effacer toute la mémoire ?", texte: "Les agents et l'équipe oublient leurs dernières tâches et missions.", libelle: "Effacer", danger: true, icone: "trash-2" }))) return;
+      try { await agir("/api/agents", { action: "memoire_effacer", tout: true }); toast("Mémoire des agents effacée.", "ok"); } catch (e) { toast(e.message, "erreur"); }
+      this.agentsReg = await lire("/api/agents").catch(() => this.agentsReg);
     },
     "ca-copier-sujet"() { copierTexte(this.agentsReg?.canal?.sujet || "", "Sujet copié."); },
     "ca-copier-cle"() { copierTexte(this.agentsReg?.canal?.cle || "", "Clé copiée."); },

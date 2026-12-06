@@ -1554,6 +1554,74 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
   .ag-mission-btn { gap: 12px; padding: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .ag-mission-btn .ag-postit { transition: none; } }
+
+/* --- 1.0.56 : missions programmées et mémoire des agents --- */
+.ag-mission-origine { display: flex; align-items: center; gap: 7px; margin-bottom: -6px; font-size: 13.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--texte-3); }
+.ag-mission-origine .ic { width: 15px; height: 15px; color: var(--accent); }
+.ag-progs { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.ag-prog-ajouter { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; border-radius: var(--rayon-2); border: 2px dashed var(--trait-fort); color: var(--texte-2); font: 600 15.5px var(--corps); transition: color .2s, border-color .2s; }
+.ag-prog-ajouter .ic { width: 20px; height: 20px; }
+@media (hover: hover) { .ag-prog-ajouter:hover { color: var(--accent); border-color: var(--accent); } }
+.ag-prog-ajouter:active { color: var(--accent); border-color: var(--accent); }
+.ag-progs-vide { font-size: 15.5px; line-height: 1.45; color: var(--texte-2); }
+.ag-progs-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.ag-prog { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px 14px; border-radius: var(--rayon-2); background: var(--surface-2); }
+.ag-prog.eteint .ag-prog-heure, .ag-prog.eteint .ag-prog-tache { opacity: .55; }
+.ag-prog-tete { display: flex; align-items: center; gap: 12px; }
+.ag-prog-quand-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ag-prog-heure { display: inline-flex; align-items: center; gap: 7px; }
+.ag-prog-heure .ic { width: 18px; height: 18px; color: var(--accent); }
+.ag-prog-heure b { font: 600 24px/1 var(--titre); font-variant-numeric: tabular-nums; color: var(--texte); }
+.ag-prog-jours { padding-left: 25px; font-size: 14px; font-weight: 600; color: var(--texte-2); }
+.ag-prog-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.ag-prog-actions .inter { margin-right: 6px; }
+.ag-prog-actions .btn.rond { width: 44px; height: 44px; min-height: 44px; }
+.ag-prog-tache { font: 500 16.5px/1.35 var(--corps); color: var(--texte); overflow-wrap: anywhere; }
+.ag-prog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; color: var(--texte-3); }
+.ag-prog-meta > .ic, .ag-prog-alerte .ic { width: 15px; height: 15px; margin-right: -8px; }
+.ag-prog-alerte { display: inline-flex; align-items: center; gap: 6px; }
+.ag-prog-alerte .ic { margin-right: 0; color: var(--accent); }
+.ag-prog-meta.ag-prog-rien { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--trait); font-style: italic; }
+.ag-prog-dernier { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--trait); }
+.ag-prog-libelle { font-size: 12.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--texte-3); }
+.ag-passage { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ag-passage-tete { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ag-passage-tete .pastille { min-height: 26px; padding: 0 10px; font-size: 13px; }
+.ag-passage-tete small { font-size: 13.5px; color: var(--texte-3); }
+.ag-passage-txt { font-size: 15px; line-height: 1.4; color: var(--texte-2); white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
+.ag-prog-dernier .ag-passage-txt { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ag-progs-cout { font-size: 15px; }
+.ag-memoire-lien { display: flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; padding: 0 12px 0 10px; margin-left: -10px; border-radius: 12px; font-size: 14.5px; font-weight: 600; color: var(--texte-2); text-align: left; transition: background .2s, color .2s; }
+.ag-memoire-lien .ic { width: 17px; height: 17px; flex: none; color: var(--accent); }
+.ag-memoire-lien .ic:last-child { width: 15px; height: 15px; color: var(--texte-3); }
+.ag-memoire-lien:active { background: var(--surface-3); }
+@media (hover: hover) { .ag-memoire-lien:hover { background: var(--surface-2); color: var(--texte); } .ag-prog .ag-memoire-lien:hover { background: var(--surface-3); } }
+/* dialogue d'une mission programmée */
+.ag-prog-corps { display: flex; flex-direction: column; gap: 10px; }
+.ag-prog-corps .champ.zone { font: 400 17px/1.4 var(--corps); }
+.ag-prog-corps .reglage-ligne-sw { padding: 6px 0 0; }
+.ag-prog-corps .bandeau { font-size: 15px; }
+.ag-prog-quand { display: grid; grid-template-columns: auto 1fr; gap: 14px 18px; align-items: start; margin-top: 6px; }
+.ag-prog-champ-heure, .ag-prog-champ-jours { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ag-prog-champ-heure .champ { width: 168px; font-variant-numeric: tabular-nums; color-scheme: dark; }
+.ag-jours { display: flex; gap: 6px; flex-wrap: wrap; }
+.ag-jour { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait-fort); font: 600 15px var(--titre); color: var(--texte-2); transition: background .15s, color .15s; }
+.ag-jour.actif { background: var(--accent); box-shadow: none; color: #fff7f0; }
+.ag-jours-texte { font-size: 13.5px; color: var(--texte-3); }
+/* dialogue de la mémoire (et des passages) */
+.ag-memoire-liste { display: flex; flex-direction: column; gap: 10px; }
+.ag-memoire-liste li { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--rayon-2); background: var(--surface-2); min-width: 0; }
+.ag-memoire-tache { display: flex; gap: 7px; font-size: 15px; font-weight: 600; color: var(--texte); }
+.ag-memoire-tache .ic { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--texte-3); }
+.ag-memoire-tache span { min-width: 0; overflow-wrap: anywhere; }
+.ag-memoire-dlg .dlg-corps .note-fine { margin-top: 14px; }
+.ag-memoire-dlg .dlg-titres p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) {
+  .ag-progs { padding: 16px; }
+  .ag-progs-liste { grid-template-columns: 1fr; }
+  .ag-prog-quand { grid-template-columns: 1fr; }
+  .ag-jours { gap: 4px; }
+}
 .etroit-cache { } @media (max-width: 760px) { .etroit-cache { display: none; } }
 
 /* --- réglages des bureaux + éditeur --- */

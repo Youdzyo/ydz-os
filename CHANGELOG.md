@@ -4,6 +4,23 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.56] — 2026-12-06 — Missions programmées, mémoire des agents
+
+### Ajouté
+- **Missions programmées** (`agents.py`, `hub.py`) : au plus 3 programmes `{tache, heure, jours, actif, notifier}` (`agents_programmes`), déclenchés par la boucle du hub (fenêtre d'une minute en heure locale, jour écrit avant le lancement, une mission programmée par heure au plus, saut si l'équipe est occupée, jamais de rattrapage) ; 5 derniers passages par programme ; alerte optionnelle (type `agents`, `notifs.py`). `POST /api/agents` actions `programme_regler`, `programme_supprimer` sous preuve forte dès qu'un code est choisi.
+- **Mémoire des agents** : 5 dernières tâches par agent et 5 missions (`agents_memoire`, écriture différée groupée `State.set_plusieurs`) ; rappel borné et neutralisé ajouté aux messages du modèle ; actions `memoire_effacer`, `memoire_regler`.
+- Interface (`vues/agents.js`, `vues/reglages.js`, `ydz.css`, `demo.js`) : section « Missions programmées », dialogues, mémoire par agent et de l'équipe, réglage général.
+
+### Sécurité (audit indépendant, constats A56)
+- A56-01 : `texte_alerte` retire tout lien (`://`, `www.`, domaine nu) du texte envoyé à ntfy/Discord. A56-02 : heure et identifiant validés jusqu'à la fin de la chaîne.
+- A56-03 : pas de lancement programmé sans trace écrite sur le disque (`State.set_plusieurs` relance l'erreur). A56-04 : dernier lancement programmé gardé à part (`agents_programmes_dernier`).
+- A56-05 : le détail du résultat ne va que dans l'envoi ; alertes récentes et journal gardent un libellé fixe. A56-06 : souvenirs de 7 jours au plus, pas de recopie du rappel.
+- A56-07 : mémoire écrite au plus une fois par minute. A56-08 : état abîmé toléré. A56-09 : preuve forte pour changer le modèle d'une API en ligne. A56-11 : tâche d'un programme limitée à 600 caractères.
+- Limites connues : homoglyphes dans un rappel ; une horloge reculée d'un jour peut relancer une mission.
+
+### Tests
+- Nouveaux : `1.0.56-programmes-memoire.py`, `1.0.56-programmes-memoire.cjs`.
+
 ## [1.0.55] — 2026-12-06 — Le chat, les bruitages, les trophées
 
 ### Ajouté (interface seulement)

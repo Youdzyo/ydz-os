@@ -384,6 +384,10 @@ class Hub:
         self.agents.canal.stop.set()
         self.historique.sauver(force=True)
         try:
+            self.agents.ecrire_differe(force=True)    # 1.0.56 : mémoire des agents et passages des missions programmées
+        except Exception:
+            pass
+        try:
             with self.activite.lock:
                 self.activite._vider(float("inf"))
         except Exception:
@@ -434,6 +438,10 @@ class Hub:
             pass
         try:
             self.activite.vider()             # 1.0.49 : refus agrégés d'une minute finie -> disque
+        except Exception:
+            pass
+        try:
+            self.agents.programmes_tick()     # 1.0.56 : missions programmées, puis mémoire des agents -> disque
         except Exception:
             pass
 

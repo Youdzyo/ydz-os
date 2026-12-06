@@ -1247,8 +1247,21 @@ def h_agents_action(n, r):
         return ag.annuler_mission()
     if a == "mission_effacer":
         return ag.effacer_mission()
+    # 1.0.56 : une mission programmée fait travailler le modèle sans personne devant (avec une API en ligne payante,
+    # c'est de l'argent) : une fois un code PIN choisi, l'écran seul ne peut ni en créer ni en changer.
+    if a == "programme_regler":
+        exiger_preuve_forte_si_pin(n, r.ctx, "programmer une mission des agents")
+        return dict(ag.regler_programme(r.b), ok=True)
+    if a == "programme_supprimer":
+        exiger_preuve_forte_si_pin(n, r.ctx, "supprimer une mission programmée")
+        return dict(ag.supprimer_programme(r.str("id")), ok=True)
+    if a == "memoire_effacer":
+        return dict(ag.effacer_memoire(r.b), ok=True)
+    if a == "memoire_regler":
+        return dict(ag.regler_memoire(r.b), ok=True)
     raise ApiError(400, "Action inconnue (creer, configurer, supprimer, tache, annuler, canal, bureaux, mission, "
-                        "mission_annuler, mission_effacer).", "action")
+                        "mission_annuler, mission_effacer, programme_regler, programme_supprimer, memoire_effacer, "
+                        "memoire_regler).", "action")
 
 
 @route("POST", "/api/agents/cerveau", "action", hub=True)
@@ -1258,6 +1271,9 @@ def h_agents_cerveau(n, r):
     b = r.b
     if "online_base" in b or "online_cle" in b or b.get("mode") == "online" or b.get("online_actif") is True:
         exiger_preuve_forte(n, r.ctx, "régler l'API en ligne des agents")
+    # 1.0.56 (A56-09) : en ligne, le modèle choisi décide du prix de chaque appel (missions programmées comprises)
+    if "modele" in b and b.get("mode") != "local" and n.hub.agents.cerveau_reglages().get("mode") == "online":
+        exiger_preuve_forte(n, r.ctx, "changer le modèle de l'API en ligne des agents")
     return dict(n.hub.agents.regler_cerveau(r.b), ok=True)
 
 

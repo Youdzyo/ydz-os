@@ -1,6 +1,6 @@
 // Vue « Agents » : l'équipe de mini-Claude, les tâches, et l'éditeur de personnalisation des Bureaux
 // (aperçu en direct). Le cerveau (Ollama local / API en ligne) et le Canal Claude se règlent dans Réglages.
-import { esc, ic } from "../outils.js";
+import { esc, ic, maj1 } from "../outils.js";
 import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
@@ -26,7 +26,7 @@ const IDEES = [
   ["Des alertes ?", "Y a-t-il des alertes ou des notifications récentes à regarder ?"],
 ];
 
-function carteAgent(a, rang) {
+function carteAgent(a, rang, souvenirs = 0) {
   const run = a.run || {};
   const [nom, ton] = ETAT[run.etat] || ETAT.en_attente;
   const occupe = run.etat === "travaille";
@@ -43,6 +43,7 @@ function carteAgent(a, rang) {
     ${run.tache ? `<p class="ag-tache">${ic(deMission ? "users" : "clipboard-list")}<span>${deMission ? "<b>Mission d'équipe :</b> " : ""}${esc(run.tache)}</span></p>` : ""}
     ${run.etapes?.length ? `<ul class="ag-etapes">${run.etapes.slice(-5).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
     ${run.resultat ? `<div class="ag-resultat ${ton}">${ic(run.etat === "termine" ? "circle-check" : run.etat === "erreur" ? "circle-x" : "circle-help")}<p>${esc(run.resultat)}</p></div>` : ""}
+    ${souvenirs > 0 ? `<button type="button" class="ag-memoire-lien" data-action="ag-memoire" data-id="${esc(a.id)}">${ic("history")}<span>Se souvient de ${souvenirs} tâche${souvenirs > 1 ? "s" : ""}</span>${ic("chevron-right")}</button>` : ""}
     ${enMission ? `<p class="note-fine ag-en-mission">${ic("users")}Il travaille avec l'équipe : suis la mission en haut de la page.</p>` : `<div class="ligne-champ ag-tache-champ">
       ${champ("tache_" + a.id, "", { placeholder: "Donner une tâche à " + a.nom + "…", max: 600, entree: "ag-donner", label: "Tâche" })}
       ${btn("ag-donner", "", { icone: "send", classe: "rond", d: { id: a.id }, off: occupe, titre: "Lancer" })}
@@ -109,7 +110,7 @@ function lanceurMission(equipe, cerveau, mission) {
   </section>`;
 }
 
-function carteMission(m, equipe) {
+function carteMission(m, equipe, programmes = []) {
   const membres = Array.isArray(m.membres) ? m.membres : [];
   const [etatNom, etatTon] = ETAT_MISSION[m.etat] || ETAT_MISSION.travaille;
   const [phase, phaseIc] = phaseMission(m, membres);
@@ -121,6 +122,7 @@ function carteMission(m, equipe) {
       ${postit(membres.map((x) => x.couleur), "petit")}
       <div class="ag-titres"><h2>Mission d'équipe</h2><p class="pastille ${etatTon}">${enCours ? ic("loader-circle", "tourne") : "<i></i>"}${etatNom}${enCours ? ` · ${prog}%` : ""}</p></div>
     </header>
+    ${m.programme ? `<p class="ag-mission-origine">${ic("calendar")}<span>Mission programmée${heureProg(programmes, m.programme)}</span></p>` : ""}
     <p class="ag-mission-demande">${esc(m.tache || "")}</p>
     <p class="ag-mission-phase ${enCours ? "cours" : etatTon}">${ic(phaseIc)}<span>${esc(phase)}</span></p>
     ${enCours ? barre(prog, "#E8A33D") : ""}
@@ -143,6 +145,167 @@ function carteMission(m, equipe) {
       ${enCours ? btn("ag-mission-annuler", "Annuler la mission", { icone: "x", classe: "discret" }) : btn("ag-mission-effacer", "Effacer", { icone: "trash-2", classe: "discret" })}
     </footer>
   </article>`;
+}
+
+// --- missions programmées et mémoire des agents (1.0.56) ---
+// Contrat : S.etat.agents.programmes / GET /api/agents → programmes : [{id, tache, heure "HH:MM", jours [lun..dim, vide =
+// tous], actif, notifier, prochain (epoch ou null), passages [{quand, etat, resultat}] (le plus récent d'abord)}].
+// Mémoire : /api/etat → memoire {actif, agents {id: n}, equipe: n} ; /api/agents → memoire {actif, agents {id: [entrées]},
+// equipe [entrées]}, entrée {quand, tache, resultat, etat}. Tout texte venu du démon passe par esc().
+const JOURS = [["lun", "L", "lundi"], ["mar", "M", "mardi"], ["mer", "M", "mercredi"], ["jeu", "J", "jeudi"], ["ven", "V", "vendredi"], ["sam", "S", "samedi"], ["dim", "D", "dimanche"]];
+const ETAT_PASSAGE = { travaille: ["En cours", "cours"], termine: ["Terminée", "ok"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Échec", "crit"], annulee: ["Annulée", ""], sautee: ["Sautée", "warn"], interrompue: ["Interrompue", "warn"] };
+const PROGRAMMES_MAX = 3;
+const nbSouvenirs = (x) => (Array.isArray(x) ? x.length : Math.max(0, Math.min(99, Number(x) || 0)));
+const heureValide = (h) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(h || "") ? h : "");
+
+function joursTexte(jours) {
+  const j = Array.isArray(jours) ? JOURS.filter(([v]) => jours.includes(v)) : [];
+  if (!j.length || j.length === 7) return "Tous les jours";
+  const cle = j.map(([v]) => v).join(",");
+  if (cle === "lun,mar,mer,jeu,ven") return "En semaine";
+  if (cle === "sam,dim") return "Le week-end";
+  return j.map(([v]) => maj1(v)).join(", ");
+}
+
+// « aujourd'hui à 08:00 », « hier à 08:00 », « demain à 08:00 », « le 3 déc. à 08:00 »
+function quandCourt(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const d = new Date(n * 1000), auj = new Date();
+  const jour = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ecart = Math.round((jour(d) - jour(auj)) / 86400000);
+  const h = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const quel = { 0: "aujourd'hui", "-1": "hier", 1: "demain" }[ecart] ?? `le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+  return `${quel} à ${h}`;
+}
+
+function heureProg(programmes, id) {
+  const p = programmes.find((x) => x.id === id);
+  return p && heureValide(p.heure) ? ` de ${p.heure}` : "";
+}
+
+const enLigneActif = (c) => c.mode === "online" && Boolean(c.online_actif || c.en_ligne_actif);
+
+function passageLigne(x, classe = "") {
+  const [nom, ton] = ETAT_PASSAGE[x.etat] || ["Passé", ""];
+  return `<div class="ag-passage ${classe}">
+    <p class="ag-passage-tete">${pastille(ton, nom)}<small>${esc(quandCourt(x.quand))}</small></p>
+    ${x.resultat ? `<p class="ag-passage-txt">${esc(x.resultat)}</p>` : ""}
+  </div>`;
+}
+
+function ligneProgramme(p) {
+  const passages = Array.isArray(p.passages) ? p.passages : [];
+  const dernier = passages[0];
+  const actif = p.actif === true;
+  return `<li class="ag-prog${actif ? "" : " eteint"}" data-cle="ag-prog-${esc(p.id)}">
+    <div class="ag-prog-tete">
+      <span class="ag-prog-quand-txt"><span class="ag-prog-heure">${ic("clock")}<b>${esc(heureValide(p.heure) || "--:--")}</b></span>
+        <span class="ag-prog-jours">${esc(joursTexte(p.jours))}</span></span>
+      <span class="ag-prog-actions">
+        ${interrupteur("ag-prog-actif", actif, { id: p.id }, actif ? "Mettre en pause" : "Activer")}
+        ${btn("ag-prog-modifier", "", { icone: "pencil", classe: "rond discret", d: { id: p.id }, titre: "Modifier" })}
+        ${btn("ag-prog-supprimer", "", { icone: "trash-2", classe: "rond discret", d: { id: p.id }, titre: "Supprimer" })}
+      </span>
+    </div>
+    <p class="ag-prog-tache">${esc(p.tache)}</p>
+    <p class="ag-prog-meta">${actif && p.prochain ? `${ic("calendar")}<span>Prochain passage ${esc(quandCourt(p.prochain))}</span>` : actif ? "" : `${ic("pause")}<span>En pause</span>`}${p.notifier ? `<span class="ag-prog-alerte">${ic("bell")}Alerte au résultat</span>` : ""}</p>
+    ${dernier ? `<div class="ag-prog-dernier"><span class="ag-prog-libelle">Dernier passage</span>${passageLigne(dernier)}${passages.length > 1 ? `<button type="button" class="ag-memoire-lien" data-action="ag-prog-historique" data-id="${esc(p.id)}">${ic("history")}<span>Les ${passages.length} derniers passages</span>${ic("chevron-right")}</button>` : ""}</div>`
+      : `<p class="ag-prog-meta ag-prog-rien">Pas encore de passage.</p>`}
+  </li>`;
+}
+
+function sectionProgrammes(programmes, cerveau, equipe, memoire) {
+  const enLigne = enLigneActif(cerveau);
+  const appels = Math.min(Math.max(equipe.length, 2), 6) + 1;
+  const equipeSouvient = nbSouvenirs(memoire.equipe);
+  return `<section class="carte ag-progs" data-cle="ag-progs">
+    <h2 class="bloc-titre">${ic("calendar")}Missions programmées</h2>
+    ${programmes.length ? `<ul class="ag-progs-liste">${programmes.map(ligneProgramme).join("")}</ul>`
+      : `<p class="ag-progs-vide">L'équipe peut faire une mission toute seule, à heure fixe : par exemple « Fais le point complet sur la tour » tous les matins à 8 h. Tu retrouves le résultat ici à ton réveil.</p>`}
+    ${programmes.length < PROGRAMMES_MAX ? `<button type="button" class="ag-prog-ajouter" data-action="ag-prog-ajouter">${ic("plus")}<span>Programmer une mission</span></button>` : ""}
+    ${enLigne ? `<p class="bandeau warn ag-progs-cout">${ic("triangle-alert")}<span>Cerveau en ligne : chaque passage consomme des appels payants à ton API (environ ${appels} : un par agent, plus la réponse commune).</span></p>` : ""}
+    <p class="note-fine">${ic("info")}À l'heure de la tour, une seule mission programmée par heure. Si l'équipe est déjà occupée, le passage est sauté ce jour-là (jamais rattrapé).</p>
+    ${equipeSouvient > 0 ? `<button type="button" class="ag-memoire-lien" data-action="ag-memoire" data-id="">${ic("history")}<span>L'équipe se souvient de ${equipeSouvient} mission${equipeSouvient > 1 ? "s" : ""}</span>${ic("chevron-right")}</button>` : ""}
+  </section>`;
+}
+
+// Dialogue d'ajout ou de modification d'une mission programmée
+function ouvrirProgramme(p, cerveau, nbAgents) {
+  const enLigne = enLigneActif(cerveau || {});
+  const d = ouvrir({
+    classe: "ag-prog-dlg",
+    donnees: { tache: p?.tache || "", heure: heureValide(p?.heure) || "08:00", jours: Array.isArray(p?.jours) ? [...p.jours] : [], notifier: Boolean(p?.notifier) },
+    rendu: () => {
+      const dn = d.donnees;
+      const tous = !dn.jours.length || dn.jours.length === 7;
+      return `${enteteDialogue(p ? "Modifier la mission programmée" : "Programmer une mission", { icone: "calendar", sous: "L'équipe la fera toute seule, à l'heure dite." })}
+      <div class="dlg-corps ag-prog-corps">
+        <label class="libelle-champ" for="ag-prog-tache">Qu'est-ce que l'équipe doit faire ?</label>
+        <textarea id="ag-prog-tache" class="champ zone" data-champ="tache" rows="2" maxlength="600" placeholder="ex. Fais le point complet sur la tour." value="${esc(dn.tache)}">${esc(dn.tache)}</textarea>
+        <div class="puces ag-idees" role="group" aria-label="Missions toutes prêtes">${MISSIONS_PRETES.map(([court, long], i) => `<button type="button" class="puce mini${dn.tache === long ? " actif" : ""}" data-action="ag-prog-prete" data-i="${i}">${esc(court)}</button>`).join("")}</div>
+        <div class="ag-prog-quand">
+          <label class="ag-prog-champ-heure"><span class="libelle-champ">Heure</span><input type="time" class="champ court" data-champ="heure" value="${esc(dn.heure)}" step="60" aria-label="Heure de la mission"></label>
+          <div class="ag-prog-champ-jours"><span class="libelle-champ">Jours</span>
+            <div class="ag-jours" role="group" aria-label="Jours de la semaine">${JOURS.map(([v, court, long]) => `<button type="button" class="ag-jour${tous || dn.jours.includes(v) ? " actif" : ""}" data-action="ag-prog-jour" data-v="${v}" aria-pressed="${tous || dn.jours.includes(v)}" aria-label="${long}" title="${long}">${court}</button>`).join("")}</div>
+            <small class="ag-jours-texte">${esc(joursTexte(dn.jours))}</small>
+          </div>
+        </div>
+        <div class="reglage-ligne-sw"><span>${ic("bell")}M'envoyer une alerte avec le résultat</span>${interrupteur("ag-prog-notifier", dn.notifier, {}, "Alerte avec le résultat")}</div>
+        <p class="note-fine">${ic("info")}L'alerte part par le canal de tes notifications (Réglages > Notifications), avec le début de la réponse.</p>
+        ${enLigne ? `<p class="bandeau warn">${ic("triangle-alert")}<span>Cerveau en ligne : chaque passage consomme des appels payants (environ ${Math.min(Math.max(nbAgents, 2), 6) + 1} par passage).</span></p>` : ""}
+      </div>
+      <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("ag-prog-enregistrer", p ? "Enregistrer" : "Programmer", { classe: "plein", icone: "check" })}</footer>`;
+    },
+    actions: {
+      "ag-prog-prete"({ i }) { const m = MISSIONS_PRETES[Number(i)]; if (m) { d.donnees.tache = m[1]; rendre(); } },
+      "ag-prog-jour"({ v }) {
+        const dn = d.donnees;
+        let j = !dn.jours.length ? JOURS.map(([x]) => x) : [...dn.jours];
+        j = j.includes(v) ? j.filter((x) => x !== v) : [...j, v];
+        if (!j.length) { toast("Garde au moins un jour.", "erreur"); return; }
+        dn.jours = j.length === 7 ? [] : JOURS.map(([x]) => x).filter((x) => j.includes(x));
+        rendre();
+      },
+      "ag-prog-notifier"() { d.donnees.notifier = !d.donnees.notifier; rendre(); },
+      async "ag-prog-enregistrer"() {
+        const dn = d.donnees, tache = (dn.tache || "").trim();
+        if (!tache) { toast("Écris ce que l'équipe doit faire, ou choisis une mission toute prête.", "erreur"); return; }
+        if (!heureValide(dn.heure)) { toast("Choisis une heure (par exemple 08:00).", "erreur"); return; }
+        try {
+          await agir("/api/agents", { action: "programme_regler", ...(p ? { id: p.id } : {}), tache, heure: dn.heure, jours: dn.jours, notifier: dn.notifier });
+          toast(p ? "Mission programmée modifiée." : `Mission programmée : ${joursTexte(dn.jours).toLowerCase()} à ${dn.heure}.`, "ok");
+          d.fermer();
+        } catch (e) { toast(e.message, "erreur"); }
+        await vue.charger();
+      },
+    },
+  });
+}
+
+// Dialogue de la mémoire d'un agent (id) ou de l'équipe (id vide), ou des passages d'un programme
+function ouvrirListe({ titre, sous, icone, entrees, vide: texteVide, effacer, etats = ETAT_PASSAGE }) {
+  const d = ouvrir({
+    classe: "ag-memoire-dlg",
+    rendu: () => `${enteteDialogue(esc(titre), { icone, sous: esc(sous) })}
+      <div class="dlg-corps">
+        ${entrees.length ? `<ol class="ag-memoire-liste">${entrees.map((e) => {
+          const [nom, ton] = etats[e.etat] || ["", ""];
+          return `<li><p class="ag-passage-tete">${nom ? pastille(ton, nom) : ""}<small>${esc(quandCourt(e.quand))}</small></p>
+            ${e.tache ? `<p class="ag-memoire-tache">${ic("clipboard-list")}<span>${esc(e.tache)}</span></p>` : ""}
+            ${e.resultat ? `<p class="ag-passage-txt">${esc(e.resultat)}</p>` : ""}</li>`;
+        }).join("")}</ol>` : `<p class="texte">${esc(texteVide)}</p>`}
+        ${effacer ? `<p class="note-fine">${ic("info")}Au début d'une tâche, un court rappel de ces réponses est donné au modèle pour qu'il compare (« 49 °C hier, 61 °C aujourd'hui »). Il relit toujours l'état de la tour.</p>` : ""}
+      </div>
+      <footer class="dlg-pied">${effacer && entrees.length ? btn("ag-memoire-effacer", "Effacer la mémoire", { icone: "trash-2", classe: "discret danger-texte" }) : ""}${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
+    actions: {
+      async "ag-memoire-effacer"() {
+        try { await agir("/api/agents", { action: "memoire_effacer", ...effacer }); toast("Mémoire effacée.", "ok"); d.fermer(); }
+        catch (e) { toast(e.message, "erreur"); }
+        await vue.charger();
+      },
+    },
+  });
 }
 
 function banniereCerveau(d) {
@@ -274,13 +437,19 @@ const vue = {
     const equipe = f.equipe || d?.equipe || ag.equipe || [];
     const mission = f.mission && typeof f.mission === "object" ? f.mission : null;
     const distants = (d?.distants || ag.distants || []);
+    // 1.0.56 : missions programmées et mémoire (même forme dans /api/agents et /api/etat, sauf la mémoire : des
+    // entrées dans /api/agents, seulement des nombres dans /api/etat)
+    const programmes = Array.isArray(f.programmes) ? f.programmes : Array.isArray(d?.programmes) ? d.programmes : [];
+    const memoire = (f.memoire && typeof f.memoire === "object" ? f.memoire : d?.memoire) || {};
+    const cerveau = (d || ag).cerveau || {};
     return `${entete("Agents", { sous: "Une petite équipe de mini-Claude à qui confier une tâche.", droite: `<a class="btn discret etroit-cache" href="#/reglages/agents">${ic("settings")}<span>Réglages</span></a>` })}
     <div class="agents-vue">
-      ${lanceurMission(equipe, (d || ag).cerveau || {}, mission)}
-      ${mission ? carteMission(mission, equipe) : ""}
+      ${lanceurMission(equipe, cerveau, mission)}
+      ${mission ? carteMission(mission, equipe, programmes) : ""}
+      ${sectionProgrammes(programmes, cerveau, equipe, memoire)}
       ${sceneBureaux()}
       ${banniereCerveau(d || ag)}
-      <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i)).join("")}
+      <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i, nbSouvenirs(memoire.agents?.[a.id]))).join("")}
         ${equipe.length < 6 ? `<button type="button" class="carte ag-ajouter" data-action="ag-ajouter">${ic("plus")}<span>Ajouter un agent</span></button>` : ""}</div>
       ${distants.length ? `<div class="carte bloc ag-distants"><h2 class="bloc-titre">${ic("sparkles")}Depuis l'appli Claude</h2>
         <ul class="ag-distants-liste">${distants.map((x) => `<li><span class="bag-pastille" style="--c:${esc(x.couleur || "#B57BE0")}"></span><b>${esc(x.nom)}</b><small>${esc(x.etape || x.tache || "")}</small>${x.termine ? pastille("ok", "terminé", "circle-check") : pastille("cours", `${x.progression || 0}%`)}</li>`).join("")}</ul>
@@ -333,6 +502,44 @@ const vue = {
     async "ag-mission-effacer"() {
       try { await agir("/api/agents", { action: "mission_effacer" }); } catch (e) { toast(e.message, "erreur"); }
       await this.charger();
+    },
+    // --- missions programmées et mémoire (1.0.56) ---
+    "ag-prog-ajouter"() {
+      const f = this.frais();
+      if ((f.programmes || []).length >= PROGRAMMES_MAX) { toast(`${PROGRAMMES_MAX} missions programmées au plus : modifie ou supprime-en une.`, "erreur"); return; }
+      ouvrirProgramme(null, (this.agents || S.etat.agents || {}).cerveau, (f.equipe || []).length);
+    },
+    "ag-prog-modifier"({ id }) {
+      const f = this.frais(), p = (f.programmes || []).find((x) => x.id === id);
+      if (p) ouvrirProgramme(p, (this.agents || S.etat.agents || {}).cerveau, (f.equipe || []).length);
+    },
+    async "ag-prog-actif"({ id }) {
+      const p = (this.frais().programmes || []).find((x) => x.id === id);
+      if (!p) return;
+      try { await agir("/api/agents", { action: "programme_regler", id, actif: !p.actif }); } catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
+    async "ag-prog-supprimer"({ id }) {
+      const p = (this.frais().programmes || []).find((x) => x.id === id);
+      if (!p) return;
+      if (!(await confirmer({ titre: "Supprimer cette mission programmée ?", texte: `${esc(joursTexte(p.jours))} à ${esc(heureValide(p.heure))} : « ${esc(p.tache)} ». Ses derniers passages sont effacés aussi.`, libelle: "Supprimer", danger: true, icone: "trash-2" }))) return;
+      try { await agir("/api/agents", { action: "programme_supprimer", id }); toast("Mission programmée supprimée.", "ok"); } catch (e) { toast(e.message, "erreur"); }
+      await this.charger();
+    },
+    "ag-prog-historique"({ id }) {
+      const p = (this.frais().programmes || []).find((x) => x.id === id);
+      if (!p) return;
+      ouvrirListe({ titre: `Mission de ${heureValide(p.heure)}`, sous: p.tache, icone: "history", entrees: Array.isArray(p.passages) ? p.passages : [], vide: "Pas encore de passage." });
+    },
+    async "ag-memoire"({ id }) {
+      await this.charger();                            // les entrées viennent de GET /api/agents (/api/etat n'a que des nombres)
+      const mem = this.agents?.memoire || {};
+      const equipe = this.agents?.equipe || [];
+      const a = id ? equipe.find((x) => x.id === id) : null;
+      if (id && !a) return;
+      const entrees = (id ? mem.agents?.[id] : mem.equipe) || [];
+      ouvrirListe({ titre: a ? `Mémoire de ${a.nom}` : "Mémoire de l'équipe", sous: a ? "Ses dernières tâches (5 au plus)." : "Ses dernières missions (5 au plus).",
+        icone: "history", entrees: Array.isArray(entrees) ? entrees : [], vide: "Rien en mémoire.", effacer: a ? { id } : { equipe: true }, etats: a ? ETAT : ETAT_PASSAGE });
     },
     async "ag-ajouter"() {
       const r = await agir("/api/agents", { action: "creer", nom: "Agent" });

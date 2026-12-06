@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.55 — Le chat, les bruitages, les trophées",
-  "version": "1.0.55",
-  "description": "Dans la scène des bureaux : le chat se laisse caresser, des bruitages discrets (éteints par défaut, bouton haut-parleur), et un tableau d'honneur de huit trophées gagnés par des faits réels. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.56 — Missions programmées, mémoire des agents",
+  "version": "1.0.56",
+  "description": "L'équipe d'agents peut faire une mission toute seule à heure fixe (par exemple un point sur la tour tous les matins, avec une alerte), et chaque agent se souvient de ses dernières tâches pour comparer. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

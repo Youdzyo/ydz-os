@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.56 | Missions programmées, mémoire des agents | [PDF](1.0.56/YDZ-OS-1.0.56.pdf) |
 | 1.0.55 | Le chat, les bruitages, les trophées | [PDF](1.0.55/YDZ-OS-1.0.55.pdf) |
 | 1.0.54 | La scène vit avec la maison | [PDF](1.0.54/YDZ-OS-1.0.54.pdf) |
 | 1.0.53 | Le terminal se répare depuis l'appli | [PDF](1.0.53/YDZ-OS-1.0.53.pdf) |

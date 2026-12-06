@@ -401,6 +401,14 @@
    "taille": 3702798,
    "sha256": "d4d858d0dc5742847998bcac0f828d70979d2fa01a489a52ddcd17a555d82f7c",
    "notes": "notes/1.0.55.md"
+  },
+  {
+   "version": "1.0.56",
+   "titre": "YDZ OS 1.0.56 — Missions programmées, mémoire des agents",
+   "fichier": "ydz-1.0.56.zip",
+   "taille": 3719480,
+   "sha256": "72dade1b93ed9b964a75ad3c083466ccdcb74a68c2a7d272e4a4065ec3f3010b",
+   "notes": "notes/1.0.56.md"
   }
  ]
 }

@@ -212,6 +212,27 @@ class State:
             self.d[k] = v
             self._save()
 
+    def set_plusieurs(self, valeurs):
+        """1.0.56 : plusieurs clés, une seule écriture (aucune si rien ne change)."""
+        with self.lock:
+            avant = {}
+            for k, v in valeurs.items():
+                if self.d.get(k) != v:
+                    avant[k] = self.d.get(k, State)       # State : « clé absente »
+                    self.d[k] = v
+            if avant:
+                try:
+                    self._save()
+                except Exception:
+                    # A56-03 : l'écriture a échoué (disque plein, carte en lecture seule) : rien n'est retenu, l'appelant
+                    # le sait, et un nouvel essai réécrira vraiment au lieu de croire la valeur déjà enregistrée.
+                    for k, v in avant.items():
+                        if v is State:
+                            self.d.pop(k, None)
+                        else:
+                            self.d[k] = v
+                    raise
+
     def delete(self, k):
         with self.lock:
             if k in self.d:
