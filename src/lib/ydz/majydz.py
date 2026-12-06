@@ -485,6 +485,8 @@ class MajYdz:
         (quelques Mo) puis installée quand même, une fois par nuit au plus. Une ligne au journal et une alerte."""
         if not self._eco() or self.chaine_active() or self.verification:
             return False
+        if not self._etat().get("auto_nuit"):        # Justin a coupé l'installation de nuit : on ne l'installe jamais
+            return False                             # sans lui (les alertes, elles, continuent tous les 3 jours)
         t = time.localtime(self.sys.now())
         jour = time.strftime("%Y-%m-%d", t)
         if t.tm_hour != HEURE_NUIT or self._etat().get("garde_fou_jour") == jour:

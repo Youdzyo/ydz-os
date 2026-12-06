@@ -70,7 +70,8 @@ EFFETS_ECO = [
     "Mesure du débit : une fois par jour (ou jamais, réglable) au lieu de la cadence choisie ; pas de test complet la nuit.",
     "Mises à jour de YDZ OS : vérifiées une fois par jour ; téléchargement automatique suspendu (« Télécharger » à la main). "
     "Une alerte tous les 3 jours tant qu'une version attend ; au-delà de 14 jours, elle est téléchargée (quelques Mo) et "
-    "installée quand même à 04:00 : ce sont souvent des correctifs de sécurité.",
+    "installée quand même à 04:00 si l'installation automatique de nuit est allumée : ce sont souvent des correctifs de "
+    "sécurité.",
     "Flash info : suspendu.",
     "Météo et agenda : relevés toutes les 3 h.",
     "Canal Claude : relevé toutes les minutes au lieu de toutes les 5 s.",
@@ -498,7 +499,7 @@ class Donnees:
         jours = int((now - depuis) // 86400)
         envoye = self.hub.alerte("maj_ydz", "warn", "Mode économie de données : YDZ OS %s attend depuis %d jours (elle "
                                  "peut contenir des correctifs de sécurité). Installe-la à la main : Réglages > Mises à "
-                                 "jour. Au-delà de 14 jours, elle s'installera quand même à 04:00." % (v, jours),
+                                 "jour." % (v, jours),
                                  version=v, cle_limite=("maj_ydz", "attente", v, int(now) // MAJ_ATTENTE_S))
         if not envoye:
             return None

@@ -659,6 +659,10 @@ try:
     h.modes.agir({"mode": "normal"})
     s.t = heure(*time.localtime(s.t + 30 * 86400)[:3], 4, 10)
     s.m += 30 * 86400
+    mj._regler(auto_nuit=False)                          # installation de nuit coupée par Justin : jamais sans lui
+    sans = mj.garde_fou_economie()
+    verifier("A59-01c", sans is False and tele == [], "garde-fou : installation de nuit coupée → rien n'est installé sans Justin", (sans, tele))
+    mj._regler(auto_nuit=True)
     fait = mj.planifier_nuit()
     fait2 = mj.planifier_nuit()
     txt_gf = [a["texte"] for a in al if a["type"] == "maj_ydz" and "en suspens" in a["texte"]]

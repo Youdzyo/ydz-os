@@ -12,6 +12,13 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - `lib/ydz/modes.py` : modes `normal`, `nuit`, `absent`, `cinema` (`GET/POST /api/mode`), durée facultative, réglages mémorisés et restaurés, survie au redémarrage.
 - Interface : `vues/donnees.js`, boutons de mode sur l'accueil et l'écran, palette, bandeau d'économie.
 
+### Sécurité (audit indépendant, constats A59)
+- A59-01 : alerte « YDZ OS en attente » de type `maj_ydz`, notée après un envoi accepté, répétée tous les 3 jours, jamais retenue ; garde-fou : installation à 04:00 au-delà de 14 jours si `auto_nuit` est allumé.
+- A59-02 : liste fermée de types jamais retenus par le mode Cinéma ; file persistée (`mode_retenues`), les « info » évincées avant les « warn ».
+- A59-03 : économie automatique une fois par période, sans effet quand le compteur inclut le réseau local (`eco_auto80_local` pour forcer).
+- A59-04 à A59-11 : vérification relancée en sortant de l'économie, début de mode futur, nom d'interface, réglage touché à la main non restauré, alertes non rejouées, listes fixes hors de `/api/etat`, échappement, verrou.
+- À regarder : aucun type d'alerte `pin` n'existe dans `notifs.py` (les verrouillages du code PIN ne partent pas vers le téléphone ; antérieur à cette version).
+
 ### Corrigé
 - `majydz.status()` : la taille d'une version pas encore téléchargée était toujours vide.
 

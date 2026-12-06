@@ -48,8 +48,9 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     <ul>
       <li><b>Compteur</b> : ce que la tour envoie et reçoit, aujourd'hui, ce mois-ci, et jour par jour sur 30 jours.</li>
       <li><b>Forfait</b> (facultatif) : indique tes Go par mois et le jour de remise à zéro ; une barre montre où tu en es, avec une <b>alerte à 80 % et à 100 %</b>.</li>
-      <li><b>Économie de données</b> (un interrupteur, ou automatique à 80 % du forfait) : débit mesuré une fois par jour, mises à jour vérifiées une fois par jour et téléchargées seulement quand tu le demandes, flash info suspendu, météo et agenda toutes les 3 h.</li>
-      <li>L'économie ne touche jamais aux alertes, à la sauvegarde ni à l'accès à distance. Si une mise à jour de YDZ OS attend depuis plus de 3 jours, tu es prévenu.</li>
+      <li><b>Économie de données</b> (un interrupteur) : débit mesuré une fois par jour, mises à jour vérifiées une fois par jour et téléchargées seulement quand tu le demandes, flash info suspendu, météo et agenda toutes les 3 h.</li>
+      <li>L'économie ne touche jamais aux alertes, à la sauvegarde ni à l'accès à distance. Si une mise à jour de YDZ OS attend depuis plus de 3 jours, tu es prévenu, puis tous les 3 jours ; au-delà de 14 jours elle s'installe quand même à 04:00 si l'installation de nuit est allumée.</li>
+      <li>L'économie <b>automatique à 80 %</b> est sans effet tant que le compteur inclut le réseau local ; tu peux la forcer en connaissance de cause.</li>
       <li><b>Limite à connaître</b> : c'est le trafic de la tour, pas de toute la maison, et il inclut ce qu'elle échange avec ton PC et tes autres Pi (la sauvegarde, par exemple). Le compteur de ta box 4G fait foi.</li>
     </ul>
     </div>
@@ -63,7 +64,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     <ul>
       <li><b>Nuit</b> : écran en nuit tout de suite, musique de la tour coupée. Les minuteurs et réveils sonnent quand même.</li>
       <li><b>Absent</b> : écran éteint, musique coupée, économie de données, alerte à chaque appareil inconnu.</li>
-      <li><b>Cinéma</b> : écran éteint, musique coupée, notifications non critiques retenues 3 h au plus (les critiques passent), ventilateur discret tant que la tour reste sous 70 °C.</li>
+      <li><b>Cinéma</b> : écran éteint, musique coupée, notifications non critiques retenues 3 h au plus (les critiques et les alertes de sécurité passent), ventilateur discret tant que la tour reste sous 70 °C.</li>
       <li><b>Normal</b> : tout revient comme avant. Un réglage que tu as changé à la main entre-temps n'est pas écrasé.</li>
       <li>Durée au choix (1 h, 3 h, jusqu'à 7 h du matin) ; sur l'accueil, l'écran tactile et la recherche.</li>
     </ul>
@@ -76,7 +77,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucune faille d'accès, d'exécution ni d'injection. Onze constats corrigés avant publication. Les trois qui comptent : l'alerte « mise à jour en attente » pouvait se perdre (elle revient maintenant tous les 3 jours, traverse le mode Cinéma, et au-delà de 14 jours la mise à jour s'installe quand même à 04:00 si l'installation de nuit est allumée) ; le mode Cinéma retenait des alertes de sécurité (appareil inconnu, sauvegarde ratée, clé Tailscale : elles passent toujours) ; l'économie automatique à 80 % se rallumait toute seule et pouvait être déclenchée par le trafic vers ton PC (elle ne s'active plus qu'une fois par période, et reste éteinte par défaut tant que le compteur inclut le réseau local).</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.59 · 2026-12-06</span></footer>
 </body></html>`;
 
