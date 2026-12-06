@@ -385,6 +385,14 @@
    "taille": 3671071,
    "sha256": "670356e279871d2f88948db2b54e542d8414097ca78d95117002d95c1b717626",
    "notes": "notes/1.0.53.md"
+  },
+  {
+   "version": "1.0.54",
+   "titre": "YDZ OS 1.0.54 — La scène vit avec la maison",
+   "fichier": "ydz-1.0.54.zip",
+   "taille": 3682725,
+   "sha256": "7b69576d22de8a0331ead1d104423070cd1723553e054a7244019306295fd705",
+   "notes": "notes/1.0.54.md"
   }
  ]
 }

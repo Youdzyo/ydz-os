@@ -22,6 +22,10 @@
 //   - les agents de l'appli Claude (« distants ») entrent par la porte vitrée et vont travailler dans le bureau du patron
 //     (1.0.43 : avant, debout devant le tableau) : une bulle sort de sa porte ; puis ils ressortent et repartent ;
 //   - ambiance : horloge murale à l'heure, nuit et crépuscule dans les fenêtres, lueur des écrans, neige en décembre ;
+//     1.0.54 : la vraie météo aux fenêtres (pluie, orage et ses éclairs, neige, brouillard, nuages, soleil), le jour et la
+//     nuit au lever et au coucher du soleil ; des décors de saison (sapin et guirlande, citrouille, fleurs, ventilateur) ;
+//     la tour dans la scène (lueur orangée et réplique rare quand elle chauffe, colis près de la porte quand une mise à
+//     jour attend, voyant de l'imprimante qui clignote pendant une sauvegarde) ;
 //   - le post-it de chaque tâche (1.0.41) : une tâche confiée à un agent, le patron va coller au tableau un post-it de la
 //     couleur de l'agent ; l'agent vient le prendre, le colle sur son bureau, et alors seulement il se met au travail.
 //     Tâche finie : il le jette dans la poubelle (la corbeille dessinée par Justin, posée entre la fontaine et
@@ -158,6 +162,79 @@ const CHAT_BUREAU = [[482, 359], [1226, 360], [466, 519], [1235, 520], [478, 691
 const ETOILES = [[196, 34], [232, 58], [268, 30], [338, 44], [372, 28], [410, 62], [478, 36], [520, 52], [1012, 40], [1046, 28], [1130, 52],
   [1166, 30], [1204, 46], [1262, 60], [1338, 34], [1350, 58]];
 const SOL = "#F2E7BE";
+
+// 1.0.54 — la vraie météo à la fenêtre. Ce que publie /api/etat (affichage.meteo : texte et icône, tirés des codes WMO
+// d'Open-Meteo par ydz/maison.py) est comparé à ces listes FERMÉES : toute autre valeur vaut « météo inconnue », et la
+// scène fait alors exactement comme avant (nuit à l'heure, neige en décembre).
+const METEOS = ["clair", "nuages", "brouillard", "pluie", "forte", "orage", "neige"];
+const TEXTES_METEO = { "Ciel dégagé": "clair", "Plutôt dégagé": "clair", "Partiellement nuageux": "nuages", "Couvert": "nuages",
+  "Brouillard": "brouillard", "Brouillard givrant": "brouillard", "Bruine légère": "pluie", "Bruine": "pluie", "Forte bruine": "pluie",
+  "Bruine verglaçante": "pluie", "Pluie faible": "pluie", "Pluie": "pluie", "Pluie verglaçante": "pluie", "Averses": "pluie",
+  "Forte pluie": "forte", "Fortes averses": "forte", "Neige faible": "neige", "Neige": "neige", "Forte neige": "neige",
+  "Grains de neige": "neige", "Averses de neige": "neige", "Orage": "orage", "Orage et grêle": "orage" };
+const ICONES_METEO = { sun: "clair", moon: "clair", "cloud-sun": "nuages", "cloud-moon": "nuages", cloud: "nuages", "cloud-fog": "brouillard",
+  "cloud-drizzle": "pluie", "cloud-rain": "pluie", "cloud-snow": "neige", "cloud-lightning": "orage" };
+// le ciel couvert, dans les vitres (multiplié) ; le brouillard, lui, est un voile laiteux posé par-dessus
+const CIEL_GRIS = { nuages: "#E4E8EF", pluie: "#A7B0C1", forte: "#929BAE", orage: "#7A8398", neige: "#D3D9E3" };
+const GOUTTES = { pluie: 42, forte: 60, orage: 60 };            // combien de gouttes derrière les vitres (60 au plus)
+const NUEES = { nuages: 5, pluie: 3, forte: 4, orage: 4, neige: 3 };      // combien de nuages passent (5 au plus)
+const SOLEIL = { x: 1302, y: 50 };                              // là où se lève la lune, la nuit (vitre de droite, en haut)
+const CHAUD = { haut: 75, bas: 72 };                            // °C : comme les alertes de la tour (notifs.py), à 3 °C près
+const SAISONS = ["noel", "halloween", "printemps", "ete"];
+const aLui = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+
+// 1.0.54 — les décors de saison et les signes de la tour, en pixel art (dessinés ici, lettre par lettre : « . » = vide).
+// Tout est posé hors du réseau des allées (voir l'essai 1.0.54-bureaux-ambiance.mjs) : le coin libre en bas à gauche,
+// contre le mur (le sapin, la citrouille ou le ventilateur, selon la saison) ; le colis, entre la porte et le bureau du bas à
+// droite ; la guirlande, le long du haut du mur de devant (pas devant la porte ni les deux plantes) ; le voyant, sur
+// l'imprimante. (x, y) : le milieu de la base, en pixels du décor ; px : la taille d'un « pixel » du dessin.
+const LUTINS = {
+  sapin: { px: 5, tons: { O: "#1D4A2A", g: "#2F7D3E", h: "#4FA85E", r: "#E5484D", o: "#E8A33D", b: "#5AA9E6", Y: "#FFF2A8", y: "#F6D34A",
+    T: "#4A2E17", t: "#6B4423", k: "#5C2A1E", p: "#B0412E", P: "#D35A44" },
+    grille: [".......Y.......", "......YyY......", ".......y.......", ".......O.......", "......OgO......", ".....OhggO.....", "....OhggrgO....",
+      ".....OhggO.....", "....OhggggO....", "...OhgoggggO...", "..OhgggggbggO..", "....OhggggO....", "...OhrgggggO...", "..OhggggogggO..",
+      ".OhoggggggbggO.", ".OOOOOOOOOOOOO.", "......TtT......", ".....kkkkk.....", ".....kpPpk.....", ".....kppPk.....", "......kkk......"] },
+  citrouille: { px: 4, tons: { k: "#5A2A0E", d: "#B8560F", o: "#E8771F", O: "#F59A3C", l: "#FFD36B", s: "#4E7A2E" },
+    grille: ["......ss.....", ".....ss......", "..kkkkkkkkk..", ".kdoOooOoodk.", "kdolloOollodk", "kdoolOoOloodk", "kdoOoOoOoOodk",
+      "kdolllllllodk", "kdoolololoodk", ".kddoOooOddk.", "..kkkkkkkkk.."] },
+  ventilo: { px: 4, tons: { k: "#3A3F4A", g: "#C9CED6", m: "#8A919E" },
+    grille: ["....kkkkk....", "..kkgggggkk..", ".kgg.....ggk.", ".kg.......gk.", "kg.........gk", "kg.........gk", "kg.........gk",
+      ".kg.......gk.", ".kgg.....ggk.", "..kkgggggkk..", "....kkkkk....", "......k......", ".....kmk.....", ".....kmk.....", ".....kmk.....",
+      ".....kmk.....", ".....kmk.....", ".....kmk.....", ".....kmk.....", ".....kmk.....", ".....kmk.....", "...kkkkkkk...", "..kmmmmmmmk..", "..kkkkkkkkk.."] },
+  colis: { px: 4, tons: { k: "#5A3E1E", C: "#E3B97F", c: "#C8975A", d: "#A67840", t: "#EEDDAE", w: "#FFFFFF", a: "#2E9E57" },
+    grille: ["kkkkkkkkkkkk", "kCCCCttCCCCk", "kCCCCttCCCCk", "kkkkkkkkkkkk", "kccccttcccdk", "kcwawttcccdk", "kcaaattcccdk", "kcwawttcccdk",
+      "kcwawttcccdk", "kccccttcccdk", "kkkkkkkkkkkk"] },
+};
+// les pales du ventilateur : deux images (en +, en ×) qui alternent ; (dx, dy) en « pixels » depuis le moyeu
+const PALES = [[[0, -1], [0, -2], [0, -3], [1, -3], [0, 1], [0, 2], [0, 3], [-1, 3], [-1, 0], [-2, 0], [-3, 0], [-3, -1], [1, 0], [2, 0], [3, 0], [3, 1]],
+  [[1, -1], [2, -2], [3, -2], [-1, 1], [-2, 2], [-3, 2], [-1, -1], [-2, -2], [-2, -3], [1, 1], [2, 2], [2, 3]]];
+// l'éclair : un trait en zigzag, de segment en segment (dx, dy), depuis le haut de la vitre
+const ZIGZAG = [[9, 16], [-11, 12], [12, 18], [-8, 14], [10, 20], [-5, 16]];
+const ACCESSOIRES = { noel: "sapin,guirlande", halloween: "citrouille", printemps: "fleurs", ete: "ventilo", "": "" };
+const DECOR = {
+  coin: { x: 62, y: 770 },                                      // le sapin, la citrouille, le ventilateur
+  colis: { x: 932, y: 760 },
+  voyant: { x: 1252, y: 198, l: 6, h: 3 },                      // sur le petit panneau de l'imprimante
+  ventilo: { moyeu: [6, 5] },
+  guirlande: { y: 805, creux: 9, pas: 21, troncons: [[22, 538], [1002, 1518]] },
+  // des fleurs sur les plantes du décor, au printemps : [x, y, couleur des pétales]
+  fleurs: [[150, 150, "#F28DB2"], [182, 136, "#FFF4F8"], [168, 182, "#F6A5C0"], [192, 170, "#F28DB2"], [140, 186, "#FFF4F8"],
+    [584, 168, "#F28DB2"], [612, 180, "#FFF4F8"], [596, 206, "#F6A5C0"], [948, 168, "#FFF4F8"], [976, 182, "#F28DB2"], [962, 208, "#F6A5C0"],
+    [36, 480, "#F28DB2"], [64, 494, "#FFF4F8"], [48, 520, "#F6A5C0"], [508, 84, "#F28DB2"], [528, 96, "#FFF4F8"]],
+  // (pas sur les plantes posées sur les bureaux : les bureaux sont redessinés par-dessus le fond)
+};
+const TEINTES_GUIRLANDE = ["#FF5A5F", "#FFD23F", "#5BE37D", "#5AB8FF", "#FF9F43"];
+// les ampoules de la guirlande, calculées une fois : [x, y, couleur, groupe] (deux groupes qui clignotent en alternance)
+const AMPOULES = DECOR.guirlande.troncons.flatMap(([a, b]) => {
+  const g = DECOR.guirlande, n = Math.floor((b - a) / g.pas), out = [];
+  for (let i = 0; i <= n; i++) {
+    const x = a + i * g.pas, u = ((x - a) % 63) / 63;
+    out.push([x, g.y + 3 + Math.sin(u * Math.PI) * g.creux, TEINTES_GUIRLANDE[out.length % TEINTES_GUIRLANDE.length], i % 2]);
+  }
+  return out;
+});
+/** Le rectangle qu'un lutin occupe dans le décor, posé par le milieu de sa base en (x, y) : [x0, y0, x1, y1]. */
+const boiteLutin = (nom, x, y) => { const s = LUTINS[nom], l = s.grille[0].length * s.px, h = s.grille.length * s.px; return [x - l / 2, y - h, x + l / 2, y]; };
 // La porte du patron : le panneau gris du mur de droite, sous l'horloge (mesuré sur le dessin : ses pixels gris). Le
 // mur est vu de biais, c'est donc un quadrilatère — haut, coin droit, bas, coin gauche ; son bord bas-gauche est le
 // seuil, au pied du mur. « glisse » : le long du pied du mur (le battant coulisse dans le mur, comme la porte vitrée).
@@ -412,7 +489,17 @@ const TONS = { "?": "#C8860B", "!": "#D0343B", ok: "#2E9E57", note: "#5B6CB8", z
 const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0,
   bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false,
   commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
-  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, mission: null, grand: null, reunionVue: -1 };
+  eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, mission: null, grand: null, reunionVue: -1,
+  ciel: null, signes: null, gouttes: null, nuees: null, eclairA: -99, eclairApres: 0, eclairX: 0, chaudDit: 0, dessine: null };
+// 1.0.54 — ciel : la météo et le soleil tels que l'état les donne (nettoyés par lireCiel) ; signes : ce que la scène montre
+// de la tour (chaud, mise à jour en attente, sauvegarde en cours) ; gouttes, nuees : les particules de pluie et les nuages
+// (créées une fois, bornées) ; eclairA / eclairApres : le dernier éclair, le prochain pas avant ; chaudDit : la prochaine
+// réplique « il fait chaud » pas avant ; dessine : ce que la dernière image a montré (pour les essais : rien n'est relu).
+const cielVide = () => ({ meteo: "", vent: 0, lever: null, coucher: null });
+const signesVides = () => ({ chaud: false, maj: false, sauvegarde: false });
+const dessineVide = () => ({ meteo: "", mode: "", gouttes: 0, flocons: 0, nuages: 0, eclair: false, brouillard: false, soleil: false, lune: false,
+  etoiles: false, saison: "", accessoires: "", guirlande: 0, colis: false, voyant: false, lueur: false, pales: -1 });
+monde.ciel = cielVide(); monde.signes = signesVides(); monde.dessine = dessineVide();
 const nouveauSeuil = () => (Math.random() < 0.5 ? 4 : 5);
 monde.seuil = nouveauSeuil();
 
@@ -467,7 +554,7 @@ const alea = () => Math.floor(Math.random() * 1e6);
 /** Ce qui se passe au bureau en ce moment : les conversations en tiennent compte. */
 function contexte() {
   const m = monde, a = ambiance(m.reglages);
-  return { nuit: a.mode === "nuit", neige: a.neige, postits: m.postits.length, tour: m.contexte.tour, poubelle: m.poubelle.length, sale: m.saletes.length,
+  return { nuit: a.mode === "nuit", neige: a.neige, meteo: a.meteo, chaud: m.signes.chaud, postits: m.postits.length, tour: m.contexte.tour, poubelle: m.poubelle.length, sale: m.saletes.length,
     mission: Boolean(m.grand && m.grand.etape === "tableau"),
     distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.menage && !q.fini && q.alpha !== 0).length };
 }
@@ -1604,16 +1691,95 @@ function avancer(dt) {
   if (m.porteP !== avantP) bouge = true;
   if (m.confettis.length) { m.confettis = m.confettis.filter((c) => t - c.t0 < c.d); bouge = true; }
   if (t - m.impression < 2 || t - m.glouglou < 3) bouge = true;
+  if (piloterAmbiance(t)) bouge = true;                        // (1.0.54) un éclair, une réplique quand la tour chauffe
   return bouge;
 }
 
 // ------------------------------------------------------------------------------------ ambiance (jour, nuit, saison)
-function ambiance(reglages) {
-  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+// 1.0.54 : la météo réelle (ciel.meteo) et le lever / coucher du soleil (ciel.lever, ciel.coucher, en minutes) quand l'état
+// les donne ; sinon, exactement comme avant : la nuit à l'heure, la neige en décembre. reglages.theme force le jour ou la
+// nuit (réglage des Bureaux) ; reglages.saison force une saison (le mode démo s'en sert, ?saison=…).
+function ambiance(reglages, ciel = monde.ciel, d = new Date()) {
+  const h = d.getHours() + d.getMinutes() / 60;
   const theme = reglages?.theme;
-  let mode = h >= 20 || h < 6.5 ? "nuit" : h < 8.5 ? "aube" : h >= 18 ? "soir" : "jour";
+  let mode;
+  if (ciel && ciel.lever !== null && ciel.coucher !== null) {
+    const lv = ciel.lever / 60, co = ciel.coucher / 60;      // l'aube : de ½ h avant le lever à 1 h ½ après ; le soir : 1 h autour du coucher
+    mode = h < lv - 0.5 || h >= co + 1 ? "nuit" : h < lv + 1.5 ? "aube" : h >= co - 1 ? "soir" : "jour";
+  } else mode = h >= 20 || h < 6.5 ? "nuit" : h < 8.5 ? "aube" : h >= 18 ? "soir" : "jour";
   if (theme === "jour") mode = "jour"; else if (theme === "nuit") mode = "nuit";
-  return { mode, neige: d.getMonth() === 11 };
+  const meteo = ciel && METEOS.includes(ciel.meteo) ? ciel.meteo : "";
+  return { mode, neige: meteo ? meteo === "neige" : d.getMonth() === 11, meteo, saison: saison(reglages, d) };
+}
+/** La saison des décors : Noël (décembre), Halloween (15 octobre – 2 novembre), printemps (20 mars – 20 juin), été
+ *  (21 juin – 22 septembre) ; "" le reste de l'année. reglages.saison (liste fermée) la force. */
+function saison(reglages, d = new Date()) {
+  const s = reglages?.saison;
+  if (typeof s === "string" && SAISONS.includes(s)) return s;
+  const mo = d.getMonth(), j = d.getDate(), md = mo * 100 + j;
+  if (mo === 11) return "noel";
+  if (md >= 915 && md <= 1002) return "halloween";            // (mois comptés de 0 : 915 = 15 octobre, 1002 = 2 novembre)
+  if (md >= 220 && md <= 520) return "printemps";
+  if (md >= 521 && md <= 822) return "ete";
+  return "";
+}
+const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/**
+ * Le ciel tel que l'état le donne (contexte.meteo : le bloc affichage.meteo ; contexte.soleil : { lever, coucher } en
+ * « HH:MM »), nettoyé : la météo est une des listes fermées (texte d'abord, sinon icône), le vent un nombre fini borné, le
+ * lever et le coucher des heures bien formées et dans le bon ordre. Tout le reste : inconnu.
+ */
+function lireCiel(c) {
+  const ciel = cielVide();
+  try {
+    const m = c?.meteo;
+    if (m && typeof m === "object" && !Array.isArray(m)) {
+      const propre = (k) => (aLui(m, k) ? m[k] : undefined);       // ses propres champs seulement (rien d'hérité)
+      const texte = propre("texte"), icone = propre("icone"), vent = propre("vent");
+      ciel.meteo = aLui(TEXTES_METEO, texte) ? TEXTES_METEO[texte] : aLui(ICONES_METEO, icone) ? ICONES_METEO[icone] : "";
+      if (typeof vent === "number" && Number.isFinite(vent)) ciel.vent = borne(vent, 0, 150);
+    }
+    const s = c?.soleil, lv = s && typeof s === "object" ? s.lever : null, co = s && typeof s === "object" ? s.coucher : null;
+    const mn = (v) => (typeof v === "string" && HEURE.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3)) : null);
+    const a = mn(lv), b = mn(co);
+    if (a !== null && b !== null && b - a >= 180) { ciel.lever = a; ciel.coucher = b; }
+  } catch { return cielVide(); }
+  return ciel;
+}
+/**
+ * Ce que la scène montre de la tour (contexte.chaleur : la température du nœud le plus chaud, en °C ; contexte.maj : une
+ * mise à jour attend ; contexte.sauvegarde : une sauvegarde est en cours — deux booléens stricts). Chaud : la température,
+ * si on la connaît (75 °C et plus, comme les alertes ; ça retombe sous 72 °C) ; sinon l'état de la tour (warn ou crit).
+ */
+function lireSignes(c, avant = signesVides(), tour = "") {
+  const s = signesVides();
+  try {
+    const t = c?.chaleur;
+    if (typeof t === "number" && Number.isFinite(t) && t > -60 && t < 200) s.chaud = t >= (avant.chaud ? CHAUD.bas : CHAUD.haut);
+    else s.chaud = tour === "warn" || tour === "crit";
+    s.maj = c?.maj === true; s.sauvegarde = c?.sauvegarde === true;
+  } catch { return signesVides(); }
+  return s;
+}
+/** Une image de l'ambiance : les éclairs d'un orage (jamais en mouvement réduit : la scène n'avance pas), et la réplique
+ *  — rare — d'un agent quand la tour chauffe. Renvoie true s'il faut une image de plus tout de suite (un éclair). */
+function piloterAmbiance(t) {
+  const m = monde;
+  let vif = false;
+  if (m.ciel.meteo === "orage") {
+    if (t >= m.eclairApres) { if (m.eclairApres > 0) { m.eclairA = t; m.eclairX = Math.random(); } m.eclairApres = t + hasard(7, 16); }
+    vif = t - m.eclairA < 0.5;
+  } else m.eclairApres = 0;
+  if (!m.signes.chaud) { m.chaudDit = 0; return vif; }
+  if (!m.chaudDit) m.chaudDit = t + hasard(4, 9);              // ça vient de chauffer : quelqu'un le dira bientôt
+  if (t < m.chaudDit) return vif;
+  const qui = [...m.persos.values()].filter((p) => p.equipe && !p.part && auSiege(p) && p.assise === 1 && !p.file.length && !p.bulle && !p.discute
+    && !p.reunion && (p.etat === "en_attente" || p.etat === "termine" || p.etat === "travaille"));
+  if (!qui.length) { m.chaudDit = t + 5; return vif; }
+  const p = auHasard(qui);
+  parler(p, PAROLES.chaud(alea()), 2.8);
+  m.chaudDit = t + hasard(150, 260);                           // pas de bavardage en boucle : une fois toutes les 3 ou 4 minutes
+  return vif;
 }
 
 // ------------------------------------------------------------------------------------ la scène (un canvas)
@@ -1627,13 +1793,21 @@ export const styleDecor = () => placeDecor;
  * Scène des bureaux dans un élément hôte (un <div data-fige>, ou directement un <canvas>).
  * maj(equipe, distants, reglages, contexte) à chaque nouvel état — contexte.tour : « ok », « warn » ou « crit », pour
  * que les conversations n'affirment rien de faux sur la tour ; contexte.mission (1.0.48) : la mission d'équipe (bloc
- * agents.mission de l'état, ou null) ; demarrer() / arreter() selon que la page est affichée ou non.
+ * agents.mission de l'état, ou null) ; 1.0.54 : contexte.meteo (affichage.meteo), contexte.soleil ({ lever, coucher }),
+ * contexte.chaleur (°C du nœud le plus chaud), contexte.maj et contexte.sauvegarde (booléens) — tous revérifiés ici ;
+ * demarrer() / arreter() selon que la page est affichée ou non.
  */
 export function creerScene(hote) {
   const canvas = toileDe(hote);
   const ctx = canvas.getContext("2d");
-  let cam = null, fond = null, avant = null, voile = null, vitres = null, amb = { mode: "jour", neige: false }, cleFond = "";
+  let cam = null, fond = null, avant = null, voile = null, vitres = null, amb = { mode: "jour", neige: false, meteo: "", saison: "" }, cleFond = "";
   let raf = 0, actif = false, dernier = 0, derniereImage = 0, pret = false, detruit = false, vif = true;
+  // 1.0.54 — fige : l'image en cours est une image fixe (mouvement réduit) : ni éclair, ni clignotement, ni pales qui
+  // tournent. lutins : les dessins des décors, rendus une fois à la taille de l'écran. lueur : le dégradé de la tour qui
+  // chauffe. fondVu : ce que le fond (en cache) montre du ciel.
+  let fige = false, lueur = null;
+  const lutins = new Map(), fondVu = { soleil: false, lune: false, etoiles: false, brouillard: false };
+  const cleDe = (a) => `${a.mode}|${a.meteo}|${a.saison === "printemps" ? "fleurs" : ""}`;
   let finesse = 1, lentes = 0;                                // 1 = un pixel de canvas par pixel d'écran
   const etiquettes = new Map();
   const police = () => (typeof getComputedStyle === "function" && getComputedStyle(canvas).fontFamily) || "system-ui, sans-serif";
@@ -1656,7 +1830,7 @@ export function creerScene(hote) {
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== Ht) canvas.height = Ht;
     cam = c;
-    if (change) { fond = avant = voile = vitres = null; etiquettes.clear(); phrases.clear(); }
+    if (change) { fond = avant = voile = vitres = lueur = null; etiquettes.clear(); phrases.clear(); lutins.clear(); }
     const section = hote.closest?.(".bureaux");
     if (section) {
       const sr = section.getBoundingClientRect(), px = (v) => Math.round(v) + "px";
@@ -1683,6 +1857,7 @@ export function creerScene(hote) {
   function construireFond() {
     const { k, ox, oy, W, H: Ht } = cam;
     fond = toile(W, Ht);
+    fondVu.etoiles = fondVu.lune = fondVu.soleil = fondVu.brouillard = false;
     const f = fond.getContext("2d");
     f.imageSmoothingEnabled = true; f.imageSmoothingQuality = "high";
     f.drawImage(IM.decor, ox, oy, L * k, H * k);
@@ -1708,12 +1883,17 @@ export function creerScene(hote) {
       else { g.addColorStop(0, "#9fb4e8"); g.addColorStop(1, "#ffcf9e"); }
       x.fillStyle = g; x.fillRect(0, 0, v.width, v.height);
       x.globalCompositeOperation = "source-over";
-      if (amb.mode === "nuit") {
+      // (1.0.54) les étoiles et la lune : par ciel clair (ou météo inconnue, comme avant) ; la lune perce aussi les nuages
+      fondVu.etoiles = amb.mode === "nuit" && (!amb.meteo || amb.meteo === "clair");
+      fondVu.lune = amb.mode === "nuit" && (fondVu.etoiles || amb.meteo === "nuages");
+      if (fondVu.etoiles) {
         x.fillStyle = "#e9ecff";
         const c = Math.max(1, Math.round(3 * k));
         for (const [sx, sy] of ETOILES) x.fillRect(Math.round(ox + sx * k), Math.round(oy + sy * k), c, c);
-        x.fillStyle = "#f4f1dc"; x.beginPath(); x.arc(ox + 1302 * k, oy + 50 * k, 13 * k, 0, 7); x.fill();
-        x.fillStyle = "#1b2452"; x.beginPath(); x.arc(ox + 1296 * k, oy + 46 * k, 11 * k, 0, 7); x.fill();
+      }
+      if (fondVu.lune) {
+        x.fillStyle = "#f4f1dc"; x.beginPath(); x.arc(ox + SOLEIL.x * k, oy + SOLEIL.y * k, 13 * k, 0, 7); x.fill();
+        x.fillStyle = "#1b2452"; x.beginPath(); x.arc(ox + (SOLEIL.x - 6) * k, oy + (SOLEIL.y - 4) * k, 11 * k, 0, 7); x.fill();
       }
       x.globalCompositeOperation = "destination-in";
       x.drawImage(vitres, 0, 0);
@@ -1729,7 +1909,64 @@ export function creerScene(hote) {
     // le cadran de l'horloge, vidé de ses aiguilles dessinées (les vraies sont tracées à chaque image)
     f.fillStyle = "#EEEEF4";
     f.beginPath(); f.ellipse(ox + (HORLOGE.x - 0.5) * k, oy + HORLOGE.y * k, (HORLOGE.rx - 3.2) * k, (HORLOGE.ry - 4.5) * k, 0, 0, 7); f.fill();
-    cleFond = amb.mode;
+    cielDuFond(f);
+    if (amb.saison === "printemps") for (const [fx, fy, ton] of DECOR.fleurs) fleur(f, fx, fy, ton);      // (1.0.54) les plantes en fleurs
+    cleFond = cleDe(amb);
+  }
+
+  /** Un calque de la taille des vitres : dessin(x) y peint, puis on ne garde que ce qui tombe dans les vitres. */
+  function calqueVitres(dessin) {
+    const v = toile(cam.W, vitres.height), x = v.getContext("2d");
+    x.imageSmoothingEnabled = false;
+    dessin(x);
+    x.globalCompositeOperation = "destination-in";
+    x.drawImage(vitres, 0, 0);
+    return v;
+  }
+  /** Un carré « pixel » sur un contexte quelconque, en pixels du décor (bords calés sur l'écran). */
+  function pix(c, x, y, l, h, couleur) {
+    const x0 = Math.round(ex(x)), y0 = Math.round(ey(y));
+    c.fillStyle = couleur;
+    c.fillRect(x0, y0, Math.max(1, Math.round(ex(x + l)) - x0), Math.max(1, Math.round(ey(y + h)) - y0));
+  }
+  /**
+   * 1.0.54 — ce qui ne bouge pas, dans les vitres, selon la météo réelle (rien si elle est inconnue) : le ciel gris d'un
+   * temps couvert (multiplié), le soleil par ciel clair le jour, le voile laiteux du brouillard.
+   */
+  function cielDuFond(f) {
+    const me = amb.meteo;
+    if (!me) return;
+    if (CIEL_GRIS[me]) {
+      f.globalCompositeOperation = "multiply";
+      f.drawImage(calqueVitres((x) => { x.fillStyle = CIEL_GRIS[me]; x.fillRect(0, 0, cam.W, vitres.height); }), 0, 0);
+      f.globalCompositeOperation = "source-over";
+    }
+    if (me === "clair" && amb.mode !== "nuit") {                // un soleil en pixels, là où se lève la lune la nuit
+      fondVu.soleil = true;
+      f.drawImage(calqueVitres((x) => {
+        const { x: sx, y: sy } = SOLEIL, p = 3;
+        const rayons = amb.mode === "jour" ? "#FFE58A" : "#FFC98A", disque = amb.mode === "jour" ? "#FFD23F" : "#FFB35C";
+        for (const [dx, dy] of [[0, -7], [0, 6], [-7, 0], [6, 0], [-5, -5], [4, -5], [-5, 4], [4, 4]]) pix(x, sx + dx * p - 1, sy + dy * p - 1, p, p, rayons);
+        pix(x, sx - 9, sy - 6, 18, 12, disque); pix(x, sx - 6, sy - 9, 12, 18, disque); pix(x, sx - 7.5, sy - 7.5, 15, 15, disque);
+        pix(x, sx - 5, sy - 6, 5, 3, "#FFF4C2");
+      }), 0, 0);
+    }
+    if (me === "brouillard") {                                 // la vitre laiteuse, un peu plus dense vers le bas
+      fondVu.brouillard = true;
+      f.drawImage(calqueVitres((x) => {
+        const g = x.createLinearGradient(0, cam.oy, 0, cam.oy + 170 * cam.k);
+        g.addColorStop(0, "rgba(232,235,240,0.55)"); g.addColorStop(1, "rgba(240,242,246,0.84)");
+        x.fillStyle = g; x.fillRect(0, 0, cam.W, vitres.height);
+        for (const [by, a] of [[46, 0.22], [92, 0.28], [132, 0.3]]) pix(x, 0, by, L, 14, `rgba(250,251,253,${a})`);
+      }), 0, 0);
+    }
+  }
+  /** Une fleur (printemps) : quatre pétales et un cœur jaune, en « pixels » de 4. */
+  function fleur(c, x, y, ton) {
+    const p = 4;
+    pix(c, x - p * 1.5 - 1, y - p * 0.5 - 1, p * 3 + 2, p + 2, "#7A2E4A"); pix(c, x - p * 0.5 - 1, y - p * 1.5 - 1, p + 2, p * 3 + 2, "#7A2E4A");      // un liseré sombre
+    pix(c, x - p * 1.5, y - p * 0.5, p * 3, p, ton); pix(c, x - p * 0.5, y - p * 1.5, p, p * 3, ton);
+    pix(c, x - p * 0.5, y - p * 0.5, p, p, "#F6D34A");
   }
 
   // ---- éléments animés du décor
@@ -2205,24 +2442,144 @@ export function creerScene(hote) {
     ctx.restore();
   }
 
-  // ---- neige de décembre, derrière les vitres
-  function neige(t) {
-    const m = monde;
-    if (!m.flocons) m.flocons = Array.from({ length: 46 }, () => ({ v: Math.floor(Math.random() * 2), x: Math.random(), y: Math.random(), s: hasard(9, 22), d: hasard(0, 7) }));
+  // ---- derrière les vitres : la neige (de décembre, ou de la vraie météo), la pluie, les nuages qui passent, l'éclair
+  // (1.0.54). Un seul calque, effacé et redessiné à chaque image, puis découpé sur les vitres : comme la neige d'avant.
+  // Les particules sont créées une fois (46 flocons, 60 gouttes, 5 nuages) : rien n'est alloué d'une image à l'autre.
+  function dehors(t) {
+    const m = monde, me = amb.meteo, D = m.dessine;
+    const nGouttes = GOUTTES[me] || 0, nNuees = NUEES[me] || 0, flocons = amb.neige;
+    const u = t - m.eclairA, eclair = me === "orage" && !fige && (u < 0.12 || (u > 0.2 && u < 0.34));
+    D.gouttes = nGouttes; D.nuages = nNuees; D.flocons = flocons ? 46 : 0; D.eclair = eclair;
+    if (!nGouttes && !nNuees && !flocons) return;
     const k = cam.k, h = vitres.height;
     if (!voile || voile.width !== cam.W || voile.height !== h) voile = toile(cam.W, h);
     const x = voile.getContext("2d");
     x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, voile.width, h);
-    x.fillStyle = "rgba(255,255,255,0.92)";
-    const c = Math.max(1, Math.round(3 * k));
-    for (const f of m.flocons) {
-      const [vx, vy, vl, vh] = VITRES[f.v];
-      const fy = (f.y + t * f.s / vh) % 1, fx = f.x + Math.sin(t * 0.8 + f.d) * 0.012;
-      x.fillRect(Math.round(cam.ox + (vx + fx * vl) * k), Math.round(cam.oy + (vy + fy * vh) * k), c, c);
+    const nuit = amb.mode === "nuit";
+    if (nNuees) {
+      if (!m.nuees) m.nuees = Array.from({ length: 5 }, (_, i) => ({ v: i % 2, x: Math.random(), y: hasard(0.06, 0.34), l: hasard(0.17, 0.27), s: hasard(0.005, 0.011) }));
+      const sombre = me === "orage" || me === "forte", gris = sombre || me === "pluie";
+      const neigeux = me === "neige";                          // des nuages de neige : gris clair (les flocons blancs se voient)
+      const haut = nuit ? (gris ? "#3A4262" : "#4C5679") : sombre ? "#7D879B" : gris ? "#A3ACBD" : neigeux ? "#BCC3CF" : "#FFFFFF";
+      const bas = nuit ? (gris ? "#2C334F" : "#3B4466") : sombre ? "#626C82" : gris ? "#8790A4" : neigeux ? "#9EA7B6" : "#D9E0EC";
+      for (let i = 0; i < nNuees; i++) {
+        const n = m.nuees[i], [vx, vy, vl, vh] = VITRES[n.v], w = n.l * vl, ch = w * 0.36;
+        const cx = vx - w + ((n.x + t * n.s) % 1) * (vl + w), cy = vy + n.y * vh;      // il entre par la gauche, sort par la droite
+        pix(x, cx, cy + ch * 0.42, w, ch * 0.58, haut); pix(x, cx + w * 0.14, cy + ch * 0.16, w * 0.5, ch * 0.4, haut);
+        pix(x, cx + w * 0.3, cy, w * 0.3, ch * 0.3, haut); pix(x, cx + w * 0.62, cy + ch * 0.26, w * 0.24, ch * 0.3, haut);
+        pix(x, cx + w * 0.04, cy + ch * 0.84, w * 0.92, ch * 0.16, bas);
+      }
+    }
+    if (flocons) {
+      if (!m.flocons) m.flocons = Array.from({ length: 46 }, () => ({ v: Math.floor(Math.random() * 2), x: Math.random(), y: Math.random(), s: hasard(9, 22), d: hasard(0, 7) }));
+      x.fillStyle = "rgba(255,255,255,0.92)";
+      const c = Math.max(1, Math.round(3 * k));
+      for (const f of m.flocons) {
+        const [vx, vy, vl, vh] = VITRES[f.v];
+        const fy = (f.y + t * f.s / vh) % 1, fx = f.x + Math.sin(t * 0.8 + f.d) * 0.012;
+        x.fillRect(Math.round(cam.ox + (vx + fx * vl) * k), Math.round(cam.oy + (vy + fy * vh) * k), c, c);
+      }
+    }
+    if (nGouttes) {
+      if (!m.gouttes) m.gouttes = Array.from({ length: 60 }, (_, i) => ({ v: i % 2, x: Math.random(), y: Math.random(), s: hasard(0.85, 1.25) }));
+      const long = me === "pluie" ? 10 : 14, pente = Math.min(1, m.ciel.vent / 60) * 5;      // le vent penche la pluie (jusqu'à 5 px)
+      const ton = nuit ? "rgba(170,192,236,0.72)" : "rgba(244,248,255,0.92)", lg = Math.max(1, Math.round(2.2 * k)) / k;
+      for (let i = 0; i < nGouttes; i++) {
+        const g = m.gouttes[i], [vx, vy, vl, vh] = VITRES[g.v];
+        const fy = (g.y + t * 2.4 * g.s) % 1, gx = vx + g.x * vl + fy * pente * 3, gy = vy - long + fy * (vh + long);
+        pix(x, gx, gy, lg, long / 2, ton); pix(x, gx + pente * 0.3, gy + long / 2, lg, long / 2, ton);
+      }
     }
     x.globalCompositeOperation = "destination-in";
     x.drawImage(vitres, 0, 0);
     ctx.drawImage(voile, 0, 0);
+  }
+
+  /** L'éclair (dessiné après la nuit : il l'éclaire) : le ciel des vitres blanchit, un trait en zigzag le traverse. */
+  function eclairVitres() {
+    const m = monde, h = vitres.height;
+    if (!voile || voile.width !== cam.W || voile.height !== h) voile = toile(cam.W, h);
+    const x = voile.getContext("2d");
+    x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, voile.width, h);
+    x.fillStyle = "rgba(225,232,255,0.5)"; x.fillRect(0, 0, cam.W, h);
+    const [vx, vy, vl] = VITRES[m.eclairX < 0.5 ? 0 : 1], bx = vx + 40 + ((m.eclairX * 2) % 1) * (vl - 80);
+    let px = bx, py = vy;
+    for (const [dx, dy] of ZIGZAG) {                           // chaque segment en marches d'escalier (des « pixels » de 4)
+      const n = Math.ceil(dy / 3);
+      for (let i = 0; i < n; i++) { pix(x, px + dx * i / n - 3.5, py + dy * i / n - 1.5, 7, 6, "rgba(255,246,200,0.35)"); pix(x, px + dx * i / n - 2, py + dy * i / n, 4, 4, "#FFFBE6"); }
+      px += dx; py += dy;
+    }
+    x.globalCompositeOperation = "destination-in";
+    x.drawImage(vitres, 0, 0);
+    ctx.drawImage(voile, 0, 0);
+  }
+
+  // ---- décors de saison et signes de la tour (1.0.54)
+  /** Le dessin d'un lutin (LUTINS), rendu une fois à la taille de l'écran. */
+  function lutin(nom) {
+    let c = lutins.get(nom);
+    if (c) return c;
+    const s = LUTINS[nom], p = s.px * cam.k, l = s.grille[0].length, h = s.grille.length;
+    c = toile(Math.ceil(l * p), Math.ceil(h * p));
+    const x = c.getContext("2d");
+    for (let r = 0; r < h; r++) for (let q = 0; q < l; q++) {
+      const ch = s.grille[r][q];
+      if (ch === "." || !s.tons[ch]) continue;
+      const x0 = Math.round(q * p), y0 = Math.round(r * p);
+      x.fillStyle = s.tons[ch]; x.fillRect(x0, y0, Math.round((q + 1) * p) - x0, Math.round((r + 1) * p) - y0);
+    }
+    lutins.set(nom, c);
+    return c;
+  }
+  /** Un lutin posé par le milieu de sa base en (x, y), avec son ombre au sol. */
+  function poserLutin(nom, x, y) {
+    const [x0, y0, x1] = boiteLutin(nom, x, y), k = cam.k;
+    ctx.fillStyle = "rgba(70,52,22,0.20)";
+    ctx.beginPath(); ctx.ellipse(ex(x), ey(y) - 1.5 * k, (x1 - x0) * 0.46 * k, 6 * k, 0, 0, 7); ctx.fill();
+    ctx.drawImage(lutin(nom), Math.round(ex(x0)), Math.round(ey(y0)));
+  }
+  /** L'accessoire du coin libre, selon la saison : le sapin, la citrouille, ou le ventilateur sur pied (ses pales tournent). */
+  function coin(t) {
+    const s = amb.saison, c = DECOR.coin;
+    if (s === "noel") poserLutin("sapin", c.x, c.y);
+    else if (s === "halloween") poserLutin("citrouille", c.x, c.y);
+    else if (s === "ete") {
+      poserLutin("ventilo", c.x, c.y);
+      const V = LUTINS.ventilo, [x0, y0] = boiteLutin("ventilo", c.x, c.y), [mx, my] = DECOR.ventilo.moyeu, p = V.px;
+      const img = fige ? 0 : Math.floor(t * 5) % 2;
+      monde.dessine.pales = img;
+      for (const [dx, dy] of PALES[img]) pix(ctx, x0 + (mx + dx) * p, y0 + (my + dy) * p, p, p, "#7FB7D9");
+      pix(ctx, x0 + mx * p, y0 + my * p, p, p, "#3A3F4A");
+    }
+  }
+  /** La guirlande lumineuse, le long du haut du mur de devant : un fil qui pend en festons, des ampoules qui s'allument et
+   *  s'éteignent doucement, par moitié (toutes allumées en mouvement réduit). Renvoie le nombre d'ampoules bien allumées. */
+  function guirlande(t) {
+    const g = DECOR.guirlande, k = cam.k;
+    ctx.strokeStyle = "#24402C"; ctx.lineWidth = Math.max(1, 1.6 * k);
+    ctx.beginPath();
+    for (const [a, b] of g.troncons) {
+      ctx.moveTo(ex(a), ey(g.y));
+      for (let x = a; x < b; x += 63) { const x2 = Math.min(b, x + 63); ctx.quadraticCurveTo(ex((x + x2) / 2), ey(g.y + g.creux * 2 * Math.min(1, (x2 - x) / 63)), ex(x2), ey(g.y)); }
+    }
+    ctx.stroke();
+    let allumees = 0;
+    for (const [x, y, ton, grp] of AMPOULES) {
+      const v = fige ? 1 : 0.5 + 0.5 * Math.sin(t * 1.9 + grp * Math.PI);
+      if (v > 0.5) allumees++;
+      ctx.globalAlpha = 0.12 + 0.3 * v; pix(ctx, x - 5, y - 2, 10, 11, ton);
+      ctx.globalAlpha = 0.45 + 0.55 * v; pix(ctx, x - 2, y + 1, 4, 5, ton);
+      ctx.globalAlpha = 1; pix(ctx, x - 1.5, y - 1, 3, 2, "#2B2C36");
+    }
+    return allumees;
+  }
+  /** Le voyant de l'imprimante, qui clignote pendant une sauvegarde (allumé fixe en mouvement réduit). */
+  function voyant(t) {
+    const V = DECOR.voyant, on = fige || t % 1.1 < 0.6;
+    if (on) { ctx.globalAlpha = 0.4; pix(ctx, V.x - 4, V.y - 3, V.l + 8, V.h + 6, "#6BFF8E"); ctx.globalAlpha = 1; }
+    pix(ctx, V.x - 1, V.y - 1, V.l + 2, V.h + 2, "#1E2A22");
+    pix(ctx, V.x, V.y, V.l, V.h, on ? "#7CFF9A" : "#2C5A36");
+    return on;
   }
 
   // ---- une image
@@ -2235,14 +2592,18 @@ export function creerScene(hote) {
     if (!pret) return;
     const a = ambiance(m.reglages);
     m.nuit = a.mode === "nuit";
-    if (!fond || a.mode !== cleFond) { amb = a; construireFond(); }
+    if (!fond || cleDe(a) !== cleFond) { amb = a; construireFond(); }
     amb = a;
+    const D = m.dessine, sg = m.signes;                          // (1.0.54) ce que montre cette image, pour les essais
+    D.meteo = a.meteo; D.mode = a.mode; D.saison = a.saison; D.accessoires = ACCESSOIRES[a.saison] || "";
+    D.soleil = fondVu.soleil; D.lune = fondVu.lune; D.etoiles = fondVu.etoiles; D.brouillard = fondVu.brouillard;
+    D.colis = sg.maj; D.lueur = sg.chaud; D.voyant = false; D.guirlande = 0; D.pales = -1;
     const X = cam.ox, Y = cam.oy, LW = Math.round(L * k), LH = Math.round(H * k);
     ctx.save();
     ctx.beginPath(); ctx.rect(X, Y, LW, LH); ctx.clip();        // rien ne dépasse du décor (un clip droit ne coûte rien)
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "medium";
     ctx.drawImage(fond, 0, 0);
-    if (amb.neige) neige(t);
+    dehors(t);                                                  // neige, pluie, nuages, éclair (rien par météo inconnue hors décembre)
     horloge();
     // fontaine : des bulles montent dans la bonbonne (surtout quand on se sert)
     const sert = t - m.glouglou < 3;
@@ -2270,6 +2631,7 @@ export function creerScene(hote) {
       grandPostit(gx + (gc - c) / 2, gy + (gc - c) / 2, c, m.grand.couleurs);
     }
     for (const sa of m.saletes) salete(sa);                      // la saleté est au sol ou sur les vitres : tout le monde passe devant
+    if (sg.sauvegarde) D.voyant = voyant(t);                     // (1.0.54) une sauvegarde : le voyant de l'imprimante clignote
     porteDessous();
     portePatron();
     // tout ce qui a une profondeur, trié du fond vers l'avant
@@ -2295,6 +2657,8 @@ export function creerScene(hote) {
       liste.push({ y: prof, f: () => perso(p, t) });
     }
     liste.push({ y: PANIER.y - 0.5, f: () => panier(t) });       // le panier du chat
+    if (a.saison === "noel" || a.saison === "halloween" || a.saison === "ete") liste.push({ y: DECOR.coin.y, f: () => coin(t) });      // (1.0.54)
+    if (sg.maj) liste.push({ y: DECOR.colis.y, f: () => poserLutin("colis", DECOR.colis.x, DECOR.colis.y) });      // une mise à jour attend
     liste.push({ y: PORTE.y0, f: porteDessus });               // les battants : derrière quiconque est sur le seuil ou dehors
     liste.sort((u, v) => u.y - v.y);
     for (const d of liste) d.f();
@@ -2338,6 +2702,25 @@ export function creerScene(hote) {
         });
       }
     }
+    // 1.0.54 — par-dessus la nuit : la guirlande (elle éclaire), le voyant (s'il n'y a personne devant), la lueur orangée
+    // d'une tour qui chauffe, le reflet d'un éclair dans la pièce
+    if (a.saison === "noel") D.guirlande = guirlande(t);
+    if (sg.sauvegarde && amb.mode === "nuit" && D.voyant) {
+      const V = DECOR.voyant;
+      let devant = false;
+      for (const p of m.persos.values()) if (p.alpha !== 0 && Math.abs(p.x - V.x) < 40 && p.y > V.y && p.y < V.y + 160) { devant = true; break; }
+      if (!devant) voyant(t);
+    }
+    if (sg.chaud) {
+      if (!lueur) {
+        lueur = ctx.createRadialGradient(X + LW / 2, Y + LH / 2, LH * 0.3, X + LW / 2, Y + LH / 2, LW * 0.72);
+        lueur.addColorStop(0, "rgba(255,150,60,0.07)"); lueur.addColorStop(1, "rgba(255,110,25,0.32)");
+      }
+      ctx.globalAlpha = fige ? 1 : 0.82 + 0.18 * Math.sin(t * 1.3);
+      ctx.fillStyle = lueur; ctx.fillRect(X, Y, LW, LH);
+      ctx.globalAlpha = 1;
+    }
+    if (D.eclair) { eclairVitres(); ctx.fillStyle = "rgba(235,240,255,0.10)"; ctx.fillRect(X, Y, LW, LH); }
     // coins arrondis : on gomme quatre petits angles plutôt que de découper toute l'image en arrondi à chaque fois
     const rc = Math.round(12 * cam.dpr);
     ctx.globalCompositeOperation = "destination-out";
@@ -2365,11 +2748,13 @@ export function creerScene(hote) {
     if (vif && maintenant - dernier < 500) { lentes = Math.max(0, lentes + (maintenant - dernier > 58 ? 1 : -0.5)); if (lentes > 45 && finesse > 0.6) { finesse = Math.max(0.6, finesse - 0.2); lentes = 0; disposer(); } }
     dernier = maintenant;
     vif = avancer(dt);
+    fige = false;
     if (!vif) for (const p of monde.persos.values()) if (p.bulle && monde.t - p.bulle.t0 < 0.4) { vif = true; break; }
     dessiner();
   }
   function fixe() {                                             // sans animation : chacun à sa place, une image
     remettreEnPlace(true);
+    fige = true;
     for (const p of monde.persos.values()) if (p.equipe && (p.etat === "besoin_aide" || p.etat === "erreur") && !enMission(p)) { dire(p, p.etat === "erreur" ? "!" : "?", 1e7); p.bulle.t0 = monde.t - 1; }
     dessiner();
   }
@@ -2393,6 +2778,9 @@ export function creerScene(hote) {
       monde.contexte = { tour: ["ok", "warn", "crit"].includes(contexte?.tour) ? contexte.tour : "" };
       // 1.0.48 — contexte.mission : la mission d'équipe (bloc agents.mission de l'état), nettoyée ; mal formée, ignorée
       monde.mission = lireMission(contexte?.mission, equipe);
+      // 1.0.54 — la météo, le soleil et l'état de la tour (chaleur, mise à jour en attente, sauvegarde en cours), nettoyés
+      monde.ciel = lireCiel(contexte);
+      monde.signes = lireSignes(contexte, monde.signes, monde.contexte.tour);
       synchroniser(equipe, distants, actif && !sansMouvement());
       disposer();
       if (pret && sansMouvement()) fixe();
@@ -2469,10 +2857,12 @@ export function apercuPerso(hote) {
 export const _banc = {
   monde, avancer, remettreEnPlace, G, tracer, PORTE_PATRON, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
   GRAND, REUNION, SIEGES, boiteGrand, lireMission,
+  ambiance, saison, lireCiel, lireSignes, DECOR, LUTINS, PALES, AMPOULES, VITRES, boiteLutin,
   vider() {
     Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0,
       commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
-      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null, mission: null, grand: null, reunionVue: -1 });
+      eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null, mission: null, grand: null, reunionVue: -1,
+      ciel: cielVide(), signes: signesVides(), eclairA: -99, eclairApres: 0, chaudDit: 0, dessine: dessineVide() });
     monde.persos.clear();
   },
 };

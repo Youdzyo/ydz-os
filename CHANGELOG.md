@@ -4,6 +4,20 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.54] — 2026-12-06 — La scène vit avec la maison
+
+### Ajouté (interface seulement : `bureaux.js`, `bureaux-paroles.js`, `vues/accueil.js`, `demo.js`)
+- Météo aux fenêtres d'après `affichage.meteo` (pluie, forte pluie, orage avec éclairs, neige, brouillard, nuages, clair) ; jour et nuit d'après `affichage.nuit.lever` / `.coucher`. Sans météo : ambiance inchangée.
+- Décors de saison : sapin et guirlande (décembre), citrouille (15 octobre – 2 novembre), plantes en fleurs (printemps), ventilateur (été).
+- Signes de la tour : lueur et réplique à 75 °C (retour sous 72 °C), colis si une mise à jour attend, voyant de l'imprimante pendant une sauvegarde. Mouvement réduit respecté.
+- Démonstration : `?demo=1&meteo=…&saison=…&tour=…&theme=…`.
+
+### Tests
+- Nouveau : `1.0.54-bureaux-ambiance.mjs` (19 vérifications, données hostiles comprises).
+
+### Sécurité
+- Interface pure lisant l'état existant : audit par relecture (aucune requête nouvelle, aucune insertion HTML, données vérifiées).
+
 ## [1.0.53] — 2026-12-06 — Le terminal se répare depuis l'appli
 
 ### Ajouté

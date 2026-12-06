@@ -56,6 +56,9 @@ export const PAROLES = {
   /** Le patron, en collant au tableau le post-it d'une tâche qu'on vient de confier (1.0.41). */
   commande: (p) => "Pour " + (court(p.nom, 20) || "toi") + " : " + (court(p.tache, 48) || "une nouvelle tâche."),
 
+  /** 1.0.54 — la tour chauffe (la température réelle du nœud le plus chaud, ou l'état de la tour) : une réplique, rare. */
+  chaud: (n) => au(["Il fait chaud ici…", "Ouf, la tour chauffe…", "On ouvrirait bien une fenêtre.", "Quelqu'un a vu le ventilateur ?"], n),
+
   /** L'homme de ménage (1.0.41). */
   menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !",
     gamelles: "De l'eau fraîche et des croquettes !", pas: "Des traces de pas… serpillière !", flaque: "Une flaque ! Je passe la serpillière.", papier: "Du papier par terre… aspirateur !",
@@ -131,6 +134,12 @@ export const PAROLES = {
     if (ctx.tour === "warn" || ctx.tour === "crit") plus(["Tu as vu l'alerte sur la tour ?", "Oui, il faut regarder ça.", "C'est affiché dans l'appli.", "Espérons que ce soit vite réglé."]);
     if (ctx.nuit) plus(["Il se fait tard…", "La tour ne dort jamais.", "Nous non plus !", "Courage."]);
     if (ctx.neige) plus(["Tu as vu ? Il neige !", "J'adore décembre.", "On est mieux au chaud.", "Près des serveurs !"]);
+    // 1.0.54 — la vraie météo, quand l'état la donne (ctx.meteo : une valeur d'une liste fermée, rien qui vienne des données)
+    if (ctx.meteo === "pluie" || ctx.meteo === "forte") plus(["Il pleut, dehors.", "Pas un temps à sortir.", "On est bien, ici.", "Au sec, avec la tour !"]);
+    if (ctx.meteo === "orage") plus(["Tu as entendu le tonnerre ?", "Oui, quel orage !", "Pourvu que le courant tienne.", "La tour a un onduleur ?"]);
+    if (ctx.meteo === "brouillard") plus(["On n'y voit rien, dehors.", "Quel brouillard !", "Heureusement, le réseau passe.", "Toujours !"]);
+    if (ctx.meteo === "clair" && !ctx.nuit) plus(["Beau temps, aujourd'hui.", "Oui, grand soleil.", "Une pause au soleil ?", "Après cette tâche !"]);
+    if (ctx.chaud) plus(["Il fait chaud, non ?", "C'est la tour qui chauffe.", "C'est affiché dans l'appli.", "Espérons que ça redescende."]);
     if (ctx.postits > 0) plus(["Tu as vu le tableau ?", "Oui, il y a du travail.", ctx.postits > 1 ? `${ctx.postits} tâches à prendre.` : "Une tâche à prendre.", "Ça ne va pas traîner !"]);
     if (ctx.poubelle >= 3) plus(["La poubelle déborde de boules de papier.", "On a bien travaillé !", "Le ménage va passer.", "Tant mieux."]);
     if (ctx.sale >= 2) plus(["C'est sale par terre, non ?", "Oui, il y a des traces.", "Le ménage va passer.", "Vivement !"]);
