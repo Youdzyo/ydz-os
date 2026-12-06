@@ -41,6 +41,7 @@ TYPES = [
     ("maj_apps", "Mises à jour des apps", "Une nouvelle version d'une application est disponible.", True),
     ("maj_ydz", "Mises à jour de YDZ OS", "Une nouvelle version de YDZ OS est prête à installer, ou vient d'être installée.", True),
     ("agents", "Missions programmées", "Le résultat d'une mission programmée des agents (si tu l'as demandé pour elle).", True),
+    ("horloge", "Minuteur et réveil", "Un minuteur ou un réveil sonne (si « prévenir aussi par notification » est coché).", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -54,7 +55,7 @@ TITRES = {
     "noeud": "Nœud", "temperature": "Température", "tour": "Tour", "app": "Application", "disque": "Disque",
     "nouvel_appareil": "Nouvel appareil", "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
-    "agents": "Agents",
+    "agents": "Agents", "horloge": "Minuteur et réveil",
 }
 
 

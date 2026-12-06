@@ -23,6 +23,7 @@ from .terminal import Terminal
 from .bluetooth import Bluetooth
 from .iphone import IPhone
 from .musique import MusiqueTour
+from .horloge import Horloge
 from .infos import Infos
 from .general import Heure, Son
 from .agents import Agents
@@ -351,6 +352,7 @@ class Hub:
         self.iphone = IPhone(self)        # 1.0.20 : notifications iPhone + musique en BLE (ANCS/AMS, affichage seul)
         self.agents = Agents(self)        # 1.0.19 : agents assistants + Canal Claude (ntfy signé)
         self.musique = MusiqueTour(self)  # 1.0.45 : musique de la tour (le téléphone choisit, l'écran joue)
+        self.horloge = Horloge(self)      # 1.0.57 : minuteurs et réveils (le téléphone règle, l'écran de la tour sonne)
         self.infos = Infos(self)          # 1.0.49 : flash info entre les morceaux (titres du jour, éteint par défaut)
         self.terminal = Terminal(s, node.tasks, node.base)   # 1.0.53 : terminal web (ttyd) : état, relance, installation
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
@@ -438,6 +440,10 @@ class Hub:
             pass
         try:
             self.activite.vider()             # 1.0.49 : refus agrégés d'une minute finie -> disque
+        except Exception:
+            pass
+        try:
+            self.horloge.tick()               # 1.0.57 : minuteurs et réveils (écrit seulement au déclenchement)
         except Exception:
             pass
         try:
@@ -693,6 +699,7 @@ class Hub:
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
+                "horloge": self._bloc(self.horloge.status),        # 1.0.57 : minuteurs, réveils, sonnerie en cours
                 "terminal": self._bloc(self.terminal.snapshot),
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 

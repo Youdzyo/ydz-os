@@ -24,6 +24,8 @@ DEFAUTS = {
     "page_fixe": "",
     # 1.0.13 : la nuit peut suivre le soleil (coucher + décalage -> lever + décalage), en minutes
     "nuit_decalage_coucher": 60, "nuit_decalage_lever": 0,
+    # 1.0.57 : rapport du matin (une page de plus dans la rotation de l'écran, seulement dans cette plage horaire)
+    "matin_actif": True, "matin_debut": "06:30", "matin_fin": "10:00",
 }
 DECALAGE_MIN, DECALAGE_MAX = -120, 240
 
@@ -218,9 +220,13 @@ class Maison:
             if not isinstance(b["nuit_actif"], bool):
                 raise ApiError(400, "Champ « nuit_actif » invalide.", "nuit_actif")
             r["nuit_actif"] = b["nuit_actif"]
-        for k in ("nuit_debut", "nuit_fin"):
+        if "matin_actif" in b:
+            if not isinstance(b["matin_actif"], bool):
+                raise ApiError(400, "Champ « matin_actif » invalide (vrai ou faux).", "matin_actif")
+            r["matin_actif"] = b["matin_actif"]
+        for k in ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin"):
             if k in b:
-                if not isinstance(b[k], str) or not RE_HEURE.match(b[k]):
+                if not isinstance(b[k], str) or not RE_HEURE.fullmatch(b[k]):   # 1.0.57 : fullmatch (« 07:30\n » refusé)
                     raise ApiError(400, "Heure invalide (forme attendue : 07:30).", k)
                 r[k] = b[k]
         if "nuit_plage" in b:
@@ -311,6 +317,10 @@ class Maison:
                 v = "eteint"
             else:
                 self.test_veille = None
+        # 1.0.57 : un minuteur ou un réveil sonne : l'écran se rallume (même la nuit, même pendant un test de veille)
+        horloge = getattr(self.hub, "horloge", None)
+        if horloge is not None and horloge.sonne():
+            v = "jour"
         if v != self._nuit_ecrite and self.reel:
             try:
                 self.sys.write(FICHIER_NUIT, v + "\n", mode=0o644)
@@ -457,9 +467,16 @@ class Maison:
         return {"watts": round(total, 1), "mesure": mesure, "kwh_mois": round(kwh_mois, 1),
                 "euros_mois": round(kwh_mois * prix, 2), "prix_kwh": prix}
 
+    def matin(self):
+        """1.0.57 : le rapport du matin (réglage et « c'est le moment », à l'heure locale de la tour)."""
+        r = self.reglages()
+        t = time.localtime(self.sys.now())
+        en_cours = bool(r["matin_actif"]) and dans_plage(t.tm_hour * 60 + t.tm_min, r["matin_debut"], r["matin_fin"])
+        return {"actif": bool(r["matin_actif"]), "debut": r["matin_debut"], "fin": r["matin_fin"], "en_cours": en_cours}
+
     def status(self, nodes=None):
         r = self.reglages()
-        return {"nuit": self.nuit(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
+        return {"nuit": self.nuit(), "matin": self.matin(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}
