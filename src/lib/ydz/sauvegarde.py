@@ -14,7 +14,16 @@ puis ne garde que les N plus récentes sur le PC. PC éteint : nouvel essai tout
 Côté PC, un compte local dédié (ydz-sauvegarde) n'a accès qu'à ce partage ; son mot de passe est tiré
 au hasard par le Pi et n'apparaît que dans le script « Préparer le PC » (route protégée par le PIN).
 Le mot de passe passe à smbclient par un fichier d'identification en mode 600, jamais en argument.
+
+1.0.58 : sauvegarde VÉRIFIÉE. Pendant l'écriture, forge calcule l'empreinte SHA-256 du fichier chiffré envoyé. Après
+chaque sauvegarde réussie (et sur « Vérifier maintenant »), il relit ce fichier sur le PC (smbclient get, même commande
+et mêmes protections que l'envoi, vers un fichier temporaire de son dossier de travail), compare l'empreinte, puis
+vérifie que l'archive se déchiffre (openssl, la phrase par l'environnement) et se LISTE en flux (tarfile « r|gz » sur la
+sortie d'openssl : rien n'est extrait, aucun chemin de l'archive n'est écrit ni montré, taille et durée bornées). En tâche
+de fond, annulable, jamais deux à la fois, jamais pendant une sauvegarde, pas si le PC s'est rendormi. Résultat gardé
+avec la sauvegarde : verifiee = oui / non / impossible (PC éteint), date, raison en phrase fixe.
 """
+import hashlib
 import json
 import os
 import re
@@ -23,6 +32,7 @@ import string
 import tarfile
 import threading
 import time
+import zlib
 
 from . import config
 from .core import ApiError
@@ -46,6 +56,76 @@ MODES = ("pc_allume", "heure")
 PC_STABLE_S = 120            # le PC doit répondre 2 minutes de suite avant qu'on lui envoie quoi que ce soit
 REESSAI_ECHEC_S = 3 * 3600   # après un échec, mode « PC allumé » : nouvel essai 3 h plus tard
 RETARD_ALERTE_S = 3 * 86400  # alerte après 3 jours sans sauvegarde réussie, puis tous les 3 jours
+
+# 1.0.58 : vérification
+RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}\.tar\.gz\.enc$")    # seul nom relu sur le PC
+RE_SHA = re.compile(r"^[0-9a-f]{64}$")
+FICHIER_VERIF = "verif.tar.gz.enc"      # copie relue (dossier de travail, effacée après)
+DUREE_VERIF_MAX = 2 * 3600              # relecture + déchiffrement + liste : 2 h au plus
+MEMBRES_MAX = 500000                    # entrées de l'archive lues au plus
+CONTENU_MAX = 512 * 10**9               # somme des tailles annoncées dans l'archive, au plus
+MARGE_DISQUE = 64 * 10**6               # place à laisser libre sur la tour en plus de la copie relue
+REESSAI_VERIF_S = 3 * 3600              # vérification impossible (PC éteint) : nouvel essai automatique 3 h plus tard
+RESUME_ARCHIVE = "ydz-sauvegarde.json"  # dernier fichier ajouté à chaque archive : sa présence dit qu'elle est complète
+RAISONS = {                             # phrases fixes : jamais un texte venu du PC, de smbclient ou de l'archive
+    "pc_eteint": "Le PC est éteint : la vérification se fera quand il sera allumé.",
+    "pc_injoignable": "Le PC ne répond plus (rendormi ?) : la vérification se fera quand il sera allumé.",
+    "place": "Pas assez de place sur la tour pour relire la sauvegarde.",
+    "usurpation": "L'adresse du PC répond avec une autre carte réseau que prévu : vérification annulée.",
+    "introuvable": "Le fichier de la sauvegarde est introuvable sur le PC.",
+    "relecture": "Le fichier n'a pas pu être relu sur le PC.",
+    "empreinte": "Le fichier relu sur le PC n'est pas celui qui a été envoyé (empreinte différente).",
+    "illisible": "L'archive ne se déchiffre pas ou est abîmée.",
+    "dechiffrement": "Le déchiffrement de l'archive s'est mal terminé (fichier abîmé ?).",
+    "incomplete": "L'archive est incomplète (le résumé de la sauvegarde manque).",
+    "trop": "L'archive dépasse la taille ou la durée prévues pour la vérification.",
+    "inattendue": "La vérification s'est arrêtée sur une erreur inattendue.",
+}
+ETATS_VERIF = ("oui", "non", "impossible")
+
+
+class Annulee(Exception):
+    pass
+
+
+class _Trop(Exception):
+    pass
+
+
+def empreinte(chemin, annuler=None, fin=None):
+    """SHA-256 (hexadécimal) d'un fichier, lu par blocs ; s'arrête si `annuler` est levé ou après `fin` (monotonic)."""
+    h = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        while True:
+            if annuler is not None and annuler.is_set():
+                raise Annulee()
+            if fin is not None and time.monotonic() > fin:
+                raise _Trop()
+            bloc = f.read(1 << 20)
+            if not bloc:
+                return h.hexdigest()
+            h.update(bloc)
+
+
+class Lecteur:
+    """Flux d'octets borné (sortie d'openssl) pour tarfile « r|gz » : au plus `maxi` octets, jusqu'à `fin`
+    (monotonic), arrêt sur `annuler`."""
+
+    def __init__(self, flux, maxi, fin, annuler):
+        self.flux, self.maxi, self.fin, self.annuler, self.lus = flux, maxi, fin, annuler, 0
+
+    def read(self, n=-1):
+        if self.annuler.is_set():
+            raise Annulee()
+        if time.monotonic() > self.fin:
+            raise _Trop()
+        n = 65536 if n is None or n < 0 else min(n, 1 << 20)
+        b = self.flux.read(n) or b""
+        self.lus += len(b)
+        if self.lus > self.maxi:
+            raise _Trop()
+        return b
+
 
 DEFAUTS = {"actif": False, "hote": None, "partage": "YDZ-Sauvegardes", "utilisateur": "ydz-sauvegarde",
            "mot_de_passe": None, "heure": "04:00", "garder": 7, "inclure_donnees_apps": False,
@@ -212,6 +292,11 @@ class Sauvegarde:
         self._essai = None            # prochain essai (minutes depuis minuit)
         self._pc_depuis = None        # mode « PC allumé » : depuis quand le PC répond (heure)
         self._apres = 0               # mode « PC allumé » : pas de nouvel essai avant (heure), après un échec
+        # 1.0.58 : vérification (en mémoire ; le résultat va avec la sauvegarde dans l'état)
+        self.verif_en_cours = False
+        self.verif_etape = None
+        self._annuler = threading.Event()
+        self._verif_apres = 0         # pas de nouvel essai automatique avant (heure), après « impossible »
 
     # --- réglages --------------------------------------------------------------------------------------
     def reglages(self):
@@ -232,6 +317,19 @@ class Sauvegarde:
     def derniere(self):
         return (self.state.get("sauvegarde_etat") or {}).get("derniere")
 
+    def derniere_publique(self):
+        """La dernière sauvegarde pour l'interface : sans l'empreinte, avec l'état de la vérification (1.0.58)."""
+        d = self.derniere()
+        if not isinstance(d, dict):
+            return None
+        out = {k: d.get(k) for k in ("t", "ok", "taille", "erreur", "fichier")}
+        v = d.get("verifiee") if d.get("verifiee") in ETATS_VERIF else None
+        out["verifiee"] = "en_cours" if self.verif_en_cours else v
+        out["verifiee_le"] = d.get("verifiee_le") if v else None
+        out["verif_raison"] = d.get("verif_raison") if v in ("non", "impossible") and d.get("verif_raison") in RAISONS.values() else None
+        out["verifiable"] = bool(d.get("ok")) and bool(RE_SHA.match(str(d.get("sha256") or "")))
+        return out
+
     def status(self):
         """Pour /api/etat et GET /api/sauvegarde : jamais le mot de passe."""
         r = self.reglages()
@@ -242,7 +340,8 @@ class Sauvegarde:
                 "pc_en_ligne_depuis": self._pc_depuis,
                 "inclure_donnees_apps": r["inclure_donnees_apps"], "hote": r["hote"], "partage": r["partage"],
                 "utilisateur": r["utilisateur"], "mot_de_passe_defini": bool(r["mot_de_passe"]),
-                "derniere": self.derniere(), "dernier_succes": (self.state.get("sauvegarde_etat") or {}).get("dernier_ok"),
+                "derniere": self.derniere_publique(), "verif_etape": self.verif_etape if self.verif_en_cours else None,
+                "dernier_succes": (self.state.get("sauvegarde_etat") or {}).get("dernier_ok"),
                 "prochaine": self.prochaine(r), "en_cours": self.en_cours, "etape": self.etape,
                 "phrase_definie": bool(r.get("phrase")), "chiffree": True,
                 "smbclient": bool(self.sys.which("smbclient")), "openssl": bool(self.sys.which("openssl"))}
@@ -352,6 +451,7 @@ class Sauvegarde:
         self.surveiller_retard()
         if self.en_cours:
             return
+        self._verifier_en_attente(r)
         if r["mode"] == "pc_allume":
             return self._planifier_pc(r)
         t = time.localtime(self.sys.now())
@@ -431,6 +531,8 @@ class Sauvegarde:
         with self.lock:
             if self.en_cours:
                 raise ApiError(409, "Une sauvegarde est déjà en cours.", "sauvegarde_en_cours")
+            if self.verif_en_cours:
+                raise ApiError(409, "Une vérification est en cours : attends sa fin, ou annule-la.", "verification_en_cours")
             if not self.sys.which("smbclient"):
                 raise ApiError(409, "smbclient n'est pas installé sur forge : lance « sudo apt install smbclient ».",
                                "smbclient")
@@ -444,10 +546,14 @@ class Sauvegarde:
             self._executer(r, manuel)
         return self.status()
 
+    @staticmethod
+    def _base_smb(r, auth):
+        return ["smbclient", "//%s/%s" % (r["hote"], r["partage"]), "-A", auth, "-m", "SMB3"]
+
     def _smb(self, r, auth, commande, timeout=120, protege=True):
         """1.0.15 (F-04) : SMB3 chiffré et signé (--client-protection=encrypt). Un serveur pirate sans le mot de
         passe ne peut pas établir la session. Repli si smbclient est trop ancien pour l'option."""
-        base = ["smbclient", "//%s/%s" % (r["hote"], r["partage"]), "-A", auth, "-m", "SMB3"]
+        base = self._base_smb(r, auth)
         if protege and not getattr(self, "_sans_chiffrement_smb", False):
             res = self.sys.run(base + ["--client-protection=encrypt", "-c", commande], timeout=timeout)
             sortie = (res.out or "") + (res.err or "")
@@ -494,7 +600,7 @@ class Sauvegarde:
         archive = os.path.join(self.dossier_tmp, nom)
         chiffree = archive + ".enc"
         auth = os.path.join(self.dossier_tmp, "smb-auth")
-        taille, err = None, None
+        taille, err, sha, taille_envoi = None, None, None, None
         try:
             if not self._mac_pc_ok(r):
                 raise ErreurSauvegarde("L'adresse du PC répond avec une autre carte réseau que prévu : "
@@ -512,6 +618,10 @@ class Sauvegarde:
                 os.remove(archive)             # le clair ne reste jamais sur le disque
             except OSError:
                 pass
+            try:                               # 1.0.58 : empreinte de ce qui part, pour la relecture
+                sha, taille_envoi = empreinte(chiffree), os.path.getsize(chiffree)
+            except OSError:
+                sha, taille_envoi = None, None
             self.etape = "Envoi vers le PC"
             self.sys.write(auth, "username = %s\npassword = %s\n" % (r["utilisateur"], r["mot_de_passe"]), mode=0o600)
             res = self._smb(r, auth, 'put "%s" "%s"' % (chiffree, envoi), timeout=3600)
@@ -536,7 +646,8 @@ class Sauvegarde:
                 except OSError:
                     pass
             self.en_cours, self.etape = False, None
-        self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0))
+        self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0), sha256=sha,
+                          taille_envoi=taille_envoi)
         if err:
             self.hub.alerte("sauvegarde", "warn", "Sauvegarde ratée : %s" % err)
         elif manuel:
@@ -544,6 +655,11 @@ class Sauvegarde:
         elif getattr(self.hub, "activite", None):        # 1.0.12 : la sauvegarde automatique va au journal
             self.hub.activite.auto("Sauvegarde automatique envoyée sur le PC (%s)" % octets_fr(taille or 0),
                                    categorie="sauvegarde")
+        if err is None and sha:
+            try:                               # 1.0.58 : relecture tout de suite, si le PC est toujours là
+                self.verifier(manuel=False)
+            except ApiError:
+                pass
 
     def _elaguer(self, r, auth):
         # 1.0.13 : les archives faites sous l'ancien nom du Pi (ydz-forge-…) comptent aussi
@@ -571,9 +687,236 @@ class Sauvegarde:
                              "-pass pass:<phrase>  2) sudo systemctl stop ydzd  3) sudo tar -xzf ydz.tar.gz -C /"
                              % nom_archive(self.hub.node.name, t)}
 
-    def _enregistrer(self, ok, taille=None, erreur=None, fichier=None, t=None):
+    def _enregistrer(self, ok, taille=None, erreur=None, fichier=None, t=None, sha256=None, taille_envoi=None):
         e = dict(self.state.get("sauvegarde_etat") or {})
         e["derniere"] = {"t": int(t or self.sys.now()), "ok": ok, "taille": taille, "erreur": erreur, "fichier": fichier}
+        if ok and sha256:
+            e["derniere"].update(sha256=sha256, taille_envoi=taille_envoi)
         if ok:
             e["dernier_ok"] = e["derniere"]["t"]
+        self.state.set("sauvegarde_etat", e)
+
+    # --- 1.0.58 : vérification ---------------------------------------------------------------------------
+    def verifier(self, manuel=True):
+        """Relit la dernière sauvegarde sur le PC, compare son empreinte, la déchiffre et la liste en flux. En tâche
+        de fond (fil à part sur le vrai système). Jamais deux à la fois, jamais pendant une sauvegarde."""
+        r = self.reglages()
+        with self.lock:
+            if self.verif_en_cours:
+                raise ApiError(409, "Une vérification est déjà en cours.", "verification_en_cours")
+            if self.en_cours:
+                raise ApiError(409, "Une sauvegarde est en cours : elle sera vérifiée juste après.", "sauvegarde_en_cours")
+            d = self.derniere()
+            if not isinstance(d, dict) or not d.get("ok") or not RE_FICHIER.match(str(d.get("fichier") or "")):
+                raise ApiError(409, "Aucune sauvegarde réussie à vérifier pour l'instant.", "rien_a_verifier")
+            if not RE_SHA.match(str(d.get("sha256") or "")):
+                raise ApiError(409, "Cette sauvegarde date d'avant la vérification : la prochaine sera vérifiée toute seule.",
+                               "ancienne")
+            for outil in ("smbclient", "openssl"):
+                if not self.sys.which(outil):
+                    raise ApiError(409, "%s n'est pas installé sur forge : vérification impossible." % outil, outil)
+            if not self.pc_allume(r):
+                if manuel:
+                    raise ApiError(409, "Le PC est éteint : allume-le (bouton Réveiller dans Réseau) puis recommence.",
+                                   "pc_eteint")
+                self._verif_apres = self.sys.now() + REESSAI_VERIF_S
+                self._noter_verif(d["t"], "impossible", RAISONS["pc_eteint"])
+                return self.status()
+            self.verif_en_cours, self.verif_etape = True, "Relecture sur le PC"
+            self._annuler.clear()
+        if self.reel:
+            threading.Thread(target=self._verifier, args=(r, dict(d), manuel), name="ydz-sauvegarde-verif",
+                             daemon=True).start()
+        else:
+            self._verifier(r, dict(d), manuel)
+        return self.status()
+
+    def annuler_verification(self):
+        if not self.verif_en_cours:
+            raise ApiError(409, "Aucune vérification en cours.", "rien_a_annuler")
+        self._annuler.set()
+        return self.status()
+
+    def _verifier_en_attente(self, r):
+        """Planification (chaque minute) : une sauvegarde réussie restée sans vérification (PC rendormi, démon
+        redémarré) est vérifiée quand le PC répond depuis 2 minutes ; après « impossible », pas avant 3 h."""
+        d = self.derniere()
+        if self.verif_en_cours or not isinstance(d, dict) or not d.get("ok") or d.get("verifiee") in ("oui", "non"):
+            return
+        if not RE_SHA.match(str(d.get("sha256") or "")) or self.sys.now() < self._verif_apres:
+            return
+        if r["mode"] == "pc_allume":
+            if self._pc_depuis is None or self.sys.now() - self._pc_depuis < PC_STABLE_S:
+                return
+        elif not self.pc_allume(r):
+            return
+        try:
+            self.verifier(manuel=False)
+        except ApiError:
+            self._verif_apres = self.sys.now() + REESSAI_VERIF_S
+
+    def _verifier(self, r, d, manuel):
+        local = os.path.join(self.dossier_tmp, FICHIER_VERIF)
+        auth = os.path.join(self.dossier_tmp, "smb-auth-verif")
+        fin = time.monotonic() + DUREE_VERIF_MAX
+        etat, raison = None, None
+        try:
+            etat, raison = self._verifier_etapes(r, d, local, auth, fin)
+        except Annulee:
+            etat = "annulee"
+        except _Trop:
+            etat, raison = "non", RAISONS["trop"]
+        except Exception:                                    # jamais de trace (ni chemin, ni nom venu de l'archive)
+            etat, raison = "non", RAISONS["inattendue"]
+        finally:
+            self.sys.remove(auth)                            # le mot de passe ne reste jamais sur le disque
+            try:
+                if os.path.exists(local):
+                    os.remove(local)
+            except OSError:
+                pass
+            self.verif_en_cours, self.verif_etape = False, None
+        act = getattr(self.hub, "activite", None)
+        if etat == "annulee":
+            if act:
+                act.auto("Vérification de la sauvegarde annulée", categorie="sauvegarde")
+            return
+        if etat == "impossible":
+            self._verif_apres = self.sys.now() + REESSAI_VERIF_S
+        self._noter_verif(d["t"], etat, raison)
+        if etat == "non":
+            self.hub.alerte("sauvegarde", "warn", "Vérification de la sauvegarde ratée : %s" % raison)
+        elif etat == "oui" and manuel:
+            self.hub.alerte("sauvegarde", "ok", "Sauvegarde vérifiée : relue sur le PC, identique, déchiffrée")
+        elif etat == "oui" and act:
+            act.auto("Sauvegarde vérifiée : relue sur le PC, identique, déchiffrée", categorie="sauvegarde")
+
+    def _verifier_etapes(self, r, d, local, auth, fin):
+        """(état, raison) : ("oui", None) si tout va bien. Commandes fixes ; le seul nom de fichier passé à
+        smbclient est celui de la sauvegarde, revérifié par RE_FICHIER."""
+        if not self._mac_pc_ok(r):
+            return "non", RAISONS["usurpation"]
+        taille = d.get("taille_envoi") if isinstance(d.get("taille_envoi"), int) else None
+        try:
+            os.makedirs(self.dossier_tmp, exist_ok=True)
+            st = os.statvfs(self.dossier_tmp)
+            if taille and st.f_bavail * st.f_frsize < taille + MARGE_DISQUE:
+                return "impossible", RAISONS["place"]
+        except OSError:
+            pass
+        # 1. relecture sur le PC (fichier temporaire), annulable
+        self.sys.write(auth, "username = %s\npassword = %s\n" % (r["utilisateur"], r["mot_de_passe"]), mode=0o600)
+        commande = 'get "%s" "%s"' % (d["fichier"], local)
+        sortie, rc = self._lancer_smb(r, auth, commande, fin)
+        if rc != 0 or "NT_STATUS_" in sortie or not os.path.exists(local):
+            if any(x in sortie for x in ("NT_STATUS_HOST_UNREACHABLE", "NT_STATUS_NETWORK_UNREACHABLE",
+                                         "NT_STATUS_IO_TIMEOUT", "NT_STATUS_CONNECTION_REFUSED", "NT_STATUS_UNSUCCESSFUL")) \
+                    or not self.pc_allume(r):
+                return "impossible", RAISONS["pc_injoignable"]
+            if "NT_STATUS_OBJECT_NAME_NOT_FOUND" in sortie or "NT_STATUS_NO_SUCH_FILE" in sortie:
+                return "non", RAISONS["introuvable"]
+            return "non", RAISONS["relecture"]
+        # 2. empreinte
+        self.verif_etape = "Comparaison de l'empreinte"
+        if (taille is not None and os.path.getsize(local) != taille) or \
+                empreinte(local, self._annuler, fin) != d["sha256"]:
+            return "non", RAISONS["empreinte"]
+        # 3. déchiffrement et liste en flux (rien n'est extrait, aucun nom d'entrée n'est gardé)
+        self.verif_etape = "Déchiffrement et lecture de l'archive"
+        p = self.sys.processus(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000",
+                                "-in", local, "-pass", "env:YDZ_PHRASE"], env={"YDZ_PHRASE": r["phrase"]})
+        self._garder(p, fin)
+        maxi = (taille or os.path.getsize(local)) + 64
+        lu, resume = 0, False
+        try:
+            with tarfile.open(fileobj=Lecteur(p.stdout, maxi, fin, self._annuler), mode="r|gz") as tar:
+                total = 0
+                for m in tar:
+                    lu += 1
+                    total += max(0, int(m.size or 0))
+                    if lu > MEMBRES_MAX or total > CONTENU_MAX:
+                        raise _Trop()
+                    if m.name == RESUME_ARCHIVE and m.isfile():
+                        resume = True
+        except (Annulee, _Trop):
+            self._tuer(p)
+            raise
+        except (tarfile.TarError, EOFError, OSError, zlib.error, ValueError):
+            self._tuer(p)
+            return "non", RAISONS["illisible"]
+        try:
+            rc = p.wait(timeout=60)
+        except Exception:
+            self._tuer(p)
+            rc = -1
+        if self._annuler.is_set():
+            raise Annulee()
+        if rc != 0:
+            return "non", RAISONS["dechiffrement"]
+        if not lu or not resume:
+            return "non", RAISONS["incomplete"]
+        return "oui", None
+
+    def _lancer_smb(self, r, auth, commande, fin):
+        """smbclient sans attendre (annulable, durée bornée) ; mêmes options que _smb (SMB3 chiffré, repli si
+        smbclient est trop ancien). Retourne (fin de la sortie, code de retour)."""
+        for protege in (True, False):
+            argv = self._base_smb(r, auth)
+            if protege and getattr(self, "_sans_chiffrement_smb", False):
+                continue                                    # smbclient trop ancien (vu à l'envoi) : SMB3 simple
+            if protege:
+                argv += ["--client-protection=encrypt"]
+            p = self.sys.processus(argv + ["-c", commande], erreurs=True)
+            self._garder(p, fin)
+            garde = b""
+            try:
+                while True:
+                    bloc = p.stdout.read(4096)
+                    if not bloc:
+                        break
+                    garde = (garde + bloc)[-8192:]          # messages de smbclient : la fin suffit
+            except (OSError, ValueError):
+                pass
+            try:
+                rc = p.wait(timeout=30)
+            except Exception:
+                self._tuer(p)
+                rc = -1
+            if self._annuler.is_set():
+                raise Annulee()
+            if time.monotonic() > fin:
+                raise _Trop()
+            sortie = garde.decode("utf-8", "replace")
+            if protege and "NT_STATUS_" not in sortie and (rc in (2, 22) or "client-protection" in sortie
+                                                            or "nrecognized" in sortie or "nknown" in sortie):
+                self._sans_chiffrement_smb = True
+                continue
+            return sortie, rc
+        return "", -1
+
+    def _garder(self, p, fin):
+        """Arrête le processus `p` sur « annuler » ou après `fin` (monotonic), même s'il ne produit plus rien."""
+        def boucle():
+            while p.poll() is None:
+                if self._annuler.wait(0.5) or time.monotonic() > fin:
+                    self._tuer(p)
+                    return
+        threading.Thread(target=boucle, name="ydz-sauvegarde-garde", daemon=True).start()
+
+    @staticmethod
+    def _tuer(p):
+        try:
+            if p.poll() is None:
+                p.kill()
+        except Exception:
+            pass
+
+    def _noter_verif(self, t, etat, raison):
+        """Résultat gardé AVEC la sauvegarde (une écriture). Rien si une autre sauvegarde a pris sa place."""
+        e = dict(self.state.get("sauvegarde_etat") or {})
+        d = dict(e.get("derniere") or {})
+        if d.get("t") != t:
+            return
+        d.update(verifiee=etat, verifiee_le=int(self.sys.now()), verif_raison=raison if raison in RAISONS.values() else None)
+        e["derniere"] = d
         self.state.set("sauvegarde_etat", e)

@@ -34,8 +34,10 @@ TYPES = [
     ("tour", "Tour en alerte", "La tour passe en état critique.", True),
     ("app", "Application en panne", "Une application s'arrête ou redémarre en boucle.", True),
     ("disque", "Disque presque plein", "Un disque dépasse 90 %.", True),
-    ("nouvel_appareil", "Nouvel appareil", "Un appareil jamais vu arrive sur le Wi-Fi.", True),
-    ("sauvegarde", "Sauvegarde", "La sauvegarde vers le PC échoue (ou réussit, quand tu la lances).", True),
+    ("nouvel_appareil", "Appareil inconnu", "Un appareil que tu n'as pas reconnu est sur le réseau (réglable dans Réseau).", True),
+    ("presence", "Allées et venues", "Un appareil que tu suis (Réseau, « Préviens-moi ») arrive ou part.", True),
+    ("sauvegarde", "Sauvegarde", "La sauvegarde vers le PC ou sa vérification échoue (ou réussit, quand tu la lances).", True),
+    ("cle_tailscale", "Clé Tailscale", "La clé Tailscale de la tour expire bientôt : 14 jours, 3 jours, le jour même.", True),
     ("debit", "Test de débit", "Le test de débit Internet échoue.", True),
     ("minecraft", "Joueurs Minecraft", "Quelqu'un rejoint le serveur Minecraft.", False),
     ("maj_apps", "Mises à jour des apps", "Une nouvelle version d'une application est disponible.", True),
@@ -53,7 +55,8 @@ NIVEAUX = {
 }
 TITRES = {
     "noeud": "Nœud", "temperature": "Température", "tour": "Tour", "app": "Application", "disque": "Disque",
-    "nouvel_appareil": "Nouvel appareil", "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
+    "nouvel_appareil": "Appareil inconnu", "presence": "Allées et venues", "cle_tailscale": "Clé Tailscale",
+    "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil",
 }
