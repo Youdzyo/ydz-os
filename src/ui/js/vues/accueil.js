@@ -11,6 +11,7 @@ import { sons } from "../bureaux-sons.js";                          // 1.0.55 : 
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
 import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
 import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
+import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -59,6 +60,8 @@ function bandeSuivi(e) {
   if (n > 0) puces.push(`<a class="puce-suivi warn" href="#/reseau" data-cle="bs-inconnus">${ic("shield-alert")}<span>${n === 1 ? "Un appareil inconnu" : `${n} appareils inconnus`} sur le réseau</span></a>`);
   const cle = etatCle(e.acces?.cle);
   if (cle && cle.jours !== null && cle.jours < 14) puces.push(`<a class="puce-suivi ${cle.ton}" href="#/reglages/acces" data-cle="bs-cle">${ic("key-round")}<span>${esc(cle.texte)}</span></a>`);
+  const pf = puceForfait(e);                     // 1.0.59 : forfait 4G à 80 % ou plus
+  if (pf) puces.push(pf);
   const sv = etatSauvegarde(e.sauvegarde?.derniere);
   if (sv) puces.push(`<a class="puce-suivi ${sv.ton}" href="#/reglages/sauvegarde" data-cle="bs-sauvegarde">${sv.verif === "en_cours" ? ic("loader-circle", "tourne") : ic(sv.icone)}<span>${esc(sv.texte)}</span></a>`);
   return puces.length ? `<section class="bande-suivi" data-cle="bande-suivi">${puces.join("")}</section>` : "";
@@ -427,6 +430,9 @@ function lancerSecondes() {
 }
 
 function vueNuit(e, a) {
+  // 1.0.59 : nuit posée par un mode (Nuit, Absent, Cinéma) : l'écran le dit, discrètement (on revient depuis le téléphone)
+  const parMode = a.nuit.force_par_mode === true && e.mode?.actif && e.mode.actif !== "normal";
+  const retour = parMode ? `<p class="nuit-mode" data-cle="nuit-mode">${ic({ nuit: "moon", absent: "door-open", cinema: "clapperboard" }[e.mode.actif] || "moon")}<span>Mode ${esc({ nuit: "Nuit", absent: "Absent", cinema: "Cinéma" }[e.mode.actif] || "")} · ${esc(resteMode(e.mode))}</span></p>` : "";
   if (a.nuit.mode === "eteint") return `<div class="nuit noire" data-cle="nuit"></div>`;
   const m = a.meteo;
   const [hm, s] = partiesHeure();
@@ -435,6 +441,7 @@ function vueNuit(e, a) {
     <time class="nuit-heure" aria-label="${hm}"><span class="nh-hm">${hm}</span><span class="nh-s">${s}</span></time>
     <p class="nuit-jour">${jour().replace(/^./, (c) => c.toUpperCase())}${m ? ` · ${ic(m.icone)} ${m.temp}°` : ""}</p>
     ${e.tour.etat !== "ok" ? `<p class="nuit-alerte">${ic("triangle-alert")}${esc(phrase(e)[1])}</p>` : ""}
+    ${retour}
   </div>`;
 }
 
@@ -660,7 +667,7 @@ function rendreAffichage(e, tete) {
   const ton = e.tour.etat === "crit" ? "crit" : e.tour.etat === "warn" ? "warn" : "";
   return `${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${liste[page] === "matin" ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}`;
+    ${liste[page] === "matin" ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${e.mode?.actif && e.mode.actif !== "normal" ? `<div class="mode-ecran">${pastilleMode(e)}</div>` : ""}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -741,6 +748,7 @@ export default {
     if (S.affichage) return rendreAffichage(e, tete);
     return `${tete}
     ${bandeHorloge(e)}
+    ${bandeModes(e)}
     ${bandeSuivi(e)}
     <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
     <section class="tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}</section>`;

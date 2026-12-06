@@ -2156,3 +2156,139 @@ button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3
   .accueil-tete .appareils.avec-inconnus { flex-wrap: wrap; row-gap: 6px; white-space: normal; }
   .accueil-tete .appareils .appareils-inconnus { margin-left: 4px; }
 }
+
+/* ======================================================================== 1.0.59 : modes en un bouton, données 4G */
+/* Bandeau discret « économie de données » (toutes les pages) */
+.bandeau-eco { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px 8px 12px; border-radius: 14px;
+  background: rgba(134, 199, 154, 0.08); box-shadow: inset 0 0 0 1px rgba(134, 199, 154, 0.28); color: var(--texte-2); font-size: 15px; text-decoration: none; }
+.bandeau-eco > .ic:first-child { flex: none; width: 19px; height: 19px; color: var(--ok); }
+.bandeau-eco > .ic:last-child { flex: none; width: 17px; height: 17px; margin-left: auto; color: var(--texte-3); }
+.bandeau-eco span { min-width: 0; line-height: 1.3; }
+.bandeau-eco b { color: var(--texte); font-weight: 600; }
+@media (hover: hover) { .bandeau-eco:hover { background: rgba(134, 199, 154, 0.13); } }
+
+/* Accueil : les quatre boutons de mode */
+.bande-modes { display: flex; flex-direction: column; gap: 10px; }
+.bm-tete { display: flex; align-items: center; gap: 12px; min-height: 34px; flex-wrap: wrap; }
+.bm-tete .intertitre { margin: 0; }
+.bm-aide { color: var(--texte-3); font-size: 14.5px; }
+.bm-grille { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.bm-btn { --teinte: var(--accent-clair); --fond-teinte: var(--accent-fond);
+  display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 16px 12px 12px; border-radius: 20px; text-align: left;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); transition: transform 0.12s var(--doux), background 0.2s, box-shadow 0.2s; }
+.bm-btn.bm-nuit { --teinte: #9db4f0; --fond-teinte: rgba(157, 180, 240, 0.13); }
+.bm-btn.bm-absent { --teinte: var(--warn); --fond-teinte: rgba(233, 180, 76, 0.13); }
+.bm-btn.bm-cinema { --teinte: #d79be8; --fond-teinte: rgba(215, 155, 232, 0.13); }
+.bm-btn.bm-normal { --teinte: var(--ok); --fond-teinte: rgba(134, 199, 154, 0.12); }
+.bm-ic { display: grid; place-items: center; flex: none; width: 50px; height: 50px; border-radius: 16px; background: var(--fond-teinte); color: var(--teinte); }
+.bm-ic .ic { width: 25px; height: 25px; }
+.bm-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bm-txt b { font: 500 18px/1.1 var(--titre); color: var(--texte); }
+.bm-txt small { color: var(--texte-3); font-size: 13.5px; line-height: 1.3; }
+.bm-btn:active { transform: scale(0.97); }
+.bm-btn.actif { background: var(--fond-teinte); box-shadow: inset 0 0 0 2px var(--teinte); }
+.bm-btn.actif .bm-ic { background: var(--teinte); color: #14110f; }
+.bm-btn.actif small { color: var(--texte-2); }
+/* « Normal » n'est pas mis en avant quand rien d'autre n'est actif : c'est l'état de repos */
+.bande-modes:not(.avec-mode) .bm-btn.bm-normal.actif { background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); }
+.bande-modes:not(.avec-mode) .bm-btn.bm-normal.actif .bm-ic { background: var(--fond-teinte); color: var(--teinte); }
+@media (hover: hover) { .bm-btn:hover { background: var(--surface-2); } .bm-btn.actif:hover { background: var(--fond-teinte); } }
+.mode-change { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--texte-2); font-size: 14.5px; }
+.mode-change li { display: flex; align-items: flex-start; gap: 7px; min-width: 0; line-height: 1.35; }
+.mode-change .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--ok); }
+.mode-change.dans-dialogue { flex-direction: column; gap: 9px; font-size: 16px; color: var(--texte); margin-bottom: 12px; }
+.mode-change.dans-dialogue .ic { width: 18px; height: 18px; }
+.dlg-mode .durees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+
+/* Pastille du mode actif (accueil, écran de la tour) */
+.pastille-mode { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 10px; border-radius: 999px; max-width: 100%;
+  background: var(--surface-3); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--texte); font-size: 15px; white-space: nowrap; }
+.pastille-mode > .ic { flex: none; width: 18px; height: 18px; color: var(--accent-clair); }
+.pastille-mode.pm-nuit { box-shadow: inset 0 0 0 1.5px #9db4f0; } .pastille-mode.pm-nuit > .ic { color: #9db4f0; }
+.pastille-mode.pm-absent { box-shadow: inset 0 0 0 1.5px var(--warn); } .pastille-mode.pm-absent > .ic { color: var(--warn); }
+.pastille-mode.pm-cinema { box-shadow: inset 0 0 0 1.5px #d79be8; } .pastille-mode.pm-cinema > .ic { color: #d79be8; }
+.pastille-mode b { font-weight: 600; }
+.pastille-mode em { font-style: normal; color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pastille-mode .pm-attente { display: inline-flex; align-items: center; gap: 4px; color: var(--texte-3); font-size: 13.5px; }
+.pastille-mode .pm-attente .ic { width: 14px; height: 14px; }
+button.pastille-mode:active { transform: scale(0.97); }
+.mode-ecran { position: fixed; right: 18px; bottom: 14px; z-index: 6; pointer-events: none; }
+.mode-ecran .pastille-mode { min-height: 40px; font-size: 17px; background: #1d1916; box-shadow: inset 0 0 0 1.5px var(--trait-fort), 0 10px 30px rgba(0, 0, 0, 0.6); }
+.nuit-mode { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--texte-3); font-size: 21px; opacity: .55; }
+.nuit-mode .ic { width: 22px; height: 22px; }
+@media (max-width: 760px) {
+  .bm-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .bm-btn { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 10px; min-height: 0; padding: 10px 12px 12px 10px; border-radius: 18px; }
+  .bm-ic { width: 38px; height: 38px; border-radius: 13px; }
+  .bm-ic .ic { width: 20px; height: 20px; }
+  .bm-txt { display: contents; }
+  .bm-txt b { font-size: 16.5px; }
+  .bm-txt small { grid-column: 1 / -1; font-size: 13px; }
+  .bm-aide { display: none; }
+  .mode-change { flex-direction: column; gap: 6px; }
+  .pastille-mode { font-size: 14.5px; }
+}
+
+/* Réglages › Données 4G */
+.donnees-compteur { gap: 18px; }
+.dn-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.dn-chiffres > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dn-chiffres span { display: inline-flex; align-items: center; gap: 7px; color: var(--texte-3); font-size: 14.5px; }
+.dn-chiffres span .ic { width: 16px; height: 16px; }
+.dn-chiffres .chiffre { font-size: 40px; }
+.dn-chiffres em { font-style: normal; color: var(--texte-3); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dn-forfait { display: flex; flex-direction: column; gap: 9px; padding: 16px; border-radius: var(--rayon-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.dn-forfait.warn { box-shadow: inset 0 0 0 1.5px rgba(233, 180, 76, 0.5); }
+.dn-forfait.crit { box-shadow: inset 0 0 0 1.5px rgba(240, 100, 90, 0.6); }
+.dn-forfait-l { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dn-forfait-l b { font: 500 26px/1 var(--titre); letter-spacing: -0.02em; }
+.dn-forfait-l span { color: var(--texte-2); }
+.dn-forfait-l em { margin-left: auto; font: 600 20px var(--titre); font-style: normal; color: var(--accent-clair); }
+.dn-forfait.warn .dn-forfait-l em { color: var(--warn); }
+.dn-forfait.crit .dn-forfait-l em { color: var(--crit); }
+.dn-forfait .jauge { position: relative; height: 10px; border-radius: 5px; overflow: visible; }
+.dn-forfait .jauge i { border-radius: 5px; }
+.dn-repere { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--texte-3); opacity: .6; }
+.dn-forfait-pied { display: flex; justify-content: space-between; gap: 10px; color: var(--texte-3); font-size: 14px; flex-wrap: wrap; }
+.dn-forfait .reglage-ligne { margin-top: 2px; }
+.dn-forfait.vide-forfait { gap: 12px; align-items: flex-start; }
+.dn-histo { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.dn-histo figcaption { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--texte-3); font-size: 14px; }
+.dn-histo svg { display: block; width: 100%; height: 96px; }
+.dn-histo rect { fill: var(--surface-3); }
+.dn-histo rect.auj { fill: var(--accent); }
+.dn-histo-axe { display: flex; justify-content: space-between; color: var(--texte-3); font-size: 13px; }
+@media (hover: hover) { .dn-histo rect:hover { fill: var(--texte-3); } }
+.donnees-eco.actif { box-shadow: inset 0 0 0 1.5px rgba(134, 199, 154, 0.45); }
+.donnees-eco .reglage-nom { display: inline-flex; align-items: center; gap: 9px; color: var(--texte); font-size: 18px; }
+.donnees-eco .reglage-nom .ic { width: 20px; height: 20px; color: var(--ok); }
+.donnees-eco .reglage.cadre .reglage-nom { font-size: 16px; }
+.dn-effets { display: grid; gap: 7px; padding: 12px 14px; border-radius: var(--rayon-2); background: var(--surface-2); color: var(--texte-2); font-size: 14.5px; line-height: 1.4; }
+.dn-effets li { display: flex; gap: 9px; align-items: flex-start; }
+.dn-effets .ic { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--texte-3); }
+.dn-effets li.jamais { color: var(--texte); padding-top: 7px; border-top: 1px solid var(--trait); }
+.dn-effets li.jamais .ic { color: var(--ok); }
+.donnees-cadence .dn-cadences { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+.dn-inv { display: grid; gap: 0; }
+.dn-inv li { display: grid; grid-template-columns: minmax(0, 1fr) 104px 140px; gap: 12px; align-items: start; padding: 11px 0; border-top: 1px solid var(--trait); }
+.dn-inv li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; color: var(--texte); }
+.dn-inv li > span b { font-weight: 600; }
+.dn-inv li small { color: var(--texte-3); font-size: 13px; line-height: 1.3; }
+.dn-inv li.dn-inv-tete { border-top: 0; padding-top: 0; }
+.dn-inv li.dn-inv-tete > span { color: var(--texte-3); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+@media (max-width: 760px) {
+  .dn-chiffres .chiffre { font-size: 32px; }
+  .donnees-cadence .dn-cadences { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dn-inv li { grid-template-columns: minmax(0, 1fr) 82px; }
+  .dn-inv li > span:nth-child(3) { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--texte-2); font-size: 14px; }
+  .dn-inv li > span:nth-child(3)::before { content: "Économie :"; color: var(--texte-3); font-size: 13px; }
+  .dn-inv li.dn-inv-tete > span:nth-child(3) { display: none; }
+}
+/* Page Réseau : résumé des données 4G */
+.reseau-donnees { text-decoration: none; gap: 12px; }
+.reseau-donnees .bloc-titre .pastille { margin-left: auto; text-transform: none; letter-spacing: 0; font-family: var(--corps); }
+.rd-ligne { display: flex; align-items: center; gap: 10px 24px; flex-wrap: wrap; color: var(--texte-2); font-size: 16px; }
+.rd-ligne b { font: 500 20px var(--titre); color: var(--texte); margin-right: 4px; }
+.rd-ligne > .ic { margin-left: auto; width: 20px; height: 20px; }
+.reseau-donnees .jauge { height: 8px; }
+@media (hover: hover) { .reseau-donnees:hover { background: var(--surface-2); } }

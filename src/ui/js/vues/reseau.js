@@ -2,6 +2,7 @@
 import { esc, ic, debit, ilYA, trace, lienWeb } from "../outils.js";
 import { S, NOM, btn, champ, pastille, jauge, ouvrir, enteteDialogue, confirmer, choisir, interrupteur, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
+import { choisirCadence, volume } from "./donnees.js";   // 1.0.59 : cadences 6 h et 1 jour, données 4G
 import { lire, agir } from "../api.js";
 
 function ligneNoeud(n) {
@@ -198,7 +199,7 @@ function carteWifi(w) {
   return `<section class="carte bloc reseau-wifi" data-cle="r-wifi"><h2 class="bloc-titre">${ic("wifi")}Wi-Fi du Pi</h2>${corps}</section>`;
 }
 
-function carteDebit(d) {
+function carteDebit(d, c) {
   const der = d?.dernier;
   const enCours = d?.en_cours;
   return `<section class="carte bloc reseau-debit" data-cle="r-debit">
@@ -213,13 +214,29 @@ function carteDebit(d) {
         <p class="legende"><span class="rx">Réception</span><span class="tx">Envoi</span><em>${d.historique.length} dernière${d.historique.length > 1 ? "s" : ""} mesure${d.historique.length > 1 ? "s" : ""}</em></p></div>`
     : `<div class="tuile-corps colonne"><b class="chiffre petit">${enCours ? "Test en cours…" : "Pas encore de mesure"}</b><p>${enCours ? "Moins d'une minute." : `Le premier test se fera cette nuit à ${esc(d?.heure_nuit || "03:30")}, ou maintenant avec le bouton.`}</p></div>`}
     ${d?.erreur ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(d.erreur)}</p>` : ""}
-    <p class="note-fine">${ic("info")}Mesuré depuis le Pi, qui est en <b>Wi-Fi</b> : c'est le débit qui arrive jusqu'au Pi, pas celui de la box. Test automatique chaque nuit à ${esc(d?.heure_nuit || "03:30")}.</p>
+    <p class="note-fine">${ic("info")}Mesuré depuis le Pi, qui est en <b>Wi-Fi</b> : c'est le débit qui arrive jusqu'au Pi, pas celui de la box. ${c?.test_nuit === false ? "Pas de test automatique la nuit à la cadence choisie (ou en économie de données)." : `Test automatique chaque nuit à ${esc(d?.heure_nuit || "03:30")}.`}</p>
     ${btn("lancer-debit", enCours ? "Test en cours…" : "Lancer un test", { icone: "play", classe: "seul", off: enCours })}
   </section>`;
 }
 
 // --- Contrôle réseau toutes les heures (1.0.15) ----------------------------------------------------------
-const FREQ = { 0: "Jamais", 30: "Toutes les 30 min", 60: "Toutes les heures", 180: "Toutes les 3 h" };
+const FREQ = { 0: "Jamais", 30: "Toutes les 30 min", 60: "Toutes les heures", 180: "Toutes les 3 h", 360: "Toutes les 6 h", 1440: "Une fois par jour" };
+const TITRE_FREQ = { 0: "Contrôle de la connexion", 30: "Contrôle toutes les 30 min", 60: "Contrôle toutes les heures", 180: "Contrôle toutes les 3 h", 360: "Contrôle toutes les 6 h", 1440: "Contrôle une fois par jour" };
+
+// 1.0.59 : résumé des données 4G (le détail est dans Réglages › Données 4G)
+function carteDonnees(d) {
+  if (!d) return "";
+  const total = (x) => (x?.rx || 0) + (x?.tx || 0);
+  const p = d.periode || {};
+  const go = d.forfait?.go;
+  const pc = Number.isFinite(p.pourcent) ? p.pourcent : null;
+  return `<a class="carte bloc reseau-donnees" href="#/reglages/donnees" data-cle="r-donnees">
+    <h2 class="bloc-titre">${ic("signal")}Données 4G${d.eco?.actif ? `<span class="pastille ok">${ic("leaf")}Économie</span>` : ""}</h2>
+    <div class="rd-ligne"><span><b>${esc(volume(total(d.aujourdhui)))}</b> aujourd'hui</span><span><b>${esc(volume(total(d.mois)))}</b> ce mois-ci</span>
+      ${go && pc != null ? `<span class="rd-forfait"><b>${Math.floor(pc)} %</b> du forfait (${go} Go)</span>` : `<span class="rd-forfait">Aucun forfait indiqué</span>`}${ic("chevron-right", "pale")}</div>
+    ${go && pc != null ? jauge(Math.min(100, pc), pc >= 100 ? "crit" : pc >= 80 ? "warn" : "accent") : ""}
+  </a>`;
+}
 
 export function grapheControle(h, fenetre, l = 300, haut = 90) {
   const pts = fenetre === 24 ? h.slice(-24) : h;
@@ -249,7 +266,7 @@ function carteControle(c) {
   const moy = (() => { const v = pts.map((x) => x.down_mbps).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b) / v.length) : null; })();
   const coupures = pts.filter((x) => x.internet === false).length;
   return `<section class="carte bloc reseau-controle" data-cle="r-controle">
-    <h2 class="bloc-titre">${ic("activity")}Contrôle toutes les heures${c.internet_coupe ? `<span class="pastille crit"><i></i>Internet coupé</span>` : ""}</h2>
+    <h2 class="bloc-titre">${ic("activity")}${TITRE_FREQ[c.eco ? c.effectif_min : c.intervalle_min] || "Contrôle de la connexion"}${c.internet_coupe ? `<span class="pastille crit"><i></i>Internet coupé</span>` : ""}</h2>
     ${der ? `<div class="debit-chiffres">
         <div><span>${ic("arrow-down")}Débit</span><b class="chiffre moyen">${mbit(der.down_mbps)}<small>Mbit/s</small></b></div>
         <div><span>${ic("timer")}Latence</span><b class="chiffre moyen">${nf(der.ping_ms)}<small>ms</small></b></div>
@@ -271,7 +288,7 @@ function carteControle(c) {
       <button type="button" class="reglage-ligne" data-action="controle-seuil">
         <span>${ic("gauge")}Alerte si le débit passe sous</span><b>${c.seuil_mbps} Mbit/s${ic("chevron-right")}</b></button>
     </div>
-    <p class="note-fine">${ic("info")}Test léger (~10 Mo) : environ <b>${esc(String(c.conso_jour_mo))} Mo par jour</b>. Le test complet, lui, reste la nuit. Une coupure ou un débit faible 3 fois d'affilée te prévient.</p>
+    <p class="note-fine">${ic("info")}Test léger (~15 Mo) : environ <b>${esc(String(c.conso_jour_mo))} Mo par jour</b>${c.eco ? " (économie de données)" : ""}. ${c.test_nuit ? "Le test complet, lui, reste la nuit." : "Pas de test complet la nuit à cette cadence."} Une coupure ou un débit faible 3 fois d'affilée te prévient.</p>
     ${btn("lancer-controle", c.en_cours ? "Contrôle en cours…" : "Contrôler maintenant", { icone: "play", classe: "seul discret", off: c.en_cours })}
   </section>`;
 }
@@ -426,7 +443,8 @@ const vue = {
     const rm = e.reseau_maison || {};
     return `${entete("Réseau", { sous: `${enLigne} nœud${enLigne > 1 ? "s" : ""} en ligne · interface sur http://${esc(e.hub)}.local` })}
     ${carteInconnus(this.appareils, this)}
-    <div class="reseau-maison">${carteWifi(rm.wifi)}${carteDebit(rm.debit)}${cartePihole(e.pihole)}</div>
+    <div class="reseau-maison">${carteWifi(rm.wifi)}${carteDebit(rm.debit, rm.controle)}${cartePihole(e.pihole)}</div>
+    ${carteDonnees(e.donnees)}
     ${carteControle(rm.controle)}
     <div class="deux-colonnes">
       ${carteAppareils(this.appareils, this, this.suivi)}
@@ -493,9 +511,7 @@ const vue = {
       setTimeout(() => this.charger?.().then?.(rendre), 3000);
     },
     async "controle-freq"() {
-      const v = await choisir({ titre: "Fréquence du contrôle", valeur: S.etat.reseau_maison?.controle?.intervalle_min,
-        options: [{ nom: "Toutes les 30 minutes", valeur: 30 }, { nom: "Toutes les heures", valeur: 60 },
-                  { nom: "Toutes les 3 heures", valeur: 180 }, { nom: "Jamais", valeur: 0, aide: "désactive le contrôle horaire" }] });
+      const v = await choisirCadence(S.etat.reseau_maison?.controle?.intervalle_min);   // 1.0.59 : 6 h, 1 jour, estimation
       if (v !== undefined) { await agir("/api/reseau/controle", { intervalle_min: v }); toast("Fréquence enregistrée.", "ok"); }
     },
     async "controle-seuil"() {
