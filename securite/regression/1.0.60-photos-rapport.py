@@ -641,19 +641,24 @@ try:
     p2 = [a for a in al if a["type"] == "pin"]
     texte = " ".join(a["texte"] for a in p1)
     verifier("N1", len(p1) == 1 and p1[0]["niveau"] == "warn" and "depuis le réseau" in p1[0]["texte"]
-             and "10.0.0.7" not in texte and "111111" not in texte and len(p2) == 1,
-             "5 codes faux depuis le réseau : une alerte « Code PIN » (canal en clair, ni adresse ni code) ; pas d'autre dans le quart d'heure",
-             p1[0]["texte"] if p1 else None)
-    avancer(s, 15 * 60)
+             and "10.0.0.7" not in texte and "111111" not in texte and len(p2) == 2 and p2[1]["niveau"] == "crit"
+             and "3 fois en une heure" in p2[1]["texte"],
+             "5 codes faux depuis le réseau : une alerte (canal en clair, ni adresse ni code) ; 2e verrou tu (quart d'heure) ; "
+             "3e en une heure : alerte critique quand même (A60-03)", [a["texte"][:50] for a in p2])
+    avancer(s, 5 * 60)
     rater(5)
     p3 = [a for a in al if a["type"] == "pin"]
-    verifier("N2", len(p3) == 2 and p3[1]["niveau"] == "crit" and "4 fois en une heure" in p3[1]["texte"]
-             and "deviner" in p3[1]["texte"],
-             "nouveau verrou après le quart d'heure, 3e (ou plus) en une heure : alerte critique", p3[-1]["texte"] if p3 else None)
+    avancer(s, 15 * 60)
+    rater(5)
+    p3b = [a for a in al if a["type"] == "pin"]
+    verifier("N2", len(p3) == 3 and "bloquée 15 minutes" in p3[2]["texte"] and p3[2]["niveau"] == "crit"
+             and len(p3b) == 4 and p3b[3]["niveau"] == "crit" and "5 fois en une heure" in p3b[3]["texte"],
+             "20 ratés en 15 min : le verrou de TOUT le canal est annoncé même 5 min après la précédente (A60-03) ; "
+             "verrou de client suivant annoncé après le quart d'heure", [a["texte"][:60] for a in p3b])
     rater(5, "local", "ecran")
     avancer(s, 1)
     rater(5, "100.64.0.9", "relais")
-    p4 = [a for a in al if a["type"] == "pin"][2:]
+    p4 = [a for a in al if a["type"] == "pin"][4:]
     verifier("N3", [a["texte"].split(" : ")[0] for a in p4] == ["Code PIN faux plusieurs fois depuis l'écran de la tour",
                                                                   "Code PIN faux plusieurs fois par l'accès à distance"]
              and all(a["niveau"] == "warn" for a in p4) and "100.64" not in " ".join(a["texte"] for a in p4),
@@ -686,6 +691,178 @@ try:
                  "par HTTP : 5 codes faux -> 429 et une alerte, sans adresse ni code", (codes, [a["texte"] for a in p6]))
     finally:
         srv.shutdown()
+
+    # ================================================================================ 5. corrections de l'audit (A60)
+    from ydz import apps as AP              # noqa: E402
+    from ydz import sauvegarde as SA        # noqa: E402
+    s, node, al = nouveau()
+    verifier("A60-01a", PH.Photos.__init__.__defaults__ is not None and "/var/lib/ydz/cadre-photo" in open(
+        os.path.join(BASE, "lib", "ydz", "photos.py")).read().split("DOSSIER = ")[1][:40]
+             and SA.exclu("/var/lib/ydz/cadre-photo/" + "a" * 32 + ".jpg") and SA.exclu("/var/lib/ydz/cadre-photo"),
+             "dossier du cadre sous l'état du démon (/var/lib/ydz/cadre-photo), exclu de la sauvegarde vers le PC")
+    app = {"reglages": [{"cle": "MEDIA", "type": "texte", "nom": "Dossier", "chemin": True}]}
+
+    def reglage(v):
+        try:
+            AP.check_settings(app, {"MEDIA": v})
+            return "accepte"
+        except Exception as e_:
+            return getattr(e_, "status", "?")
+    refus = {v: reglage(v) for v in ("/srv/ydz/cadre-photo", "/srv/ydz/cadre-photo/x", "/var/lib/ydz", "/var/lib/ydz/cadre-photo",
+                                     PH.DOSSIER, "/srv/ydz", "/srv/ydz/films")}
+    verifier("A60-01b", refus["/srv/ydz"] == "accepte" and refus["/srv/ydz/films"] == "accepte"
+             and all(v == 400 for k, v in refus.items() if k not in ("/srv/ydz", "/srv/ydz/films")),
+             "réglage d'app : jamais l'état du démon, le dossier du cadre ni son ancien emplacement", refus)
+    ancien, nouveau_d = os.path.join(TMP, "a60", "srv", "cadre-photo"), os.path.join(TMP, "a60", "var", "cadre-photo")
+    os.makedirs(ancien)
+    p_a = PH.analyser(png(graine=4242))["octets"]
+    ida = __import__("hashlib").sha256(p_a).hexdigest()[:32]
+    open(os.path.join(ancien, ida + ".png"), "wb").write(p_a)
+    vd, va = PH.DOSSIER, PH.ANCIEN_DOSSIER
+    PH.DOSSIER, PH.ANCIEN_DOSSIER = nouveau_d, ancien
+    ph5 = PH.Photos(node.hub)
+    l5 = ph5.liste()
+    PH.DOSSIER, PH.ANCIEN_DOSSIER = vd, va
+    verifier("A60-01c", l5["nombre"] == 1 and l5["photos"][0]["id"] == ida and not os.path.exists(ancien)
+             and oct(os.stat(nouveau_d).st_mode & 0o777) == "0o700",
+             "migration : l'ancien /srv/ydz/cadre-photo est déplacé (photos gardées), puis disparaît", l5["nombre"])
+    # A60-02 : tube nommé à la place d'une photo ; resume ne touche jamais le disque
+    d2 = os.path.join(TMP, "a60", "tube")
+    ph2 = PH.Photos(node.hub, d2)
+    r = ph2.ajouter(png(graine=1))
+    os.unlink(os.path.join(d2, r["id"] + ".png"))
+    os.mkfifo(os.path.join(d2, r["id"] + ".png"))
+    t0 = time.monotonic()
+    try:
+        ph2.lire(r["id"])
+        c2 = 200
+    except Exception as e_:
+        c2 = getattr(e_, "status", "?")
+    duree = time.monotonic() - t0
+    vraie_open = os.open
+    os.open = lambda *a, **k: (_ for _ in ()).throw(AssertionError("disque touché"))
+    try:
+        res = ph2.resume()
+        ok_resume = True
+    except AssertionError:
+        ok_resume = False
+    finally:
+        os.open = vraie_open
+    verifier("A60-02", c2 == 404 and duree < 1 and ok_resume and res["nombre"] == 0,
+             "tube nommé à la place d'une photo : 404 tout de suite (O_NONBLOCK, S_ISREG) ; resume() sans disque ni attente",
+             (c2, round(duree, 2), res))
+    # A60-03 : le verrou de tout un canal et le premier passage en critique ne sont jamais tus
+    ap = authmod.AlertesPin(lambda: s.m)
+    e1 = ap.evenement("reseau", "client")
+    avancer(s, 60)
+    e2 = ap.evenement("reseau", "canal")
+    ap2 = authmod.AlertesPin(lambda: s.m)
+    ev = []
+    for _ in range(3):
+        ev.append(ap2.evenement("reseau", "client"))
+        avancer(s, 60)
+    verifier("A60-03", e1[0] == "warn" and e2 is not None and "bloquée 15 minutes" in e2[1] and ev[1] is None
+             and ev[2] is not None and ev[2][0] == "crit",
+             "verrou du canal annoncé 1 min après un verrou de client ; 3 verrous en 3 min : la critique part", (e2, ev[2]))
+    # A60-04 : fichier changé sur le disque -> 404, retiré de l'index, ligne au journal
+    d4 = os.path.join(TMP, "a60", "ecart")
+    ph4 = PH.Photos(node.hub, d4)
+    r1 = ph4.ajouter(PH.analyser(JPEG_PROG)["octets"])
+    r2 = ph4.ajouter(png(graine=9))
+    f1 = os.path.join(d4, r1["id"] + ".jpg")
+    open(f1, "wb").write(b"<html><script>x</script></html>")
+    b2 = bytearray(open(os.path.join(d4, r2["id"] + ".png"), "rb").read())
+    # même taille, en-tête changé (dimensions)
+    b2[16:24] = struct.pack(">II", 4, 6)
+    b2[29:33] = struct.pack(">I", zlib.crc32(bytes(b2[12:29])) & 0xFFFFFFFF)
+    open(os.path.join(d4, r2["id"] + ".png"), "wb").write(bytes(b2))
+    codes = []
+    for i_ in (r1["id"], r2["id"]):
+        try:
+            ph4.lire(i_)
+            codes.append(200)
+        except Exception as e_:
+            codes.append(getattr(e_, "status", "?"))
+    lignes = [x.get("texte") for x in node.hub.activite.liste(20)]
+    verifier("A60-04", codes == [404, 404] and ph4.liste()["nombre"] == 0 and any("écartée (taille changée)" in (t or "") for t in lignes)
+             and any("écartée (en-tête changé)" in (t or "") for t in lignes),
+             "photo remplacée (HTML, autre taille) ou en-tête changé (même taille) : 404, retirée de l'index, au journal", codes)
+    # A60-05 : reconstruction bornée, hors du verrou ; resume reste instantané
+    d5 = os.path.join(TMP, "a60", "lent")
+    os.makedirs(d5, 0o700)
+    for i_ in range(12):
+        open(os.path.join(d5, "%032x.png" % i_), "wb").write(png(graine=300 + i_))
+    vr = PH.MAX_RELUS
+    PH.MAX_RELUS = 5
+    ph6 = PH.Photos(node.hub, d5)
+    n6 = ph6.liste()["nombre"]
+    PH.MAX_RELUS = vr
+    verifier("A60-05", n6 == 5 and ph6.ignores == 7 and any("non relu" in (t or "") for t in [x.get("texte") for x in node.hub.activite.liste(20)]),
+             "index absent, 12 fichiers : 5 relus au plus (borne), le reste laissé de côté et signalé", (n6, ph6.ignores))
+    # A60-06 : liste blanche JPEG et PNG
+    j = PH.analyser(JPEG_PROG)["octets"]
+    seg = lambda m, d: b"\xff" + bytes((m,)) + struct.pack(">H", len(d) + 2) + d
+    html = b"<html><script>alert(1)</script></html>"
+    gros_jfif = j[:2] + seg(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x01\x01" + b"\x00\x00\x00" + html) + j[2 + 18:]
+    adobe = j[:2] + seg(0xEE, b"Adobe" + html) + j[2:]
+    mpf = j[:2] + seg(0xE2, b"MPF\x00" + html) + seg(0xE5, html) + j[2:]
+    reserve = j[:2] + seg(0x4F, html) + j[2:]
+    jpg7 = j[:2] + seg(0xF7, html) + j[2:]
+    sorties = [PH.analyser(x)["octets"] for x in (gros_jfif, adobe, mpf)]
+    p_prive = png(avant=[(b"prVt", html), (b"pHYs", b"\x00\x00\x0b\x13\x00\x00\x0b\x13\x01"), (b"gAMA", b"\x00\x00\xb1\x8f")])
+    po = PH.analyser(p_prive)["octets"]
+    verifier("A60-06", all(b"<script" not in x for x in sorties) and code(PH.analyser, reserve) == "type"
+             and code(PH.analyser, jpg7) == "type" and b"prVt" not in po and b"pHYs" in po and b"gAMA" in po
+             and PH.analyser(JPEG_PROG)["octets"] == JPEG_PROG and PH.analyser(sorties[0])["octets"] == sorties[0],
+             "liste blanche : HTML dans APP0 (miniature), APP14, APP2 non ICC, APPn inconnu retiré ; marqueurs réservés refusés ; "
+             "PNG : bloc privé retiré, pHYs/gAMA gardés ; photo ordinaire intacte, sortie stable")
+    verifier("A60-07", code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 6000, 4500, 8, 2, 0, 0, 0))) == "trop_de_pixels"
+             and code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 6000, 4000, 8, 2, 0, 0, 0))) != "trop_de_pixels",
+             "27 mégapixels refusés, 24 acceptés (borne abaissée pour l'écran du Pi)")
+    # A60-08 : horloge qui recule, horloge en 2000
+    s, node, al = nouveau(t=heure(2027, 3, 10, 12, 0))
+    ra = node.hub.rapport
+    for _ in range(7):
+        ra.compter("sauvegardes_ok")
+    s.t = heure(2027, 4, 2, 8, 0)
+    ra.tick([])
+    ra.compter("sauvegardes_ok", 3)
+    s.t = heure(2027, 3, 31, 23, 0)
+    ra.tick([])
+    ra.compter("sauvegardes_ok")
+    s.t = heure(2027, 4, 2, 9, 0)
+    ra.tick([])
+    m1 = (ra.d["mois"]["2027-03"]["sauvegardes_ok"], ra.d["courant"]["mois"], ra.d["courant"]["sauvegardes_ok"])
+    s.t = heure(2000, 1, 1, 0, 5)
+    ra.tick([])
+    ra.compter("missions")
+    s.t = heure(2027, 4, 2, 10, 0)
+    ra.tick([])
+    s2, node2, _ = nouveau(t=heure(2000, 1, 1, 0, 5))
+    node2.hub.rapport.compter("missions", 2)
+    s2.t = heure(2027, 5, 3, 10, 0)
+    node2.hub.rapport.tick([])
+    st2 = node2.hub.rapport.status()
+    verifier("A60-08", m1 == (7, "2027-04", 4) and sorted(ra.d["mois"]) == ["2027-03"] and ra.d["courant"]["missions"] == 1
+             and [m["mois"] for m in st2["mois"]] == [] and st2["courant"]["mois"] == "2027-05" and st2["courant"]["missions"] == 2,
+             "horloge qui recule : rien n'est écrasé (mars 7, avril 3+1) ; horloge en 2000 : pas de mois fantôme, compteurs reportés",
+             (m1, sorted(ra.d["mois"]), [m["mois"] for m in st2["mois"]]))
+    # A60-09 : temporaires orphelins, « tout retirer » retire aussi ce qui a été écarté
+    d9 = os.path.join(TMP, "a60", "restes")
+    ph9 = PH.Photos(node.hub, d9)
+    ph9.ajouter(png(graine=77))
+    open(os.path.join(d9, ".envoi-0123456789abcdef.tmp"), "wb").write(b"x" * 1000)
+    open(os.path.join(d9, ".index-0123456789abcdef.tmp"), "wb").write(b"{}")
+    open(os.path.join(d9, "e" * 32 + ".jpg"), "wb").write(b"pas une image")
+    os.symlink(secret, os.path.join(d9, "c" * 32 + ".png"))
+    ph9.index = None
+    l9 = ph9.liste()
+    restes = sorted(os.listdir(d9))
+    ph9.supprimer(tout=True)
+    verifier("A60-09", l9["nombre"] == 1 and not any(x.endswith(".tmp") for x in restes) and os.listdir(d9) == ["index.json"]
+             and open(secret).read() == "SECRET-DU-SYSTEME",
+             "temporaires orphelins supprimés au chargement ; « tout retirer » retire aussi les fichiers écartés et les liens (sans les suivre)",
+             restes)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

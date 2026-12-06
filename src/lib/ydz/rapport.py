@@ -43,6 +43,7 @@ COMPTEURS = ("redemarrages", "sauvegardes_ok", "sauvegardes_ratees", "sauvegarde
              "alertes_crit", "alertes_warn", "alertes_info", "apps_installees", "apps_retirees", "missions",
              "taches_agents", "inconnus")
 MAX_COMPTEUR = 10 ** 9
+MOIS_MIN = "2024-01"              # A60-08 : avant, l'horloge n'est pas réglée (Pi sans pile) : jamais archivé
 NOMS_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
              "novembre", "décembre")
 RE_MOIS = re.compile(r"(19|20)\d\d-(0[1-9]|1[0-2])")
@@ -144,7 +145,7 @@ class Rapport:
         vus = brut.get("mois") if isinstance(brut.get("mois"), dict) else {}
         for k, v in list(vus.items())[:100]:
             r = propre_mois(k, v, fini=True)
-            if r is not None:
+            if r is not None and k >= MOIS_MIN:
                 mois[k] = r
         mois = dict(sorted(mois.items())[-MOIS_GARDES:])
         apps = {}
@@ -177,12 +178,20 @@ class Rapport:
                 self.d["version"] = v
 
     def _changer_de_mois(self, now):
-        """(sous self.lock) Le mois a changé : le mois courant est rangé (avec ses données 4G), un nouveau commence."""
+        """(sous self.lock) Le mois a changé : le mois courant est rangé (avec ses données 4G), un nouveau commence.
+        A60-08 : une horloge qui recule (mois courant « dans le futur ») ou pas encore réglée (avant 2024 : Pi sans
+        pile, avant NTP) ne change rien ; un mois déjà archivé n'est jamais écrasé ; un mois d'avant 2024 n'est jamais
+        archivé (ses compteurs passent au vrai mois quand l'horloge est réglée)."""
         cle = mois_de(now)
         c = self.d["courant"]
-        if c["mois"] == cle:
+        if c["mois"] == cle or cle < MOIS_MIN or c["mois"] > cle:
             return False
-        if c["mois"] < cle:
+        if c["mois"] < MOIS_MIN:
+            report = dict(c, mois=cle, debut=max(debut_mois(cle), min(int(now), fin_mois(cle))))
+            self.d["courant"] = report
+            self._sale = True
+            return True
+        if c["mois"] not in self.d["mois"]:
             fini = dict(c)
             fini.update(self._donnees(c["mois"]))
             self.d["mois"][c["mois"]] = fini

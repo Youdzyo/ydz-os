@@ -377,6 +377,7 @@ class Hub:
         self.peers.start()
         self.voisins.start()
         self.maison.start()
+        self.photos.start()               # 1.0.60 (A60-05) : index des photos chargé dans un fil à part
         self.reseau.start()
         self.sauvegarde.start()
         self.minecraft.start()

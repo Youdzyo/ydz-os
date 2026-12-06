@@ -1,37 +1,45 @@
 """Cadre photo (1.0.60) : les photos de Justin sur l'écran de la tour, comme un cadre numérique.
 
-Où : DOSSIER (/srv/ydz/cadre-photo), à côté des autres données de la tour. Le nom contient un tiret : il ne peut
-jamais être celui d'un disque préparé par YDZ (storage.RE_NAME : lettres et chiffres seulement), donc un disque monté
-sous /srv/ydz ne peut pas le recouvrir. Le dossier appartient à root, en 0700 ; chaque photo en 0600 : seul le démon
-les lit, et il les sert par l'API (session PIN, ou écran de la tour), jamais par l'espace visiteurs ni anonymement.
-Pas dans la sauvegarde vers le PC (elle ne prend que /etc/ydz et /var/lib/ydz) : les originaux restent sur le
-téléphone.
+Où : DOSSIER (/var/lib/ydz/cadre-photo), dans l'état du démon (StateDirectory=ydz de l'unité ydzd, 0700, root) : le
+service peut y écrire sans changer l'unité (ProtectSystem=true laisse /var écrivable). A60-01 : surtout PAS sous
+/srv/ydz, que les apps Docker montent dans leurs conteneurs ; apps.check_settings refuse d'ailleurs tout chemin de
+réglage d'app qui vaut, contient ou est contenu dans /var/lib/ydz ou ce dossier. Le dossier est en 0700, chaque photo
+en 0600 : seul le démon les lit, et il les sert par l'API (session PIN, ou écran de la tour), jamais par l'espace
+visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go) :
+les originaux restent sur le téléphone. Migration : un ancien /srv/ydz/cadre-photo (versions de développement) est
+déplacé ici au premier accès.
 
 Comment : un fichier par requête (POST /api/photos, corps brut, 12 Mo au plus, lu seulement APRÈS le contrôle d'accès :
 voir server.py). Le type est reconnu à ses OCTETS (jamais au nom du fichier ni au Content-Type annoncé) : JPEG
 (ligne de base, étendu ou progressif), PNG, WebP — rien d'autre (ni SVG, ni GIF, ni HEIC, ni image animée). Le démon ne
 décode pas l'image : il parcourt seulement sa structure (segments JPEG, blocs PNG avec leur CRC, blocs RIFF du WebP),
-lit les dimensions dans l'en-tête (40 mégapixels au plus : pas de bombe de décompression pour le navigateur de l'écran)
-et refuse un fichier tronqué ou mal formé. En passant, il retire ce qui n'est pas l'image :
-  - JPEG : segments APP1 (EXIF, dont la position GPS ; XMP), APP13 (IPTC), commentaires, tout APPn inconnu, et tout ce
-    qui suit la fin de l'image (données ajoutées, images secondaires). L'orientation de la photo (seule donnée EXIF
-    utile à l'affichage) est remise dans un petit segment EXIF neuf qui ne contient qu'elle ;
-  - PNG : blocs de texte (tEXt, zTXt, iTXt) et EXIF (eXIf), et tout ce qui suit IEND ;
-  - WebP : blocs EXIF et XMP (les drapeaux de VP8X sont corrigés), blocs inconnus, et tout ce qui suit le RIFF.
+lit les dimensions dans l'en-tête (24 mégapixels au plus : une photo plus grande ralentirait l'écran du Pi ; pas de
+bombe de décompression) et refuse un fichier tronqué ou mal formé. A60-06 : on ne GARDE qu'une liste blanche ; le
+reste est retiré (une photo légitime avec un bloc exotique passe quand même) :
+  - JPEG : DQT, DHT, DRI, SOF0/1/2, SOS (et ses données), APP0 JFIF (sans miniature), APP2 ICC_PROFILE, APP14 Adobe
+    (12 octets) ; plus un segment EXIF neuf qui ne contient que l'orientation (lue dans l'EXIF d'origine). Tout le reste
+    (EXIF et sa position GPS, XMP, IPTC, MPF, commentaires…) est retiré, ainsi que tout ce qui suit la fin de l'image.
+    Marqueurs réservés ou propres aux JPEG que l'écran n'affiche pas : refus ;
+  - PNG : IHDR, PLTE, tRNS, IDAT, IEND, gAMA, cHRM, sRGB, iCCP, sBIT, bKGD, pHYs ; le reste (texte, EXIF…) est retiré,
+    et tout ce qui suit IEND ; une image animée (APNG) est refusée ;
+  - WebP : VP8X (drapeaux corrigés), ICCP, ALPH, VP8/VP8L ; EXIF, XMP et blocs inconnus retirés, rien après le RIFF.
 Les pixels ne sont jamais touchés (pas de recompression).
 
 Le nom d'origine n'est JAMAIS utilisé : le fichier s'appelle <empreinte>.<extension> (32 caractères hexadécimaux de
 SHA-256 du fichier nettoyé, extension d'après le type reconnu). Écriture atomique dans le dossier ouvert une fois
 (O_DIRECTORY | O_NOFOLLOW) : fichier temporaire créé en O_EXCL | O_NOFOLLOW (0600), fsync, puis lien dur vers le nom
-final, qui échoue si ce nom existe déjà (jamais d'écrasement : la même photo envoyée deux fois n'est gardée qu'une
-fois). Aucun chemin ne vient du client ; aucun lien symbolique n'est suivi (ni à la lecture, ni à la liste).
+final, qui échoue si ce nom existe déjà (jamais d'écrasement). Aucun chemin ne vient du client ; aucun lien symbolique
+n'est suivi ; toute lecture ouvre en O_NOFOLLOW | O_NONBLOCK et vérifie S_ISREG sur le descripteur (A60-02 : un tube
+nommé ne bloque rien). A60-04 : avant de servir une photo, sa taille réelle et son en-tête (type, dimensions) sont
+revérifiés contre l'index ; un écart l'écarte (404, retirée de l'index, ligne au journal).
 
 Bornes : 500 photos, 2 Go en tout, et jamais quand le disque est presque plein (après l'écriture, il doit rester au
 moins 1 Go et 10 % du disque). Deux envois traités à la fois au plus ; 40 envois par minute et par client.
 
-Index : index.json dans le même dossier (identifiant -> type, taille, dimensions, orientation, date d'ajout), écrit à
-chaque ajout ou suppression seulement. Abîmé ou absent, il est reconstruit à partir des fichiers présents (en-têtes
-relus, mêmes contrôles). Un fichier qu'il ne connaît pas et qui ne passe pas les contrôles est ignoré.
+Index : index.json dans le même dossier, écrit à chaque ajout ou suppression seulement. Abîmé ou absent, il est
+reconstruit à partir des fichiers présents (mêmes contrôles), A60-05 : au plus 600 fichiers relus et 20 s, HORS du
+verrou des photos et jamais depuis /api/etat (resume() ne lit que ce qui est en mémoire). Fichiers temporaires
+orphelins (démon tué pendant un envoi) supprimés au chargement (A60-09).
 """
 import hashlib
 import json
@@ -45,12 +53,13 @@ import zlib
 
 from .core import ApiError
 
-DOSSIER = "/srv/ydz/cadre-photo"
+DOSSIER = "/var/lib/ydz/cadre-photo"
+ANCIEN_DOSSIER = "/srv/ydz/cadre-photo"     # A60-01 : emplacement des versions de développement (migré)
 INDEX = "index.json"
 MAX_OCTETS = 12 * 1024 * 1024          # une photo (corps de la requête)
 MAX_PHOTOS = 500
 MAX_TOTAL = 2 * 1000 ** 3              # 2 Go en tout
-MAX_PIXELS = 40_000_000                # 40 mégapixels
+MAX_PIXELS = 24_000_000                # 24 mégapixels (A60-07 : au-delà, l'écran du Pi peine)
 MAX_COTE = 30000
 LIBRE_MIN = 1000 ** 3                  # il reste au moins 1 Go…
 LIBRE_PCT = 10                         # … et 10 % du disque après l'écriture
@@ -61,6 +70,8 @@ MAX_SEGMENTS = 20000                   # segments JPEG / blocs PNG ou WebP parco
 TYPES = {"jpeg": ("jpg", "image/jpeg"), "png": ("png", "image/png"), "webp": ("webp", "image/webp")}
 RE_ID = re.compile(r"[0-9a-f]{32}")
 RE_FICHIER = re.compile(r"([0-9a-f]{32})\.(jpg|png|webp)")
+RE_TMP = re.compile(r"\.(envoi|index)-[0-9a-f]{16}\.tmp")
+MAX_RELUS, MAX_RELUS_S = 600, 20.0     # A60-05 : reconstruction de l'index bornée
 EXT_TYPE = {v[0]: k for k, v in TYPES.items()}
 
 
@@ -78,7 +89,7 @@ def _bornes(l, h):
     if not (1 <= l <= MAX_COTE and 1 <= h <= MAX_COTE):
         _refus("dimensions", "Dimensions de l'image impossibles (%d × %d)." % (l, h))
     if l * h > MAX_PIXELS:
-        _refus("trop_de_pixels", "Image trop grande : %d × %d pixels (40 mégapixels au plus)." % (l, h))
+        _refus("trop_de_pixels", "Image trop grande : %d × %d pixels (24 mégapixels au plus : envoie-la en taille normale)." % (l, h))
 
 
 # ------------------------------------------------------------------------------------------------ JPEG
@@ -122,6 +133,22 @@ def exif_orientation_seule(v):
     return b"\xff\xe1" + struct.pack(">H", len(corps) + 2) + corps
 
 
+RE_REMPLISSAGE = re.compile(rb"\xff+")
+RE_MARQUEUR = re.compile(rb"\xff[^\x00\xd0-\xd7]")    # fin des données compressées (FF00 et RSTn en font partie)
+JPEG_GARDES = (0xC4, 0xDB, 0xDD)                        # DHT, DQT, DRI
+
+
+def _app_garde(m, seg):
+    """A60-06 : les seuls APPn gardés (le reste est retiré) ; un JFIF perd sa miniature."""
+    if m == 0xE0 and seg[:5] == b"JFIF\x00" and len(seg) >= 14:
+        return b"\xff\xe0" + struct.pack(">H", 16) + seg[:12] + b"\x00\x00"
+    if m == 0xE2 and seg.startswith(b"ICC_PROFILE\x00"):
+        return b"\xff\xe2" + struct.pack(">H", len(seg) + 2) + seg
+    if m == 0xEE and seg.startswith(b"Adobe") and len(seg) == 12:
+        return b"\xff\xee" + struct.pack(">H", 14) + seg
+    return None
+
+
 def _jpeg(b):
     n = len(b)
     sortie = [b"\xff\xd8"]
@@ -134,8 +161,7 @@ def _jpeg(b):
             _refus("tronque", "Fichier incomplet : la fin de l'image manque.")
         if b[i] != 0xFF:
             _refus("invalide", "JPEG mal formé.")
-        while i < n and b[i] == 0xFF:          # octets de remplissage
-            i += 1
+        i = RE_REMPLISSAGE.match(b, i).end()   # octets de remplissage (FF répétés), d'un coup
         if i >= n:
             _refus("tronque", "Fichier incomplet : la fin de l'image manque.")
         m = b[i]
@@ -145,6 +171,10 @@ def _jpeg(b):
             break
         if m in (0x00, 0x01, 0xD8) or 0xD0 <= m <= 0xD7:
             _refus("invalide", "JPEG mal formé (marqueur inattendu).")
+        if m in SOF_TOUS and m not in SOF_AFFICHES:
+            _refus("type", "Ce genre de JPEG (sans perte, hiérarchique ou arithmétique) n'est pas affiché par l'écran.")
+        if not (m in SOF_AFFICHES or m in JPEG_GARDES or m == 0xDA or 0xE0 <= m <= 0xEF or m == 0xFE):
+            _refus("type", "JPEG avec un marqueur réservé ou inconnu : refusé.")    # C8, CC, DC, DE, DF, F0-FD, 02-BF
         if i + 2 > n:
             _refus("tronque", "Fichier incomplet.")
         longueur = (b[i] << 8) | b[i + 1]
@@ -155,9 +185,7 @@ def _jpeg(b):
         seg = b[i + 2:i + longueur]
         brut = b"\xff" + bytes((m,)) + b[i:i + longueur]
         i += longueur
-        if m in SOF_TOUS:
-            if m not in SOF_AFFICHES:
-                _refus("type", "Ce genre de JPEG (sans perte, hiérarchique ou arithmétique) n'est pas affiché par l'écran.")
+        if m in SOF_AFFICHES:
             if sof is not None or len(seg) < 6:
                 _refus("invalide", "JPEG mal formé (en-tête d'image).")
             h, l = struct.unpack(">HH", seg[1:5])
@@ -166,14 +194,12 @@ def _jpeg(b):
             _bornes(l, h)
             sof = (l, h)
             sortie.append(brut)
-        elif m == 0xE1:                        # APP1 : EXIF ou XMP -> retiré (l'orientation est gardée à part)
-            if orient is None:
-                orient = orientation_exif(seg)
         elif 0xE0 <= m <= 0xEF:
-            garde = (m == 0xE0 and seg[:5] in (b"JFIF\x00", b"JFXX\x00")) or \
-                (m == 0xE2 and seg.startswith(b"ICC_PROFILE\x00")) or (m == 0xEE and seg.startswith(b"Adobe"))
-            if garde:
-                sortie.append(brut)
+            if m == 0xE1 and orient is None:   # EXIF : retiré, l'orientation est gardée à part
+                orient = orientation_exif(seg)
+            g = _app_garde(m, seg)
+            if g:
+                sortie.append(g)
         elif m == 0xFE:                        # commentaire : retiré
             pass
         elif m == 0xDA:                        # SOS : en-tête du balayage, puis données compressées jusqu'au marqueur suivant
@@ -181,20 +207,13 @@ def _jpeg(b):
                 _refus("invalide", "JPEG mal formé (données avant l'en-tête).")
             sos = True
             sortie.append(brut)
-            j = i
-            while True:
-                j = b.find(b"\xff", j)
-                if j < 0 or j + 1 >= n:
-                    _refus("tronque", "Fichier incomplet : la fin de l'image manque.")
-                suivant = b[j + 1]
-                if suivant == 0x00 or 0xD0 <= suivant <= 0xD7:
-                    j += 2
-                    continue
-                break
-            sortie.append(b[i:j])
-            i = j
+            t = RE_MARQUEUR.search(b, i)
+            if t is None:
+                _refus("tronque", "Fichier incomplet : la fin de l'image manque.")
+            sortie.append(b[i:t.start()])
+            i = t.start()
         else:
-            sortie.append(brut)                # DQT, DHT, DRI, DNL…
+            sortie.append(brut)                # DQT, DHT, DRI
     if sof is None or not sos:
         _refus("invalide", "JPEG sans image.")
     l, h = sof
@@ -207,7 +226,7 @@ def _jpeg(b):
 
 # ------------------------------------------------------------------------------------------------- PNG
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
-PNG_RETIRES = {b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"}
+PNG_GARDES = {b"PLTE", b"tRNS", b"IDAT", b"IEND", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT", b"bKGD", b"pHYs"}   # A60-06
 RE_TYPE_PNG = re.compile(rb"[A-Za-z]{4}")
 
 
@@ -254,7 +273,7 @@ def _png(b):
         if typ == b"IEND":
             sortie.append(bloc)
             break
-        if typ not in PNG_RETIRES:
+        if typ in PNG_GARDES:                  # A60-06 : liste blanche ; le reste (texte, EXIF…) est retiré
             sortie.append(bloc)
     if not idat:
         _refus("invalide", "PNG sans image.")
@@ -376,27 +395,88 @@ def _entier(v, lo, hi):
     return type(v) is int and lo <= v <= hi
 
 
+class Ecart(Exception):
+    """Le fichier sur le disque ne correspond plus à l'index (A60-04)."""
+
+
+O_LECTURE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+
+
 class Photos:
     def __init__(self, hub, dossier=None):
         self.hub = hub
         self.sys = hub.sys
         if dossier is None:
             dossier = DOSSIER
-            if getattr(self.sys, "sim", False) and dossier == "/srv/ydz/cadre-photo":
-                import tempfile                 # ydzd --sim : jamais dans /srv de la machine de développement
+            if getattr(self.sys, "sim", False) and dossier == "/var/lib/ydz/cadre-photo":
+                import tempfile                 # ydzd --sim : jamais dans /var/lib de la machine de développement
                 dossier = tempfile.mkdtemp(prefix="ydz-cadre-photo-sim-")
         self.dossier = dossier
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()            # index en mémoire et écritures ; jamais pris par /api/etat
+        self._chargement = threading.Lock()     # une seule reconstruction de l'index à la fois (hors de self.lock)
         self.envois = threading.BoundedSemaphore(EN_MEME_TEMPS)
         self.index = None                   # id -> {type, o, l, h, or, t}
+        self._resume = {"nombre": 0, "version": None}
         self._debits = {}
-        self.erreur = None
+        self.ignores = 0                    # fichiers non relus faute de temps (A60-05), pour les essais
+
+    def start(self):
+        """Démarrage du démon : l'index est chargé dans un fil à part (l'écran de la tour n'attend jamais le disque)."""
+        threading.Thread(target=self._pret, name="ydz-photos", daemon=True).start()
+
+    def _journal(self, texte):
+        try:
+            self.hub.activite.auto(texte, ok=False, categorie="photos", niveau="warn")
+        except Exception:
+            pass
 
     # --- dossier --------------------------------------------------------------------------------
+    def _migrer(self):
+        """A60-01 : un ancien dossier /srv/ydz/cadre-photo (versions de développement) est déplacé ici, puis retiré."""
+        if self.dossier != DOSSIER or os.path.lexists(self.dossier):
+            return
+        try:
+            st = os.lstat(ANCIEN_DOSSIER)
+        except OSError:
+            return
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+            return                              # lien symbolique ou dossier d'un autre : on n'y touche pas
+        os.makedirs(os.path.dirname(self.dossier.rstrip("/")), mode=0o755, exist_ok=True)
+        try:
+            os.rename(ANCIEN_DOSSIER, self.dossier)
+            return
+        except OSError:
+            pass                                # autre système de fichiers : copie des fichiers reconnus
+        os.mkdir(self.dossier, 0o700)
+        src = os.open(ANCIEN_DOSSIER, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        dst = os.open(self.dossier, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for nom in os.listdir(src)[:MAX_PHOTOS * 4]:
+                if RE_FICHIER.fullmatch(nom) or nom == INDEX:
+                    try:
+                        self._ecrire_photo(dst, nom, self._lire_fichier(src, nom))
+                    except (OSError, ApiError):
+                        pass
+                try:
+                    os.unlink(nom, dir_fd=src)
+                except OSError:
+                    pass
+        finally:
+            os.close(src)
+            os.close(dst)
+        try:
+            os.rmdir(ANCIEN_DOSSIER)
+        except OSError:
+            pass
+
     def _ouvrir(self, creer=False):
         """Descripteur du dossier (O_DIRECTORY | O_NOFOLLOW). Un lien symbolique, un dossier à quelqu'un d'autre que le
         démon ou autre chose qu'un dossier est refusé. Droits remis à 0700."""
         drap = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        try:
+            self._migrer()
+        except OSError:
+            pass
         try:
             fd = os.open(self.dossier, drap)
         except FileNotFoundError:
@@ -408,7 +488,10 @@ class Photos:
                 os.mkdir(self.dossier, 0o700)
             except FileExistsError:
                 pass
-            fd = os.open(self.dossier, drap)
+            try:
+                fd = os.open(self.dossier, drap)
+            except OSError as ex:
+                raise ApiError(500, "Le dossier des photos est refusé : %s." % ex.strerror, "dossier_photos")
         except OSError as ex:
             raise ApiError(500, "Le dossier des photos est refusé (lien symbolique ou illisible) : %s." % ex.strerror,
                            "dossier_photos")
@@ -420,30 +503,46 @@ class Photos:
             os.fchmod(fd, 0o700)
         return fd
 
-    def _regulier(self, fd, nom):
+    @staticmethod
+    def _regulier(fd, nom):
         try:
             st = os.stat(nom, dir_fd=fd, follow_symlinks=False)
         except OSError:
             return None
         return st if stat.S_ISREG(st.st_mode) else None
 
-    def _lire_index(self, fd):
-        try:
-            f = os.open(INDEX, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=fd)
-        except OSError:
-            return {}
+    @staticmethod
+    def _lire_fichier(fd, nom, attendu=None, maxi=MAX_OCTETS):
+        """A60-02 : O_NOFOLLOW | O_NONBLOCK (un tube nommé ne bloque jamais), S_ISREG vérifié sur le DESCRIPTEUR avant
+        de lire, taille bornée ; A60-04 : `attendu` = taille connue de l'index (un écart lève Ecart)."""
+        f = os.open(nom, O_LECTURE, dir_fd=fd)
         try:
             st = os.fstat(f)
-            if not stat.S_ISREG(st.st_mode) or st.st_size > 2 * 1024 * 1024:
-                return {}
-            with os.fdopen(f, "rb") as h:
-                f = None
-                d = json.loads(h.read().decode("utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
-            return {}
+            if not stat.S_ISREG(st.st_mode):
+                raise Ecart("pas un fichier ordinaire")
+            if st.st_size > maxi:
+                raise Ecart("trop grand")
+            if attendu is not None and st.st_size != attendu:
+                raise Ecart("taille changée")
+            morceaux, reste = [], st.st_size
+            while reste > 0:
+                x = os.read(f, min(reste, 1 << 20))
+                if not x:
+                    break
+                morceaux.append(x)
+                reste -= len(x)
+            donnees = b"".join(morceaux)
+            if attendu is not None and len(donnees) != attendu:
+                raise Ecart("taille changée")
+            return donnees
         finally:
-            if f is not None:
-                os.close(f)
+            os.close(f)
+
+    def _lire_index(self, fd):
+        try:
+            d = json.loads(self._lire_fichier(fd, INDEX, maxi=2 * 1024 * 1024).decode("utf-8"))
+        except (OSError, Ecart, ValueError, UnicodeDecodeError, RecursionError):
+            return {}
         out = {}
         if not isinstance(d, dict) or not isinstance(d.get("photos"), dict):
             return {}
@@ -475,129 +574,161 @@ class Photos:
                 pass
             raise
 
-    def _charger(self, fd):
-        """(sous self.lock) Index en mémoire, réconcilié avec les fichiers réellement présents (réguliers, bien nommés)."""
+    def _publier(self):
+        """(sous self.lock) Ce que /api/etat montre : calculé ici, une fois par changement (resume ne touche à rien)."""
+        ids = sorted(self.index or {})
+        self._resume = {"nombre": len(ids), "version": hashlib.sha256(",".join(ids).encode()).hexdigest()[:12]}
+
+    def _pret(self):
+        """Index chargé (ou reconstruit) — jamais sous self.lock, jamais depuis /api/etat (A60-05)."""
         if self.index is not None:
             return
+        with self._chargement:
+            if self.index is not None:
+                return
+            fd = self._ouvrir(creer=False)
+            if fd is None:
+                with self.lock:
+                    if self.index is None:
+                        self.index = {}
+                        self._publier()
+                return
+            try:
+                index, change = self._reconstruire(fd)
+                with self.lock:
+                    if self.index is None:
+                        self.index = index
+                        self._publier()
+                        if change:
+                            try:
+                                self._ecrire_index(fd)
+                            except OSError:
+                                pass
+            finally:
+                os.close(fd)
+
+    def _reconstruire(self, fd):
+        """Index lu, réconcilié avec les fichiers réellement présents (réguliers, bien nommés, de la bonne taille) ;
+        fichiers temporaires orphelins supprimés (A60-09) ; relectures bornées en nombre et en temps (A60-05)."""
+        import time
         lu = self._lire_index(fd)
         presents = {}
         for nom in os.listdir(fd)[:MAX_PHOTOS * 4]:
+            if RE_TMP.fullmatch(nom):
+                try:
+                    os.unlink(nom, dir_fd=fd)
+                except OSError:
+                    pass
+                continue
             m = RE_FICHIER.fullmatch(nom)
-            if m and self._regulier(fd, nom):
-                presents[m.group(1)] = (nom, EXT_TYPE[m.group(2)])
-        index, change = {}, False
-        for ident, (nom, typ) in presents.items():
+            st = self._regulier(fd, nom) if m else None
+            if st is not None:
+                presents[m.group(1)] = (nom, EXT_TYPE[m.group(2)], st.st_size)
+        index, change, relus, debut = {}, False, 0, time.monotonic()
+        for ident, (nom, typ, taille) in presents.items():
             e = lu.get(ident)
-            if e is not None and e["type"] == typ:
+            if e is not None and e["type"] == typ and e["o"] == taille:
                 index[ident] = e
                 continue
-            e = self._relire(fd, nom, typ)       # inconnu de l'index (index abîmé) : en-têtes relus, mêmes contrôles
             change = True
+            if relus >= MAX_RELUS or time.monotonic() - debut > MAX_RELUS_S:
+                self.ignores += 1               # laissé de côté jusqu'au prochain démarrage
+                continue
+            relus += 1
+            e = self._relire(fd, nom, typ)
             if e is not None:
                 index[ident] = e
         if set(lu) - set(index):
             change = True
-        self.index = dict(sorted(index.items(), key=lambda kv: kv[1]["t"])[:MAX_PHOTOS])
-        if change:
-            try:
-                self._ecrire_index(fd)
-            except OSError:
-                pass
+        if self.ignores:
+            self._journal("Cadre photo : %d fichier(s) non relu(s) au démarrage (trop nombreux ou trop lents)" % self.ignores)
+        return dict(sorted(index.items(), key=lambda kv: kv[1]["t"])[:MAX_PHOTOS]), change
 
     def _relire(self, fd, nom, typ):
         try:
+            st = self._regulier(fd, nom)
             donnees = self._lire_fichier(fd, nom)
             a = analyser(donnees)
-            st = self._regulier(fd, nom)
-        except (OSError, ImageRefusee, ApiError):
+        except (OSError, Ecart, ImageRefusee, ApiError):
             return None
         if a["type"] != typ or st is None:
             return None
         return {"type": typ, "o": len(donnees), "l": a["largeur"], "h": a["hauteur"], "t": int(st.st_mtime),
                 "or": a["orientation"]}
 
-    @staticmethod
-    def _lire_fichier(fd, nom):
-        f = os.open(nom, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=fd)
-        try:
-            st = os.fstat(f)
-            if not stat.S_ISREG(st.st_mode):
-                raise ApiError(404, "Photo introuvable.", "photo")
-            if st.st_size > MAX_OCTETS:
-                raise ApiError(500, "Photo trop grande sur le disque : ignorée.", "photo")
-            morceaux, reste = [], st.st_size
-            while reste > 0:
-                x = os.read(f, min(reste, 1 << 20))
-                if not x:
-                    break
-                morceaux.append(x)
-                reste -= len(x)
-            return b"".join(morceaux)
-        finally:
-            os.close(f)
-
     # --- lecture --------------------------------------------------------------------------------
     def _total(self):
         return sum(e["o"] for e in self.index.values())
 
     def liste(self):
+        self._pret()
         with self.lock:
-            fd = self._ouvrir(creer=False)
-            if fd is None:
-                self.index = {}
-            else:
-                try:
-                    self._charger(fd)
-                finally:
-                    os.close(fd)
             photos = [{"id": k, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"],
                        "ajout": e["t"]} for k, e in sorted(self.index.items(), key=lambda kv: (-kv[1]["t"], kv[0]))]
             total = self._total()
+            version = self._resume["version"]
         libre = self._libre()
         return {"photos": photos, "nombre": len(photos), "octets": total, "max_photos": MAX_PHOTOS,
                 "max_octets": MAX_TOTAL, "max_fichier": MAX_OCTETS, "max_pixels": MAX_PIXELS,
-                "disque_libre": libre[1] if libre else None,
-                "version": hashlib.sha256(",".join(sorted(self.index)).encode()).hexdigest()[:12],
-                "types": ["JPEG", "PNG", "WebP"]}
+                "disque_libre": libre[1] if libre else None, "version": version, "types": ["JPEG", "PNG", "WebP"]}
 
     def resume(self):
-        """Pour /api/etat (l'écran) : le nombre et une version de la liste (l'écran relit la liste quand elle change)."""
-        with self.lock:
-            if self.index is None:
-                fd = self._ouvrir(creer=False)
-                if fd is None:
-                    self.index = {}
-                else:
-                    try:
-                        self._charger(fd)
-                    finally:
-                        os.close(fd)
-            ids = sorted(self.index)
-        return {"nombre": len(ids), "version": hashlib.sha256(",".join(ids).encode()).hexdigest()[:12]}
+        """Pour /api/etat (l'écran) : le nombre et une version de la liste. A60-02/05 : rien que la mémoire, sans
+        verrou ni disque (avant le premier chargement : zéro photo)."""
+        return dict(self._resume)
 
     def lire(self, ident):
-        """La photo : (octets, type MIME d'après le type reconnu à l'ajout). Identifiant validé par fullmatch."""
+        """La photo : (octets, type MIME d'après le type reconnu à l'ajout). Identifiant validé par fullmatch.
+        A60-04 : taille réelle et en-tête (type, dimensions) revérifiés ; un écart écarte la photo."""
         if not isinstance(ident, str) or not RE_ID.fullmatch(ident):
             raise ApiError(404, "Photo introuvable.", "photo")
+        self._pret()
         with self.lock:
-            fd = self._ouvrir(creer=False)
-            if fd is None:
-                raise ApiError(404, "Photo introuvable.", "photo")
-            try:
-                self._charger(fd)
-                e = self.index.get(ident)
-                if e is None:
-                    raise ApiError(404, "Photo introuvable.", "photo")
-                nom = "%s.%s" % (ident, TYPES[e["type"]][0])
-                try:
-                    donnees = self._lire_fichier(fd, nom)
-                except OSError:                 # disparu, ou remplacé par un lien symbolique (ELOOP) : jamais suivi
-                    raise ApiError(404, "Photo introuvable.", "photo")
-            finally:
-                os.close(fd)
+            e = self.index.get(ident)
+            e = dict(e) if e else None
+        if e is None:
+            raise ApiError(404, "Photo introuvable.", "photo")
+        fd = self._ouvrir(creer=False)
+        if fd is None:
+            raise ApiError(404, "Photo introuvable.", "photo")
+        raison = None
+        try:
+            donnees = self._lire_fichier(fd, "%s.%s" % (ident, TYPES[e["type"]][0]), attendu=e["o"])
+            a = analyser(donnees)
+            if a["type"] != e["type"] or (a["largeur"], a["hauteur"]) != (e["l"], e["h"]):
+                raison = "en-tête changé"
+        except FileNotFoundError:
+            raison = "fichier disparu"
+        except (OSError, Ecart) as ex:          # lien symbolique (ELOOP), tube, taille changée : jamais suivi ni lu
+            raison = str(ex) if isinstance(ex, Ecart) else "fichier refusé"
+        except ImageRefusee:
+            raison = "ce n'est plus une photo valable"
+        finally:
+            os.close(fd)
+        if raison:
+            self._ecarter(ident, raison)
+            raise ApiError(404, "Photo introuvable.", "photo")
         return Fichier(donnees, TYPES[e["type"]][1], {
             "Content-Disposition": "inline", "Cache-Control": "private, max-age=86400, immutable",
             "X-Content-Type-Options": "nosniff"})
+
+    def _ecarter(self, ident, raison):
+        """A60-04 : la photo ne correspond plus à l'index : retirée de l'index (le fichier reste, « tout retirer »
+        l'efface), une ligne au journal. Elle n'est plus jamais servie."""
+        with self.lock:
+            if ident not in self.index:
+                return
+            del self.index[ident]
+            self._publier()
+            fd = self._ouvrir(creer=False)
+            if fd is not None:
+                try:
+                    self._ecrire_index(fd)
+                except OSError:
+                    pass
+                finally:
+                    os.close(fd)
+        self._journal("Photo du cadre écartée (%s) : le fichier a changé sur le disque" % raison)
 
     def _libre(self):
         try:
@@ -624,15 +755,8 @@ class Photos:
 
     def place_avant(self, annonce):
         """Contrôle rapide AVANT de lire le corps (server.py) : nombre de photos et place, d'après la taille annoncée."""
+        self._pret()
         with self.lock:
-            fd = self._ouvrir(creer=False)
-            if fd is not None:
-                try:
-                    self._charger(fd)
-                finally:
-                    os.close(fd)
-            else:
-                self.index = {}
             self._quota(annonce)
 
     def _quota(self, taille):
@@ -660,16 +784,19 @@ class Photos:
             octets = a["octets"]
             ident = hashlib.sha256(octets).hexdigest()[:32]
             nom = "%s.%s" % (ident, a["ext"])
+            fd0 = self._ouvrir(creer=True)      # crée le dossier au premier envoi
+            os.close(fd0)
+            self._pret()
             with self.lock:
                 fd = self._ouvrir(creer=True)
                 try:
-                    self._charger(fd)
                     if ident in self.index and self._regulier(fd, nom):
                         return dict(self._fiche(ident), deja=True)
                     self._quota(len(octets))
                     self._ecrire_photo(fd, nom, octets)
                     self.index[ident] = {"type": a["type"], "o": len(octets), "l": a["largeur"], "h": a["hauteur"],
                                          "t": int(self.sys.now()), "or": a["orientation"]}
+                    self._publier()
                     self._ecrire_index(fd)
                 finally:
                     os.close(fd)
@@ -705,26 +832,37 @@ class Photos:
                 pass
 
     def supprimer(self, ident=None, tout=False):
+        """Une photo, ou tout. « Tout » retire aussi ce que l'index ne connaît pas (fichiers écartés, restes, liens) :
+        tout sauf l'index, jamais un sous-dossier, jamais à travers un lien (unlink retire le lien lui-même)."""
+        self._pret()
         with self.lock:
             fd = self._ouvrir(creer=False)
             if fd is None:
                 self.index = {}
+                self._publier()
                 return {"retirees": 0}
             try:
-                self._charger(fd)
                 if tout:
                     cibles = list(self.index)
+                    for nom in os.listdir(fd)[:MAX_PHOTOS * 8]:
+                        if nom == INDEX:
+                            continue
+                        try:
+                            if not stat.S_ISDIR(os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode):
+                                os.unlink(nom, dir_fd=fd)
+                        except OSError:
+                            pass
+                    self.index = {}
                 else:
                     if not isinstance(ident, str) or not RE_ID.fullmatch(ident) or ident not in self.index:
                         raise ApiError(404, "Photo introuvable.", "photo")
                     cibles = [ident]
-                for k in cibles:
-                    nom = "%s.%s" % (k, TYPES[self.index[k]["type"]][0])
                     try:
-                        os.unlink(nom, dir_fd=fd)      # unlink ne suit jamais un lien : il retire le lien lui-même
+                        os.unlink("%s.%s" % (ident, TYPES[self.index[ident]["type"]][0]), dir_fd=fd)
                     except FileNotFoundError:
                         pass
-                    del self.index[k]
+                    del self.index[ident]
+                self._publier()
                 self._ecrire_index(fd)
             finally:
                 os.close(fd)

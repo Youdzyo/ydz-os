@@ -232,7 +232,8 @@ export function panneauPhotos(vue) {
       : `<ul class="cp-grille">${montrees.map((p) => vignette(p, true)).join("")}</ul>
         ${liste.length > montrees.length ? `<div class="actions">${btn("photos-plus", `Voir les ${nf(liste.length - montrees.length)} suivantes`, { icone: "chevron-down", classe: "discret" })}</div>` : ""}
         <div class="actions">${btn("photos-tout-retirer", "Tout retirer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}
-    <p class="note-fine">${ic("shield-check")}Les photos restent sur la tour (dans /srv/ydz/cadre-photo), visibles seulement avec ton code ou sur l'écran de la tour, jamais dans l'espace visiteurs. À l'ajout, la tour retire les informations cachées du fichier (position GPS, appareil, date de prise de vue) ; elle garde seulement l'orientation. L'image elle-même n'est pas retouchée. Elles ne partent pas dans la sauvegarde vers le PC : garde tes originaux.</p>
+    <p class="note-fine">${ic("shield-check")}Les photos restent sur la tour (dans /var/lib/ydz/cadre-photo, hors de portée des apps), visibles seulement avec ton code ou sur l'écran de la tour, jamais dans l'espace visiteurs. À l'ajout, la tour retire les informations cachées du fichier (position GPS, appareil, date de prise de vue) ; elle garde seulement l'orientation. L'image elle-même n'est pas retouchée.</p>
+    <p class="note-fine">${ic("info")}Les photos du cadre ne sont pas dans la sauvegarde vers le PC : garde tes originaux. Une photo de plus de 24 mégapixels est refusée : une très grande photo ralentirait l'écran de la tour (envoie-la en taille normale, 12 mégapixels suffisent).</p>
   </div>`;
 }
 

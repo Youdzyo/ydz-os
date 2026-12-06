@@ -343,32 +343,40 @@ class Auth:
 
 
 class AlertesPin:
-    """1.0.60 : de chaque verrouillage (canal entier ou client) à l'alerte « Code PIN » : au plus une par canal et par
-    quart d'heure ; « crit » si le même canal s'est verrouillé 3 fois en une heure (verrous non annoncés compris).
+    """1.0.60 : de chaque verrouillage (canal entier ou client) à l'alerte « Code PIN ».
+    A60-03 : le verrou de TOUT un canal est toujours annoncé (il arrive au plus une fois par 15 min et par canal, c'est
+    sa durée) ; le premier passage au niveau critique (3 verrous du même canal en une heure) aussi. La limite d'une
+    alerte par canal et par quart d'heure ne s'applique qu'aux verrous de client répétés.
     Le texte ne dit que le canal, en clair : jamais le code tapé, jamais l'adresse d'un client."""
 
     def __init__(self, monotonic):
         self.mono = monotonic
         self.derniere = {}                # canal -> instant de la dernière alerte
+        self.crit = {}                    # canal -> instant de la dernière alerte critique
         self.verrous = {c: [] for c in CANAUX}
         self.lock = threading.Lock()
 
     def evenement(self, canal, nature="canal"):
-        """(niveau, texte) de l'alerte à envoyer, ou None (déjà annoncé il y a moins d'un quart d'heure)."""
+        """(niveau, texte) de l'alerte à envoyer, ou None (verrou de client déjà annoncé il y a moins d'un quart d'heure)."""
         canal = canal if canal in CANAUX else "reseau"
         t = self.mono()
         with self.lock:
             l = [x for x in self.verrous[canal] if t - x < PIN_REPETE_S] + [t]
             self.verrous[canal] = l[-PIN_REPETE_N * 4:]
+            repete = len(l) >= PIN_REPETE_N
+            c = self.crit.get(canal)
+            premier_crit = repete and (c is None or t - c >= PIN_REPETE_S)
             d = self.derniere.get(canal)
-            if d is not None and t - d < PIN_ALERTE_S:
+            if nature != "canal" and not premier_crit and d is not None and t - d < PIN_ALERTE_S:
                 return None
             self.derniere[canal] = t
-            repete = len(l) >= PIN_REPETE_N
+            if premier_crit:
+                self.crit[canal] = t
         ou = LIBELLES_ALERTE[canal]
         if repete:
             return "crit", ("Code PIN verrouillé %d fois en une heure %s : quelqu'un essaie peut-être de deviner ton "
-                            "code." % (len(l), ou))
+                            "code." % (len(l), ou)) + (" La connexion par code y est bloquée 15 minutes."
+                                                        if nature == "canal" else "")
         if nature == "canal":
             return "warn", ("Code PIN verrouillé %s : trop d'essais ratés, la connexion par code y est bloquée "
                             "15 minutes." % ou)

@@ -16,6 +16,7 @@ RE_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,40}$")
 TYPES = ("texte", "nombre", "choix", "booleen", "secret")
 APPS_DIR = "/var/lib/ydz/apps"
 DATA_DIR = "/var/lib/ydz/donnees"
+ETAT_DEMON = "/var/lib/ydz"            # 1.0.60 (A60-01) : jamais monté dans un conteneur
 MASK = "••••••"
 # 1.0.47 : télécharger une grosse image (Ollama, Immich…) sur une connexion lente (partage 4G) dépassait les 30 minutes
 # accordées : l'installation échouait en route. Deux heures ; Docker garde les couches déjà reçues d'un essai à l'autre.
@@ -218,6 +219,16 @@ def check_settings(app, given, previous=None):
             norm = _os.path.normpath(v)
             if v != norm or ".." in v.split("/") or not (norm == "/srv/ydz" or norm.startswith("/srv/ydz/")):
                 raise ApiError(400, "« %s » doit être un dossier sous /srv/ydz, sans « .. »." % nom, "reglages", cle=k)
+            # 1.0.60 (A60-01) : jamais l'état du démon (/var/lib/ydz, où sont aussi les photos du cadre), ni un dossier
+            # qui le contient ou qu'il contient (redit ici même si la règle /srv/ydz l'exclut déjà)
+            from . import photos as _photos
+            for interdit in (ETAT_DEMON, _photos.DOSSIER):
+                if norm == interdit or norm.startswith(interdit + "/") or interdit.startswith(norm.rstrip("/") + "/"):
+                    raise ApiError(400, "« %s » : ce dossier appartient à YDZ (état du démon, photos du cadre)." % nom,
+                                   "reglages", cle=k)
+            ancien = _photos.ANCIEN_DOSSIER     # ancien emplacement (migré) : jamais monté non plus
+            if norm == ancien or norm.startswith(ancien + "/"):
+                raise ApiError(400, "« %s » : ce dossier appartient à YDZ (photos du cadre)." % nom, "reglages", cle=k)
         # 1.0.45 : un périphérique (/dev/…) se donne sans détour : pas de « .. » ni de « . » qui en sortirait.
         if v.startswith("/dev/"):
             import os as _os
