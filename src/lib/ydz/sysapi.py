@@ -346,9 +346,11 @@ class System:
             corps = None
         return code, entetes, corps
 
-    def http_brut(self, method, url, headers=None, timeout=30.0, max_octets=None):
+    def http_brut(self, method, url, headers=None, timeout=30.0, max_octets=None, echeance=None):
         """1.0.14 : requête « brute » SANS suivre les redirections. Retourne (code, {en-tête en minuscules: valeur},
-        octets|None). code 0 = injoignable ; code -1 = réponse plus grosse que `max_octets` (rien n'est gardé)."""
+        octets|None). code 0 = injoignable ; code -1 = réponse plus grosse que `max_octets` (rien n'est gardé).
+        1.0.52 (A52-03) : `echeance` = durée totale permise pour lire le corps (secondes) ; au-delà : injoignable."""
+        fin = None if echeance is None else time.monotonic() + echeance
         opener = urllib.request.build_opener(_SansRedirection, *_ouvre_ipv4())
         req = urllib.request.Request(url, method=method, headers=dict(headers or {}))
         try:
@@ -368,8 +370,10 @@ class System:
                     pass
             morceaux, n = [], 0
             while True:
+                if fin is not None and time.monotonic() > fin:
+                    return 0, entetes, None
                 try:
-                    b = r.read(262144)
+                    b = r.read1(65536) if fin is not None else r.read(262144)
                 except Exception:
                     return 0, entetes, None
                 if not b:
