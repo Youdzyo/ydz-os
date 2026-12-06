@@ -335,7 +335,8 @@ class Reseau:
         if self._prochain_controle is None:
             # première échéance : après l'écart choisi depuis le dernier contrôle connu (ou ~1 min après le démarrage)
             h = self.controles()
-            depuis = (self.sys.now() - h[-1]["t"]) if h else 1e9
+            # 1.0.59 : en économie de données, sans contrôle connu, on attend l'intervalle entier (pas ~1 min)
+            depuis = (self.sys.now() - h[-1]["t"]) if h else (0 if self._eco() else 1e9)
             self._prochain_controle = mono + max(45, inter * 60 - depuis)
             return False
         if mono < self._prochain_controle or self.debit_en_cours or self.controle_en_cours:

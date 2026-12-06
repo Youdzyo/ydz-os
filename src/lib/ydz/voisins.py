@@ -154,6 +154,7 @@ class Voisins:
         # « alerte_inconnus » (protégé par le code PIN) : un supplément d'alertes, jamais un silence. En mémoire.
         self.mode_absent = lambda: False
         self._absent_vus = None    # mac inconnu -> dernière fois vu (epoch) pendant le mode Absent ; None = hors mode
+        self._absent_dernier = set()   # inconnus présents au balayage précédent (mode Absent)
 
     def start(self):
         if self.reel:
@@ -475,14 +476,17 @@ class Voisins:
         except Exception:
             absent = False
         if not absent:
-            self._absent_vus = None
+            self._absent_vus, self._absent_dernier = None, set()
             return []
         presents = [m for m in vus if m != self.moi and m in self.connus and self._inconnu(m, self.connus[m])][:256]
         premier = self._absent_vus is None
         vus_avant = self._absent_vus or {}
         dejas = {f["mac"] for f in deja}
-        arrivees = [] if premier else [m for m in presents if m not in dejas and
+        # arrivée = absent du balayage précédent ET pas vu depuis 10 min (une veille du Wi-Fi n'est pas une arrivée)
+        precedent = self._absent_dernier
+        arrivees = [] if premier else [m for m in presents if m not in dejas and m not in precedent and
                                        (m not in vus_avant or now - vus_avant[m] >= ABSENCE_S)]
+        self._absent_dernier = set(presents)
         vus_avant = {m: t for m, t in vus_avant.items() if now - t < 86400}
         vus_avant.update({m: now for m in presents})
         if len(vus_avant) > 512:
