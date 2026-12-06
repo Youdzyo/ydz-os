@@ -17,7 +17,9 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - A60-02 : lectures en `O_NOFOLLOW | O_NONBLOCK` avec `S_ISREG` vérifié sur le descripteur ; `resume()` sans disque ni verrou.
 - A60-03 : le verrou d'un canal et le premier passage en critique sont toujours annoncés.
 - A60-04 à A60-09 : revalidation avant de servir, reconstruction d'index bornée, liste blanche de segments et de blocs, rapport robuste à l'horloge qui recule, ménage des fichiers temporaires.
-AUDIT_CHANGELOG
+- B60-01 à B60-06 (contre-vérification) : aucune migration depuis `/srv/ydz` ; dossier créé par le démon et contrôlé par `fstat` ; index validé champ par champ, toute erreur mène à une reconstruction ; une photo n'est servie ou adoptée que si son nom est l'empreinte de son contenu nettoyé.
+- B60-07 : budget d'alertes `pin` par canal. B60-08 : un mois « futur » est reporté sur le mois réel. B60-09 : `check_settings` compare aussi le chemin réel.
+- Limite connue : le chemin réel des dossiers d'apps est vérifié à la validation, pas à chaque démarrage du conteneur.
 
 ### Tests
 - Nouveaux : `1.0.60-photos-rapport.py`, `1.0.60-photos-rapport.cjs`.

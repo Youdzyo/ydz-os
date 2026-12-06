@@ -69,7 +69,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   </div>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, puis contre-vérification des corrections, en simulation, sans toucher à ta tour : aucune faille d'accès à distance ni d'exécution. Dix-sept constats corrigés avant publication. Les trois qui comptent : les photos étaient rangées dans un dossier que les apps peuvent lire (elles sont maintenant dans l'espace réservé au système, fermé aux apps, et un réglage d'app qui y mènerait est refusé) ; un fichier piégé à la place d'une photo pouvait figer l'interface (chaque fichier est maintenant revérifié avant d'être servi, et ce qui est servi est exactement ce qui a été contrôlé) ; la nouvelle alerte « Code PIN » pouvait taire le verrouillage de tout un accès (il est toujours annoncé, avec un budget d'alertes par accès). Limite connue : le contrôle des dossiers donnés aux apps se fait à l'installation et au changement de réglages, pas à chaque démarrage de l'app.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.60 · 2026-12-06</span></footer>
 </body></html>`;
 
