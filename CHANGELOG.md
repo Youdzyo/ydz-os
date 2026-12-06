@@ -4,6 +4,16 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.52] — 2026-12-06 — Flash info entre les musiques
+
+### Ajouté
+- `lib/ydz/infos.py` : titres d'un flux RSS/Atom parmi une liste fermée (franceinfo, Le Monde, France 24), en mémoire seulement ; HTTPS, redirections vérifiées (même domaine, trois au plus), 512 Ko au plus, aucune déclaration de type ni entité, profondeur et éléments bornés, 20 titres de 200 caractères ; une récupération à la fois, 30 min entre deux réussites, seulement si quelqu'un écoute.
+- `GET/POST /api/infos` (`regler`, `actualiser`) ; `musique.py` : action `flash`, `voix` dans le rapport de l'écran.
+- Interface (`musique.js`, `vues/reglages.js`, `ydz.css`, `demo.js`) : jingle, lecture par `speechSynthesis`, bandeau si l'appareil n'a pas de voix, réglages.
+
+### Tests
+- Nouveaux : `1.0.49-infos-demon.py`, `1.0.49-flash.cjs`.
+
 ## [1.0.51] — 2026-12-06 — Mission d'équipe
 
 ### Ajouté

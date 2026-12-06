@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.51 — Mission d'équipe",
-  "version": "1.0.51",
-  "description": "Un bouton « Mission d'équipe » sur la page Agents : une seule demande pour toute l'équipe, qui se partage le travail et rend une réponse commune. Dans la scène, le patron accroche un grand post-it multicolore et l'équipe se réunit au tableau. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.52 — Flash info entre les musiques",
+  "version": "1.0.52",
+  "description": "Une voix lit les titres du jour entre deux morceaux, comme à la radio (éteint par défaut : Réglages → Musique). Source au choix parmi franceinfo, Le Monde et France 24 ; sans voix sur l'appareil, les titres s'affichent. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
