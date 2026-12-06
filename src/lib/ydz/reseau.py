@@ -27,11 +27,16 @@ URL_DOWN_LEGER = "https://speed.cloudflare.com/__down?bytes=10000000"   # ~10 Mo
 OCTETS_UP_LEGER = 5_000_000                                             # ~5 Mo
 URL_DNS = "https://speed.cloudflare.com/__down?bytes=0"                 # test DNS + joignabilité
 HOTE_DNS = "one.one.one.one"
-CONTROLE_INTERVALLES = (0, 30, 60, 180)        # minutes (0 = désactivé)
+CONTROLE_INTERVALLES = (0, 30, 60, 180, 360, 1440)   # minutes (0 = désactivé) ; 1.0.59 : 6 h et 1 jour (forfait 4G)
 CONTROLE_DEFAUT = 60
 SEUIL_DEFAUT = 50                              # Mbit/s : alerte si le débit descend sous ce seuil
 CONTROLES_JOURS = 7
 OCTETS_PAR_CONTROLE = 15_000_000               # ~10 Mo descendants + 5 Mo montants
+OCTETS_TEST_NUIT = 60_000_000                  # test complet : 2 x 25 Mo descendants + 10 Mo montants
+# 1.0.59 : le test complet de la nuit ne tourne qu'avec un contrôle fréquent (3 h au plus) ; avec « 6 h », « 1 jour »
+# ou « jamais » (forfait 4G), il se tait aussi. Le bouton « Lancer un test » reste toujours permis.
+NUIT_SI_INTERVALLE_MAX = 180
+ECO_INTERVALLES = {"jour": 1440, "jamais": 0}  # 1.0.59 : mode économie de données
 
 
 # --- Wi-Fi ---------------------------------------------------------------------------------
@@ -223,7 +228,7 @@ class Reseau:
         if "intervalle_min" in b:
             v = b["intervalle_min"]
             if v not in CONTROLE_INTERVALLES or isinstance(v, bool):
-                raise ApiError(400, "Fréquence : 30 min, 1 h, 3 h ou « jamais ».", "intervalle_min")
+                raise ApiError(400, "Fréquence : 30 min, 1 h, 3 h, 6 h, 1 jour ou « jamais ».", "intervalle_min")
             r["intervalle_min"] = v
         if "seuil_mbps" in b:
             v = b["seuil_mbps"]
@@ -234,15 +239,57 @@ class Reseau:
         self._prochain_controle = None       # nouvelle fréquence : on replanifie
         return self.status_controle()
 
+    # --- 1.0.59 : cadence effective (mode économie de données) ---------------------------------------------
+    def _eco(self):
+        try:
+            return self.hub.economie()
+        except Exception:
+            return False
+
+    def intervalle_effectif(self):
+        """Minutes entre deux contrôles, mode économie compris (une fois par jour, ou jamais)."""
+        if self._eco():
+            try:
+                return ECO_INTERVALLES[self.hub.donnees.reglages()["eco_debit"]]
+            except Exception:
+                return ECO_INTERVALLES["jour"]
+        return self.controle_reglages()["intervalle_min"]
+
+    def test_nuit_permis(self):
+        """Le test complet de la nuit : seulement hors économie, avec un contrôle toutes les 3 h ou plus souvent."""
+        if self._eco():
+            return False
+        i = self.controle_reglages()["intervalle_min"]
+        return 0 < i <= NUIT_SI_INTERVALLE_MAX
+
+    @staticmethod
+    def estimation_mo(intervalle_min):
+        """Mo par jour consommés par la mesure de débit pour une cadence (contrôles + test complet de la nuit)."""
+        par_jour = (24 * 60 / intervalle_min) if intervalle_min else 0
+        nuit = OCTETS_TEST_NUIT if 0 < intervalle_min <= NUIT_SI_INTERVALLE_MAX else 0
+        return round((par_jour * OCTETS_PAR_CONTROLE + nuit) / 1e6)
+
+    def status_cadence(self):
+        """Pour le panneau des données : cadence choisie, cadence effective et estimation de chaque choix."""
+        r = self.controle_reglages()
+        eff = self.intervalle_effectif()
+        return {"intervalle_min": r["intervalle_min"], "effectif_min": eff, "eco": self._eco(),
+                "test_nuit": self.test_nuit_permis(),
+                "choix": [{"intervalle_min": i, "mo_jour": self.estimation_mo(i)} for i in (60, 360, 1440, 0)],
+                "mo_jour": round(((24 * 60 / eff) if eff else 0) * OCTETS_PAR_CONTROLE / 1e6
+                                 + (OCTETS_TEST_NUIT / 1e6 if self.test_nuit_permis() else 0))}
+
     def status_controle(self):
         r = self.controle_reglages()
         h = self.controles()
-        par_jour = (24 * 60 / r["intervalle_min"]) if r["intervalle_min"] else 0
+        eff = self.intervalle_effectif()
+        par_jour = (24 * 60 / eff) if eff else 0
         return {"intervalle_min": r["intervalle_min"], "seuil_mbps": r["seuil_mbps"],
-                "actif": r["intervalle_min"] > 0, "en_cours": self.controle_en_cours,
+                "actif": eff > 0, "en_cours": self.controle_en_cours,
                 "dernier": h[-1] if h else None, "historique": h,
                 "internet_coupe": self._net_coupe_depuis is not None,
-                "conso_jour_mo": round(par_jour * OCTETS_PAR_CONTROLE / 1e6)}
+                "conso_jour_mo": round(par_jour * OCTETS_PAR_CONTROLE / 1e6),
+                "effectif_min": eff, "eco": self._eco(), "test_nuit": self.test_nuit_permis()}
 
     # --- état ----------------------------------------------------------------------------------
     def debits(self):
@@ -280,21 +327,22 @@ class Reseau:
 
     # --- contrôle réseau horaire -----------------------------------------------------------------
     def _controle_horaire(self):
-        r = self.controle_reglages()
-        if r["intervalle_min"] <= 0:
+        inter = self.intervalle_effectif()             # 1.0.59 : mode économie compris
+        if inter <= 0:
             self._prochain_controle = None
-            return
+            return False
         mono = self.sys.monotonic()
         if self._prochain_controle is None:
             # première échéance : après l'écart choisi depuis le dernier contrôle connu (ou ~1 min après le démarrage)
             h = self.controles()
             depuis = (self.sys.now() - h[-1]["t"]) if h else 1e9
-            self._prochain_controle = mono + max(45, r["intervalle_min"] * 60 - depuis)
-            return
+            self._prochain_controle = mono + max(45, inter * 60 - depuis)
+            return False
         if mono < self._prochain_controle or self.debit_en_cours or self.controle_en_cours:
-            return
-        self._prochain_controle = mono + r["intervalle_min"] * 60
+            return False
+        self._prochain_controle = mono + inter * 60
         self.lancer_controle()
+        return True
 
     def lancer_controle(self, attendre=False):
         with self._controle_lock:
@@ -369,10 +417,14 @@ class Reseau:
         debut = HEURE_DEBIT[0] * 60 + HEURE_DEBIT[1]
         if debut <= minutes < debut + 60 and self._nuit_faite != jour:
             self._nuit_faite = jour
+            if not self.test_nuit_permis():           # 1.0.59 : économie de données, ou contrôle peu fréquent
+                return False
             try:
                 self.lancer_debit(auto=True)
             except ApiError:
                 pass
+            return True
+        return False
 
     def lancer_debit(self, auto=False):
         with self._debit_lock:

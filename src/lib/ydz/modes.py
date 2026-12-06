@@ -1,0 +1,367 @@
+"""Modes en un bouton (1.0.59) : Nuit, Absent, Cinéma, Normal.
+
+Un mode change plusieurs réglages d'un coup et se défait proprement. Chaque mode est une liste FERMÉE d'actions sur des
+réglages qui existent déjà ; aucune commande système, aucune requête Internet, aucun réglage libre venu du client (le
+client ne choisit qu'un nom de mode et une durée dans une liste fermée).
+
+  Nuit     écran en nuit tout de suite (éteint ou horloge, selon le réglage « la nuit, l'écran… »), musique de la tour
+           coupée. Les sonneries de minuteur et de réveil gardent la main (elles rallument l'écran, comme la nuit).
+  Absent   écran éteint, musique coupée, mode économie de données allumé, alerte « appareil inconnu » à CHAQUE arrivée.
+  Cinéma   écran éteint, musique coupée, notifications non critiques mises en attente pendant 3 h (les critiques
+           passent ; les autres partent à la fin), ventilateur en « Silence » tant que la tour reste sous 70 °C.
+  Normal   tout revient comme avant.
+
+Deux sortes d'actions :
+  - RÉGLAGES (persistés ailleurs) : musique (allumée), ventilateur (mode), économie de données. En activant un mode, le
+    démon note la valeur d'avant et celle qu'il a posée ; en revenant à Normal, il remet la valeur d'avant SEULEMENT si
+    le réglage a gardé la valeur posée (Justin l'a changé à la main entre-temps : on n'y touche plus). Pour l'économie
+    de données, il faut en plus qu'elle ait été allumée par le mode (pas à la main, ni toute seule à 80 % du forfait).
+  - SURCOUCHES (rien n'est réécrit, tout se déduit du mode actif) : écran en nuit, notifications en attente, alerte
+    « inconnu » à chaque arrivée. Elles disparaissent avec le mode.
+
+Ce qu'un mode ne touche JAMAIS : les réglages qui demandent aujourd'hui la preuve forte (code PIN), dont le réglage
+« alerte pour un appareil inconnu » (Absent ajoute des alertes par une surcouche, sans le modifier), les réglages des
+notifications (Cinéma retient des envois, sans les modifier), l'accès à distance, la sauvegarde.
+
+Un seul mode à la fois. Durée facultative (1 h, 3 h, jusqu'à 7 h), retour automatique à Normal ; l'état (clé « mode »)
+survit à un redémarrage du démon. Une écriture par changement de mode : les réglages touchés et le mode partent ensemble
+(State.set_plusieurs). Débit par client sur la route (20 changements par minute). État abîmé : repli sur Normal.
+"""
+import threading
+import time
+
+from .core import ApiError
+from .fan import MODES as MODES_VENTILO
+
+CLE = "mode"
+MODES = ("normal", "nuit", "absent", "cinema")
+NOMS = {"normal": "Normal", "nuit": "Nuit", "absent": "Absent", "cinema": "Cinéma"}
+ICONES = {"normal": "sun", "nuit": "moon", "absent": "door-open", "cinema": "clapperboard"}
+DUREES = ("1h", "3h", "7h")              # 7h = « jusqu'à 7 h » (la prochaine fois qu'il est 7 h)
+NOTIFS_S = 3 * 3600                      # Cinéma : notifications en attente 3 h au plus
+TEMP_SURE = 70.0                         # Cinéma : au-delà, le ventilateur reprend son mode habituel
+RETENUES_MAX = 20
+DEBIT_FENETRE, DEBIT_MAX = 60, 20
+
+# mode -> réglages touchés (nom -> valeur posée). Liste FERMÉE ; « ecran », « notifs », « inconnus » sont des surcouches.
+REGLAGES = {
+    "normal": {},
+    "nuit": {"musique": False},
+    "absent": {"musique": False, "eco": True},
+    "cinema": {"musique": False, "ventilo": "silence"},
+}
+SURCOUCHES = {
+    "normal": (),
+    "nuit": ("ecran",),
+    "absent": ("ecran", "inconnus"),
+    "cinema": ("ecran", "notifs"),
+}
+# Ce que chaque mode change, mot pour mot (affiché par l'interface).
+TEXTES = {
+    "normal": ["Remet ce que le dernier mode avait changé (sauf ce que tu as modifié à la main entre-temps)."],
+    "nuit": ["Écran en nuit tout de suite (éteint ou horloge, comme ton réglage de nuit).",
+             "Musique de la tour coupée.", "Minuteurs et réveils sonnent quand même."],
+    "absent": ["Écran éteint.", "Musique de la tour coupée.", "Économie de données allumée.",
+               "Alerte à chaque arrivée d'un appareil inconnu."],
+    "cinema": ["Écran éteint.", "Musique de la tour coupée.",
+               "Notifications non critiques en attente 3 h au plus (les critiques passent).",
+               "Ventilateur en « Silence » tant que la tour reste sous 70 °C."],
+}
+
+
+def entier(v, lo, hi):
+    return type(v) is int and lo <= v <= hi
+
+
+class Modes:
+    def __init__(self, hub):
+        self.hub = hub
+        self.sys = hub.sys
+        self.state = hub.node.state
+        self.lock = threading.RLock()
+        self._debits = {}
+        self.retenues = []               # Cinéma : alertes non critiques en attente (en mémoire)
+        self.retenues_perdues = 0
+        self._liberees = False
+
+    # =========================================================================================== état persisté
+    def etat(self):
+        """L'état persisté, vérifié champ par champ ; abîmé -> Normal."""
+        e = self.state.get(CLE)
+        e = e if isinstance(e, dict) else {}
+        mid = e.get("id") if e.get("id") in MODES else "normal"
+        if mid == "normal":
+            return {"id": "normal", "debut": None, "fin": None, "duree": None, "avant": {}, "pose": {}, "chaleur": False}
+        avant, pose = {}, {}
+        a = e.get("avant") if isinstance(e.get("avant"), dict) else {}
+        p = e.get("pose") if isinstance(e.get("pose"), dict) else {}
+        for k in REGLAGES[mid]:
+            if k in a and k in p and self._valeur_ok(k, a[k]) and self._valeur_ok(k, p[k]):
+                avant[k], pose[k] = a[k], p[k]
+        debut = e.get("debut") if entier(e.get("debut"), 0, 2 ** 40) else None
+        fin = e.get("fin") if entier(e.get("fin"), 0, 2 ** 40) else None
+        return {"id": mid, "debut": debut, "fin": fin, "duree": e.get("duree") if e.get("duree") in DUREES else None,
+                "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True}
+
+    @staticmethod
+    def _valeur_ok(k, v):
+        if k in ("musique", "eco"):
+            return isinstance(v, bool)
+        if k == "ventilo":
+            return isinstance(v, str) and v in MODES_VENTILO
+        return False
+
+    def actif(self):
+        return self.etat()["id"]
+
+    # =========================================================================================== réglages touchés
+    def _lire(self, k, en_cours):
+        """Valeur actuelle d'un réglage (en tenant compte de ce qui va être écrit dans ce même changement)."""
+        if k == "musique":
+            v = en_cours.get("musique_tour")
+            return v["allumee"] if isinstance(v, dict) else self.hub.musique.reglages()["allumee"]
+        if k == "ventilo":
+            v = en_cours.get("ventilo_mode")
+            return v if isinstance(v, str) else self.hub.fan.curve.mode
+        if k == "eco":
+            from .donnees import CLE_REGLAGES
+            v = en_cours.get(CLE_REGLAGES)
+            return v["eco"] if isinstance(v, dict) else self.hub.donnees.eco_actif()
+        raise KeyError(k)
+
+    def _eco_par(self, en_cours):
+        from .donnees import CLE_REGLAGES
+        v = en_cours.get(CLE_REGLAGES)
+        return v.get("eco_par") if isinstance(v, dict) else self.hub.donnees.reglages()["eco_par"]
+
+    def _poser(self, k, v, en_cours, apres, par="mode"):
+        """Ajoute à `en_cours` (clé d'état -> valeur) l'écriture qui pose le réglage `k` à `v`."""
+        if k == "musique":
+            r = en_cours.get("musique_tour") or self.hub.musique.reglages()
+            en_cours["musique_tour"] = {"allumee": v, "volume": r["volume"]}
+        elif k == "ventilo":
+            en_cours["ventilo_mode"] = v
+            apres.append(lambda: self.hub.fan.curve.set_mode(v))
+        elif k == "eco":
+            from .donnees import CLE_REGLAGES
+            r = en_cours.get(CLE_REGLAGES) or self.hub.donnees.reglages()
+            if r["eco"] == v:
+                return                                # déjà ainsi : rien à écrire (et « par » reste celui d'avant)
+            en_cours[CLE_REGLAGES] = self.hub.donnees.avec_eco(r, v, par)
+            apres.append(self.hub.donnees.apres_eco)
+
+    def _restaurer(self, e, en_cours, apres):
+        """Remet chaque réglage que le mode `e` a posé, s'il a gardé la valeur posée. Renvoie les réglages remis."""
+        remis = []
+        for k, posee in e["pose"].items():
+            cur = self._lire(k, en_cours)
+            if cur != posee:
+                continue                              # changé à la main entre-temps : on n'y touche plus
+            if k == "eco" and self._eco_par(en_cours) != "mode":
+                continue                              # rallumée à la main, ou toute seule à 80 % : on la laisse
+            self._poser(k, e["avant"][k], en_cours, apres, par="main")
+            remis.append(k)
+        return remis
+
+    def _trop_chaud(self):
+        t = self.hub.fan.hottest
+        return t is None or t >= TEMP_SURE
+
+    # =========================================================================================== changement de mode
+    def _debit(self, client):
+        if client is None:
+            return
+        t = self.sys.monotonic()
+        for k in [k for k, v in self._debits.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
+            del self._debits[k]
+        l = self._debits.setdefault(str(client)[:64], [])
+        l[:] = [x for x in l if t - x < DEBIT_FENETRE]
+        if len(l) >= DEBIT_MAX:
+            raise ApiError(429, "Trop de changements de mode d'un coup : attends une minute.", "trop_vite")
+        if len(self._debits) > 64:
+            del self._debits[min(self._debits, key=lambda k: self._debits[k][-1] if self._debits[k] else 0)]
+        l.append(t)
+
+    def fin_pour(self, duree, now):
+        if duree is None:
+            return None
+        if duree == "1h":
+            return int(now) + 3600
+        if duree == "3h":
+            return int(now) + 3 * 3600
+        lt = time.localtime(now)                     # « jusqu'à 7 h » : la prochaine fois qu'il est 7 h (heure locale)
+        t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 7, 0, 0, 0, 0, -1))
+        if t <= now:
+            t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 7, 0, 0, 0, 0, -1))
+        return int(t)
+
+    def agir(self, b, client=None):
+        """POST /api/mode : {mode, duree?}. Validation stricte, puis changement (une écriture)."""
+        if not isinstance(b, dict):
+            raise ApiError(400, "Corps invalide.", "champ")
+        en_trop = set(b) - {"mode", "duree"}
+        if en_trop:
+            raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
+        mode = b.get("mode")
+        if not isinstance(mode, str) or mode not in MODES:
+            raise ApiError(400, "Mode inconnu (normal, nuit, absent, cinema).", "mode")
+        duree = b.get("duree")
+        if duree is not None and (not isinstance(duree, str) or duree not in DUREES):
+            raise ApiError(400, "Durée : « 1h », « 3h », « 7h » (jusqu'à 7 h) ou rien.", "duree")
+        if mode == "normal" and duree is not None:
+            raise ApiError(400, "Le mode Normal n'a pas de durée.", "duree")
+        with self.lock:
+            self._debit(client)
+            return self.changer(mode, duree)
+
+    def changer(self, mode, duree=None, origine="manuel"):
+        """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change."""
+        with self.lock:
+            now = int(self.sys.now())
+            cur = self.etat()
+            if mode == "normal" and cur["id"] == "normal":
+                return self.status()
+            en_cours, apres = {}, []
+            remis = self._restaurer(cur, en_cours, apres) if cur["id"] != "normal" else []
+            nouveau = {"id": mode}
+            if mode != "normal":
+                avant, pose = {}, {}
+                for k, v in REGLAGES[mode].items():
+                    if k == "ventilo" and self._trop_chaud():
+                        continue                      # la tour chauffe déjà : le ventilateur garde son mode
+                    avant[k] = self._lire(k, en_cours)
+                    pose[k] = v
+                    self._poser(k, v, en_cours, apres)
+                nouveau.update(debut=now, fin=self.fin_pour(duree, now), duree=duree, avant=avant, pose=pose,
+                               chaleur=False)
+            en_cours[CLE] = nouveau
+            sortie_cinema = cur["id"] == "cinema"
+            self.state.set_plusieurs(en_cours)
+            for f in apres:
+                try:
+                    f()
+                except Exception:
+                    pass
+        if sortie_cinema:
+            self.liberer()
+        self._appliquer_ecran()
+        try:
+            if origine == "auto":
+                self.hub.activite.auto("Mode %s terminé : retour au mode normal" % NOMS[cur["id"]], categorie="mode")
+        except Exception:
+            pass
+        out = self.status()
+        out["remis"] = remis
+        return out
+
+    def _appliquer_ecran(self):
+        """L'écran suit tout de suite (fichier de nuit lu par le kiosque), et les appareils reçoivent l'état."""
+        try:
+            self.hub.maison._ecrire_nuit()
+        except Exception:
+            pass
+
+    # =========================================================================================== boucle
+    def tick(self):
+        """Boucle du hub : fin de durée, chaleur pendant Cinéma, fin des 3 h de notifications en attente."""
+        e = self.etat()
+        now = self.sys.now()
+        if e["id"] != "normal" and e["fin"] is not None and now >= e["fin"]:
+            self.changer("normal", origine="auto")
+            return "fin"
+        if e["id"] == "cinema" and "ventilo" in e["pose"]:
+            t = self.hub.fan.hottest
+            if t is not None and t >= TEMP_SURE:
+                self._rendre_ventilo(e)
+                return "chaleur"
+        if self.retenues and not self._retient(e, now):
+            self.liberer()
+            return "liberees"
+        return None
+
+    def _rendre_ventilo(self, e):
+        """La tour chauffe : le ventilateur reprend son mode d'avant (s'il a gardé « Silence »), une écriture."""
+        with self.lock:
+            en_cours, apres = {}, []
+            if self._lire("ventilo", en_cours) == e["pose"]["ventilo"]:
+                self._poser("ventilo", e["avant"]["ventilo"], en_cours, apres)
+            n = dict(self.state.get(CLE) or {})
+            n["avant"] = {k: v for k, v in e["avant"].items() if k != "ventilo"}
+            n["pose"] = {k: v for k, v in e["pose"].items() if k != "ventilo"}
+            n["chaleur"] = True
+            en_cours[CLE] = n
+            self.state.set_plusieurs(en_cours)
+            for f in apres:
+                f()
+        try:
+            self.hub.activite.auto("Mode Cinéma : la tour chauffe, le ventilateur reprend son mode habituel",
+                                   categorie="mode")
+        except Exception:
+            pass
+
+    # =========================================================================================== surcouches
+    def ecran_force(self):
+        """« eteint » / « horloge » si le mode actif met l'écran en nuit, sinon None."""
+        m = self.actif()
+        if m == "nuit":
+            return self.hub.maison.reglages()["nuit_mode"]
+        if m in ("absent", "cinema"):
+            return "eteint"
+        return None
+
+    def absent(self):
+        return self.actif() == "absent"
+
+    def _retient(self, e, now):
+        return e["id"] == "cinema" and e["debut"] is not None and now < e["debut"] + NOTIFS_S
+
+    def retenir(self, a):
+        """Notifs.relayer : vrai si l'alerte `a` doit attendre (Cinéma, non critique, dans les 3 h)."""
+        if a.get("niveau") == "crit":
+            return False
+        e = self.etat()
+        if not self._retient(e, self.sys.now()):
+            return False
+        with self.lock:
+            if len(self.retenues) >= RETENUES_MAX:
+                self.retenues_perdues += 1
+            else:
+                self.retenues.append(dict(a))
+        return True
+
+    def liberer(self):
+        """Fin du mode Cinéma (ou des 3 h) : les alertes retenues partent (limiteur compris), plus un résumé si des
+        alertes n'ont pas pu être gardées."""
+        with self.lock:
+            l, self.retenues = self.retenues, []
+            perdues, self.retenues_perdues = self.retenues_perdues, 0
+        notifs = getattr(self.hub, "notifs", None)
+        for a in l:
+            try:
+                notifs.pousser(a)
+            except Exception:
+                pass
+        if perdues and notifs is not None:
+            try:
+                notifs.pousser({"type": "mode", "niveau": "info", "heure": int(self.sys.now()),
+                                "texte": "Pendant le mode Cinéma, %d autre%s notification%s n'%s pas été gardée%s "
+                                         "(voir l'interface)." % (perdues, "s" * (perdues > 1), "s" * (perdues > 1),
+                                                                  "ont" if perdues > 1 else "a", "s" * (perdues > 1))})
+            except Exception:
+                pass
+        return len(l)
+
+    # =========================================================================================== état publié
+    def status(self):
+        e = self.etat()
+        now = self.sys.now()
+        reste = max(0, int(e["fin"] - now)) if e["fin"] is not None else None
+        retient = self._retient(e, now)
+        return {"actif": e["id"], "nom": NOMS[e["id"]], "icone": ICONES[e["id"]], "debut": e["debut"], "fin": e["fin"],
+                "duree": e["duree"], "reste_s": reste, "change": list(TEXTES[e["id"]]) if e["id"] != "normal" else [],
+                "touche": sorted(e["pose"]) + list(SURCOUCHES[e["id"]]),
+                "notifs_en_attente": len(self.retenues) if retient else 0,
+                "notifs_jusqua": e["debut"] + NOTIFS_S if retient else None,
+                "ventilo_rendu": e["chaleur"],
+                "modes": [{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m])} for m in MODES],
+                "durees": list(DUREES)}

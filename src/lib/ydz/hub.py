@@ -28,6 +28,8 @@ from .infos import Infos
 from .general import Heure, Son
 from .agents import Agents
 from .majydz import MajYdz
+from .donnees import Donnees
+from .modes import Modes
 from . import paquet
 
 from . import auth as authmod
@@ -356,6 +358,9 @@ class Hub:
         self.infos = Infos(self)          # 1.0.49 : flash info entre les morceaux (titres du jour, éteint par défaut)
         self.terminal = Terminal(s, node.tasks, node.base)   # 1.0.53 : terminal web (ttyd) : état, relance, installation
         self.majydz = MajYdz(self)        # 1.0.14 : mises à jour automatiques de YDZ OS (GitHub)
+        self.donnees = Donnees(self)      # 1.0.59 : compteur de données, forfait 4G, mode économie de données
+        self.modes = Modes(self)          # 1.0.59 : modes en un bouton (Nuit, Absent, Cinéma, Normal)
+        self.voisins.mode_absent = self.modes.absent
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -386,6 +391,10 @@ class Hub:
         self.agents.canal.stop.set()
         self.historique.sauver(force=True)
         try:
+            self.donnees.sauver(force=True)            # 1.0.59 : cumuls du compteur de données
+        except Exception:
+            pass
+        try:
             self.agents.ecrire_differe(force=True)    # 1.0.56 : mémoire des agents et passages des missions programmées
         except Exception:
             pass
@@ -394,6 +403,15 @@ class Hub:
                 self.activite._vider(float("inf"))
         except Exception:
             pass
+
+    def economie(self):
+        """1.0.59 : le mode « économie de données » est-il allumé ? (lu par réseau, mises à jour, météo, agenda,
+        flash info, Canal Claude ; jamais par les alertes, la sauvegarde, l'accès à distance ni l'heure)."""
+        d = getattr(self, "donnees", None)
+        try:
+            return bool(d is not None and d.eco_actif())
+        except Exception:
+            return False
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------
     def alerte(self, type_, niveau, texte, ui=True, **details):
@@ -448,6 +466,14 @@ class Hub:
             pass
         try:
             self.agents.programmes_tick()     # 1.0.56 : missions programmées, puis mémoire des agents -> disque
+        except Exception:
+            pass
+        try:
+            self.donnees.tick()               # 1.0.59 : relevé par minute, écriture au plus une fois par heure
+        except Exception:
+            pass
+        try:
+            self.modes.tick()                 # 1.0.59 : fin de durée d'un mode, chaleur pendant Cinéma
         except Exception:
             pass
 
@@ -701,6 +727,8 @@ class Hub:
                 "musique": self._bloc(self.musique.status),
                 "horloge": self._bloc(self.horloge.status),        # 1.0.57 : minuteurs, réveils, sonnerie en cours
                 "terminal": self._bloc(self.terminal.snapshot),
+                "donnees": self._bloc(self.donnees.resume),       # 1.0.59 : données 4G (résumé)
+                "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 
     @staticmethod

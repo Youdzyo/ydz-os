@@ -117,6 +117,14 @@ def libelle(node, path, b, d):
         return {"minuteur": "Minuteur lancé", "minuteur_annuler": "Minuteur annulé", "reveil_regler": "Réveil modifié",
                 "reveil_supprimer": "Réveil supprimé", "arreter": "Sonnerie arrêtée",
                 "repeter": "Réveil répété dans 9 minutes", "regler": "Minuteur et réveil : réglage"}.get(a, "Minuteur et réveil")
+    if path == "/api/mode":                       # 1.0.59 : modes en un bouton (liste fermée, rien du client n'est repris)
+        m = b.get("mode") if b.get("mode") in ("normal", "nuit", "absent", "cinema") else None
+        return {"normal": "Mode normal", "nuit": "Mode Nuit", "absent": "Mode Absent",
+                "cinema": "Mode Cinéma"}.get(m, "Changement de mode")
+    if path == "/api/donnees":                    # 1.0.59 : forfait 4G, économie de données
+        if isinstance(b.get("eco"), bool):
+            return "Économie de données : %s" % ("activée" if b["eco"] else "désactivée")
+        return "Données 4G : réglages"
     if path == "/api/infos":                      # 1.0.49 : flash info (aucun texte du client n'est repris)
         if b.get("action") == "actualiser":
             return "Flash info : titres actualisés"
