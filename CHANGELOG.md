@@ -4,6 +4,27 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.59] — 2026-12-06 — Données 4G et modes en un bouton
+
+### Ajouté
+- `lib/ydz/donnees.py` : compteur de trafic de la tour (`/sys/class/net/…/statistics`, un relevé par minute, cumuls par jour, mois et période ; écriture au plus une fois par heure), forfait et alertes à 80 % et 100 % (type `donnees`), mode économie (`eco`, `eco_auto80`, `eco_debit`) lu par `reseau.py`, `majydz.py`, `infos.py`, `agenda.py`, `maison.py`, `agents.py`. `GET/POST /api/donnees`.
+- Cadence de la mesure de débit réglable (1 h, 6 h, 1 jour, jamais).
+- `lib/ydz/modes.py` : modes `normal`, `nuit`, `absent`, `cinema` (`GET/POST /api/mode`), durée facultative, réglages mémorisés et restaurés, survie au redémarrage.
+- Interface : `vues/donnees.js`, boutons de mode sur l'accueil et l'écran, palette, bandeau d'économie.
+
+### Sécurité (audit indépendant, constats A59)
+- A59-01 : alerte « YDZ OS en attente » de type `maj_ydz`, notée après un envoi accepté, répétée tous les 3 jours, jamais retenue ; garde-fou : installation à 04:00 au-delà de 14 jours si `auto_nuit` est allumé.
+- A59-02 : liste fermée de types jamais retenus par le mode Cinéma ; file persistée (`mode_retenues`), les « info » évincées avant les « warn ».
+- A59-03 : économie automatique une fois par période, sans effet quand le compteur inclut le réseau local (`eco_auto80_local` pour forcer).
+- A59-04 à A59-11 : vérification relancée en sortant de l'économie, début de mode futur, nom d'interface, réglage touché à la main non restauré, alertes non rejouées, listes fixes hors de `/api/etat`, échappement, verrou.
+- À regarder : aucun type d'alerte `pin` n'existe dans `notifs.py` (les verrouillages du code PIN ne partent pas vers le téléphone ; antérieur à cette version).
+
+### Corrigé
+- `majydz.status()` : la taille d'une version pas encore téléchargée était toujours vide.
+
+### Tests
+- Nouveaux : `1.0.59-donnees-modes.py`, `1.0.59-donnees-modes.cjs`.
+
 ## [1.0.58] — 2026-12-06 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée
 
 ### Ajouté

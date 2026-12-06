@@ -30,6 +30,9 @@ DEFAUTS = {
     # la mission, des alertes de la nuit, de l'erreur de sauvegarde) que si Justin le demande
     "matin_detail": False,
 }
+METEO_S = 15 * 60                  # météo : toutes les 15 min
+METEO_ECO_S = 3 * 3600             # 1.0.59 : mode économie de données (forfait 4G) : toutes les 3 h
+METEO_REESSAI_S = 3 * 60           # pas encore de météo : nouvel essai après 3 min (30 min en économie)
 HEURES_REGLAGES = ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin")
 BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail")
 DECALAGE_MIN, DECALAGE_MAX = -120, 240
@@ -209,6 +212,7 @@ class Maison:
         self.watts_hub = None
         self._nuit_ecrite = None
         self.test_veille = None            # 1.0.14 : fin (horloge monotone) du test « mise en veille 10 s »
+        self._meteo_t = None               # 1.0.59 : horloge monotone de la dernière tentative météo
 
     # --- réglages ------------------------------------------------------------------------
     def reglages(self):
@@ -331,7 +335,18 @@ class Maison:
             en_cours = dans_plage(t.tm_hour * 60 + t.tm_min, r["nuit_debut"], r["nuit_fin"])
             out.update(debut_effectif=r["nuit_debut"], fin_effective=r["nuit_fin"])
         out["en_cours"] = bool(r["nuit_actif"]) and en_cours
+        # 1.0.59 : un mode (Nuit, Absent, Cinéma) met l'écran en nuit TOUT DE SUITE, sans attendre l'heure
+        force = self._ecran_force()
+        if force:
+            out.update(en_cours=True, mode=force, force_par_mode=True)
         return out
+
+    def _ecran_force(self):
+        modes = getattr(self.hub, "modes", None)
+        try:
+            return modes.ecran_force() if modes is not None else None
+        except Exception:
+            return None
 
     def _ecrire_nuit(self):
         n = self.nuit()
@@ -385,13 +400,29 @@ class Maison:
                     self._services_maj()
                 except Exception:
                     pass
-            if tours % 15 == 0 or self.meteo is None and tours % 3 == 0:   # météo : 15 min
+            if self.meteo_due():                   # météo : 15 min (3 h en économie de données)
+                self._meteo_t = self.sys.monotonic()
                 try:                               # 1.0.49 (G3-04) : une réponse inattendue tuait ce fil
                     self._meteo_maj()
                 except Exception:
                     pass
             tours += 1
             self.stop.wait(60)
+
+    def meteo_intervalle(self):
+        """Secondes entre deux relevés météo réussis : 15 min, ou 3 h en mode économie de données."""
+        try:
+            return METEO_ECO_S if self.hub.economie() else METEO_S
+        except Exception:
+            return METEO_S
+
+    def meteo_due(self):
+        if self._meteo_t is None:
+            return True
+        inter = self.meteo_intervalle()
+        if self.meteo is None:                     # pas encore de météo : on réessaie plus tôt
+            inter = min(inter, METEO_REESSAI_S if inter == METEO_S else 30 * 60)
+        return self.sys.monotonic() - self._meteo_t >= inter
 
     def _meteo_maj(self):
         """1.0.49 (G3-01) : de la réponse d'Open-Meteo, on ne garde que des nombres finis et bornés (sinon None), des

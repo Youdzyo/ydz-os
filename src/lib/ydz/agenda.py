@@ -55,6 +55,7 @@ MAX_CALENDRIERS = 5
 MAX_ICS = 1024 * 1024               # 1 Mo par calendrier au plus
 DELAI_FETCH = 10                    # 10 s
 INTERVALLE_FETCH = 30 * 60         # toutes les 30 min
+INTERVALLE_ECO = 3 * 3600          # 1.0.59 : mode économie de données (forfait 4G) : toutes les 3 h
 FENETRE_JOURS = 14                 # on développe les récurrences sur 2 semaines
 MAX_EVENEMENTS = 200               # garde-fou mémoire par calendrier
 RE_URL = re.compile(r"^https://[A-Za-z0-9.\-]+(:\d+)?(/[^\s]*)?$")
@@ -490,13 +491,20 @@ class Agenda:
         if self.reel:
             threading.Thread(target=self._boucle, name="ydz-agenda", daemon=True).start()
 
+    def intervalle(self):
+        """Secondes entre deux relevés des calendriers : 30 min, ou 3 h en mode économie de données."""
+        try:
+            return INTERVALLE_ECO if self.hub.economie() else INTERVALLE_FETCH
+        except Exception:
+            return INTERVALLE_FETCH
+
     def _boucle(self):
         self.stop.wait(6)
         dernier = 0
         while not self.stop.is_set():
             try:
                 now = self.sys.monotonic()
-                if now - dernier >= INTERVALLE_FETCH or dernier == 0:
+                if now - dernier >= self.intervalle() or dernier == 0:
                     dernier = now
                     for cal in self._calendriers():
                         if self.stop.is_set():

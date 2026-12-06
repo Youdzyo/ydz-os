@@ -14,6 +14,7 @@ import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
 import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";   // 1.0.57 : rapport du matin ; 1.0.58 : phrases du suivi
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
+import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
 
 const SECTIONS = [
   ["ventilateur", "Ventilateur", "fan"],
@@ -24,6 +25,7 @@ const SECTIONS = [
   ["iphone", "iPhone", "smartphone"],             // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
 
   ["mises-a-jour", "Mises à jour", "download"],
+  ["donnees", "Données 4G", "signal"],            // 1.0.59 : compteur, forfait, économie de données
   ["sauvegarde", "Sauvegarde", "hard-drive-upload"],
   ["notifications", "Notifications", "bell"],
   ["agents", "Agents", "bot"],                   // 1.0.19 : cerveau des agents + Canal Claude
@@ -260,13 +262,14 @@ function majYdz(vue) {
   const recente = p && p.fin && Date.now() / 1000 - p.fin < 86400;
   let tete;
   if (m.en_cours && p) tete = [ic("loader-circle", "tourne"), "cours", p.texte || "Installation…", "YDZ redémarre entre deux versions : l'interface revient toute seule."];
-  else if (dispo.length) tete = [ic("package"), "accent", dispo.length > 1 ? `${dispo.length} mises à jour disponibles` : "Mise à jour disponible", pretes.length === dispo.length ? (dispo.length > 1 ? "Téléchargées et vérifiées : prêtes à installer, dans l'ordre." : "Téléchargée et vérifiée : prête à installer.") : m.verification ? "Téléchargement en cours…" : "Téléchargement à la prochaine vérification."];
+  else if (dispo.length) tete = [ic("package"), "accent", dispo.length > 1 ? `${dispo.length} mises à jour disponibles` : "Mise à jour disponible", pretes.length === dispo.length ? (dispo.length > 1 ? "Téléchargées et vérifiées : prêtes à installer, dans l'ordre." : "Téléchargée et vérifiée : prête à installer.") : m.verification ? "Téléchargement en cours…"
+    : m.economie ? "Économie de données : rien ne se télécharge tout seul. « Télécharger » quand tu veux." : "Téléchargement à la prochaine vérification."];
   else tete = [ic("circle-check"), "ok", `Tu es à jour (${esc(m.version_installee)})`, "Les nouvelles versions arrivent toutes seules depuis GitHub."];
   const etapes = m.en_cours && p ? `<div class="maj-progression"><span class="jauge"><i style="width:${Math.round(((p.index + (p.etape === "redemarrage" ? 0.8 : p.etape === "apres" ? 0.5 : 0.2)) / Math.max(1, p.total)) * 100)}%"></i></span>
       <small>${p.installees?.length ? `Déjà installée${p.installees.length > 1 ? "s" : ""} : ${p.installees.map(esc).join(", ")}` : "Première version en cours"}</small></div>` : "";
   const liste = dispo.length && !m.en_cours ? `<ul class="maj-versions">${dispo.map((d) => `<li data-cle="mv-${esc(d.version)}">
       <div class="mv-tete"><b>${esc(d.nom || `YDZ OS ${d.version}`)}</b>
-        ${d.prete ? pastille("ok", `Prête · ${moTxt(d.taille)}`, "circle-check") : d.telechargement ? `<span class="pastille cours">${ic("loader-circle", "tourne")}Téléchargement</span>` : pastille("off", "À télécharger", "cloud-download")}</div>
+        ${d.prete ? pastille("ok", `Prête · ${moTxt(d.taille)}`, "circle-check") : d.telechargement ? `<span class="pastille cours">${ic("loader-circle", "tourne")}Téléchargement</span>` : pastille("off", d.taille ? `À télécharger · ${volume(d.taille)}` : "À télécharger", "cloud-download")}</div>
       <div class="notes-version">${notesMd(d.notes) || `<p>Pas de notes pour cette version.</p>`}</div></li>`).join("")}</ul>` : "";
   const bilan = !m.en_cours && recente && p.etat === "fini" && p.installees?.length ? `<p class="bandeau ok">${ic("circle-check")}Installé${p.installees.length > 1 ? "es" : "e"} ${p.origine === "nuit" ? "cette nuit" : ilYA(p.fin)} : ${p.installees.map(esc).join(", ")}. Un souci ? « Annuler ce paquet » dans l'historique, plus bas.</p>`
     : !m.en_cours && recente && (p.etat === "echec" || p.etat === "interrompue") ? `<p class="bandeau crit">${ic("triangle-alert")}${esc(p.erreur || "L'installation s'est arrêtée.")}</p>` : "";
@@ -278,8 +281,10 @@ function majYdz(vue) {
       ${liste}
       <div class="actions">
         ${dispo.length && !m.en_cours ? btn("ydz-installer", pretes.length > 1 ? `Installer les ${pretes.length} versions` : "Installer", { icone: "download", classe: "plein", off: !pretes.length || m.verification }) : ""}
-        ${btn("ydz-verifier", m.verification ? "Recherche…" : "Rechercher des mises à jour", { icone: "refresh-cw", off: m.en_cours || m.verification })}</div>
-      <p class="note-fine">${ic("clock")}Dernière vérification ${m.derniere_verification ? ilYA(m.derniere_verification) : "jamais"} · toutes les 6 heures, depuis github.com/${esc(m.depot || "Youdzyo/ydz-os")}</p>
+        ${m.economie && (m.a_telecharger || []).length && !m.en_cours
+          ? btn("ydz-verifier", m.verification ? "Téléchargement…" : `Télécharger${(() => { const t = dispo.filter((x) => !x.prete).reduce((s, x) => s + (Number(x.taille) || 0), 0); return t ? ` (${volume(t)})` : ""; })()}`, { icone: "cloud-download", off: m.verification })
+          : btn("ydz-verifier", m.verification ? "Recherche…" : "Rechercher des mises à jour", { icone: "refresh-cw", off: m.en_cours || m.verification })}</div>
+      <p class="note-fine">${ic("clock")}Dernière vérification ${m.derniere_verification ? ilYA(m.derniere_verification) : "jamais"} · ${m.economie ? "une fois par jour (économie de données)" : "toutes les 6 heures"}, depuis github.com/${esc(m.depot || "Youdzyo/ydz-os")}</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Installer automatiquement la nuit</span>${interrupteur("ydz-auto-nuit", m.auto_nuit, {}, "Installer automatiquement la nuit")}
         <small>${m.auto_nuit ? `Les versions prêtes s'installent à ${esc(m.heure_nuit || "04:00")}. Une notification te dit ce qui a changé, et « Annuler » reste possible.` : "Coupé : rien ne s'installe sans ton accord. Tu es prévenu dès qu'une version est prête."}</small></label>
     </div>`;
@@ -967,6 +972,7 @@ const vue = {
     if (section === "general") await chargerGeneral(this);
     if (section === "iphone") await chargerIphone(this);
     if (section === "perso") this.perso = await lire("/api/agenda").catch(() => this.perso);
+    if (section === "donnees") await chargerDonnees(this);
     if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
@@ -978,7 +984,7 @@ const vue = {
   rendu(args) {
     const section = SECTIONS.find((s) => s[0] === args[0]);
     const courante = section || SECTIONS[0];
-    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, "mises-a-jour": misesAJour, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
+    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, "mises-a-jour": misesAJour, donnees: panneauDonnees, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
     return `${entete(section ? `<span class="large-seul">Réglages</span><span class="etroit-seul">${courante[1]}</span>` : "Réglages", { retour: section ? "#/reglages" : null, retourEtroit: true })}
     <div class="reglages ${section ? "avec-section" : "sans-section"}">
       <nav class="sections" aria-label="Sections des réglages">${SECTIONS.map(([id, nom, icone]) => `<a class="section-lien${courante[0] === id ? " actif" : ""}" href="#/reglages/${id}">${ic(icone)}<span>${nom}</span>${ic("chevron-right", "pale")}</a>`).join("")}</nav>
@@ -988,6 +994,7 @@ const vue = {
   actions: {
     ...actionsGeneral,
     ...actionsIphone,
+    ...actionsDonnees,
     ...actionsApparence,
     async mode({ id }) {
       const r = await agir("/api/ventilo", { mode: id });

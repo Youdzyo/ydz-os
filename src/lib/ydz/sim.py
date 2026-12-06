@@ -79,6 +79,10 @@ class SimSystem(FakeSystem):
         f["/proc/net/dev"] = self._netdev
         f["/sys/class/net/eth0/speed"] = "1000\n"
         f["/sys/class/net/eth0/address"] = "2c:cf:67:00:00:%02x\n" % (p["port"] % 256)
+        # 1.0.59 : compteurs de l'interface (compteur de données 4G) : ~2 Mo/min descendants, ~0,4 Mo/min montants
+        f["/sys/class/net/eth0/statistics/rx_bytes"] = lambda: "%d\n" % (4_200_000_000 + int((time.time() - self.t0) * 35_000))
+        f["/sys/class/net/eth0/statistics/tx_bytes"] = lambda: "%d\n" % (610_000_000 + int((time.time() - self.t0) * 7_000))
+        f["/proc/sys/kernel/random/boot_id"] = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0\n"
         f["/proc/mounts"] = self._mounts
         f["/proc/swaps"] = "Filename Type Size Used Priority\n/dev/zram0 partition 2097148 0 100\n"
         f["/etc/timezone"] = "Europe/Paris\n"

@@ -1356,6 +1356,38 @@ def h_horloge_set(n, r):
     return dict(etat, ok=True)
 
 
+# --- données 4G (1.0.59) : compteur, forfait, mode économie (voir ydz/donnees.py) -----------------------------------
+@route("GET", "/api/donnees", "lecture", hub=True)
+def h_donnees(n, r):
+    return n.hub.donnees.status()
+
+
+@route("POST", "/api/donnees", "action", hub=True)
+def h_donnees_set(n, r):
+    """Niveau « action » : forfait, économie de données. Rien n'est exécuté ; valeurs bornées ; débit par client."""
+    return dict(n.hub.donnees.regler(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?")),
+                ok=True)
+
+
+# --- modes en un bouton (1.0.59) : Nuit, Absent, Cinéma, Normal (voir ydz/modes.py) ------------------------------
+@route("GET", "/api/mode", "lecture", hub=True)
+def h_mode(n, r):
+    return n.hub.modes.status(complet=True)
+
+
+@route("POST", "/api/mode", "action", hub=True)
+def h_mode_set(n, r):
+    """Niveau « action » : l'écran de la tour peut le faire sans code. Un mode ne touche aucun réglage protégé par la
+    preuve forte (voir ydz/modes.py) ; nom de mode et durée pris dans des listes fermées ; débit par client."""
+    out = n.hub.modes.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
+    if n.events.listeners:
+        try:
+            n.events.publish("etat", n.hub.snapshot(n.status()))
+        except Exception:
+            pass
+    return dict(out, ok=True)
+
+
 # --- flash info (1.0.49) : les titres du jour entre deux morceaux (voir ydz/infos.py) ------------------------
 @route("GET", "/api/infos", "lecture", hub=True)
 def h_infos(n, r):

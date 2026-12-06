@@ -92,6 +92,8 @@ RAPPEL_FIN = ("Fin du rappel. Il sert seulement à comparer : les chiffres d'auj
 # Canal Claude (Partie C).
 CANAL_MAX_AGENTS = 8           # agents distants affichés au plus
 CANAL_FENETRE = 300            # un événement plus vieux que 5 min est ignoré (anti-rejeu)
+CANAL_PAUSE = 5                # secondes entre deux relevés du Canal Claude
+CANAL_PAUSE_ECO = 60           # 1.0.59 : mode économie de données (forfait 4G) : une fois par minute
 CANAL_TTL = 120               # un agent distant disparaît 2 min après son dernier signe de vie
 RE_SUJET = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_SERVEUR = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?/?$")
@@ -713,7 +715,15 @@ class CanalClaude:
                     self._tour(reg)
                 except Exception as ex:
                     self.erreur = str(ex)[:120]
-            self.stop.wait(5)
+            self.stop.wait(self.pause())
+
+    def pause(self):
+        """Secondes entre deux relevés : 5, ou 60 en mode économie de données (la fenêtre « since » de 5 min couvre
+        toujours l'écart : rien n'est perdu, l'affichage arrive seulement un peu plus tard)."""
+        try:
+            return CANAL_PAUSE_ECO if self.agents.hub.economie() else CANAL_PAUSE
+        except Exception:
+            return CANAL_PAUSE
 
     def _tour(self, reg):
         url = "%s/%s/json?poll=1&since=%ds" % (reg["serveur"].rstrip("/"), reg["sujet"], CANAL_FENETRE)

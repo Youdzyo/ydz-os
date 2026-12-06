@@ -229,6 +229,12 @@ class Infos:
         except Exception:
             return False
 
+    def _eco(self):
+        try:
+            return bool(self.hub.economie())
+        except Exception:
+            return False
+
     # --- état publié -------------------------------------------------------------------------------------
     def status(self):
         r = self.reglages()
@@ -273,6 +279,8 @@ class Infos:
         """Lance un fil de récupération si tout le permet. Renvoie (lancé ?, secondes d'attente)."""
         r = self.reglages()
         if not r["actif"]:
+            return False, 0
+        if not force and self._eco():                 # 1.0.59 : mode économie de données : rien tout seul
             return False, 0
         if not force and not self.quelqu_un_ecoute():
             return False, 0

@@ -257,6 +257,8 @@ function etat() {
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
+    donnees: donneesResume(),   // 1.0.59
+    mode: modeDemo(),           // 1.0.59
   };
 }
 
@@ -499,10 +501,149 @@ function controleDemo() {
              ping_ms: coupe ? null : 11 + (i % 9), gigue_ms: coupe ? null : 1 + (i % 4),
              perte_pct: coupe ? 100 : (i % 17 === 0 ? 12.5 : 0), passerelle: !coupe, dns: !coupe, internet: !coupe });
   }
-  const par_jour = CTRL_REG.intervalle_min ? (24 * 60 / CTRL_REG.intervalle_min) : 0;
+  const c = cadenceDemo();
+  const par_jour = c.effectif_min ? (24 * 60 / c.effectif_min) : 0;
   return { intervalle_min: CTRL_REG.intervalle_min, seuil_mbps: CTRL_REG.seuil_mbps,
-           actif: CTRL_REG.intervalle_min > 0, en_cours: false, dernier: h[h.length - 1], historique: h,
-           internet_coupe: false, conso_jour_mo: Math.round(par_jour * 15) };
+           actif: c.effectif_min > 0, en_cours: false, dernier: h[h.length - 1], historique: h,
+           internet_coupe: false, conso_jour_mo: Math.round(par_jour * 15), effectif_min: c.effectif_min, eco: c.eco, test_nuit: c.test_nuit };
+}
+
+// 1.0.59 : données 4G et modes en un bouton (démonstration). Même contrat que ydz/donnees.py et ydz/modes.py : un forfait
+// de 100 Go remis à zéro le 12, consommé à 62 %, 30 jours d'historique, et le mode Cinéma actif (?mode=normal pour
+// commencer sans mode, ?mode=nuit|absent|cinema pour un autre ; ?eco=1 : économie de données allumée).
+const estimationMo = (i) => Math.round(((i ? 24 * 60 / i : 0) * 15e6 + (i > 0 && i <= 180 ? 60e6 : 0)) / 1e6);
+function cadenceDemo() {
+  const eco = DN.eco;
+  const eff = eco ? (DN.debit === "jamais" ? 0 : 1440) : CTRL_REG.intervalle_min;
+  const nuit = !eco && CTRL_REG.intervalle_min > 0 && CTRL_REG.intervalle_min <= 180;
+  return { intervalle_min: CTRL_REG.intervalle_min, effectif_min: eff, eco, test_nuit: nuit,
+           choix: [60, 360, 1440, 0].map((i) => ({ intervalle_min: i, mo_jour: estimationMo(i) })),
+           mo_jour: Math.round((eff ? 24 * 60 / eff : 0) * 15 + (nuit ? 60 : 0)) };
+}
+const DN = { auto80_local: false, go: 100, jour: 12, eco: DEMO_Q.get("eco") === "1" || DEMO_Q.get("mode") === "absent", auto80: true,
+             par: DEMO_Q.get("mode") === "absent" ? "mode" : DEMO_Q.get("eco") === "1" ? "main" : null, debit: "jour", depuis: null };
+if (DN.eco) DN.depuis = Math.floor(Date.now() / 1000) - 5 * 3600;
+const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function periodeDemo() {
+  const d = new Date();
+  const debut = d.getDate() >= DN.jour ? new Date(d.getFullYear(), d.getMonth(), DN.jour) : new Date(d.getFullYear(), d.getMonth() - 1, DN.jour);
+  const fin = new Date(debut.getFullYear(), debut.getMonth() + 1, DN.jour - 1);
+  return { debut, fin, restants: Math.round((fin - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5) + 1 };
+}
+// 30 jours : ~1,5 à 3 Go par jour (sauvegarde, Minecraft, mises à jour) ; la période du forfait fait 62 Go pile.
+const DN_JOURS = (() => {
+  const l = [];
+  const auj = new Date();
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(auj.getFullYear(), auj.getMonth(), auj.getDate() - i);
+    const base = 1.4e9 + 0.9e9 * Math.abs(Math.sin(i * 1.7)) + (d.getDay() === 0 || d.getDay() === 6 ? 0.9e9 : 0);
+    l.push({ date: isoJour(d), rx: Math.round(base * 0.86), tx: Math.round(base * 0.14) });
+  }
+  const debut = isoJour(periodeDemo().debut);
+  const dans = l.filter((j) => j.date >= debut);
+  const somme = dans.reduce((s, j) => s + j.rx + j.tx, 0) || 1;
+  for (const j of dans) { const k = 62e9 / somme; j.rx = Math.round(j.rx * k); j.tx = Math.round(j.tx * k); }
+  return l;
+})();
+function donneesResume() {
+  const p = periodeDemo();
+  const debut = isoJour(p.debut);
+  const dans = DN_JOURS.filter((j) => j.date >= debut);
+  const octets = dans.reduce((s, j) => s + j.rx + j.tx, 0);
+  const auj = DN_JOURS[DN_JOURS.length - 1];
+  const mois = isoJour(new Date()).slice(0, 7);
+  const m = DN_JOURS.filter((j) => j.date.startsWith(mois));
+  return { disponible: true, interface: "eth0", portee: "local_compris", aujourdhui: { rx: auj.rx, tx: auj.tx },
+    mois: { rx: m.reduce((s, j) => s + j.rx, 0), tx: m.reduce((s, j) => s + j.tx, 0) },
+    periode: { debut, fin: isoJour(p.fin), octets, pourcent: DN.go ? Math.round(1000 * octets / (DN.go * 1e9)) / 10 : null, jours_restants: p.restants },
+    forfait: { go: DN.go, jour: DN.jour }, eco: { actif: DN.eco, auto80: DN.auto80, auto80_local: DN.auto80_local, auto80_effectif: DN.auto80 && DN.auto80_local, par: DN.par, debit: DN.debit, depuis: DN.depuis } };
+}
+const INVENTAIRE_DEMO = [
+  ["controle", "Contrôle du débit (Cloudflare)", "toutes les heures (réglable)", 360, 15, "1 fois par jour ou jamais"],
+  ["debit_nuit", "Test de débit complet (03:30)", "chaque nuit, si le contrôle est fréquent", 60, 0, "suspendu"],
+  ["canal", "Canal Claude (ntfy), s'il est activé", "toutes les 5 s", 60, 5, "toutes les minutes"],
+  ["agenda", "Agenda (.ics), par calendrier", "toutes les 30 min", 5, 1, "toutes les 3 h"],
+  ["meteo", "Météo (Open-Meteo)", "toutes les 15 min", 1.2, 0.1, "toutes les 3 h"],
+  ["infos", "Flash info (RSS), si quelqu'un écoute", "toutes les 30 min au plus", 1, 0, "suspendu"],
+  ["maj_ydz", "Mises à jour de YDZ OS : vérification", "toutes les 6 h (réponse 304 le plus souvent)", 0.1, 0.03, "1 fois par jour"],
+  ["maj_ydz_paquet", "Mises à jour de YDZ OS : paquet", "à chaque version (≈ 4 Mo)", null, 0, "à la main seulement"],
+  ["maj_apps", "Mises à jour des apps : vérification", "1 fois par jour (requêtes HEAD)", 0.1, 0.1, "inchangé (déjà 1 fois par jour)"],
+  ["images", "Images des apps", "jamais tout seul (bouton « Mettre à jour »)", 0, 0, "inchangé"],
+  ["notifs", "Notifications (ntfy, Discord)", "à chaque alerte", 0.5, 0.5, "jamais suspendues"],
+  ["agents", "API en ligne des agents (si choisie)", "missions programmées", null, null, "inchangé (tu les programmes)"],
+  ["systeme", "Hors démon : heure (NTP), Tailscale, listes de paquets Debian", "système", 10, 10, "pas piloté par YDZ"],
+].map(([cle, nom, cadence, normal_mo, eco_mo, eco]) => ({ cle, nom, cadence, normal_mo, eco_mo, eco }));
+const EFFETS_ECO_DEMO = [
+  "Mesure du débit : une fois par jour (ou jamais, réglable) au lieu de la cadence choisie ; pas de test complet la nuit.",
+  "Mises à jour de YDZ OS : vérifiées une fois par jour ; téléchargement automatique suspendu (« Télécharger » à la main).",
+  "Flash info : suspendu.", "Météo et agenda : relevés toutes les 3 h.",
+  "Canal Claude : relevé toutes les minutes au lieu de toutes les 5 s.",
+  "Jamais touchés : alertes, sauvegarde, accès à distance, heure, mises à jour lancées à la main.",
+];
+function donneesComplet() {
+  const mois = isoJour(new Date()).slice(0, 7);
+  return { ...donneesResume(), jours: DN_JOURS.map((j) => ({ ...j })),
+    mois_liste: [{ mois, rx: DN_JOURS.filter((j) => j.date.startsWith(mois)).reduce((s, j) => s + j.rx, 0), tx: DN_JOURS.filter((j) => j.date.startsWith(mois)).reduce((s, j) => s + j.tx, 0) }],
+    inventaire: INVENTAIRE_DEMO.map((x) => ({ ...x })), effets_eco: [...EFFETS_ECO_DEMO],
+    bornes: { forfait_go: [1, 1000], jour: [1, 28], eco_debit: ["jour", "jamais"] }, controle: cadenceDemo() };
+}
+function donneesAgir(b) {
+  const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const permis = ["forfait_go", "jour", "eco", "eco_auto80", "eco_auto80_local", "eco_debit"];
+  if (!b || typeof b !== "object" || !Object.keys(b).length) return err(400, "champ", "Indique au moins un réglage.");
+  if (Object.keys(b).some((k) => !permis.includes(k))) return err(400, "champ", "Champ non permis.");
+  if ("forfait_go" in b && b.forfait_go !== null && !ent(b.forfait_go, 1, 1000)) return err(400, "forfait_go", "Forfait : un nombre entier de Go, de 1 à 1000 (ou rien).");
+  if ("jour" in b && !ent(b.jour, 1, 28)) return err(400, "jour", "Jour de remise à zéro : de 1 à 28.");
+  for (const k of ["eco", "eco_auto80", "eco_auto80_local"]) if (k in b && typeof b[k] !== "boolean") return err(400, k, `« ${k} » doit valoir vrai ou faux.`);
+  if ("eco_debit" in b && !["jour", "jamais"].includes(b.eco_debit)) return err(400, "eco_debit", "Mesure du débit en économie : « jour » ou « jamais ».");
+  if ("forfait_go" in b) DN.go = b.forfait_go;
+  if ("jour" in b) DN.jour = b.jour;
+  if ("eco_auto80" in b) DN.auto80 = b.eco_auto80;
+  if ("eco_auto80_local" in b) DN.auto80_local = b.eco_auto80_local;
+  if ("eco_debit" in b) DN.debit = b.eco_debit;
+  if ("eco" in b && b.eco !== DN.eco) { DN.eco = b.eco; DN.par = b.eco ? "main" : null; DN.depuis = b.eco ? maintenant() : null; }
+  return ok(donneesComplet());
+}
+const MODES_TEXTES = {
+  normal: ["Remet ce que le dernier mode avait changé (sauf ce que tu as modifié à la main entre-temps)."],
+  nuit: ["Écran en nuit tout de suite (éteint ou horloge, comme ton réglage de nuit).", "Musique de la tour coupée.", "Minuteurs et réveils sonnent quand même."],
+  absent: ["Écran éteint.", "Musique de la tour coupée.", "Économie de données allumée.", "Alerte à chaque arrivée d'un appareil inconnu."],
+  cinema: ["Écran éteint.", "Musique de la tour coupée.", "Notifications non critiques en attente 3 h au plus (les critiques passent).", "Ventilateur en « Silence » tant que la tour reste sous 70 °C."],
+};
+const MODES_NOMS = { normal: ["Normal", "sun"], nuit: ["Nuit", "moon"], absent: ["Absent", "door-open"], cinema: ["Cinéma", "clapperboard"] };
+const MODE_D = (() => {
+  const v = DEMO_Q.get("mode");
+  const id = v === null ? "cinema" : MODES_NOMS[v] ? v : "normal";
+  const t = Math.floor(Date.now() / 1000);
+  return id === "normal" ? { id, debut: null, fin: null, duree: null } : { id, debut: t - 4380, fin: t + 6420, duree: "3h" };
+})();
+function modeDemo() {
+  const m = MODE_D, t = maintenant();
+  if (m.id !== "normal" && m.fin && t >= m.fin) Object.assign(m, { id: "normal", debut: null, fin: null, duree: null });
+  const retient = m.id === "cinema" && m.debut && t < m.debut + 3 * 3600;
+  return { actif: m.id, nom: MODES_NOMS[m.id][0], icone: MODES_NOMS[m.id][1], debut: m.debut, fin: m.fin, duree: m.duree,
+    reste_s: m.fin ? Math.max(0, m.fin - t) : null, change: m.id === "normal" ? [] : [...MODES_TEXTES[m.id]],
+    touche: { normal: [], nuit: ["musique", "ecran"], absent: ["eco", "musique", "ecran", "inconnus"], cinema: ["musique", "ventilo", "ecran", "notifs"] }[m.id],
+    notifs_en_attente: retient ? 2 : 0, notifs_jusqua: retient ? m.debut + 3 * 3600 : null, ventilo_rendu: false,
+    modes: ["normal", "nuit", "absent", "cinema"].map((id) => ({ id, nom: MODES_NOMS[id][0], icone: MODES_NOMS[id][1], change: [...MODES_TEXTES[id]] })),
+    durees: ["1h", "3h", "7h"] };
+}
+function modeAgir(b) {
+  if (!b || typeof b !== "object" || Object.keys(b).some((k) => k !== "mode" && k !== "duree")) return err(400, "champ", "Champ non permis.");
+  if (typeof b.mode !== "string" || !MODES_NOMS[b.mode]) return err(400, "mode", "Mode inconnu (normal, nuit, absent, cinema).");
+  if (b.duree !== undefined && b.duree !== null && !["1h", "3h", "7h"].includes(b.duree)) return err(400, "duree", "Durée : « 1h », « 3h », « 7h » ou rien.");
+  if (b.mode === "normal" && b.duree) return err(400, "duree", "Le mode Normal n'a pas de durée.");
+  const t = maintenant();
+  if (MODE_D.id === "absent" && DN.par === "mode") { DN.eco = false; DN.par = null; DN.depuis = null; }
+  if (b.mode === "absent" && !DN.eco) { DN.eco = true; DN.par = "mode"; DN.depuis = t; }
+  let fin = null;
+  if (b.duree === "1h") fin = t + 3600;
+  else if (b.duree === "3h") fin = t + 3 * 3600;
+  else if (b.duree === "7h") { const d = new Date(); d.setHours(7, 0, 0, 0); if (d.getTime() / 1000 <= t) d.setDate(d.getDate() + 1); fin = Math.floor(d.getTime() / 1000); }
+  Object.assign(MODE_D, b.mode === "normal" ? { id: "normal", debut: null, fin: null, duree: null } : { id: b.mode, debut: t, fin, duree: b.duree || null });
+  noterAction(b.mode === "normal" ? "Mode normal" : `Mode ${MODES_NOMS[b.mode][0]}`);
+  tic();
+  return ok(modeDemo());
 }
 const PIHOLE = { bloquees: 9120, requetes: 48211 };
 function piholeDemo() {
@@ -1228,7 +1369,8 @@ function majYdzDemo() {
   const p = MAJY.prog;
   return { version_installee: MAJY.installee, depot: "Youdzyo/ydz-os", disponibles: MAJY.releases.map((r) => ({ ...r })),
     derniere_verification: MAJY.derniere, erreur: MAJY.erreur, auto_nuit: MAJY.auto_nuit, heure_nuit: "04:00",
-    en_cours: Boolean(p && p.etat === "en_cours"), verification: MAJY.verification, progression: p ? { ...p, installees: [...p.installees] } : null };
+    en_cours: Boolean(p && p.etat === "en_cours"), verification: MAJY.verification, progression: p ? { ...p, installees: [...p.installees] } : null,
+    economie: DN.eco, a_telecharger: MAJY.releases.filter((r) => !r.prete).map((r) => r.version) };
 }
 function verifierYdz() {
   if (MAJY.prog?.etat === "en_cours") return err(409, "occupe", "Une installation est en cours : attends qu'elle se termine.");
@@ -1660,6 +1802,10 @@ function router(methode, chemin, corps) {
   if (G && voie === "/api/musique") return lu(musiqueDemo());
   if (P && voie === "/api/musique") return musiqueAgir(corps);
   // Minuteur et réveil (1.0.57)
+  if (G && voie === "/api/donnees") return lu(donneesComplet());      // 1.0.59 : données 4G
+  if (P && voie === "/api/donnees") return donneesAgir(corps);
+  if (G && voie === "/api/mode") return lu(modeDemo());               // 1.0.59 : modes en un bouton
+  if (P && voie === "/api/mode") return modeAgir(corps);
   if (G && voie === "/api/horloge") return lu(horlogeDemo());
   if (P && voie === "/api/horloge") return horlogeAgir(corps);
   // Flash info (1.0.49)
@@ -1906,7 +2052,10 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/reseau/debit") return lancerDebit();
   if (P && voie === "/api/reseau/controle") {
     if (corps.action === "lancer") return ok({ controle: controleDemo() });
-    if ("intervalle_min" in corps) CTRL_REG.intervalle_min = corps.intervalle_min;
+    if ("intervalle_min" in corps) {
+      if (![0, 30, 60, 180, 360, 1440].includes(corps.intervalle_min)) return err(400, "intervalle_min", "Fréquence : 30 min, 1 h, 3 h, 6 h, 1 jour ou « jamais ».");
+      CTRL_REG.intervalle_min = corps.intervalle_min;
+    }
     if ("seuil_mbps" in corps) CTRL_REG.seuil_mbps = corps.seuil_mbps;
     return ok({ controle: controleDemo() });
   }

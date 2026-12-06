@@ -27,6 +27,7 @@ import { creerVeilleVersion } from "./veille-version.js";
 import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : musique de fond (interface seule)
 import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   // 1.0.57 : minuteur et réveil
 import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
+import { bandeauEco, actionsModes } from "./vues/donnees.js";                   // 1.0.59 : économie de données, modes
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
@@ -86,7 +87,7 @@ function coque() {
       </div>
       <button type="button" class="rail-verrou ${ver.ton}" data-action="verrou">${ic(ver.icone)}<span>${ver.texte}</span></button>
     </nav>
-    <main class="scene vue-${S.route.vue}" data-cle="vue-${S.route.vue}-${esc(S.route.args.join("-"))}">${bandeauPin()}${S.etat ? v.rendu(S.route.args) : ""}</main>
+    <main class="scene vue-${S.route.vue}" data-cle="vue-${S.route.vue}-${esc(S.route.args.join("-"))}">${bandeauPin()}${bandeauEco()}${S.etat ? v.rendu(S.route.args) : ""}</main>
   </div>
   <div class="calques">${rendreDialogues()}</div>
   <div class="messages" aria-live="polite">${messages.map((m) => `<div class="message ${m.niveau}" data-cle="m${m.id}" data-action="fermer-message" data-id="${m.id}">
@@ -105,6 +106,7 @@ const globales = {
   actions: {
     ...actionsMusique,   // 1.0.42 : mini-panneau et commandes de la musique, valables sur toutes les pages
     ...actionsHorloge,   // 1.0.57 : panneau « Minuteur et réveil », Arrêter / Répéter la sonnerie (toutes les pages)
+    ...actionsModes,     // 1.0.59 : boutons de mode (accueil, écran de la tour, pastille, palette)
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },

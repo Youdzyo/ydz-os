@@ -52,6 +52,9 @@ DOSSIER = "/var/lib/ydz/maj"
 CHAINE = "chaine.json"
 UNITE = "ydz-maj-chaine"
 INTERVALLE = 6 * 3600             # une vérification toutes les 6 h
+INTERVALLE_ECO = 24 * 3600        # 1.0.59 : mode économie de données (forfait 4G) : une fois par jour
+GARDE_FOU_ECO = 14 * 86400        # A59-01 : en économie, une version qui attend depuis 14 jours s'installe quand même à 04:00
+APRES_ECO = (120, 600)            # A59-04 : en sortant de l'économie, prochaine vérification dans 2 à 10 min
 PREMIERE = 300                    # la première, ~5 min après le démarrage
 HASARD = 900                      # jusqu'à 15 min de décalage (tous les Pi du monde ne frappent pas en même temps)
 PAUSE_MANUELLE = 20               # deux « Rechercher » coup sur coup : une seule requête
@@ -432,6 +435,7 @@ class MajYdz:
         self.prochaine = None
         self._chaine = (None, None)         # (mtime, contenu) : chaine.json relu seulement s'il a changé
         self._derniere_manuelle = 0
+        self.telechargement_suspendu = False    # 1.0.59 : mode économie : un paquet attend « Télécharger »
 
     # --- état persistant (une écriture par vérification au plus : carte SD) ------------------------
     def _etat(self):
@@ -446,6 +450,88 @@ class MajYdz:
 
     def installee(self):
         return self.version_fn()
+
+    # --- 1.0.59 : mode économie de données ---------------------------------------------------------------------
+    def _eco(self):
+        try:
+            return bool(self.hub.economie())
+        except Exception:
+            return False
+
+    def intervalle(self):
+        """Secondes entre deux vérifications automatiques : 6 h, ou 24 h en mode économie de données."""
+        return INTERVALLE_ECO if self._eco() else INTERVALLE
+
+    def verification_auto_due(self):
+        """La boucle peut-elle interroger GitHub maintenant ? (une vérification planifiée avant le passage en
+        économie attend que 24 h se soient écoulées depuis la dernière)."""
+        if not self._eco():
+            return True
+        derniere = self._etat().get("derniere") or 0
+        reste = derniere + INTERVALLE_ECO - self.sys.now()
+        if reste > 0:
+            self._planifier(self.sys.now() + reste)
+            return False
+        return True
+
+    def apres_economie(self):
+        """A59-04 : sortie du mode économie : la prochaine vérification (et le téléchargement en retard) dans quelques
+        minutes, pas dans 24 h."""
+        self._planifier(self.sys.now() + random.randint(*APRES_ECO))
+        return self.prochaine
+
+    def garde_fou_economie(self):
+        """A59-01 : mode économie, 04:00 : une version de YDZ OS qui attend depuis plus de 14 jours est téléchargée
+        (quelques Mo) puis installée quand même, une fois par nuit au plus. Une ligne au journal et une alerte."""
+        if not self._eco() or self.chaine_active() or self.verification:
+            return False
+        if not self._etat().get("auto_nuit"):        # Justin a coupé l'installation de nuit : on ne l'installe jamais
+            return False                             # sans lui (les alertes, elles, continuent tous les 3 jours)
+        t = time.localtime(self.sys.now())
+        jour = time.strftime("%Y-%m-%d", t)
+        if t.tm_hour != HEURE_NUIT or self._etat().get("garde_fou_jour") == jour:
+            return False
+        v, depuis = self.attente_la_plus_vieille()
+        if not v or depuis is None or self.sys.now() - depuis < GARDE_FOU_ECO:
+            return False
+        self._regler(garde_fou_jour=jour)
+        paquet._journal("mises à jour : économie de données, YDZ OS %s attend depuis plus de 14 jours : téléchargement "
+                        "et installation quand même (garde-fou)" % v)
+        try:
+            self.hub.activite.auto("Économie de données : YDZ OS %s attendait depuis plus de 14 jours, installation "
+                                   "quand même" % v, categorie="maj_ydz")
+        except Exception:
+            pass
+        self.verifier(manuel=True)                   # télécharge ce qui manque (vérifié comme d'habitude)
+        try:
+            self.installer("garde_fou")
+            ok = True
+        except ApiError:
+            ok = False
+        # une alerte quand l'installation part ; un échec n'est signalé qu'une fois par version (nouvel essai chaque nuit)
+        if ok:
+            self.hub.alerte("maj_ydz", "warn", "Économie de données : YDZ OS %s était en suspens depuis plus de 14 jours. "
+                            "Elle est téléchargée (quelques Mo) et installée cette nuit." % v, version=v)
+        elif self._etat().get("garde_fou_echec") != v:
+            self._regler(garde_fou_echec=v)
+            self.hub.alerte("maj_ydz", "warn", "Économie de données : YDZ OS %s est en suspens depuis plus de 14 jours et "
+                            "n'a pas pu être installée cette nuit : nouvel essai la nuit prochaine. Réglages > Mises à "
+                            "jour." % v, version=v)
+        return True
+
+    def attente_la_plus_vieille(self):
+        """(version, depuis) : la plus ancienne version en attente et le moment où YDZ l'a vue pour la première fois
+        (None si aucune). Sert à l'alerte « mise à jour bloquée par le mode économie »."""
+        vues = self._etat().get("vues_le")
+        vues = vues if isinstance(vues, dict) else {}
+        att = [r["version"] for r in self.en_attente()]
+        if not att:
+            return None, None
+        dates = [(vues.get(v), v) for v in att if type(vues.get(v)) is int]
+        if not dates:
+            return att[-1], None
+        t, _ = min(dates)
+        return att[-1], t
 
     def en_attente(self):
         """Versions publiées plus récentes que celle installée (liste gardée de la dernière vérification)."""
@@ -547,18 +633,28 @@ class MajYdz:
         else:
             return self._fin_verif(now, erreur="GitHub a répondu %d. Nouvel essai plus tard." % code)
         releases = [r for r in releases or [] if plus_recente(r.get("version"), inst)]
-        self._regler(releases=releases, etag=etag if isinstance(etag, str) and len(etag) < 200 else None, base=inst)
+        # 1.0.59 : première fois que chaque version est vue (alerte « en attente depuis 3 jours » du mode économie)
+        vues = e.get("vues_le") if isinstance(e.get("vues_le"), dict) else {}
+        vues = {r["version"]: vues.get(r["version"]) if type(vues.get(r["version"])) is int else int(now)
+                for r in releases[-20:]}
+        self._regler(releases=releases, etag=etag if isinstance(etag, str) and len(etag) < 200 else None, base=inst,
+                     vues_le=vues)
         if task:
             task.log("%d version%s plus récente%s que %s." % (len(releases), "s" * (len(releases) > 1),
                                                               "s" * (len(releases) > 1), inst) if releases
                      else "YDZ OS %s est la dernière version." % inst)
+        if self._eco() and not manuel:
+            # 1.0.59 : mode économie de données : la vérification seule ; le paquet attend un « Télécharger » à la main
+            self.telechargement_suspendu = bool([r for r in releases if not fiche(r["version"])])
+            return self._fin_verif(now)
+        self.telechargement_suspendu = False
         erreur = self.telecharger_tout(releases, task)
         self._fin_verif(now, erreur=erreur)
 
     def _fin_verif(self, now, erreur=None, reessai=None):
         self._regler(derniere=int(now), erreur=erreur, reessai_apres=reessai)
         if not reessai:                                     # sinon : déjà planifié à l'heure donnée par GitHub
-            self._planifier(now + INTERVALLE + random.randint(0, HASARD))
+            self._planifier(now + self.intervalle() + random.randint(0, HASARD))
         return erreur
 
     def _planifier(self, t_mur):
@@ -746,6 +842,8 @@ class MajYdz:
     # --- 5. la nuit --------------------------------------------------------------------------------------
     def planifier_nuit(self):
         """À 04:00 (heure du Pi), si l'option est cochée et que des versions sont prêtes : installation."""
+        if self.garde_fou_economie():                # A59-01 : avant tout, le garde-fou du mode économie
+            return True
         e = self._etat()
         if not e.get("auto_nuit"):
             return False
@@ -779,7 +877,7 @@ class MajYdz:
         (ydzd redémarre à chaque paquet : on ne réinterroge pas GitHub à chaque fois)."""
         now = self.sys.now()
         derniere = self._etat().get("derniere") or 0
-        attente = max(PREMIERE + random.randint(0, 120), derniere + INTERVALLE - now)
+        attente = max(PREMIERE + random.randint(0, 120), derniere + self.intervalle() - now)
         reessai = self._etat().get("reessai_apres") or 0
         return max(attente, reessai - now)
 
@@ -793,8 +891,9 @@ class MajYdz:
             try:
                 self.observer_chaine()
                 self.planifier_nuit()
-                if self.sys.monotonic() >= self.prochaine and not self.chaine_active():
-                    self.prochaine = self.sys.monotonic() + INTERVALLE      # garde-fou si verifier() plante
+                if self.sys.monotonic() >= self.prochaine and not self.chaine_active() \
+                        and self.verification_auto_due():
+                    self.prochaine = self.sys.monotonic() + self.intervalle()   # garde-fou si verifier() plante
                     self.verifier()
             except Exception as ex:
                 print("ydzd : mises à jour : %r" % ex, flush=True)
@@ -826,8 +925,10 @@ class MajYdz:
         dispo = []
         for r in self.en_attente():
             f = fiche(r["version"])
+            # 1.0.59 : la taille annoncée par l'index (champ « taille ») quand le paquet n'est pas encore téléchargé
+            taille = (f or {}).get("taille") or r.get("taille")
             dispo.append({"version": r["version"], "nom": r.get("nom"), "notes": r.get("notes") or "",
-                          "taille": (f or {}).get("taille") or r.get("zip", {}).get("taille"), "prete": bool(f),
+                          "taille": taille if type(taille) is int and taille > 0 else None, "prete": bool(f),
                           "publiee": r.get("publiee"),
                           "telechargement": self.telechargement == r["version"]})
         prog = None
@@ -841,4 +942,6 @@ class MajYdz:
         return {"version_installee": self.installee(), "depot": self.depot, "disponibles": dispo,
                 "derniere_verification": e.get("derniere"), "erreur": e.get("erreur"),
                 "auto_nuit": bool(e.get("auto_nuit")), "heure_nuit": "%02d:00" % HEURE_NUIT,
-                "en_cours": en_cours, "verification": self.verification, "progression": prog}
+                "en_cours": en_cours, "verification": self.verification, "progression": prog,
+                # 1.0.59 : mode économie de données : vérification une fois par jour, téléchargement à la main
+                "economie": self._eco(), "a_telecharger": [d["version"] for d in dispo if not d["prete"]]}

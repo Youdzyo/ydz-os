@@ -425,6 +425,14 @@
    "taille": 3780949,
    "sha256": "51658e1e8484b9d103dc3afbd96ed8e01d4177228b7609c7f8c2faff34f1e839",
    "notes": "notes/1.0.58.md"
+  },
+  {
+   "version": "1.0.59",
+   "titre": "YDZ OS 1.0.59 — Données 4G et modes en un bouton",
+   "fichier": "ydz-1.0.59.zip",
+   "taille": 3825067,
+   "sha256": "fd77f113938005fa83f539f38209cf171357bf0072eeca774da9da00747388da",
+   "notes": "notes/1.0.59.md"
   }
  ]
 }

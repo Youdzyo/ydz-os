@@ -211,6 +211,13 @@ class State:
                 return
             self.d[k] = v
             self._save()
+            # 1.0.59 (A59-07) : un réglage écrit pendant un mode est noté « touché à la main » (modes.py). Jamais pour
+            # set_plusieurs (écritures du mode lui-même). Un observateur ne doit ni lever ni prendre d'autre verrou.
+            for f in list(getattr(self, "observateurs", ())):
+                try:
+                    f(k, v)
+                except Exception:
+                    pass
 
     def set_plusieurs(self, valeurs):
         """1.0.56 : plusieurs clés, une seule écriture (aucune si rien ne change)."""

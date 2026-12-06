@@ -150,6 +150,11 @@ class Voisins:
         self.nouveaux = []         # dernières alertes « nouvel appareil » (en mémoire)
         self._noms_le = {}         # mac -> monotonic de la dernière recherche de nom
         self._ecrit = 0            # 1.0.49 : heure de la dernière écriture de l'état (balayages)
+        # 1.0.59 : mode « Absent » (modes.py) : alerte à CHAQUE arrivée d'un appareil inconnu, sans toucher au réglage
+        # « alerte_inconnus » (protégé par le code PIN) : un supplément d'alertes, jamais un silence. En mémoire.
+        self.mode_absent = lambda: False
+        self._absent_vus = None    # mac inconnu -> dernière fois vu (epoch) pendant le mode Absent ; None = hors mode
+        self._absent_dernier = set()   # inconnus présents au balayage précédent (mode Absent)
 
     def start(self):
         if self.reel:
@@ -444,6 +449,7 @@ class Voisins:
                 out["rappel"] = [self._fiche(m) for m in presents]
                 self.suivi["rappel"] = now
                 out["ecrire"] = True
+        out["arrivees"] = self._arrivees_absent(now, vus, out["inconnus"])
         # allées et venues (présence lissée) ; un appareil vu pour la première fois depuis le démarrage : point de départ
         for mac in [m for m in self._presence if not self._suivi_actif(m, self.connus.get(m) or {})]:
             del self._presence[mac]
@@ -461,6 +467,32 @@ class Voisins:
             if avant is not None and present != avant:
                 out["presence"].append(dict(self._fiche(mac), arrive=present))
         return out
+
+    def _arrivees_absent(self, now, vus, deja):
+        """(sous le verrou) Mode Absent : les appareils inconnus qui ARRIVENT (pas vus depuis 10 min, ou jamais depuis
+        le début du mode). Le premier balayage du mode sert de point de départ (ce qui est déjà là ne sonne pas)."""
+        try:
+            absent = bool(self.mode_absent())
+        except Exception:
+            absent = False
+        if not absent:
+            self._absent_vus, self._absent_dernier = None, set()
+            return []
+        presents = [m for m in vus if m != self.moi and m in self.connus and self._inconnu(m, self.connus[m])][:256]
+        premier = self._absent_vus is None
+        vus_avant = self._absent_vus or {}
+        dejas = {f["mac"] for f in deja}
+        # arrivée = absent du balayage précédent ET pas vu depuis 10 min (une veille du Wi-Fi n'est pas une arrivée)
+        precedent = self._absent_dernier
+        arrivees = [] if premier else [m for m in presents if m not in dejas and m not in precedent and
+                                       (m not in vus_avant or now - vus_avant[m] >= ABSENCE_S)]
+        self._absent_dernier = set(presents)
+        vus_avant = {m: t for m, t in vus_avant.items() if now - t < 86400}
+        vus_avant.update({m: now for m in presents})
+        if len(vus_avant) > 512:
+            vus_avant = dict(sorted(vus_avant.items(), key=lambda x: -x[1])[:512])
+        self._absent_vus = vus_avant
+        return [self._fiche(m) for m in arrivees[:NOUVEAUX_PAR_BALAYAGE]]
 
     def _alerter(self, macs):
         """Alerte « appareil inconnu » pour ces adresses (forme d'avant la 1.0.58, gardée pour les essais)."""
@@ -493,6 +525,11 @@ class Voisins:
                 self.alerte("nouvel_appareil", "warn", "Appareil inconnu sur le réseau",
                             texte_envoi="Appareil inconnu sur le réseau : %s" % detail(f),
                             cle_limite=("nouvel_appareil", f["mac"]), mac=f["mac"], ip=f["ip"])
+        for f in alertes.get("arrivees") or []:          # 1.0.59 : mode Absent (libellé fixe, comme ci-dessus)
+            self.alerte("nouvel_appareil", "warn", "Mode Absent : un appareil inconnu arrive sur le réseau",
+                        texte_envoi="Mode Absent : un appareil inconnu arrive sur le réseau : %s" % detail(f),
+                        cle_limite=("nouvel_appareil", "absent", f["mac"], int(self.sys.now()) // ABSENCE_S),
+                        mac=f["mac"], ip=f["ip"])
         rap = alertes.get("rappel") or []
         if rap:
             libelle = ("Un appareil inconnu est toujours sur le réseau" if len(rap) == 1
