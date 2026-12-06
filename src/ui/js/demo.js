@@ -1269,12 +1269,74 @@ function agentsSnapshot() {
   return { equipe: AGENTS.map((a) => ({ id: a.id, nom: a.nom, couleur: a.couleur, perso: a.perso, bureau: a.bureau, run: a.run })),
     distants: AGENTS_DISTANTS, bureaux: AGENTS_BUREAUX,
     cerveau: { mode: AGENTS_CERVEAU.mode, modele: AGENTS_CERVEAU.modele, en_ligne_actif: AGENTS_CERVEAU.online_actif, ollama_installe: AGENTS_CERVEAU.ollama_installe }, canal_actif: AGENTS_CANAL.actif,
-    mission: missionPublique() };
+    mission: missionPublique(), programmes: programmesPublics(),
+    memoire: { actif: AGENTS_MEMOIRE.actif, agents: Object.fromEntries(Object.entries(AGENTS_MEMOIRE.agents).map(([k, v]) => [k, v.length])), equipe: AGENTS_MEMOIRE.equipe.length } };
 }
 function agentsStatus(avecSecret) {
   const canal = { actif: AGENTS_CANAL.actif, sujet: AGENTS_CANAL.sujet, serveur: AGENTS_CANAL.serveur, cle_definie: true, erreur: null };
   if (avecSecret) canal.cle = AGENTS_CANAL.cle;
-  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: AGENTS_CERVEAU, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG, mission: missionPublique() };
+  return { equipe: AGENTS.map(agentPublic), distants: AGENTS_DISTANTS, cerveau: AGENTS_CERVEAU, canal, bureaux: AGENTS_BUREAUX, capacites: CAPACITES_AG, mission: missionPublique(),
+    programmes: programmesPublics(), memoire: { actif: AGENTS_MEMOIRE.actif, agents: Object.fromEntries(Object.entries(AGENTS_MEMOIRE.agents).map(([k, v]) => [k, [...v].reverse()])), equipe: [...AGENTS_MEMOIRE.equipe].reverse() } };
+}
+
+// 1.0.56 — missions programmées et mémoire des agents : même forme que le vrai service (ydz/agents.py,
+// programmes_publics et memoire_status). Une mission programmée d'exemple (tous les matins à 8 h) et une mémoire d'exemple.
+const JOURS_AG = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+const aHeure = (jours, h, m) => { const d = new Date(); d.setDate(d.getDate() + jours); d.setHours(h, m, 0, 0); return Math.floor(d.getTime() / 1000); };
+let AGENTS_PROGRAMMES = [
+  { id: "a1b2c3d4", tache: "Fais le point complet sur la tour.", heure: "08:00", jours: [], actif: true, notifier: true,
+    passages: [
+      { quand: aHeure(-1, 8, 0), etat: "sautee", resultat: "sautée : une mission était déjà en cours" },
+      { quand: aHeure(-2, 8, 0), etat: "termine", resultat: "Tout va bien sur la tour : 52 °C, processeur à 18 %, aucune alerte. YDZ OS est à jour." },
+      { quand: aHeure(0, 8, 0), etat: "termine", resultat: "Tout va bien sur la tour, Justin : 49 °C, processeur à 14 %, disque système utilisé à 38 %. Aucune alerte en cours. YDZ OS est à jour ; Jellyfin a une nouvelle version à installer." },
+    ].sort((a, b) => a.quand - b.quand) },
+];
+const AGENTS_MEMOIRE = {
+  actif: true,
+  agents: {
+    ag1: [
+      { quand: aHeure(-1, 21, 12), tache: "Est-ce que tout va bien sur la tour ?", resultat: "Oui : 61 °C, processeur à 35 % (Minecraft tourne). Rien d'inquiétant.", etat: "termine" },
+      { quand: aHeure(0, 7, 45), tache: "Vérifie la température de la tour.", resultat: "La tour est à 49 °C, c'est 12 °C de moins qu'hier soir.", etat: "termine" },
+    ],
+    ag2: [{ quand: aHeure(-1, 18, 30), tache: "Y a-t-il des mises à jour à installer ?", resultat: "3 mises à jour d'apps sont disponibles : Jellyfin, Uptime Kuma et Pi-hole.", etat: "termine" }],
+  },
+  equipe: [{ quand: aHeure(0, 8, 0), tache: "Fais le point complet sur la tour.", resultat: "Tout va bien sur la tour, Justin : 49 °C et aucune alerte.", etat: "termine" }],
+};
+function prochainProg(p) {
+  if (!p.actif) return null;
+  const [h, m] = p.heure.split(":").map(Number);
+  for (let j = 0; j < 8; j++) {
+    const t = aHeure(j, h, m), jour = JOURS_AG[(new Date(t * 1000).getDay() + 6) % 7];
+    if (p.jours.length && !p.jours.includes(jour)) continue;
+    if (t + 120 <= maintenant() || (j === 0 && p.passages.some((x) => new Date(x.quand * 1000).toDateString() === new Date().toDateString()))) continue;
+    return t;
+  }
+  return null;
+}
+function programmesPublics() {
+  return AGENTS_PROGRAMMES.map((p) => ({ id: p.id, tache: p.tache, heure: p.heure, jours: [...p.jours], actif: p.actif, notifier: p.notifier, prochain: prochainProg(p), passages: [...p.passages].reverse().slice(0, 5) }));
+}
+function reglerProgramme(c) {
+  let p = c.id ? AGENTS_PROGRAMMES.find((x) => x.id === c.id) : null;
+  if (c.id && !p) return err(404, "programme", "Mission programmée inconnue.");
+  const neuf = !p;
+  if (neuf && AGENTS_PROGRAMMES.length >= 3) return err(409, "programmes_max", "Tu as déjà 3 missions programmées : c'est le maximum. Supprimes-en une ou modifie-la.");
+  const brouillon = p ? { ...p, jours: [...p.jours] } : { id: id8(), tache: "", heure: "", jours: [], actif: true, notifier: false, passages: [] };
+  if ("tache" in c || neuf) { const t = String(c.tache ?? "").trim().slice(0, 4000); if (!t) return err(400, "tache", "Écris ce que l'équipe doit faire."); brouillon.tache = t; }
+  if ("heure" in c || neuf) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.heure || "")) return err(400, "heure", "Heure invalide (forme attendue : 08:00)."); brouillon.heure = c.heure; }
+  if ("jours" in c) {
+    if (!Array.isArray(c.jours) || c.jours.some((j) => !JOURS_AG.includes(j))) return err(400, "jours", "Jours invalides.");
+    brouillon.jours = c.jours.length === 7 ? [] : JOURS_AG.filter((j) => c.jours.includes(j));
+  }
+  for (const k of ["actif", "notifier"]) if (k in c) { if (typeof c[k] !== "boolean") return err(400, k, `« ${k} » doit valoir vrai ou faux.`); brouillon[k] = c[k]; }
+  if (brouillon.actif) {
+    const min = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+    const q = AGENTS_PROGRAMMES.find((x) => x.id !== brouillon.id && x.actif && (!x.jours.length || !brouillon.jours.length || x.jours.some((j) => brouillon.jours.includes(j)))
+      && Math.min(Math.abs(min(x.heure) - min(brouillon.heure)), 1440 - Math.abs(min(x.heure) - min(brouillon.heure))) < 60);
+    if (q) return err(409, "trop_proche", `Une autre mission programmée part à ${q.heure} : laisse au moins une heure entre deux (une seule mission programmée par heure).`);
+  }
+  if (neuf) AGENTS_PROGRAMMES.push(brouillon); else Object.assign(p, brouillon);
+  return ok({ programme: programmesPublics().find((x) => x.id === brouillon.id), programmes: programmesPublics() });
 }
 
 // 1.0.48 — mission d'équipe simulée : mêmes états, mêmes phases et même forme de données que le vrai service
@@ -1729,7 +1791,7 @@ function router(methode, chemin, corps) {
     }
     if (a === "supprimer") {
       if (enMissionAg(corps.id)) return err(409, "mission", "Cet agent est en mission d'équipe : annule la mission avant de le retirer.");
-      AGENTS = AGENTS.filter((x) => x.id !== corps.id); return ok();
+      AGENTS = AGENTS.filter((x) => x.id !== corps.id); delete AGENTS_MEMOIRE.agents[corps.id]; return ok();
     }
     if (a === "mission") {
       const t = String(corps.tache || "").trim();
@@ -1737,6 +1799,25 @@ function router(methode, chemin, corps) {
       return lancerMission(t.slice(0, 4000));
     }
     if (a === "mission_annuler") return annulerMission();
+    // 1.0.56 : missions programmées et mémoire
+    if (a === "programme_regler") return reglerProgramme(corps);
+    if (a === "programme_supprimer") {
+      if (!AGENTS_PROGRAMMES.some((x) => x.id === corps.id)) return err(404, "programme", "Mission programmée inconnue.");
+      AGENTS_PROGRAMMES = AGENTS_PROGRAMMES.filter((x) => x.id !== corps.id);
+      return ok({ programmes: programmesPublics() });
+    }
+    if (a === "memoire_effacer") {
+      if (corps.tout === true) { AGENTS_MEMOIRE.agents = {}; AGENTS_MEMOIRE.equipe = []; }
+      else if (corps.equipe === true) AGENTS_MEMOIRE.equipe = [];
+      else if (typeof corps.id === "string") { if (!AGENTS.some((x) => x.id === corps.id)) return err(404, "agent", "Agent inconnu."); delete AGENTS_MEMOIRE.agents[corps.id]; }
+      else return err(400, "memoire", "Dis quelle mémoire effacer.");
+      return ok({ memoire: agentsStatus().memoire });
+    }
+    if (a === "memoire_regler") {
+      if (typeof corps.actif !== "boolean") return err(400, "actif", "« actif » doit valoir vrai ou faux.");
+      AGENTS_MEMOIRE.actif = corps.actif;
+      return ok({ memoire: agentsStatus().memoire });
+    }
     if (a === "mission_effacer") return effacerMission();
     if (a === "tache") {
       const ag = AGENTS.find((x) => x.id === corps.id);
