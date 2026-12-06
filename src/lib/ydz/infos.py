@@ -1,0 +1,378 @@
+"""Flash info (1.0.49) : les titres du jour, lus par une voix entre deux morceaux de la musique de fond.
+
+Le démon ne parle pas et ne joue aucun son : il va seulement chercher les TITRES d'un flux d'actualités, les garde
+en mémoire et les donne à l'interface (ui/js/musique.js), qui fait le flash là où la musique joue (l'appareil, ou
+l'écran de la tour).
+
+  Réglages PERSISTÉS (état de la tour, écrits seulement s'ils changent) : actif (éteint par défaut), source (clé
+  d'une liste FERMÉE), tous_les (un flash tous les N morceaux), nombre (titres par flash).
+  Titres : en MÉMOIRE seulement (aucune écriture disque par récupération).
+
+Sécurité — c'est la tour (root) qui contacte un site :
+  - les adresses sont écrites ICI, en dur, en HTTPS ; le client ne choisit qu'une clé de la liste (jamais une
+    adresse, un hôte ou un chemin) ;
+  - requête par Systeme.http_brut (comme majydz.py : certificat vérifié, IPv4, réponse plafonnée, aucune
+    redirection suivie d'office) ; chaque redirection est vérifiée ici : HTTPS, même domaine que la source (ou son
+    « www. »), port 443, trois au plus ;
+  - au plus une récupération à la fois, dans un fil à part : /api/etat et /api/infos ne l'attendent jamais ;
+  - cadence bornée : 30 min entre deux réussites, 5 min après un échec, 60 s au moins entre deux tentatives
+    quelles qu'elles soient (« actualiser » compris) ;
+  - rien n'est demandé tant que la fonction est éteinte ou que personne n'écoute de musique ;
+  - le XML est une donnée hostile : refus de toute déclaration de type ou d'entité (avant analyse), profondeur et
+    nombre d'éléments bornés, 20 titres au plus, chaque titre réduit à du texte nettoyé de 200 caractères au plus ;
+  - rien de ce qui vient du flux ne va dans un journal, un fichier ou une commande ; les messages d'erreur sont des
+    phrases fixes, choisies par catégorie.
+"""
+import html
+import re
+import threading
+import xml.etree.ElementTree as ET
+from urllib.parse import urljoin, urlsplit
+
+from .core import ApiError
+from .majydz import hote_autorise
+
+CLE = "infos_flash"
+# Liste FERMÉE des sources : clé -> (nom affiché, adresse du flux). Rien d'autre n'est jamais contacté.
+SOURCES = {
+    "franceinfo": ("franceinfo", "https://www.francetvinfo.fr/titres.rss"),
+    "lemonde": ("Le Monde", "https://www.lemonde.fr/rss/une.xml"),
+    "france24": ("France 24", "https://www.france24.com/fr/rss"),
+}
+ORDRE = ("franceinfo", "lemonde", "france24")
+SOURCE_DEFAUT = "franceinfo"
+TOUS_LES = (2, 10, 3)            # bornes et valeur par défaut : un flash tous les N morceaux
+NOMBRE = (1, 5, 3)               # titres lus par flash
+
+TAILLE_MAX = 512 * 1024          # octets d'un flux, au plus
+DELAI = 8                        # secondes (connexion, puis chaque lecture)
+MAX_REDIRECTIONS = 3
+APRES_REUSSITE = 30 * 60         # une récupération toutes les 30 min au plus
+APRES_ECHEC = 5 * 60             # une tentative toutes les 5 min au plus après un échec
+ENTRE_DEUX = 60                  # jamais deux tentatives à moins de 60 s (« actualiser » compris)
+ECOUTE_S = 10 * 60               # « quelqu'un écoute » : un appareil qui joue l'a dit il y a moins de 10 min
+TITRES_MAX = 20
+TITRE_MAX = 200
+PROFONDEUR_MAX = 24
+ELEMENTS_MAX = 40000
+ENTETES = {"User-Agent": "YDZ-OS",
+           "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8"}
+
+# Messages FIXES par catégorie (jamais un texte venu du réseau)
+ERREURS = {
+    "injoignable": "Site injoignable.",
+    "redirection": "Redirection refusée (autre site).",
+    "http": "Réponse inattendue du site.",
+    "taille": "Flux trop volumineux.",
+    "interdit": "Flux refusé (déclaration interdite).",
+    "format": "Flux illisible (format inattendu).",
+    "vide": "Aucun titre dans le flux.",
+}
+
+# Nettoyage d'un titre (même esprit que agents.nettoyer) : contrôles, marques de direction, invisibles retirés,
+# chevrons et caractères de balisage neutralisés.
+INTERDITS = ((0x00, 0x1F), (0x7F, 0x9F), (0xAD, 0xAD), (0x061C, 0x061C), (0x115F, 0x1160), (0x200B, 0x200F),
+             (0x2028, 0x202E), (0x2060, 0x2069), (0x3164, 0x3164), (0xD800, 0xDFFF), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0),
+             (0xE0000, 0xE007F))
+RE_CTRL = re.compile("[" + "".join("%s-%s" % (re.escape(chr(de)), re.escape(chr(a))) for de, a in INTERDITS) + "]")
+REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "`": "ˋ", "\\": "/"})
+RE_SCRIPT = re.compile(r"<(script|style)\b[^>]*>.*?(?:</\1\s*>|$)", re.I | re.S)
+RE_BALISE = re.compile(r"<[^>]{0,400}>")
+RE_BLANCS = re.compile(r"\s+")
+RE_DECL = re.compile(rb"<!\s*(doctype|entity|element|attlist|notation)", re.I)
+
+
+def entier(v, lo, hi):
+    """Entier Python exact (ni booléen, ni décimal, ni texte) dans [lo, hi]."""
+    return type(v) is int and lo <= v <= hi
+
+
+def hotes_source(cle):
+    """Hôtes permis pour une source : son hôte et son jumeau avec ou sans « www. »."""
+    h = urlsplit(SOURCES[cle][1]).hostname
+    nu = h[4:] if h.startswith("www.") else h
+    return (nu, "www." + nu)
+
+
+def nettoyer_titre(brut):
+    """Texte d'un titre -> texte simple sûr (200 caractères au plus), ou « » s'il ne reste rien."""
+    if not isinstance(brut, str):
+        return ""
+    t = brut[:4000]                                   # borne AVANT toute expression régulière
+    t = RE_BALISE.sub(" ", RE_SCRIPT.sub(" ", t))     # titre en HTML (Atom type="html", CDATA)
+    t = html.unescape(t)                              # &amp; &eacute; &#8217; … (une seule fois)
+    t = RE_BALISE.sub(" ", RE_SCRIPT.sub(" ", t))     # balises qui n'apparaissent qu'une fois décodées
+    t = RE_BLANCS.sub(" ", t)                         # retours à la ligne, tabulations -> une espace
+    t = RE_CTRL.sub("", t).translate(REMPLACE)
+    t = RE_BLANCS.sub(" ", t).strip()
+    if len(t) > TITRE_MAX:
+        t = t[:TITRE_MAX - 1].rstrip() + "…"
+    return t
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+class FluxRefuse(Exception):
+    def __init__(self, categorie):
+        Exception.__init__(self, categorie)
+        self.categorie = categorie
+
+
+def analyser(octets):
+    """Octets d'un flux RSS 2.0 / RSS 1.0 / Atom -> liste de titres nettoyés (20 au plus, sans doublon).
+    Lève FluxRefuse(catégorie). Aucune entité, aucune déclaration de type ; profondeur et éléments bornés."""
+    if not isinstance(octets, (bytes, bytearray)) or not octets.strip():
+        raise FluxRefuse("vide")
+    if len(octets) > TAILLE_MAX:
+        raise FluxRefuse("taille")
+    octets = bytes(octets)
+    # Seuls les codages compatibles ASCII sont acceptés (UTF-8, ISO-8859-1, Windows-1252…) : la recherche des
+    # déclarations ci-dessous ne peut pas être contournée par un codage à deux ou quatre octets.
+    if b"\x00" in octets or octets[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        raise FluxRefuse("format")
+    if RE_DECL.search(octets):
+        raise FluxRefuse("interdit")
+    p = ET.XMLPullParser(events=("start", "end"))
+    pile, n, titres, vus, racine = [], 0, [], set(), None
+    try:
+        for i in range(0, len(octets), 65536):
+            p.feed(octets[i:i + 65536])
+            for ev, el in p.read_events():
+                if ev == "start":
+                    n += 1
+                    pile.append(_local(el.tag))
+                    if racine is None:
+                        racine = pile[0]
+                        if racine not in ("rss", "rdf", "feed"):
+                            raise FluxRefuse("format")
+                    if n > ELEMENTS_MAX or len(pile) > PROFONDEUR_MAX:
+                        raise FluxRefuse("format")
+                    continue
+                nom = pile.pop() if pile else ""
+                parent = pile[-1] if pile else ""
+                if nom == "title" and parent in ("item", "entry") and len(titres) < TITRES_MAX:
+                    t = nettoyer_titre("".join(el.itertext()))
+                    cle = t.casefold()
+                    if t and cle not in vus:
+                        vus.add(cle)
+                        titres.append(t)
+                if nom in ("item", "entry") or parent in ("item", "entry", "channel", "feed", "rdf", "rss"):
+                    el.clear()                        # mémoire bornée : on ne garde pas l'arbre
+        p.close()
+    except FluxRefuse:
+        raise
+    except (ET.ParseError, ValueError, LookupError, RecursionError, MemoryError):
+        raise FluxRefuse("format")
+    if racine is None:
+        raise FluxRefuse("format")
+    if not titres:
+        raise FluxRefuse("vide")
+    return titres
+
+
+def flux_simule(numero):
+    """Flux factice de la simulation (aucun réseau) : titres clairement fictifs et déterministes. La k-ième
+    récupération donne les titres 3k-2 à 3k+3 : chaque récupération apporte trois titres nouveaux."""
+    debut = 3 * (numero - 1) + 1
+    items = "".join("<item><title>Titre d'essai n° %d (fictif) : ceci n'est pas une vraie information</title>"
+                    "<link>https://exemple.invalid/%d</link></item>" % (k, k) for k in range(debut, debut + 6))
+    return ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Simulation</title>%s'
+            "</channel></rss>" % items).encode()
+
+
+class Infos:
+    def __init__(self, hub):
+        self.hub = hub
+        self.sys = hub.sys
+        self.state = hub.node.state
+        self.lock = threading.Lock()
+        self.titres = []
+        self.titres_source = None
+        self.maj = None                  # horodatage (mur) de la dernière RÉUSSITE
+        self.etat = "jamais"             # jamais | ok | echec
+        self.erreur = None               # catégorie de la dernière erreur
+        self.tentative_t = None          # horloge monotone de la dernière tentative
+        self.tentative_ok = False
+        self.ecoute_t = None             # horloge monotone : un appareil qui joue a demandé les titres
+        self.en_cours = False
+        self.fils = 0                    # nombre de fils de récupération lancés (essais)
+        self.requetes = 0                # nombre de requêtes HTTP émises (essais)
+        self.n_simule = 0
+        # Couche « récupérer des octets » : Systeme.http_brut sur la tour ; flux factice en simulation. Les essais
+        # la remplacent (faux serveur local) : même signature (méthode, url, en-têtes, timeout=, max_octets=).
+        self.brut = self._brut_simule if getattr(self.sys, "sim", False) else self.sys.http_brut
+
+    # --- réglages persistés -------------------------------------------------------------------------------
+    def reglages(self):
+        r = self.state.get(CLE)
+        r = r if isinstance(r, dict) else {}
+        return {"actif": r.get("actif") if isinstance(r.get("actif"), bool) else False,
+                "source": r.get("source") if r.get("source") in SOURCES else SOURCE_DEFAUT,
+                "tous_les": r.get("tous_les") if entier(r.get("tous_les"), TOUS_LES[0], TOUS_LES[1]) else TOUS_LES[2],
+                "nombre": r.get("nombre") if entier(r.get("nombre"), NOMBRE[0], NOMBRE[1]) else NOMBRE[2]}
+
+    def _sauver(self, r):
+        self.state.set(CLE, {k: r[k] for k in ("actif", "source", "tous_les", "nombre")})
+
+    # --- qui écoute ? ------------------------------------------------------------------------------------
+    def quelqu_un_ecoute(self):
+        now = self.sys.monotonic()
+        if self.ecoute_t is not None and now - self.ecoute_t <= ECOUTE_S:
+            return True
+        try:                              # l'écran de la tour joue (il le rapporte au démon)
+            m = self.hub.musique
+            return bool(m.reglages()["allumee"] and m.joue and m.rapport_t is not None and now - m.rapport_t <= 90)
+        except Exception:
+            return False
+
+    # --- état publié -------------------------------------------------------------------------------------
+    def status(self):
+        r = self.reglages()
+        with self.lock:
+            titres = list(self.titres) if r["actif"] and self.titres_source == r["source"] else []
+            d = {"actif": r["actif"], "source": r["source"],
+                 "sources": [{"cle": k, "nom": SOURCES[k][0]} for k in ORDRE],
+                 "tous_les": r["tous_les"], "nombre": r["nombre"], "titres": titres,
+                 "maj": self.maj if self.titres_source == r["source"] else None,
+                 "etat": self.etat, "erreur": ERREURS.get(self.erreur) if self.etat == "echec" else None,
+                 "en_cours": self.en_cours, "bornes": {"tous_les": list(TOUS_LES[:2]), "nombre": list(NOMBRE[:2])}}
+        try:
+            m = self.hub.musique
+            d["voix_ecran"] = m.voix_ecran if m.rapport_t is not None else None
+        except Exception:
+            d["voix_ecran"] = None
+        return d
+
+    # --- cadence -----------------------------------------------------------------------------------------
+    def _attente(self, force=False):
+        """Secondes avant la prochaine tentative permise (0 : permise maintenant). À appeler sous le verrou."""
+        if self.tentative_t is None:
+            return 0
+        ecoule = self.sys.monotonic() - self.tentative_t
+        if force:
+            return max(0, int(ENTRE_DEUX - ecoule + 0.999))
+        pas = APRES_REUSSITE if self.tentative_ok else APRES_ECHEC
+        return max(0, int(pas - ecoule + 0.999))
+
+    def lire(self, ecoute=False):
+        """GET /api/infos. `ecoute` : l'appareil qui demande joue la musique ; si c'est l'heure, une récupération
+        part en arrière-plan (la réponse ne l'attend jamais)."""
+        if ecoute:
+            self.ecoute_t = self.sys.monotonic()
+        self.peut_etre_recuperer()
+        return self.status()
+
+    def peut_etre_recuperer(self, force=False):
+        """Lance un fil de récupération si tout le permet. Renvoie (lancé ?, secondes d'attente)."""
+        r = self.reglages()
+        if not r["actif"]:
+            return False, 0
+        if not force and not self.quelqu_un_ecoute():
+            return False, 0
+        with self.lock:
+            if self.en_cours:
+                return False, 0
+            if self.titres_source != r["source"] and not force:
+                attente = self._attente(force=True)          # nouvelle source : 60 s suffisent
+            else:
+                attente = self._attente(force=force)
+            if attente > 0:
+                return False, attente
+            self.en_cours = True
+            self.tentative_t = self.sys.monotonic()
+            self.fils += 1
+        t = threading.Thread(target=self._recuperer, args=(r["source"],), name="ydz-infos", daemon=True)
+        t.start()
+        return True, 0
+
+    # --- récupération (fil à part) -------------------------------------------------------------------------
+    def _brut_simule(self, methode, url, entetes=None, timeout=DELAI, max_octets=None):
+        self.n_simule += 1
+        return 200, {"content-type": "application/rss+xml"}, flux_simule(self.n_simule)
+
+    def _telecharger(self, cle):
+        url = SOURCES[cle][1]
+        hotes = hotes_source(cle)
+        for _ in range(MAX_REDIRECTIONS + 1):
+            if not hote_autorise(url, hotes):
+                raise FluxRefuse("redirection")
+            self.requetes += 1
+            code, ent, corps = self.brut("GET", url, dict(ENTETES), timeout=DELAI, max_octets=TAILLE_MAX)
+            ent = ent if isinstance(ent, dict) else {}
+            if code in (301, 302, 303, 307, 308):
+                loc = ent.get("location")
+                if not isinstance(loc, str) or not loc or len(loc) > 2000:
+                    raise FluxRefuse("redirection")
+                try:
+                    url = urljoin(url, loc.strip())
+                except ValueError:
+                    raise FluxRefuse("redirection")
+                continue
+            if code == -1:
+                raise FluxRefuse("taille")
+            if code == 0 or code is None:
+                raise FluxRefuse("injoignable")
+            if code != 200 or corps is None:
+                raise FluxRefuse("http")
+            return corps
+        raise FluxRefuse("redirection")
+
+    def _recuperer(self, cle):
+        titres, categorie = None, None
+        try:
+            titres = analyser(self._telecharger(cle))
+        except FluxRefuse as ex:
+            categorie = ex.categorie if ex.categorie in ERREURS else "format"
+        except Exception:                             # jamais d'exception qui tue le fil sans libérer la place
+            categorie = "injoignable"
+        with self.lock:
+            self.en_cours = False
+            if self.reglages()["source"] != cle:       # la source a changé pendant la récupération : on jette
+                self.tentative_ok = False
+                return
+            if titres:
+                self.titres, self.titres_source = titres, cle
+                self.maj, self.etat, self.erreur, self.tentative_ok = int(self.sys.now()), "ok", None, True
+            else:
+                self.etat, self.erreur, self.tentative_ok = "echec", categorie, False
+
+    # --- la route ----------------------------------------------------------------------------------------
+    def agir(self, b):
+        """Corps déjà décodé (dict). Lève ApiError(400). Clés inconnues ignorées, mais aucune adresse acceptée."""
+        action = b.get("action")
+        if not isinstance(action, str) or action not in ("regler", "actualiser"):
+            raise ApiError(400, "Action inconnue (regler, actualiser).", "action")
+        for k, v in b.items():
+            if str(k).lower() in ("url", "adresse", "hote", "host", "chemin", "lien", "flux") or (
+                    isinstance(v, str) and ("://" in v or "/" in v)):
+                raise ApiError(400, "Aucune adresse n'est acceptée : choisis une source de la liste.", "source")
+        if action == "actualiser":
+            lance, attente = self.peut_etre_recuperer(force=True)
+            d = self.status()
+            d.update({"lance": lance, "attente_s": attente})
+            return d
+        champs = [k for k in ("actif", "source", "tous_les", "nombre") if k in b]
+        if not champs:
+            raise ApiError(400, "Indique « actif », « source », « tous_les » ou « nombre ».", "champ")
+        if "actif" in b and not isinstance(b["actif"], bool):
+            raise ApiError(400, "« actif » doit valoir vrai ou faux.", "actif")
+        if "source" in b and (not isinstance(b["source"], str) or b["source"] not in SOURCES):
+            raise ApiError(400, "Source inconnue : choisis-en une de la liste.", "source")
+        if "tous_les" in b and not entier(b["tous_les"], TOUS_LES[0], TOUS_LES[1]):
+            raise ApiError(400, "« tous_les » : un entier de %d à %d." % TOUS_LES[:2], "tous_les")
+        if "nombre" in b and not entier(b["nombre"], NOMBRE[0], NOMBRE[1]):
+            raise ApiError(400, "« nombre » : un entier de %d à %d." % NOMBRE[:2], "nombre")
+        with self.lock:
+            r = self.reglages()
+            r.update({k: b[k] for k in champs})
+            self._sauver(r)
+            if not r["actif"]:                         # éteint : on oublie les titres (rien ne reste en mémoire)
+                self.titres, self.titres_source, self.maj = [], None, None
+                self.etat, self.erreur = "jamais", None
+            elif self.titres_source is not None and self.titres_source != r["source"]:
+                self.titres, self.titres_source, self.maj = [], None, None
+                self.etat, self.erreur = "jamais", None
+        self.peut_etre_recuperer()
+        return self.status()

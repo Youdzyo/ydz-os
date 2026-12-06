@@ -1756,6 +1756,35 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .musique-cible button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .musique-cible .ic { flex: none; width: 18px; height: 18px; }
 .carte.bloc > .reglage-nom + .musique-cible { margin-top: 10px; }
+/* 1.0.49 : flash info — réglages, ligne dans le mini-panneau, bandeau pendant le flash (sans masquer la page) */
+.flash-carte { display: grid; gap: 14px; }
+.flash-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.flash-source .segments { display: flex; width: 100%; }
+.flash-source .segments button { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.flash-source .segments button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flash-pas { display: flex; align-items: center; gap: 10px; }
+.flash-pas .btn.rond { width: 44px; min-height: 44px; }
+.flash-pas b { min-width: 104px; text-align: center; font-size: 18px; }
+.flash-pas b small { color: var(--texte-3); font-size: 14px; font-weight: 400; }
+.flash-etat, .flash-voix { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 220px; min-width: 0; margin: 0; color: var(--texte-2); font-size: 15px; overflow-wrap: anywhere; }
+.flash-etat .ic, .flash-voix .ic { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+.flash-etat.ok .ic { color: var(--ok, var(--accent)); }
+.flash-etat.echec { color: var(--texte); }
+.flash-etat.echec .ic { color: var(--warn, var(--accent-clair)); }
+.flash-voix.discret { color: var(--texte-3); }
+.flash-bandeau, .mp-flash { display: grid; gap: 4px; min-width: 0; padding: 10px 14px; border-radius: var(--rayon-2); background: var(--accent-fond); box-shadow: inset 0 0 0 1px var(--accent); }
+.flash-bandeau { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--accent), 0 18px 50px rgba(0, 0, 0, 0.65); }   /* opaque : lisible par-dessus la page */
+.flash-bandeau { position: fixed; z-index: 34; top: 86px; right: 24px; width: min(380px, calc(100vw - 32px)); pointer-events: none; animation: descente 0.22s var(--doux); }
+.fb-marque { display: flex; align-items: center; gap: 6px; color: var(--accent-clair); font: 600 13px var(--titre); letter-spacing: 0.06em; text-transform: uppercase; }
+.fb-marque .ic { width: 16px; height: 16px; }
+.fb-marque em { font-style: normal; color: var(--texte-3); letter-spacing: 0; }
+.fb-texte { margin: 0; color: var(--texte); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .flash-bandeau { top: auto; left: 16px; right: 16px; width: auto; bottom: calc(84px + var(--bas)); } }
+/* écran de la tour : bandeau lisible de loin, au-dessus de la signature */
+.affichage .flash-bandeau { top: auto; right: auto; left: 50%; transform: translateX(-50%); bottom: 84px; width: min(1100px, calc(100vw - 64px)); padding: 18px 28px; animation: none; }
+.affichage .flash-bandeau .fb-marque { font-size: 20px; }
+.affichage .flash-bandeau .fb-marque .ic { width: 24px; height: 24px; }
+.affichage .flash-bandeau .fb-texte { font-size: clamp(26px, 3.2vw, 42px); line-height: 1.25; }
 .mp-cible { display: grid; gap: 6px; }
 .mp-cible small { color: var(--texte-3); font-size: 13px; letter-spacing: 0.02em; padding-left: 4px; }
 .mp-note { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--texte-3); font-size: 14px; }

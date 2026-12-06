@@ -23,6 +23,15 @@
 //   - ailleurs, « Jouer sur : Cet appareil » (défaut, comportement 1.0.42) ou « L'écran de la tour » (aucun son,
 //     aucun contexte audio sur cet appareil : il envoie les commandes et affiche le rapport de l'écran).
 //
+// 1.0.49 — « flash info » : entre deux morceaux, comme à la radio. Là où la musique joue (cet appareil, ou l'écran
+//   de la tour), tous les N morceaux : la fin du morceau s'efface (son propre fondu), un court jingle (Web Audio, 2 s),
+//   puis la voix du navigateur (speechSynthesis, fr-FR, aucune ressource externe) lit « Flash info. » et les titres du
+//   jour, un par un ; puis le morceau suivant démarre. Les titres viennent du démon (GET /api/infos, ydz/infos.py :
+//   éteint par défaut, liste fermée de sources). Pas de voix française sur l'appareil (cas probable de l'écran de la
+//   tour) : même flash, mais les titres s'AFFICHENT dans un bandeau. Pause, « suivant », extinction ou changement de
+//   « Jouer sur » pendant un flash : tout s'arrête net (speechSynthesis.cancel), rien ne reste bloqué ; chaque énoncé
+//   a un garde-fou de durée (si `onend` n'arrive jamais, la musique reprend quand même).
+//
 // Une autre « station » (par ex. une radio) pourrait s'ajouter plus tard : la station chill n'est qu'une source de
 // morceaux (STATION_CHILL) branchée sur le contrôleur ; le moteur, lui, ne connaît que des partitions.
 
@@ -343,9 +352,49 @@ export function creerMoteur(ctx, o = {}) {
     if (horizon >= depart && o.prochain) {
       const ancienne = piste;
       enterrer(ancienne, ancienne.fin);
+      // 1.0.49 : entracte (flash info) — le morceau finit seul (son fondu), le suivant attendra qu'on le relance
+      if (o.entracte?.(ancienne.fin)) { piste = null; return; }
       lancer(o.prochain(), Math.max(depart, now));
       tic();
     }
+  }
+
+  // ------------------------------------------------------------------------------------ jingle (1.0.49)
+  // Deux secondes « lo-fi » avant le flash info : un accord feutré (nappe) et quatre notes de vibraphone qui montent,
+  // dans la réverbération des morceaux. Passe par la même chaîne de sortie (volume, limiteur, écrêteur).
+  function jingle(t) {
+    const nds = [];
+    const jg = ctx.createGain(); jg.gain.value = 1; nds.push(jg);
+    const envoiJ = ctx.createGain(); envoiJ.gain.value = 0.45; nds.push(envoiJ);
+    const fj = ctx.createBiquadFilter(); fj.type = "lowpass"; fj.frequency.value = 3200; fj.Q.value = 0.5; nds.push(fj);
+    fj.connect(jg); jg.connect(melange); jg.connect(envoiJ); envoiJ.connect(reverb);
+    const arret = t + 2.4;
+    let derniere = null;
+    for (const n of [53, 57, 60, 64, 67]) {             // Fa majeur 9 : nappe douce
+      const g = gain(nds), f = mtof(n);
+      const o1 = osc("triangle", f, t, arret, nds), o2 = osc("triangle", f, t, arret, nds);
+      o1.detune.value = -6; o2.detune.value = 6;
+      o1.connect(g); o2.connect(g);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.35);
+      g.gain.setValueAtTime(0.035, t + 1.3); g.gain.linearRampToValueAtTime(0, t + 2);
+      g.connect(fj);
+      derniere = o2;
+    }
+    [72, 76, 79, 84].forEach((n, k) => {                // vibraphone : do mi sol do
+      const d = t + 0.08 + k * 0.24, f = mtof(n), g = gain(nds), g2 = gain(nds);
+      osc("sine", f, d, arret, nds).connect(g);
+      osc("sine", f * 3.99, d, arret, nds).connect(g2);
+      g.gain.setValueAtTime(0, d); g.gain.linearRampToValueAtTime(0.11, d + 0.005); g.gain.setTargetAtTime(0, d + 0.005, 0.35);
+      g2.gain.setValueAtTime(0, d); g2.gain.linearRampToValueAtTime(0.012, d + 0.003); g2.gain.setTargetAtTime(0, d + 0.003, 0.07);
+      g.connect(fj); g2.connect(fj);
+    });
+    compter(nds.length);
+    derniere.onended = () => liberer(nds);
+    return {
+      duree: 2,
+      /** Coupe net (pause, « suivant » pendant le jingle) : plus rien ne sort, les nœuds finissent seuls. */
+      couper() { try { jg.gain.cancelScheduledValues(ctx.currentTime); jg.gain.setValueAtTime(0, ctx.currentTime); } catch { /* fermé */ } },
+    };
   }
 
   return {
@@ -363,6 +412,27 @@ export function creerMoteur(ctx, o = {}) {
       tic();
     },
     tic,
+    jingle,
+    /** 1.0.49 : coupe le morceau en cours (fondu court) SANS en lancer d'autre. Renvoie l'heure (contexte) de la fin. */
+    couper() {
+      const now = ctx.currentTime;
+      if (!piste) return now;
+      for (const g of [piste.sortie.gain, piste.envoi.gain]) {
+        g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + 0.6);
+      }
+      enterrer(piste, now + 0.6);
+      piste = null;
+      return now + 0.6;
+    },
+    /** Banc d'essai (1.0.49) : le morceau en cours finit dans `s` secondes (avec son fondu). */
+    abreger(s) {
+      if (!piste) return;
+      const now = ctx.currentTime;
+      piste.fin = now + s;
+      for (const g of [piste.sortie.gain, piste.envoi.gain]) {
+        g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, piste.fin);
+      }
+    },
     volume(v) { volume.gain.setTargetAtTime(gainVolume(v), ctx.currentTime, 0.06); },
     set avance(s) { avance = s; },
     get avance() { return avance; },
@@ -454,7 +524,7 @@ function nouvelleCommande(m) {
   const nouvelle = m.id !== vu.id || m.seq > vu.seq;     // autre id : démon redémarré (ou séquence repartie à 1)
   if (!nouvelle) return null;
   const c = m.commande;
-  if (c.type === "suivant" || (c.type === "choisir" && entierEntre(c.morceau, 0, NB_MORCEAUX - 1))) { executees++; return c; }
+  if (c.type === "suivant" || c.type === "flash" || (c.type === "choisir" && entierEntre(c.morceau, 0, NB_MORCEAUX - 1))) { executees++; return c; }
   return null;
 }
 
@@ -465,7 +535,8 @@ function appliquerEcran(m) {
   const cmd = nouvelleCommande(m);
   if (m.allumee) {
     if (cmd?.type === "choisir") demarrer(cmd.morceau);
-    else if (cmd?.type === "suivant") { if (ctx) moteur.changer(file.prochain()); demarrer(); }
+    else if (cmd?.type === "suivant") { arreterFlash(); if (ctx) moteur.changer(file.prochain()); demarrer(); }
+    else if (cmd?.type === "flash") flashSurEcran();      // 1.0.49 : « Écouter un flash maintenant » depuis le téléphone
     else if (!ctx || !etat.allumee) demarrer();          // sans geste : le kiosque est lancé avec l'autoplay permis
     else if (!enMarche() && Date.now() - repriseA > 10000) {
       // contexte resté suspendu (navigateur sans la permission) : on retente de temps en temps ; sinon le premier
@@ -483,12 +554,13 @@ function rapporter() {
   if (!roleEcran() || !tour) return;
   const joue = etat.allumee && enMarche();
   const numero = etat.numero ?? null;
-  const cle = `${joue}:${numero}`;
+  const voix = VOIX.cherchee ? aUneVoix() : null;          // 1.0.49 : l'écran a-t-il une voix française ?
+  const cle = `${joue}:${numero}:${voix}`;
   const maintenant = Date.now();
   if (maintenant - dernierRapport.a < 1000) return;
   if (cle === dernierRapport.cle && (maintenant - dernierRapport.a < BATTEMENT_MS || !tour.allumee)) return;
   dernierRapport = { cle, a: maintenant };
-  agir("/api/musique", { action: "rapport", joue, numero }).catch(() => { dernierRapport.a = 0; });
+  agir("/api/musique", voix === null ? { action: "rapport", joue, numero } : { action: "rapport", joue, numero, voix }).catch(() => { dernierRapport.a = 0; });
 }
 
 // Commande envoyée au démon (écran ou téléphone). La réponse est l'état à jour : appliquée tout de suite.
@@ -536,11 +608,16 @@ function boucle(oui) {
       if (!enMarche()) return;
       moteur.avance = typeof document !== "undefined" && document.hidden ? 2.5 : 0.8;   // onglet caché : minuteries ralenties
       moteur.tic();
+      flashTic();                                     // 1.0.49 : fin du morceau atteinte -> jingle
     }, 200);
   } else if (!oui && minuterie) { clearInterval(minuterie); minuterie = null; }
 }
 
 // À n'appeler QUE pendant un geste de l'utilisateur.
+// `sansMorceau` (1.0.49) : le prochain appel prépare le son (contexte, moteur) sans lancer de morceau — le flash
+// « maintenant » joue d'abord son jingle et sa voix, le morceau vient après. (Le contexte audio reste créé à un seul
+// endroit : ici, dans demarrer, pendant un geste.)
+let sansMorceau = false;
 function demarrer(numero) {
   if (!prisEnCharge) return;
   if (!ctx) {
@@ -549,15 +626,22 @@ function demarrer(numero) {
     moteur = creerMoteur(ctx, {
       volume: etat.volume,
       prochain: () => file.prochain(),
-      surMorceau: (p) => { etat.numero = p.numero; rendre(); },
+      surMorceau: (p) => { etat.numero = p.numero; surNouveauMorceau(); rendre(); },
+      entracte: (fin) => entracte(fin),               // 1.0.49 : flash info entre deux morceaux
     });
-    const n = numero ?? file.prochain();
-    if (numero != null) file.retirer(numero);
-    moteur.demarrer(n);
+    if (!sansMorceau) {
+      const n = numero ?? file.prochain();
+      if (numero != null) file.retirer(numero);
+      moteur.demarrer(n);
+    }
   } else if (numero != null) {
+    arreterFlash();                                   // 1.0.49 : un morceau choisi coupe le flash
     file.retirer(numero);
     moteur.changer(numero);
+  } else if (!sansMorceau && !moteur.morceau && !FLASH.phase) {
+    moteur.demarrer(file.prochain());                 // 1.0.49 : coupée pendant un flash, entre deux morceaux
   }
+  amorcerVoix();                                      // 1.0.49 : ce geste débloque aussi la voix (Safari)
   etat.allumee = true;
   sauver();
   boucle(true);
@@ -566,6 +650,7 @@ function demarrer(numero) {
 }
 
 function pause() {
+  arreterFlash();                                     // 1.0.49 : la voix se tait net
   etat.allumee = false;
   sauver();
   boucle(false);
@@ -574,6 +659,7 @@ function pause() {
 }
 
 function suivant() {
+  arreterFlash();
   if (!ctx) { demarrer(); return; }
   moteur.changer(file.prochain());
   if (!enMarche()) demarrer();
@@ -618,6 +704,261 @@ if (typeof window !== "undefined" && !enCadre) {
     if (piloteTour() || roleEcran()) envoyerVolume(volumeDe(ev.target));
     else sauver();
   });
+}
+
+// ============================================================================================ flash info (1.0.49)
+// Les titres viennent du démon (GET /api/infos) : déjà nettoyés là-bas, ils restent des DONNÉES ici — échappés par
+// `esc` avant le DOM, donnés en texte brut à la voix (SpeechSynthesisUtterance.text, jamais du SSML).
+const CLE_LUS = "ydz_flash_lus";                 // titres déjà lus sur CET appareil (les plus récents, bornés)
+const LUS_MAX = 80;
+const PAUSE_TITRES_MS = 650;                     // courte pause entre deux titres
+const JINGLE_MS = 2150;
+const VOLUME_VOIX_MIN = 0.4;                     // la voix suit le volume de la musique, sans descendre sous 40 %
+const RELIRE_INFOS_MS = 5 * 60 * 1000;           // l'appareil qui joue redemande les titres toutes les 5 min au plus
+const synthese = () => (typeof window !== "undefined" && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null);
+
+// --- la voix : meilleure voix française de l'appareil (locale d'abord) ; la liste arrive souvent après coup
+const VOIX = { voix: null, cherchee: false, amorcee: false };
+function choisirVoix() {
+  const s = synthese();
+  let l = [];
+  try { l = s ? Array.from(s.getVoices() || []) : []; } catch { l = []; }
+  const fr = l.filter((v) => v && typeof v.lang === "string" && /^fr([-_]|$)/i.test(v.lang));
+  const note = (v) => (/^fr[-_]fr$/i.test(v.lang) ? 4 : 0) + (v.localService ? 2 : 0) + (v.default ? 1 : 0);
+  fr.sort((a, b) => note(b) - note(a));
+  const avant = VOIX.voix;
+  VOIX.voix = fr[0] || null;
+  if (l.length || !s) VOIX.cherchee = true;
+  if (avant !== VOIX.voix) rendre();
+}
+export const aUneVoix = () => Boolean(synthese() && VOIX.voix);
+if (typeof window !== "undefined" && !enCadre) {
+  const s = synthese();
+  if (s) {
+    choisirVoix();
+    try { if (s.addEventListener) s.addEventListener("voiceschanged", choisirVoix); else s.onvoiceschanged = choisirVoix; } catch { /* sans événement */ }
+    setTimeout(() => { choisirVoix(); VOIX.cherchee = true; rendre(); }, 2500);     // aucune voix au bout de 2,5 s : on le dit
+  } else VOIX.cherchee = true;
+}
+/** Safari (iPhone) : la synthèse ne parle qu'après un premier énoncé lancé PENDANT un geste. Appelé dans chaque geste
+ *  qui allume la musique ou le flash : un énoncé vide et muet suffit. */
+function amorcerVoix() {
+  const s = synthese();
+  if (!s || VOIX.amorcee) return;
+  try {
+    const u = new window.SpeechSynthesisUtterance(" ");
+    u.volume = 0; u.lang = "fr-FR";
+    if (s.speaking || s.pending) s.cancel();
+    s.speak(u);
+    VOIX.amorcee = true;
+  } catch { /* sans voix : le flash s'affichera */ }
+  choisirVoix();
+}
+const volumeVoix = () => Math.max(VOLUME_VOIX_MIN, Math.min(1, etat.volume / 100));
+/** Dit un texte. Résout « fini » (fin normale, ou garde-fou de durée écoulé : la musique ne reste jamais bloquée),
+ *  ou « erreur » (pas de voix utilisable : le flash passe à l'affichage). */
+function dire(texte, j) {
+  const s = synthese();
+  if (!s || !VOIX.voix) return Promise.resolve("erreur");
+  return new Promise((resoudre) => {
+    let fini = false, garde = null, relance = null;
+    const fin = (r) => {
+      if (fini) return;
+      fini = true; clearTimeout(garde); clearInterval(relance);
+      FLASH.attentes.delete(fin);
+      resoudre(r);
+    };
+    FLASH.attentes.add(fin);                          // arreterFlash la termine, même si `onend` ne vient jamais
+    let u;
+    try {
+      u = new window.SpeechSynthesisUtterance(String(texte));
+      u.lang = "fr-FR"; u.voice = VOIX.voix; u.volume = volumeVoix(); u.rate = 1; u.pitch = 1;
+    } catch { resoudre("erreur"); return; }
+    u.onend = () => fin("fini");
+    u.onerror = (e) => fin(e?.error === "interrupted" || e?.error === "canceled" ? "fini" : "erreur");
+    // garde-fou : ~1,5 s + 90 ms par caractère (20 s au plus) ; au-delà, on coupe et on passe à la suite
+    garde = setTimeout(() => { if (j === FLASH.jeton) { try { s.cancel(); } catch { /* déjà muette */ } } noter("garde-fou"); fin("fini"); },
+      Math.min(20000, 1500 + 90 * String(texte).length));
+    // file figée (Safari, Chrome) : resume() relance une synthèse restée en pause
+    relance = setInterval(() => { try { if (s.paused) s.resume(); } catch { /* rien */ } }, 1000);
+    try {
+      if (s.speaking || s.pending) s.cancel();
+      if (s.paused) s.resume();
+      s.speak(u);
+    } catch { fin("erreur"); }
+  });
+}
+
+// --- titres lus (sur cet appareil), état du flash
+let lus = [];
+try { const x = JSON.parse(localStorage.getItem(CLE_LUS) || "[]"); if (Array.isArray(x)) lus = x.filter((t) => typeof t === "string" && t.length <= 300).slice(-LUS_MAX); } catch { /* sans mémoire */ }
+function marquerLu(t) {
+  lus = [...lus.filter((x) => x !== t), t].slice(-LUS_MAX);
+  try { localStorage.setItem(CLE_LUS, JSON.stringify(lus)); } catch { /* sans mémoire */ }
+}
+// phase : null | attente (fin du morceau) | jingle | annonce (« Flash info. ») | titre
+const FLASH = { infos: null, lueA: 0, compte: 0, phase: null, titres: [], i: -1, jeton: 0, fin: 0, attentes: new Set(), jingle: null, sansVoix: false, joues: 0, journal: [] };
+const noter = (x) => { FLASH.journal.push(x); if (FLASH.journal.length > 60) FLASH.journal.shift(); };
+
+function infosValides(d) {
+  if (!d || typeof d !== "object" || typeof d.actif !== "boolean") return null;
+  const titres = Array.isArray(d.titres) ? d.titres.filter((t) => typeof t === "string" && t.trim()).slice(0, 20).map((t) => t.slice(0, 220)) : [];
+  const sources = Array.isArray(d.sources) ? d.sources.filter((x) => x && typeof x.cle === "string" && typeof x.nom === "string").slice(0, 10) : [];
+  return {
+    actif: d.actif, source: typeof d.source === "string" ? d.source : "", sources, titres,
+    tous_les: entierEntre(d.tous_les, 2, 10) ? d.tous_les : 3, nombre: entierEntre(d.nombre, 1, 5) ? d.nombre : 3,
+    maj: Number.isFinite(d.maj) ? d.maj : null, etat: ["ok", "jamais", "echec"].includes(d.etat) ? d.etat : "jamais",
+    erreur: typeof d.erreur === "string" ? d.erreur.slice(0, 120) : null, en_cours: d.en_cours === true,
+    voix_ecran: typeof d.voix_ecran === "boolean" ? d.voix_ecran : null,
+  };
+}
+function recevoirInfos(d) {
+  const v = infosValides(d);
+  if (v) { FLASH.infos = v; FLASH.lueA = Date.now(); }
+  return FLASH.infos;
+}
+/** Cet appareil joue-t-il la musique (et donc le flash) ? */
+const joueIci = () => prisEnCharge && !piloteTour() && etat.allumee;
+let infosLecture = null;
+/** Relit /api/infos. `ecoute` : cet appareil joue (seul cas où la tour va chercher des titres). */
+export function chargerInfos(ecoute = joueIci()) {
+  if (!(session.demo || session.auth?.connecte || session.auth?.local || roleEcran())) return Promise.resolve(FLASH.infos);
+  if (infosLecture) return infosLecture;
+  infosLecture = lire(`/api/infos${ecoute ? "?ecoute=1" : ""}`).then(recevoirInfos, () => FLASH.infos)
+    .finally(() => { infosLecture = null; rendre(); });
+  return infosLecture;
+}
+// Délai avant de redemander les titres : 5 min ; 20 s tant que le flash est allumé sans aucun titre (première
+// récupération de la tour, qui ne part que si quelqu'un écoute).
+const delaiInfos = () => (!FLASH.infos ? 0 : FLASH.infos.actif && !FLASH.infos.titres.length ? 20000 : RELIRE_INFOS_MS);
+function surNouveauMorceau() {
+  if (Date.now() - FLASH.lueA > delaiInfos()) chargerInfos(true).catch(() => {});
+}
+/** Titres à lire : les nouveaux (jamais lus ici) d'abord ; `tout` (essai « maintenant ») : sinon les plus récents. */
+function aLire(inf, tout = false) {
+  if (!inf) return [];
+  const nouveaux = inf.titres.filter((t) => !lus.includes(t));
+  return (nouveaux.length ? nouveaux : tout ? inf.titres : []).slice(0, inf.nombre);
+}
+// Appelé par le moteur au moment d'enchaîner : vrai = on garde l'entracte pour un flash.
+function entracte(fin) {
+  FLASH.compte++;
+  const inf = FLASH.infos;
+  if (!inf?.actif || FLASH.phase || FLASH.compte < inf.tous_les) return false;
+  const t = aLire(inf);
+  if (!t.length) { noter("rien de nouveau"); return false; }     // rien de nouveau : pas de flash (on réessaie au prochain)
+  FLASH.compte = 0;
+  preparerFlash(t, fin);
+  return true;
+}
+function preparerFlash(titres, fin) {
+  FLASH.jeton++;
+  FLASH.titres = titres.slice();
+  FLASH.i = -1; FLASH.phase = "attente"; FLASH.fin = fin; FLASH.sansVoix = !aUneVoix(); FLASH.joues++;
+  noter("attente");
+  rendre();
+}
+// Attente annulable : arreterFlash la termine tout de suite (résultat faux), aucune promesse ne reste pendante.
+const attendreMs = (ms, j) => new Promise((res) => {
+  let id = null;
+  const fin = (ok) => { clearTimeout(id); FLASH.attentes.delete(fin); res(ok && j === FLASH.jeton); };
+  id = setTimeout(() => fin(true), ms);
+  FLASH.attentes.add(fin);
+});
+function flashTic() {
+  if (FLASH.phase === "attente" && ctx && moteur && ctx.currentTime >= FLASH.fin - 0.15) lancerJingle();
+}
+function lancerJingle() {
+  const j = FLASH.jeton;
+  FLASH.phase = "jingle";
+  FLASH.jingle = moteur.jingle(ctx.currentTime + 0.05);
+  noter("jingle");
+  rendre();
+  attendreMs(JINGLE_MS, j).then((ok) => { if (ok) lireTitres(j); });
+}
+const dureeAffichage = (t) => Math.min(9000, 3000 + 45 * t.length);
+async function lireTitres(j) {
+  FLASH.phase = "annonce";
+  noter("annonce");
+  rendre();
+  if (!FLASH.sansVoix) {
+    if ((await dire("Flash info.", j)) === "erreur" && j === FLASH.jeton) FLASH.sansVoix = true;
+    if (j !== FLASH.jeton) return;
+  }
+  if (FLASH.sansVoix && !(await attendreMs(1500, j))) return;
+  for (let k = 0; k < FLASH.titres.length; k++) {
+    if (j !== FLASH.jeton) return;
+    const t = FLASH.titres[k];
+    FLASH.i = k; FLASH.phase = "titre";
+    marquerLu(t);
+    noter(`titre ${k + 1}`);
+    rendre();
+    if (!FLASH.sansVoix) {
+      if ((await dire(t, j)) === "erreur" && j === FLASH.jeton) FLASH.sansVoix = true;
+      if (j !== FLASH.jeton) return;
+    }
+    if (FLASH.sansVoix && !(await attendreMs(dureeAffichage(t), j))) return;
+    if (!(await attendreMs(PAUSE_TITRES_MS, j))) return;
+  }
+  finFlash(j);
+}
+function finFlash(j) {
+  if (j !== FLASH.jeton) return;
+  FLASH.phase = null; FLASH.i = -1; FLASH.jingle = null;
+  noter("fin");
+  if (etat.allumee && moteur && !moteur.morceau) moteur.demarrer(file.prochain());
+  rendre();
+}
+/** Arrêt net (pause, suivant, extinction, autre « Jouer sur ») : voix coupée, minuteries annulées, rien ne reste. */
+function arreterFlash() {
+  if (!FLASH.phase) return;
+  FLASH.jeton++;
+  for (const fin of [...FLASH.attentes]) fin(false);
+  FLASH.attentes.clear();
+  FLASH.jingle?.couper();
+  FLASH.jingle = null; FLASH.phase = null; FLASH.i = -1;
+  try { synthese()?.cancel(); } catch { /* déjà muette */ }
+  noter("arret");
+  rendre();
+}
+/** Flash tout de suite sur CET appareil (dans un geste ici ; sans geste sur l'écran de la tour). */
+function flashMaintenant(titres) {
+  if (!prisEnCharge || !titres?.length) return false;
+  arreterFlash();
+  sansMorceau = true;
+  try { demarrer(); } finally { sansMorceau = false; }  // contexte prêt (dans le geste), aucun morceau lancé
+  if (!ctx) return false;
+  FLASH.compte = 0;
+  preparerFlash(titres, moteur.couper());
+  flashTic();
+  return true;
+}
+// Écran de la tour : commande « flash » reçue du démon (le téléphone a appuyé sur « Écouter un flash maintenant »).
+function flashSurEcran() {
+  chargerInfos(true).then((inf) => {
+    const t = aLire(inf, true);
+    if (inf?.actif && t.length) flashMaintenant(t);
+    else demarrer();
+  });
+}
+if (typeof window !== "undefined" && !enCadre) {
+  // l'appareil qui joue garde ses titres à jour (et dit à la tour que quelqu'un écoute)
+  setInterval(() => { if (joueIci() && enMarche() && Date.now() - FLASH.lueA > delaiInfos()) chargerInfos(true).catch(() => {}); }, 5000);
+}
+
+/** Bandeau « Flash info » pendant un flash (titre en cours) : sous le bouton musique, sans masquer la page ; sur
+ *  l'écran de la tour, en grand, lisible de loin. Texte échappé. */
+function texteFlash() {
+  if (FLASH.phase === "titre" && FLASH.titres[FLASH.i]) return esc(FLASH.titres[FLASH.i]);
+  if (FLASH.phase === "annonce") return "Les titres du jour";
+  return "Dans un instant…";
+}
+function ligneFlash(classe) {
+  if (!FLASH.phase) return "";
+  const n = FLASH.titres.length;
+  return `<div class="${classe}" data-cle="${classe}" role="status" aria-live="polite">
+    <span class="fb-marque">${ic("newspaper")}Flash info${FLASH.phase === "titre" && n > 1 ? ` <em>${FLASH.i + 1}/${n}</em>` : ""}</span>
+    <p class="fb-texte">${texteFlash()}</p></div>`;
 }
 
 // ============================================================================================ interface
@@ -672,14 +1013,16 @@ function choixCible() {
 export function boutonMusique(lieu = "entete") {
   if (!visible()) return "";
   const ph = vue().phase;
-  const icone = ph === "attente" ? "touche" : "music";
+  const icone = FLASH.phase ? "newspaper" : ph === "attente" ? "touche" : "music";     // 1.0.49 : flash en cours
   return `<button type="button" class="btn musique-bouton ${lieu} ${ph}${etat.ouvert ? " ouvert" : ""}" data-action="musique-panneau" data-musique data-cle="musique-bouton"
     aria-label="Musique : ${ph === "lecture" ? "en lecture" : ph === "attente" ? "en attente d'un appui" : "éteinte"}" aria-expanded="${etat.ouvert}">${ic(icone)}${ph === "lecture" ? '<i class="musique-ondes" aria-hidden="true"><em></em><em></em><em></em></i>' : ""}</button>`;
 }
 
 /** Mini-panneau flottant (lecture/pause, suivant, volume). Rendu par la coque, hors des dialogues. */
 export function panneauMusique() {
-  if (!visible() || !etat.ouvert) return "";
+  if (!visible()) return "";
+  // 1.0.49 : pendant un flash, panneau fermé -> un bandeau discret ; panneau ouvert -> la ligne est dans le panneau
+  if (!etat.ouvert) return FLASH.phase && !piloteTour() ? ligneFlash("flash-bandeau") : "";
   const v = vue();
   const ph = v.phase;
   return `<div class="musique-panneau ${ph}${v.tour ? " pilote" : ""}" data-cle="musique-panneau" data-musique role="dialog" aria-label="Musique de fond">
@@ -687,6 +1030,7 @@ export function panneauMusique() {
       <div class="mp-titres"><b>${esc(titreEnCours())}</b><small>${esc(sousTitre())}</small></div>
       <button type="button" class="btn rond discret" data-action="musique-fermer" aria-label="Fermer">${ic("x")}</button></div>
     ${roleEcran() ? "" : `<div class="mp-cible"><small>Jouer sur</small>${choixCible()}</div>`}
+    ${piloteTour() ? "" : ligneFlash("mp-flash")}
     <div class="mp-commandes">${boutonsLecture(true, v)}</div>
     ${glissiereVolume(v)}
     ${roleEcran() ? `<p class="mp-note">${ic("smartphone")}Musique de la tour : pilotable depuis ton téléphone.</p>` : ""}
@@ -721,23 +1065,120 @@ export function reglagesMusique() {
         <div class="mp-commandes">${boutonsLecture(false, v)}</div></div>
       ${glissiereVolume(v)}
     </div>
+    ${blocFlash(v)}
     <h2 class="rubrique">Les morceaux</h2>
     <div class="musique-liste">${NOMS.map((nom, i) => `<button type="button" class="musique-morceau${i === v.numero ? " actif" : ""}" data-action="musique-choisir" data-i="${i}" data-musique-commande>
       <em>${String(i + 1).padStart(2, "0")}</em><span>${esc(nom)}</span>${i === v.numero && ph === "lecture" ? ic("volume-2") : ""}</button>`).join("")}</div>
     <p class="panneau-note">${note} Rien n'est téléchargé : chaque morceau est composé et joué sur place.
       Sur la tour, le son sort par la sortie choisie dans Réglages › Général › Son.</p>`;
 }
+// 1.0.49 : Réglages › Musique › Flash info
+const heureTexte = (t) => new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+function etatRecuperation(inf) {
+  if (!inf.actif) return "";
+  const derniere = inf.maj ? ` (dernière réussite à ${heureTexte(inf.maj)})` : "";
+  if (inf.en_cours) return `<p class="flash-etat">${ic("loader-circle", "tourne")}Récupération des titres en cours…</p>`;
+  if (inf.etat === "ok") return `<p class="flash-etat ok">${ic("circle-check")}Dernière récupération : réussie à ${heureTexte(inf.maj)} · ${inf.titres.length} titre${inf.titres.length > 1 ? "s" : ""}</p>`;
+  if (inf.etat === "echec") return `<p class="flash-etat echec">${ic("triangle-alert")}Dernière récupération : échec — ${esc(inf.erreur || "erreur")}${derniere}. Essaie une autre source.</p>`;
+  return `<p class="flash-etat">${ic("clock")}Dernière récupération : pas encore (elle se fait quand la musique joue).</p>`;
+}
+function etatVoix(inf) {
+  const ici = !VOIX.cherchee ? "Recherche d'une voix française sur cet appareil…"
+    : aUneVoix() ? "Cet appareil a une voix française." : "Cet appareil n'a pas de voix : les titres s'affichent.";
+  const tour = inf?.voix_ecran == null ? "L'écran de la tour : voix inconnue (il le dira en jouant)."
+    : inf.voix_ecran ? "L'écran de la tour : voix française." : "L'écran de la tour : pas de voix (titres affichés).";
+  if (roleEcran()) return `<p class="flash-voix">${ic("mic")}${esc(ici)}</p>`;
+  return `<p class="flash-voix">${ic("mic")}${esc(piloteTour() ? tour : ici)}</p>${piloteTour() ? "" : `<p class="flash-voix discret">${ic("monitor")}${esc(tour)}</p>`}`;
+}
+function pas(action, valeur, lo, hi, libelle, unite) {
+  return `<div class="flash-ligne"><span class="reglage-nom">${libelle}</span>
+    <div class="flash-pas"><button type="button" class="btn rond" data-action="${action}" data-d="-1" aria-label="Moins"${valeur <= lo ? " disabled" : ""}>${ic("minus")}</button>
+    <b>${valeur}<small> ${unite}</small></b>
+    <button type="button" class="btn rond" data-action="${action}" data-d="1" aria-label="Plus"${valeur >= hi ? " disabled" : ""}>${ic("plus")}</button></div></div>`;
+}
+function blocFlash() {
+  const inf = FLASH.infos;
+  const entete = `<h2 class="rubrique">Flash info</h2>`;
+  if (!inf) {
+    return `${entete}<div class="carte bloc flash-carte"><p class="texte">${session.demo || session.auth?.connecte || session.auth?.local || roleEcran()
+      ? "Lecture des réglages du flash info…" : "Déverrouille l'appareil (code PIN) pour régler le flash info."}</p></div>`;
+  }
+  const off = commandesActives() ? "" : " disabled";
+  return `${entete}<div class="carte bloc flash-carte">
+    <label class="reglage en-ligne"><span class="reglage-nom">${ic("newspaper")} Flash info entre les morceaux</span>
+      <button type="button" class="inter${inf.actif ? " actif" : ""}" role="switch" aria-checked="${inf.actif}" data-action="flash-actif" data-musique-commande aria-label="Flash info"><i></i></button>
+      <small>La tour ira chercher les titres du jour sur le site choisi, puis une voix les lit entre deux morceaux, comme à la radio.</small></label>
+    ${inf.actif ? `
+    <div class="flash-ligne flash-source"><span class="reglage-nom">Source</span>
+      <div class="segments" role="radiogroup" aria-label="Source des titres">${inf.sources.map((x) => `<button type="button" role="radio" aria-checked="${x.cle === inf.source}"
+        class="${x.cle === inf.source ? "actif" : ""}" data-action="flash-source" data-s="${esc(x.cle)}"><span>${esc(x.nom)}</span></button>`).join("")}</div></div>
+    ${pas("flash-tous", inf.tous_les, 2, 10, "Un flash tous les", "morceaux")}
+    ${pas("flash-nombre", inf.nombre, 1, 5, "Titres par flash", inf.nombre > 1 ? "titres" : "titre")}
+    <div class="flash-ligne flash-recup">${etatRecuperation(inf)}
+      <button type="button" class="btn discret" data-action="flash-actualiser">${ic("refresh-cw")}<span>Actualiser</span></button></div>
+    ${etatVoix(inf)}
+    <div class="actions"><button type="button" class="btn plein" data-action="flash-maintenant" data-musique-commande${off || (inf.titres.length ? "" : " disabled")}>${ic("play")}<span>Écouter un flash maintenant</span></button></div>
+    ${inf.titres.length ? "" : `<p class="panneau-note">Aucun titre pour l'instant : ils arrivent quand la musique joue (ou avec « Actualiser »).</p>`}` : ""}
+  </div>`;
+}
+function envoyerInfos(corps) {
+  return agir("/api/infos", corps).then((r) => {
+    recevoirInfos(r);
+    if (r?.en_cours || r?.lance) setTimeout(() => chargerInfos().catch(() => {}), 2500);
+    rendre();
+    return r;
+  }, (e) => {
+    if (e?.code !== "annule") toast(e?.message || "La tour n'a pas pris le réglage.", "erreur");
+    rendre();
+  });
+}
+
 function interrupteurMusique(v = vue()) {
   const actif = v.allumee;
   return `<button type="button" class="inter${actif ? " actif" : ""}" role="switch" aria-checked="${actif}" data-action="musique-lecture" data-musique-commande aria-label="Musique de fond"${commandesActives() ? "" : " disabled"}><i></i></button>`;
 }
 
 export const actionsMusique = {
+  // 1.0.49 : flash info
+  "flash-actif"() {
+    if (!FLASH.infos) return undefined;
+    amorcerVoix();                                    // ce geste débloque la voix (Safari)
+    const actif = !FLASH.infos.actif;
+    if (!actif) arreterFlash();
+    return envoyerInfos({ action: "regler", actif }).then(() => { if (actif) chargerInfos().catch(() => {}); });
+  },
+  "flash-source"({ s }) {
+    if (!FLASH.infos?.sources.some((x) => x.cle === s) || s === FLASH.infos.source) return undefined;
+    return envoyerInfos({ action: "regler", source: s }).then(() => chargerInfos().catch(() => {}));
+  },
+  "flash-tous"({ d }) {
+    const n = (FLASH.infos?.tous_les ?? 3) + (d === "1" ? 1 : -1);
+    return n >= 2 && n <= 10 ? envoyerInfos({ action: "regler", tous_les: n }) : undefined;
+  },
+  "flash-nombre"({ d }) {
+    const n = (FLASH.infos?.nombre ?? 3) + (d === "1" ? 1 : -1);
+    return n >= 1 && n <= 5 ? envoyerInfos({ action: "regler", nombre: n }) : undefined;
+  },
+  "flash-actualiser"() {
+    return envoyerInfos({ action: "actualiser" }).then((r) => {
+      if (r && !r.lance && r.attente_s > 0) toast(`Patiente encore ${r.attente_s} s avant d'actualiser.`);
+      else if (r && !r.actif) toast("Active d'abord le flash info.");
+    });
+  },
+  "flash-maintenant"() {
+    if (piloteTour()) return envoyer({ action: "flash" });           // l'écran de la tour le joue
+    const t = aLire(FLASH.infos, true);
+    if (!t.length) { toast("Aucun titre pour l'instant."); return undefined; }
+    if (!flashMaintenant(t)) toast("Ce navigateur ne sait pas jouer de son.", "erreur");
+    else chargerInfos(true).catch(() => {});
+    return undefined;
+  },
   "musique-panneau"() { etat.ouvert = !etat.ouvert; },
   "musique-fermer"() { etat.ouvert = false; },
   // 1.0.45 : choix de l'appareil qui joue. Passer sur « l'écran de la tour » coupe le son de CET appareil.
   "musique-cible"({ c }) {
     if (c !== "appareil" && c !== "tour") return;
+    if (c !== cible) arreterFlash();                 // 1.0.49 : le flash de cet appareil s'arrête net
     cible = c;
     try { localStorage.setItem(CLE_CIBLE, c); } catch { /* choix non mémorisé */ }
     if (c === "tour" && etat.allumee) pause();
@@ -752,7 +1193,8 @@ export const actionsMusique = {
       demarrer();
       return envoyer({ action: "regler", allumee: true });
     }
-    if (etat.allumee && enMarche()) pause(); else demarrer();
+    if (etat.allumee && enMarche()) pause();
+    else { demarrer(); if (FLASH.infos?.actif) chargerInfos(true).catch(() => {}); }   // 1.0.49 : on écoute
     return undefined;
   },
   "musique-suivant"() {
@@ -784,7 +1226,14 @@ export const _banc = {
     morceau: moteur?.morceau ? { numero: moteur.morceau.numero, nom: moteur.morceau.nom } : null,
     gain: gainVolume(etat.volume),
     cible, role: roleEcran() ? "ecran" : piloteTour() ? "pilote" : "appareil", tour, vue: vue(), memoireSeq, executees,
+    // 1.0.49 : flash info
+    flash: { phase: FLASH.phase, titres: FLASH.titres.slice(), i: FLASH.i, compte: FLASH.compte, joues: FLASH.joues, sansVoix: FLASH.sansVoix,
+      journal: FLASH.journal.slice(), infos: FLASH.infos, lus: lus.slice(), voix: VOIX.voix ? VOIX.voix.name : null, cherchee: VOIX.cherchee,
+      enPiste: Boolean(moteur?.morceau), attentes: FLASH.attentes.size },
   }),
+  /** 1.0.49 : le morceau en cours finit dans `s` secondes (pour ne pas attendre trois minutes). */
+  abreger(s = 2.5) { moteur?.abreger(s); },
+  chargerInfos: (ecoute) => chargerInfos(ecoute),
   /** Rendu hors ligne avec le VRAI moteur, horloge accélérée (suspend/resume toutes les `pas` secondes). */
   async rendre({ numeros = [0], secondes = 30, sr = 44100, pas = 0.2, volume = 100, vinyle = true, changerA = [], voix = null, brut = false } = {}) {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;

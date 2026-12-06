@@ -157,8 +157,8 @@ function musiqueDemo() {
 }
 function musiqueAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"] }[b.action];
-  if (!permis) return err(400, "action", "Action inconnue (regler, suivant, choisir, rapport).");
+  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"], flash: [] }[b.action];
+  if (!permis) return err(400, "action", "Action inconnue (regler, suivant, choisir, flash, rapport).");
   if (Object.keys(b).some((k) => k !== "action" && !permis.includes(k))) return err(400, "champ", "Champ non permis.");
   if (b.action === "regler") {
     if (!("allumee" in b) && !("volume" in b)) return err(400, "champ", "Indique « allumee » ou « volume ».");
@@ -170,12 +170,37 @@ function musiqueAgir(b) {
     if (b.action === "choisir" && !ent(b.morceau, 0, 29)) return err(400, "morceau", "« morceau » : un entier de 0 à 29.");
     MUS.allumee = true;
     MUS.seq += 1;
-    MUS.commande = b.action === "choisir" ? { type: "choisir", morceau: b.morceau } : { type: "suivant" };
-    MUS.numero = b.action === "choisir" ? b.morceau : ((MUS.numero ?? -1) + 1) % 30;
+    MUS.commande = b.action === "choisir" ? { type: "choisir", morceau: b.morceau } : { type: b.action === "flash" ? "flash" : "suivant" };
+    if (b.action !== "flash") MUS.numero = b.action === "choisir" ? b.morceau : ((MUS.numero ?? -1) + 1) % 30;
   }
   if (MUS.allumee && MUS.numero == null) MUS.numero = Math.min(29, Math.floor(alea(0, 30)));
   MUS.joue = MUS.allumee;
   return ok(musiqueDemo());
+}
+
+// 1.0.49 : flash info (démonstration). Même contrat que ydz/infos.py ; titres FICTIFS, aucun réseau. Chaque
+// « Actualiser » apporte trois titres nouveaux.
+const INF = { actif: false, source: "franceinfo", tous_les: 3, nombre: 3, n: 1, maj: null };
+const INF_SOURCES = [{ cle: "franceinfo", nom: "franceinfo" }, { cle: "lemonde", nom: "Le Monde" }, { cle: "france24", nom: "France 24" }];
+function infosDemo() {
+  const titres = [];
+  if (INF.actif) for (let k = 3 * (INF.n - 1) + 1; k < 3 * (INF.n - 1) + 7; k++) titres.push(`Titre d'essai n° ${k} (démo) : ceci n'est pas une vraie information`);
+  return { actif: INF.actif, source: INF.source, sources: INF_SOURCES, tous_les: INF.tous_les, nombre: INF.nombre, titres,
+    maj: INF.actif ? INF.maj : null, etat: INF.actif && INF.maj ? "ok" : "jamais", erreur: null, en_cours: false,
+    bornes: { tous_les: [2, 10], nombre: [1, 5] }, voix_ecran: false };
+}
+function infosAgir(b) {
+  const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (b.action === "actualiser") { if (INF.actif) { INF.n += 1; INF.maj = maintenant(); } return ok({ ...infosDemo(), lance: INF.actif, attente_s: 0 }); }
+  if (b.action !== "regler") return err(400, "action", "Action inconnue (regler, actualiser).");
+  if (Object.values(b).some((v) => typeof v === "string" && /\//.test(v))) return err(400, "source", "Aucune adresse n'est acceptée : choisis une source de la liste.");
+  if ("actif" in b && typeof b.actif !== "boolean") return err(400, "actif", "« actif » doit valoir vrai ou faux.");
+  if ("source" in b && !INF_SOURCES.some((x) => x.cle === b.source)) return err(400, "source", "Source inconnue : choisis-en une de la liste.");
+  if ("tous_les" in b && !ent(b.tous_les, 2, 10)) return err(400, "tous_les", "« tous_les » : un entier de 2 à 10.");
+  if ("nombre" in b && !ent(b.nombre, 1, 5)) return err(400, "nombre", "« nombre » : un entier de 1 à 5.");
+  for (const k of ["actif", "source", "tous_les", "nombre"]) if (k in b) INF[k] = b[k];
+  if (INF.actif && !INF.maj) INF.maj = maintenant();
+  return ok(infosDemo());
 }
 
 function etat() {
@@ -1354,6 +1379,9 @@ function router(methode, chemin, corps) {
   // Musique de la tour (1.0.45)
   if (G && voie === "/api/musique") return lu(musiqueDemo());
   if (P && voie === "/api/musique") return musiqueAgir(corps);
+  // Flash info (1.0.49)
+  if (G && voie === "/api/infos") return lu(infosDemo());
+  if (P && voie === "/api/infos") return infosAgir(corps);
 
   // Ventilateur
   if (G && voie === "/api/ventilo") return lu(ventilo);
