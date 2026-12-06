@@ -1358,6 +1358,8 @@ def h_general_nom(n, r):
         out["nom"] = h.noms.renommer(cible, r.b["nom"])
     if "hote" in r.b:
         nouveau = r.str("hote")
+        if nouveau != n.name:             # 1.0.50 (A50-01) : changer l'adresse .local de la tour, comme le Wi-Fi
+            exiger_preuve_forte_si_pin(n, r.ctx, "renommer la tour sur le réseau")
         err = noms.valider_hote(nouveau)
         if err:
             raise ApiError(400, err, "hote")

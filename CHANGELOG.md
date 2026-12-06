@@ -9,10 +9,16 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 ### Sécurité
 - `node.py` : nouvelle garde `exiger_preuve_forte_si_pin` (preuve forte dès qu'un code PIN est choisi). Appliquée à `wifi/connecter`, `wifi/oublier` et `wifi/radio` quand il coupe la radio. `wifi/scan` et rallumer restent libres.
 - `node.py` : preuve forte pour changer le serveur du Canal Claude (`/api/agents`, action `canal` avec `serveur`) (A49-06).
+- `node.py` : preuve forte (si un code est choisi) pour changer le nom d'hôte de la tour (`/api/general/nom`, `hote`) (A50-01).
+- `notifs.py` : `_hotes_labo()` ne retient que le hub et les pairs `verifie` (A50-02).
 - `notifs.py`, `agents.py` : `Notifs.hote_permis()` revérifie l'hôte du serveur ntfy avant chaque envoi d'alerte et chaque relevé du Canal (A49-06).
 
 ### Tests
-- Nouveau : `1.0.50-wifi-canal.py` (W1-W8, K1-K3, N1-N4).
+- Nouveau : `1.0.50-wifi-canal.py` (W1-W8, R1-R2, L1, K1-K3, N1-N4).
+- `1.0.49-durcissement.cjs`, `1.0.49-donnees.cjs` : mode nuit coupé dans le hub simulé.
+
+### Sécurité
+- Audit indépendant : aucun contournement ; A50-01 et A50-02 corrigés. Limites connues : double résolution DNS entre le contrôle et l'envoi (A50-03, il faut le code pour choisir le serveur) ; un état illisible au démarrage repart sans code (A50-04, accès physique requis).
 
 ## [1.0.49] — 2026-12-03 — Durcissement après l'audit complet
 

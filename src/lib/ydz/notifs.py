@@ -208,7 +208,12 @@ class Notifications:
         import ipaddress
         out = set()
         try:
+            moi = self.hub.node.name
             for n in self.hub.nodes(self.hub.node.status()):
+                # 1.0.50 (A50-02) : seulement le hub et les pairs qui ont prouvé qu'ils ont la clé du labo ; un pair
+                # seulement « suivi » pourrait annoncer n'importe quelle adresse du réseau local.
+                if n.get("nom") != moi and not n.get("verifie"):
+                    continue
                 if n.get("nom"):
                     out |= {n["nom"], n["nom"] + ".local"}
                 try:

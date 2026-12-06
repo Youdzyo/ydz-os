@@ -6,6 +6,8 @@
   W : changer de Wi-Fi, en oublier un ou couper la radio demande le code PIN, même sur l'écran, sauf tant qu'aucun
       code n'est choisi (premier démarrage). Chercher les réseaux et rallumer le Wi-Fi restent libres.
   K : changer le serveur du Canal Claude demande le code.
+  R : renommer la tour sur le réseau demande le code (A50-01). L : seuls le hub et les Pi vérifiés comptent comme « Pi du
+      labo » pour le serveur ntfy (A50-02).
   N : l'adresse du serveur ntfy (alertes, Canal) est revérifiée avant chaque envoi ou relevé.
 Le démon tourne en simulation, en mémoire, sur un port libre, sans aucune commande réelle ni requête sortante.
 """
@@ -174,6 +176,24 @@ try:
     SESSION = dict(ECRAN, Authorization="Bearer %s" % r["jeton"])
     c, r = b.http("POST", "/api/wifi/connecter", {"ssid": "Voisin"}, SESSION)
     verifier("W8", c not in (401, 403), "avec le code : changer de Wi-Fi est permis", (c, r.get("code")))
+
+    # ================================================================== A50-01 : renommer la tour sur le réseau
+    c, r = b.http("POST", "/api/general/nom", {"hote": "forge2"}, ECRAN)
+    verifier("R1", c == 401 and r.get("code") == "pin_requis", "écran seul : renommer la tour sur le réseau → code demandé",
+             (c, r.get("code")))
+    c, r = b.http("POST", "/api/general/nom", {"hote": "forge"}, ECRAN)
+    verifier("R2", c == 200, "garder le même nom reste libre", (c, r.get("code")))
+
+    # ================================================================== A50-02 : seuls les Pi vérifiés comptent
+    from ydz import notifs as nm
+    vrais_noeuds = b.node.hub.nodes
+    b.node.hub.nodes = lambda st: [{"nom": "forge", "ip": "192.168.1.10"},
+                                   {"nom": "vault", "ip": "192.168.1.20", "verifie": True},
+                                   {"nom": "intrus", "ip": "192.168.1.1", "connu": True}]
+    labo = b.node.hub.notifs._hotes_labo()
+    verifier("L1", {"forge", "vault.local", "192.168.1.20"} <= labo and not ({"intrus", "intrus.local", "192.168.1.1"} & labo),
+             "Pi du labo permis : le hub et les pairs vérifiés seulement", sorted(labo))
+    b.node.hub.nodes = vrais_noeuds
 
     # ================================================================== A49-06 : serveur du Canal sous code PIN
     for ident, h, attendu in (("K1", ECRAN, 401), ("K2", SESSION, 200)):

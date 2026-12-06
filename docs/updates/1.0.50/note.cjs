@@ -42,7 +42,8 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul>
     <li><b>changer de réseau Wi-Fi</b> ;</li>
     <li><b>oublier un réseau</b> enregistré ;</li>
-    <li><b>couper le Wi-Fi</b>.</li>
+    <li><b>couper le Wi-Fi</b> ;</li>
+    <li><b>renommer la tour sur le réseau</b> (son adresse .local).</li>
   </ul>
   <p>Chercher les réseaux et rallumer le Wi-Fi restent libres. Au <b>premier démarrage</b>, tant qu'aucun code n'est choisi, le Wi-Fi se règle sans code : sinon on ne pourrait même pas relier la tour pour choisir le code depuis un téléphone.</p>
   </section>
@@ -52,6 +53,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul>
     <li>Changer le <b>serveur du Canal Claude</b> demande le code PIN, comme celui des alertes depuis la 1.0.50.</li>
     <li>L'adresse du serveur des alertes et du Canal est <b>revérifiée à chaque envoi</b> : si son nom se met à mener vers le réseau de la maison, rien n'est envoyé et l'erreur s'affiche dans les réglages.</li>
+    <li>Un serveur ntfy installé sur un Pi du labo n'est accepté que si ce Pi a prouvé qu'il fait partie du labo.</li>
   </ul>
   </section>
 
@@ -60,7 +62,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — Suite de l'audit de la 1.0.50 (constat A49-06) et ta décision pour le Wi-Fi. Audit avant publication, en simulation, sans toucher à ta tour. Un nouvel essai rejoue ces cas à chaque version.</div>
+  <div class="secu"><b>Sécurité</b> — Suite de l'audit de la 1.0.50 (constat A49-06) et ta décision pour le Wi-Fi. Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucun contournement trouvé, et ses deux constats faibles sont corrigés. Un nouvel essai rejoue ces cas à chaque version.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.50 · 2026-12-06</span></footer>
 </body></html>`;
 
