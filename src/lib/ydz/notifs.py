@@ -276,7 +276,8 @@ class Notifications:
         niv = NIVEAUX.get(a.get("niveau"), NIVEAUX["info"])
         titre = "%s · %s" % (niv[3], TITRES.get(a.get("type"), "Alerte")) if a.get("type") != "test" else "YDZ : test"
         if canal == "discord":
-            corps = {"username": "YDZ", "embeds": [{"title": titre, "description": a.get("texte", "")[:2000],
+            # 1.0.56 (A56-05) : « texte_envoi » (détail réservé à l'envoi) prime sur le libellé gardé partout ailleurs
+            corps = {"username": "YDZ", "embeds": [{"title": titre, "description": (a.get("texte_envoi") or a.get("texte", ""))[:2000],
                                                     "color": niv[0]}]}
             code, _ = self.sys.http("POST", r["discord"], corps, dict(ENTETES), timeout=8, suivre=False)
             err = None if 200 <= code < 300 else self._message(code, "Discord")
@@ -287,7 +288,7 @@ class Notifications:
             if self.reel and not self.hote_permis(url):
                 self.erreur[canal] = "Serveur ntfy refusé : son adresse ne mène plus sur Internet ni vers un Pi du labo."
                 return self.erreur[canal]
-            code, _ = self.sys.http("POST", url, a.get("texte", "").encode("utf-8"), h, timeout=8,
+            code, _ = self.sys.http("POST", url, (a.get("texte_envoi") or a.get("texte", "")).encode("utf-8"), h, timeout=8,
                                     suivre=False)          # 1.0.49 : une redirection ne contourne pas le contrôle d'hôte
             err = None if 200 <= code < 300 else self._message(code, "ntfy")
         else:

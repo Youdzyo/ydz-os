@@ -1271,6 +1271,9 @@ def h_agents_cerveau(n, r):
     b = r.b
     if "online_base" in b or "online_cle" in b or b.get("mode") == "online" or b.get("online_actif") is True:
         exiger_preuve_forte(n, r.ctx, "régler l'API en ligne des agents")
+    # 1.0.56 (A56-09) : en ligne, le modèle choisi décide du prix de chaque appel (missions programmées comprises)
+    if "modele" in b and b.get("mode") != "local" and n.hub.agents.cerveau_reglages().get("mode") == "online":
+        exiger_preuve_forte(n, r.ctx, "changer le modèle de l'API en ligne des agents")
     return dict(n.hub.agents.regler_cerveau(r.b), ok=True)
 
 

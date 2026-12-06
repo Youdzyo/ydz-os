@@ -384,7 +384,7 @@ class Hub:
         self.agents.canal.stop.set()
         self.historique.sauver(force=True)
         try:
-            self.agents.ecrire_differe()      # 1.0.56 : mémoire des agents et passages des missions programmées
+            self.agents.ecrire_differe(force=True)    # 1.0.56 : mémoire des agents et passages des missions programmées
         except Exception:
             pass
         try:
