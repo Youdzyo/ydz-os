@@ -4,6 +4,20 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.59] — 2026-12-06 — Données 4G et modes en un bouton
+
+### Ajouté
+- `lib/ydz/donnees.py` : compteur de trafic de la tour (`/sys/class/net/…/statistics`, un relevé par minute, cumuls par jour, mois et période ; écriture au plus une fois par heure), forfait et alertes à 80 % et 100 % (type `donnees`), mode économie (`eco`, `eco_auto80`, `eco_debit`) lu par `reseau.py`, `majydz.py`, `infos.py`, `agenda.py`, `maison.py`, `agents.py`. `GET/POST /api/donnees`.
+- Cadence de la mesure de débit réglable (1 h, 6 h, 1 jour, jamais).
+- `lib/ydz/modes.py` : modes `normal`, `nuit`, `absent`, `cinema` (`GET/POST /api/mode`), durée facultative, réglages mémorisés et restaurés, survie au redémarrage.
+- Interface : `vues/donnees.js`, boutons de mode sur l'accueil et l'écran, palette, bandeau d'économie.
+
+### Corrigé
+- `majydz.status()` : la taille d'une version pas encore téléchargée était toujours vide.
+
+### Tests
+- Nouveaux : `1.0.59-donnees-modes.py`, `1.0.59-donnees-modes.cjs`.
+
 ## [1.0.58] — 2026-12-06 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée
 
 ### Ajouté
