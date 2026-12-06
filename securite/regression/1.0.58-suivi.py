@@ -493,7 +493,7 @@ try:
         CMD.append((list(argv), dict(env or {})))
         fsize = None
         if argv[0] == "prlimit":                                # le noyau borne la taille du fichier écrit
-            fsize, argv = int(argv[1].split("=")[1]), argv[3:]
+            fsize, argv = int(argv[1].split("=")[1]), argv[argv.index("--") + 1:]
         if argv[0] == "smbclient":
             c = argv[argv.index("-c") + 1]
             distant, local = c[5:-1].split('" "')
@@ -540,7 +540,7 @@ try:
          "-c", 'put "%s/%s" "%s"' % (T, nom, nom)],
         ["smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth", "-m", "SMB3", "--client-protection=encrypt",
          "-c", "ls ydz-forge-*.tar.gz*"],
-        ["prlimit", "--fsize=%d" % (len(PC["fichiers"][nom]) + SV.MARGE_RELECTURE), "--",
+        ["prlimit", "--fsize=%d" % (len(PC["fichiers"][nom]) + SV.MARGE_RELECTURE), "--core=0", "--",
          "smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth-verif", "-m", "SMB3",
          "--client-protection=encrypt", "-c", 'get "%s" "%s/verif.tar.gz.enc"' % (nom, T)],
         ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-in", T + "/verif.tar.gz.enc", "-pass",
@@ -848,6 +848,118 @@ try:
              "démarrage du démon : copie relue et identifiants SMB d'avant effacés, dossier de travail en 0700",
              (os.listdir(SV.DOSSIER_TMP), oct(stat.S_IMODE(os.stat(SV.DOSSIER_TMP).st_mode))))
     os.remove(os.path.join(SV.DOSSIER_TMP, "autre.txt"))
+
+    # ---------------------------------------------------------------- contre-vérification (A58-20 à A58-24)
+    import zlib
+
+    def lister_gz(gz):
+        L = SV.Lecteur(io.BytesIO(gz), len(gz) + 64, min(SV.CLAIR_MAX, SV.CLAIR_FACTEUR * len(gz) + SV.CLAIR_PLANCHER),
+                       time.monotonic() + 30, threading.Event())
+        try:
+            return ("ok",) + SV.lister_tar(L)
+        except (SV.Annulee, SV._Trop):
+            return ("trop",)
+        except (SV.Illisible, EOFError, OSError, zlib.error, ValueError):
+            return ("illisible",)
+    FIN = ti(SV.RESUME_ARCHIVE, 2).tobuf(tarfile.GNU_FORMAT) + b"{}".ljust(512, b"\0") + bytes(1024)
+
+    def rec(cle_val):                                      # enregistrement PAX bien formé
+        n = len(cle_val) + 2
+        while len(b"%d %s\n" % (n, cle_val)) != n:
+            n += 1
+        return b"%d %s\n" % (n, cle_val)
+
+    def entete_x(corps):
+        t_ = ti("PaxHeaders/gros", len(corps), b"x")
+        return t_.tobuf(tarfile.GNU_FORMAT) + corps.ljust(-(-len(corps) // 512) * 512, b"\0")
+    # A58-20 : vraie archive PAX (tarfile) d'un fichier de 8 Gio : taille dans « size= », 0 dans l'en-tête ustar
+    gros = tarfile.TarInfo("var/lib/ydz/donnees/monde.img")
+    gros.size = 8 * 2**30
+    h8 = gros.tobuf(format=tarfile.PAX_FORMAT)
+
+    class Virtuel:
+        """Lecteur sans gzip : en-têtes réels, puis 8 Gio de contenu « sautés » sans exister (aucun octet écrit)."""
+        def __init__(self, debut, contenu, fin):
+            self.parts, self.clair_max = [io.BytesIO(debut), contenu, io.BytesIO(fin)], SV.CLAIR_MAX
+            self.reste = contenu
+
+        def lire(self, n):
+            out = b""
+            while n > len(out) and self.parts:
+                p_ = self.parts[0]
+                if isinstance(p_, int):
+                    k = min(p_, n - len(out))
+                    out += bytes(k)
+                    self.parts[0] -= k
+                    if not self.parts[0]:
+                        self.parts.pop(0)
+                    continue
+                b_ = p_.read(n - len(out))
+                if not b_:
+                    self.parts.pop(0)
+                out += b_
+            return out
+
+        def sauter(self, n):
+            while n > 0:
+                if self.parts and isinstance(self.parts[0], int):
+                    k = min(n, self.parts[0])
+                    self.parts[0] -= k
+                    n -= k
+                    if not self.parts[0]:
+                        self.parts.pop(0)
+                    continue
+                b_ = self.lire(min(n, 1 << 20))
+                if not b_:
+                    raise EOFError()
+                n -= len(b_)
+
+        def vider(self):
+            pass
+    r8 = SV.lister_tar(Virtuel(h8, 8 * 2**30, FIN))
+    corps_reel = rec(b"size=3000000")
+    reel = lister_gz(gzip.compress(entete_x(corps_reel) + ti("gros.bin", 0).tobuf(tarfile.GNU_FORMAT)
+                                   + b"contenu, pas un en-tete".ljust(3000000, b".") + bytes(-3000000 % 512) + FIN))
+    verifier("A58-20", h8[156:157] == b"x" and b"size=8589934592" in h8 and r8 == (2, True) and reel == ("ok", 2, True),
+             "fichier de 8 Gio et plus (taille dans l'enregistrement PAX « size= », 0 dans l'en-tête) : contenu sauté selon "
+             "« size= », le résumé est trouvé ; vrai gzip avec « size=3000000 » : « oui »", (r8, reel))
+    # A58-21 : forme des enregistrements PAX
+    mauvais = [b"12 size=5\n", b"8 size=5 ", b"07 a=b\n", b"x size=5\n", b"6 =ab\n", b"9 sizeab\n",
+               rec(b"size=-1"), rec(b"size=0x10"), rec(b"size= 5"), rec(b"size=" + b"9" * 21)]
+    res21 = [lister_gz(gzip.compress(entete_x(m) + ti("f", 0).tobuf(tarfile.GNU_FORMAT) + FIN)) for m in mauvais]
+    bon = lister_gz(gzip.compress(entete_x(rec(b"path=" + "é".encode() * 200) + rec(b"mtime=1.5")) + ti("f", 0).tobuf(tarfile.GNU_FORMAT) + FIN))
+    tg = ti("PaxHeaders/global", 0, b"g")
+    corps_g = rec(b"path=autre/nom")
+    tg.size = len(corps_g)
+    glob_ = lister_gz(gzip.compress(tg.tobuf(tarfile.GNU_FORMAT) + corps_g.ljust(512, b"\0") + FIN))
+    verifier("A58-21", all(r == ("illisible",) for r in res21) and bon == ("ok", 2, True) and glob_ == ("ok", 1, False),
+             "enregistrements PAX : longueur incohérente, sans « = », sans saut de ligne, taille non décimale → « illisible » ; "
+             "enregistrements bien formés : « oui » ; un « path » global (« g ») renomme les entrées suivantes, comme pour tarfile",
+             (res21, glob_))
+    # A58-22 : pas de fichier core après SIGXFSZ
+    relecture = [c for c, _ in CMD if c and c[0] == "prlimit"]
+    s_ = open(os.path.join(BASE, "lib", "ydz", "sauvegarde.py"), encoding="utf-8").read()
+    verifier("A58-22", '"--core=0", "--"' in s_ and all(c[1].startswith("--fsize=") and c[2] == "--core=0" and c[3] == "--" for c in relecture),
+             "relecture : prlimit --fsize=N --core=0 -- smbclient … (aucun fichier core avec la mémoire de smbclient)")
+    # A58-23 : « smbclient --help » qui échoue une fois : rien de retenu, on chiffre quand même, on redemande
+    s, node, al, sv = demon_sv()
+    aides = [Res(1, "", ""), Res(0, "", ""), Res(0, "  --client-protection=sign|encrypt|off\n", "")]
+    vrai_run_sv = s.run
+    s.run = lambda argv, *a, **k: aides.pop(0) if argv == ["smbclient", "--help"] else vrai_run_sv(argv, *a, **k)
+    a1, m1 = sv.smb_chiffre(), sv._smb_chiffre
+    argv1 = sv._argv_smb(sv.reglages(), "/x", "ls")
+    a3 = sv.smb_chiffre()
+    verifier("A58-23", a1 is True and m1 is None and "--client-protection=encrypt" in argv1 and a3 is True
+             and sv._smb_chiffre is True and aides == [] and not [x for x in al if "chiffrer" in x["texte"]],
+             "« smbclient --help » en échec ou muet : rien de retenu, l'envoi part chiffré, la question est reposée ; "
+             "réponse valable : retenue")
+    # A58-24 : fin du flux : CRC gzip faux, données après le gzip
+    tgz = gzip.compress(ti("a", 3).tobuf(tarfile.GNU_FORMAT) + b"abc".ljust(512, b"\0") + FIN + bytes(8192))
+    crc = bytearray(tgz)
+    crc[-6] ^= 0xFF                                         # CRC32 du membre gzip
+    verifier("A58-24", lister_gz(tgz) == ("ok", 2, True) and lister_gz(bytes(crc)) == ("illisible",)
+             and lister_gz(tgz + b"rembourrage") == ("illisible",) and lister_gz(tgz + gzip.compress(b"x")) == ("illisible",),
+             "après le bloc de fin : flux lu jusqu'au bout, CRC gzip vérifié (faux → « illisible »), rien après le gzip")
 
     # ================================================================================ 4. accès par niveau, visiteurs
 

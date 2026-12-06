@@ -172,6 +172,17 @@ class Lecteur:
                 raise EOFError()
             n -= len(b)
 
+    def vider(self):
+        """A58-24 : après la fin de l'archive, lit le flux jusqu'au bout (mêmes bornes) : la fin du gzip est atteinte,
+        son CRC et sa taille vérifiés par zlib. Rien après le gzip (ni second membre, ni rembourrage)."""
+        while self.lire(1 << 20):
+            pass
+        if not self.z.eof or self.z.unused_data:
+            raise Illisible()
+        self._verifier()
+        if self.flux.read(1):
+            raise Illisible()
+
 
 class Illisible(Exception):
     pass
@@ -189,36 +200,81 @@ def _nombre_tar(champ):
     return int(t, 8)
 
 
+RE_PAX = re.compile(rb"^([1-9][0-9]{0,6}) ")
+
+
+def lire_pax(donnees, plafond):
+    """A58-21 : enregistrements PAX « <longueur> clé=valeur\\n », longueur cohérente, sinon Illisible. Retourne
+    {"size": int, "path": bytes} pour ce qui nous sert (A58-20 : taille d'un fichier de 8 Gio et plus)."""
+    out, i = {}, 0
+    while i < len(donnees):
+        if donnees[i:].strip(b"\0") == b"":
+            break                                          # rembourrage de fin de bloc
+        m = RE_PAX.match(donnees[i:i + 8])
+        if not m:
+            raise Illisible()
+        n = int(m.group(1))
+        rec = donnees[i:i + n]
+        if len(rec) != n or not rec.endswith(b"\n") or b"=" not in rec[m.end():]:
+            raise Illisible()
+        cle, val = rec[m.end():-1].split(b"=", 1)
+        if not cle:
+            raise Illisible()
+        if cle == b"size":
+            if not re.match(rb"^[0-9]{1,20}$", val):
+                raise Illisible()
+            if int(val) > plafond:
+                raise _Trop()
+            out["size"] = int(val)
+        elif cle == b"path":
+            out["path"] = val
+        i += n
+    return out
+
+
 def lister_tar(lecteur):
     """A58-04/05 : liste un flux tar SANS tarfile ni extraction : en-têtes de 512 octets lus un par un, contenus sautés,
     aucun nom gardé (seule question : le résumé de la sauvegarde est-il là ?). En-têtes étendus (PAX « x »/« g », GNU
     « L »/« K ») bornés à 1 Mio. Mémoire stable quelle que soit la taille. Retourne (entrées, résumé présent)."""
-    n, resume, etendu = 0, False, False
+    n, resume, etendu, pax, glob = 0, False, False, {}, {}
     while True:
         h = lecteur.lire(512)
         if len(h) < 512:
             raise Illisible()                          # pas de fin d'archive (deux blocs nuls) : tronquée
         if h == b"\0" * 512:
+            lecteur.vider()                            # A58-24 : jusqu'au bout du gzip (CRC vérifié)
             return n, resume
         somme = _nombre_tar(h[148:156])
         if somme != sum(h[:148]) + 256 + sum(h[156:]):
             raise Illisible()
         taille = _nombre_tar(h[124:136])
         typ = h[156:157]
-        bloc = -(-taille // 512) * 512
         if typ in (b"x", b"g", b"L", b"K"):
             if taille > ENTETE_ETENDU_MAX:
                 raise _Trop()
-            lecteur.sauter(bloc)                       # lu et jeté : un nom long ou PAX ne nous sert à rien
-            etendu = True
+            contenu = lecteur.lire(taille)             # au plus 1 Mio
+            if len(contenu) < taille:
+                raise EOFError()
+            lecteur.sauter(-(-taille // 512) * 512 - taille)
+            if typ in (b"x", b"g"):
+                lu = lire_pax(contenu, lecteur.clair_max)      # A58-21 : forme vérifiée
+                if typ == b"x":
+                    pax = lu                           # A58-20 : s'applique à l'entrée suivante seulement
+                else:
+                    glob.update(lu)                    # « g » : à toutes les entrées suivantes (comme tarfile)
+            else:
+                etendu = True                          # nom long GNU : l'entrée suivante n'est pas le résumé
             continue
+        eff = dict(glob, **pax)
+        if "size" in eff:
+            taille = eff["size"]                       # A58-20 : fichier de 8 Gio et plus (taille 0 dans l'en-tête)
+        nom = eff.get("path", h[:100].split(b"\0", 1)[0] if h[345:350] == b"\0" * 5 else None)
         n += 1
-        nom = h[:100].split(b"\0", 1)[0]
-        if not etendu and nom == RESUME_ARCHIVE.encode() and typ in (b"0", b"\0") and h[345:350] == b"\0" * 5:
+        if not etendu and nom == RESUME_ARCHIVE.encode() and typ in (b"0", b"\0"):
             resume = True
-        etendu = False
+        etendu, pax = False, {}
         if typ not in (b"1", b"2", b"3", b"4", b"5", b"6"):   # liens, périphériques, dossiers, tubes : sans contenu
-            lecteur.sauter(bloc)
+            lecteur.sauter(-(-taille // 512) * 512)
 
 
 DEFAUTS = {"actif": False, "hote": None, "partage": "YDZ-Sauvegardes", "utilisateur": "ydz-sauvegarde",
@@ -675,7 +731,10 @@ class Sauvegarde:
         chiffrement). Non : une alerte, une fois ; l'envoi part en SMB3 simple (l'archive, elle, reste chiffrée)."""
         if self._smb_chiffre is None:
             res = self.sys.run(["smbclient", "--help"], timeout=10)
-            self._smb_chiffre = "--client-protection" in ((res.out or "") + (res.err or ""))
+            aide = (res.out or "") + (res.err or "")
+            if not res.ok or not aide.strip():
+                return True                    # A58-23 : échec passager : rien de retenu, et dans le doute on chiffre
+            self._smb_chiffre = "--client-protection" in aide
             if not self._smb_chiffre and getattr(self, "hub", None):
                 try:
                     self.hub.alerte("sauvegarde", "warn", "smbclient ne sait pas chiffrer la connexion SMB (trop ancien) : "
@@ -1023,7 +1082,9 @@ class Sauvegarde:
     def _relire(self, r, auth, commande, local, maxi, fin):
         """smbclient sans attendre (annulable, durée bornée), sous `prlimit --fsize` : le noyau refuse toute écriture
         au-delà de `maxi` octets (A58-01). Retourne (fin de la sortie, code de retour, trop gros ?)."""
-        p = self.sys.processus(["prlimit", "--fsize=%d" % maxi, "--"] + self._argv_smb(r, auth, commande), erreurs=True)
+        # A58-22 : --core=0 : pas de fichier core (mémoire de smbclient, identifiants compris) après SIGXFSZ
+        p = self.sys.processus(["prlimit", "--fsize=%d" % maxi, "--core=0", "--"] + self._argv_smb(r, auth, commande),
+                               erreurs=True)
         self._garder(p, fin, local, maxi)
         garde = b""
         try:
