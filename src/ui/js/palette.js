@@ -15,7 +15,7 @@ const PAGES = [
 ];
 // (id de section, libellé) — doit rester aligné avec SECTIONS de vues/reglages.js
 const REGLAGES = [
-  ["general", "Général"], ["perso", "Perso"], ["iphone", "iPhone"], ["mises-a-jour", "Mises à jour"], ["donnees", "Données 4G"],
+  ["general", "Général"], ["photos", "Cadre photo"], ["perso", "Perso"], ["iphone", "iPhone"], ["mises-a-jour", "Mises à jour"], ["donnees", "Données 4G"],
   ["sauvegarde", "Sauvegarde"], ["notifications", "Notifications"], ["agents", "Agents"], ["acces", "Accès à distance"],
   ["visiteurs", "Espace visiteurs"], ["ventilateur", "Ventilateur"], ["alimentation", "Redémarrer, éteindre"],
   ["code-pin", "Code PIN"], ["badges", "Badges"], ["diagnostic", "Diagnostic"], ["journal", "Journal d'activité"],
@@ -30,6 +30,8 @@ function cibles() {
   // 1.0.57 : ouverts dans un dialogue (après la fermeture de la palette)
   t.push({ cat: "Outil", nom: "Minuteur et réveil", icone: "timer", aller: () => setTimeout(ouvrirHorloge, 0) });
   t.push({ cat: "Outil", nom: "Rapport du matin", icone: "sunrise", aller: () => setTimeout(ouvrirMatin, 0) });
+  t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
+  t.push({ cat: "Réglage", nom: "Photos de l'écran (cadre photo)", icone: "images", aller: () => { location.hash = "#/reglages/photos"; } });
   // 1.0.59 : modes en un bouton (dialogue « ce que ça change », ou retour immédiat pour Normal)
   for (const [id, nom, icone] of MODES_UI) t.push({ cat: "Mode", nom: id === "normal" ? "Mode normal" : `Mode ${nom}`, icone, aller: () => setTimeout(() => ouvrirMode(id), 0) });
   t.push({ cat: "Réglage", nom: "Économie de données", icone: "leaf", aller: () => { location.hash = "#/reglages/donnees"; } });

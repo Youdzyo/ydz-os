@@ -12,6 +12,7 @@ import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : 
 import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
 import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
 import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
+import { pagePhotos } from "./photos.js";                                     // 1.0.60 : cadre photo
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -190,9 +191,14 @@ const PAGES = ["tour", "maison", "reseau", "agents"];
 // 1.0.20 : la page « iphone » n'entre dans la rotation que si la fonction est active (sinon pas de page vide).
 // 1.0.57 : le rapport du matin passe en premier, seulement dans sa plage horaire (affichage.matin.en_cours, calculé par
 // le démon à l'heure de la tour) : sans défilement, c'est lui que l'écran montre le matin.
+// 1.0.60 : le cadre photo, dans sa plage horaire et s'il a des photos : une page de plus (en dernier), ou la seule page
+// (« seulement le cadre photo »). Une sonnerie ou une alerte critique passe par-dessus (voir rendreAffichage).
 export function pagesAffichees(e) {
+  const cadre = e?.affichage?.cadre?.en_cours === true && e?.photos?.nombre > 0;
+  if (cadre && e.affichage.cadre.seul === true) return ["photos"];
   const l = e?.iphone?.actif ? [...PAGES, "iphone"] : PAGES;
-  return e?.affichage?.matin?.en_cours === true ? ["matin", ...l] : l;
+  const avec = cadre ? [...l, "photos"] : l;
+  return e?.affichage?.matin?.en_cours === true ? ["matin", ...avec] : avec;
 }
 // Page voulue à cet instant (rotation réglée dans Réglages > Général > Écran).
 export function pageCible() {
@@ -650,6 +656,12 @@ function rendreAffichage(e, tete) {
   const page = Math.min(pageAffichage(), liste.length - 1);
   const qr = e.wifi_invite?.qr_svg;
   const aPerso = e.agenda?.actif || e.rappels?.rappels?.length || qr;
+  const ton = e.tour.etat === "crit" ? "crit" : e.tour.etat === "warn" ? "warn" : "";
+  if (liste[page] === "photos") {
+    // 1.0.60 : le cadre photo occupe tout l'écran ; l'alerte critique, la sonnerie, le minuteur et le mode restent par-dessus
+    return `${pagePhotos(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
+      ${e.tour.etat === "crit" ? alerteGrande(e) : ""}${pastilleMinuteur(e)}${e.mode?.actif && e.mode.actif !== "normal" ? `<div class="mode-ecran">${pastilleMode(e)}</div>` : ""}`;
+  }
   const corps = rangs(liste[page] === "matin"
     ? pageMatin(e)
     : liste[page] === "iphone"
@@ -664,7 +676,6 @@ function rendreAffichage(e, tete) {
     ? vueBureaux(e)
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
-  const ton = e.tour.etat === "crit" ? "crit" : e.tour.etat === "warn" ? "warn" : "";
   return `${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
     ${liste[page] === "matin" ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${e.mode?.actif && e.mode.actif !== "normal" ? `<div class="mode-ecran">${pastilleMode(e)}</div>` : ""}`;

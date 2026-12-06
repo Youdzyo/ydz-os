@@ -18,6 +18,7 @@ import terminal from "./vues/terminal.js";
 import historique from "./vues/historique.js";
 import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
+import rapport from "./vues/rapport.js";                                    // 1.0.60 : rapport du mois
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
 import { raccourcisClavier } from "./raccourcis.js";
@@ -29,7 +30,7 @@ import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   /
 import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
 import { bandeauEco, actionsModes } from "./vues/donnees.js";                   // 1.0.59 : économie de données, modes
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport };   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
 // accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
 const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
@@ -392,6 +393,11 @@ document.addEventListener("input", (ev) => {
 document.addEventListener("change", (ev) => {
   const el = ev.target;
   if ((el.type === "range" || el.type === "time" || el.tagName === "SELECT") && el.dataset.fin) executer(el.dataset.fin, { valeur: el.value, ...el.dataset }, el, ev);
+  if (el.type === "file" && el.dataset.fichiers && el.files?.length) {      // 1.0.60 : plusieurs fichiers (photos)
+    const fichiers = [...el.files];
+    el.value = "";
+    executer(el.dataset.fichiers, { fichiers }, el, ev);
+  }
   if (el.type === "file" && el.dataset.fichier && el.files?.length) {
     const fichier = el.files[0];
     el.value = "";

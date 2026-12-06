@@ -135,7 +135,9 @@ const vue = {
     const noeuds = (S.etat?.noeuds || []).filter((n) => n.connu);
     const hub = noeuds.find((x) => x.nom === noeud)?.hub;
     const pret = this.data && this.cle === `${noeud}/${jours}`;
-    return `${entete("Historique", { retour: "#/accueil", sous: `${NOM(noeud)} · ${jours === 1 ? "dernières 24 heures" : "7 derniers jours"}` })}
+    // 1.0.60 : au-delà de 7 jours, le rapport du mois (12 mois)
+    return `${entete("Historique", { retour: "#/accueil", sous: `${NOM(noeud)} · ${jours === 1 ? "dernières 24 heures" : "7 derniers jours"}`,
+      droite: `<a class="btn discret hg-rapport" href="#/rapport" data-cle="hg-rapport">${ic("chart-column")}<span>Rapport du mois</span></a>` })}
       <div class="hg-barre">
         <div class="segments">${noeuds.map((n) => `<a class="${n.nom === noeud ? "actif" : ""}" href="#/historique/${esc(n.nom)}">${NOM(n.nom)}</a>`).join("")}</div>
         <div class="segments">${[[1, "24 h"], [7, "7 jours"]].map(([j, nom]) => `<button type="button" class="${jours === j ? "actif" : ""}" data-action="jours" data-j="${j}">${nom}</button>`).join("")}</div>

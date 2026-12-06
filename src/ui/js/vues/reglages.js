@@ -15,10 +15,12 @@ import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
 import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";   // 1.0.57 : rapport du matin ; 1.0.58 : phrases du suivi
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
+import { panneauPhotos, chargerPhotos, actionsPhotos } from "./photos.js";             // 1.0.60 : cadre photo
 
 const SECTIONS = [
   ["ventilateur", "Ventilateur", "fan"],
   ["general", "Général", "sliders-horizontal"],   // 1.0.13 : remplace « Écran » (#/reglages/ecran redirige ici)
+  ["photos", "Cadre photo", "images"],            // 1.0.60 : photos sur l'écran de la tour
   ["apparence", "Apparence", "sparkles"],         // 1.0.34 : couleur d'accent de l'interface (par appareil)
   ["musique", "Musique", "music"],                // 1.0.42 : musique de fond chill (par appareil)
   ["perso", "Perso", "calendar"],                 // 1.0.18 : agenda, rappels, Wi-Fi invités
@@ -207,6 +209,7 @@ function ecranPi(vue) {
       <div class="actions">${btn("voir-ecran", "Voir l'écran de la tour", { icone: "monitor" })}</div>
       <p class="note-fine">${ic("info")}Ouvre un aperçu en direct de ce qu'affiche l'écran de la tour, sans te lever.</p></div>
     ${blocMatinHorloge(a)}
+    ${blocCadre(a)}
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -214,6 +217,16 @@ function ecranPi(vue) {
       <div class="ligne-champ"><input class="champ" type="number" step="0.001" min="0.01" max="1.99" value="${vue.donnees.prix ?? prix}" data-champ="prix" data-entree="prix" aria-label="Prix du kWh en euros">
         ${btn("prix", "Enregistrer", { icone: "check" })}</div>
       <p class="note-fine">En euros par kWh, comme sur ta facture (tarif bleu EDF : environ 0,194 €). Sert à estimer le coût de la tour.</p></div>`;
+}
+
+// 1.0.60 : cadre photo, à côté des autres réglages de l'écran (le détail et les photos : Réglages › Cadre photo).
+function blocCadre(a) {
+  const c = a.cadre || { actif: false };
+  const n = S.etat?.photos?.nombre ?? 0;
+  return `<div class="carte bloc" data-cle="bloc-cadre"><h2 class="bloc-titre">${ic("images")}Cadre photo</h2>
+      <label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer mes photos sur l'écran</span>${interrupteur("cadre-actif", c.actif === true, {}, "Cadre photo sur l'écran de la tour")}</label>
+      <p class="note-fine">${c.actif ? `${n} photo${n > 1 ? "s" : ""}, ${c.seul ? "seules à l'écran" : "une page de plus dans le défilement"}${c.plage ? `, de ${esc(c.debut)} à ${esc(c.fin)}` : ""}.` : "Éteint par défaut."}${!n ? " Aucune photo pour l'instant." : ""}</p>
+      <div class="actions"><a class="btn" href="#/reglages/photos">${ic("images")}<span>Photos et réglages du cadre</span></a></div></div>`;
 }
 
 // 1.0.57 : rapport du matin (page de plus dans la rotation, dans sa plage horaire) et minuteur / réveil de l'écran.
@@ -973,6 +986,7 @@ const vue = {
     if (section === "iphone") await chargerIphone(this);
     if (section === "perso") this.perso = await lire("/api/agenda").catch(() => this.perso);
     if (section === "donnees") await chargerDonnees(this);
+    if (section === "photos") await chargerPhotos(this);
     if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
@@ -984,7 +998,7 @@ const vue = {
   rendu(args) {
     const section = SECTIONS.find((s) => s[0] === args[0]);
     const courante = section || SECTIONS[0];
-    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, "mises-a-jour": misesAJour, donnees: panneauDonnees, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
+    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, photos: panneauPhotos, "mises-a-jour": misesAJour, donnees: panneauDonnees, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
     return `${entete(section ? `<span class="large-seul">Réglages</span><span class="etroit-seul">${courante[1]}</span>` : "Réglages", { retour: section ? "#/reglages" : null, retourEtroit: true })}
     <div class="reglages ${section ? "avec-section" : "sans-section"}">
       <nav class="sections" aria-label="Sections des réglages">${SECTIONS.map(([id, nom, icone]) => `<a class="section-lien${courante[0] === id ? " actif" : ""}" href="#/reglages/${id}">${ic(icone)}<span>${nom}</span>${ic("chevron-right", "pale")}</a>`).join("")}</nav>
@@ -996,6 +1010,7 @@ const vue = {
     ...actionsIphone,
     ...actionsDonnees,
     ...actionsApparence,
+    ...actionsPhotos,
     async mode({ id }) {
       const r = await agir("/api/ventilo", { mode: id });
       S.etat.ventilo = r.ventilo;
