@@ -65,7 +65,8 @@ DUREE_RELECTURE_MAX = 3600              # relecture sur le PC : 1 h au plus
 DUREE_VERIF_MAX = 30 * 60               # A58-05 : déchiffrement + liste : 30 min au plus
 MARGE_RELECTURE = 4096                  # A58-01 : la copie relue ne dépasse jamais la taille envoyée + 4 Kio
 ENTETE_ETENDU_MAX = 1 << 20             # A58-04 : en-tête PAX ou nom long GNU : 1 Mio au plus
-CLAIR_FACTEUR = 200                     # A58-04 : octets décompressés au plus : 200 × la taille chiffrée + 1 Gio…
+CLAIR_FACTEUR = 1100                    # A58-04 : octets décompressés au plus : 1100 × la taille chiffrée (gzip ne
+                                        # compresse jamais mieux que 1032:1 : un vrai fichier presque vide passe) + 1 Gio…
 CLAIR_PLANCHER = 2**30                  # (+ 1 Gio)
 CLAIR_MAX = 256 * 2**30                 # … et jamais plus de 256 Gio
 MARGE_DISQUE = 64 * 10**6               # place à laisser libre sur la tour en plus de la copie relue

@@ -74,7 +74,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <li>Je n'ai pas pu essayer avec ton vrai Tailscale ni ton vrai PC : dis-moi ce qu'affichent les panneaux Accès à distance et Sauvegarde après la prochaine sauvegarde.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant puis contre-vérification avant publication, en simulation, sans toucher à ta tour ni à ton PC : pas d'exécution de code, pas de fuite de la phrase de chiffrement, chaque route au bon niveau. Seize constats corrigés avant publication, dont trois importants : un PC compromis pouvait remplir le disque de la tour pendant la relecture (la taille est maintenant bloquée par le système) ; une vérification annulée repartait toute seule ; « oublier » un appareil reconnu passait sans code. L'archive relue est traitée comme un fichier hostile : lecture bornée en taille, en durée et en mémoire, rien n'est extrait. Limite : un appareil qui copie l'adresse matérielle d'un appareil connu passe pour lui.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.58 · 2026-12-06</span></footer>
 </body></html>`;
 
