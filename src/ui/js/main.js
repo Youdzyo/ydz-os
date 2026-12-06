@@ -25,6 +25,8 @@ import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
 import * as verrou from "./verrou.js";
 import { creerVeilleVersion } from "./veille-version.js";
 import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : musique de fond (interface seule)
+import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   // 1.0.57 : minuteur et réveil
+import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone }; // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
@@ -71,7 +73,7 @@ function coque() {
   if (S.affichage) {
     // Écran d'affichage (kiosque sans souris ni tactile) : le tableau de bord seul, sans menu.
     const anim = `${S.sortie ? " page-sortie" : ""}${S.entree ? " page-entree" : ""}`;
-    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}`;
+    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}${voileSonnerie()}`;
   }
   return `
   <div class="coque">
@@ -90,7 +92,8 @@ function coque() {
   <div class="messages" aria-live="polite">${messages.map((m) => `<div class="message ${m.niveau}" data-cle="m${m.id}" data-action="fermer-message" data-id="${m.id}">
     ${ic(m.niveau === "erreur" ? "circle-x" : m.niveau === "ok" ? "circle-check" : "info")}<span>${esc(m.texte)}</span></div>`).join("")}</div>
   ${panneauMusique()}
-  ${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}`;
+  ${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}
+  ${voileSonnerie()}`;
 }
 
 definirRendu(() => {
@@ -101,6 +104,8 @@ definirRendu(() => {
 const globales = {
   actions: {
     ...actionsMusique,   // 1.0.42 : mini-panneau et commandes de la musique, valables sur toutes les pages
+    ...actionsHorloge,   // 1.0.57 : panneau « Minuteur et réveil », Arrêter / Répéter la sonnerie (toutes les pages)
+    "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },
     "fermer-message"({ id }) { const i = messages.findIndex((m) => m.id === Number(id)); if (i >= 0) messages.splice(i, 1); },
@@ -286,7 +291,8 @@ function etatRecu(e) {
   historiser(e);
   suivreTaches(e.taches, premierEtat);
   premierEtat = false;
-  if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille) {
+  if (S.veille && e.horloge?.sonnerie) sortirVeille();      // 1.0.57 : une sonnerie rallume l'écran
+  if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille && !e.horloge?.sonnerie) {
     // L'écran dort : on arrête les mises à jour, un voile attend le prochain appui.
     S.veille = true;
     canal.suspendre();
@@ -311,6 +317,22 @@ verrou.definirSurDeverrouillage(async () => {
   charger();
   rendre();
 });
+
+// 1.0.57 : pendant la veille, le flux est coupé : l'écran de la tour relit /api/horloge toutes les 3 s (une petite
+// lecture locale). Une sonnerie le sort de la veille (le démon a déjà rallumé le rétroéclairage et la sortie HDMI).
+function sortirVeille() {
+  if (!S.veille) return;
+  S.veille = false;
+  canal.demarrer();
+  charger();
+  rendre();
+}
+setInterval(() => {
+  if (!S.veille || !session.auth.local || session.demo) return;
+  api.lire("/api/horloge").then((h) => {
+    if (h?.sonnerie && S.etat) { S.etat = { ...S.etat, horloge: h }; sortirVeille(); }
+  }).catch(() => {});
+}, 3000);
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) canal.suspendre();
@@ -437,6 +459,10 @@ async function lancer() {
   try { fait = localStorage.getItem("ydz_assistant") === "fait"; } catch { /* stockage indisponible */ }
   const voulu = params.get("assistant");
   if (!S.affichage && (voulu === "1" || (voulu !== "0" && session.auth.local && !session.demo && !premier.auth?.pin_defini && !fait))) ouvrirAssistant();
+
+  // 1.0.57 : démonstration du rapport du matin (?demo=1&matin=1) et de la sonnerie (?demo=1&sonnerie=1 : dans l'état)
+  if (session.demo && params.get("matin") === "1" && !S.affichage) ouvrirMatin();
+  if (session.demo && params.get("horloge") === "1" && !S.affichage) ouvrirHorloge();
 
   if (session.demo && !session.demoForcee) {
     toast("La tour ne répond pas : l'interface montre des données de démonstration.", "info", 8000);

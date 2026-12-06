@@ -41,6 +41,7 @@ TYPES = [
     ("maj_apps", "Mises à jour des apps", "Une nouvelle version d'une application est disponible.", True),
     ("maj_ydz", "Mises à jour de YDZ OS", "Une nouvelle version de YDZ OS est prête à installer, ou vient d'être installée.", True),
     ("agents", "Missions programmées", "Le résultat d'une mission programmée des agents (si tu l'as demandé pour elle).", True),
+    ("horloge", "Minuteur et réveil", "Un minuteur ou un réveil sonne (si « prévenir aussi par notification » est coché).", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -54,7 +55,7 @@ TITRES = {
     "noeud": "Nœud", "temperature": "Température", "tour": "Tour", "app": "Application", "disque": "Disque",
     "nouvel_appareil": "Nouvel appareil", "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
-    "agents": "Agents",
+    "agents": "Agents", "horloge": "Minuteur et réveil",
 }
 
 
@@ -87,25 +88,43 @@ def entete_utf8(texte):
 
 
 class Limiteur:
-    """Même (type, texte) au plus une fois par `fenetre` secondes ; `max_total` envois par fenêtre en tout."""
+    """Même clé (type, texte) au plus une fois par `fenetre` secondes ; `max_total` envois par fenêtre et par BUDGET.
+
+    1.0.57 (A57-01) : les budgets sont séparés, pour qu'un envoi d'information ne puisse jamais priver une alerte
+    critique de sa place : « crit », « warn », « info » (niveaux info et ok, notification de test, missions des agents
+    quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
+
+    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
         self.derniers = {}
-        self.envois = collections.deque()
+        self.envois = {}                        # budget -> deque des instants d'envoi
         self.lock = threading.Lock()
 
-    def autoriser(self, cle, t):
+    @staticmethod
+    def budget(a):
+        """Le budget d'une alerte (dict de Hub.alerte)."""
+        type_, niveau = a.get("type"), a.get("niveau")
+        if type_ == "horloge":
+            return "horloge"
+        if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
+            return "info"
+        return niveau
+
+    def autoriser(self, cle, t, budget="warn"):
         with self.lock:
-            while self.envois and t - self.envois[0] >= self.fenetre:
-                self.envois.popleft()
+            envois = self.envois.setdefault(budget, collections.deque())
+            plafond = self.BUDGETS.get(budget, self.max_total)
+            while envois and t - envois[0] >= self.fenetre:
+                envois.popleft()
             d = self.derniers.get(cle)
             if d is not None and t - d < self.fenetre:
                 return False
-            if len(self.envois) >= self.max_total:
+            if len(envois) >= plafond:
                 return False
             self.derniers[cle] = t
-            self.envois.append(t)
+            envois.append(t)
             if len(self.derniers) > 500:            # ménage : on oublie les vieilles clés
                 for k in [k for k, v in self.derniers.items() if t - v >= self.fenetre]:
                     del self.derniers[k]
@@ -236,7 +255,9 @@ class Notifications:
         canaux = self._canaux(r)
         if not canaux or not r["types"].get(a.get("type"), a.get("type") == "test"):
             return False
-        if not self.limiteur.autoriser((a.get("type"), a.get("texte")), self.sys.monotonic()):
+        # 1.0.57 : « cle_limite » (sonnerie : son id et son début) distingue deux envois au même libellé fixe
+        cle = a.get("cle_limite") or (a.get("type"), a.get("texte"))
+        if not self.limiteur.autoriser(cle, self.sys.monotonic(), Limiteur.budget(a)):
             return False
         if not self.reel:                     # simulation, tests : rien ne sort
             return True

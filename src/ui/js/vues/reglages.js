@@ -12,6 +12,7 @@ import { ouvrirAssistant } from "./assistant.js";
 import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./general.js";
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
+import { ouvrirMatin } from "./matin.js";             // 1.0.57 : rapport du matin
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 
 const SECTIONS = [
@@ -203,6 +204,7 @@ function ecranPi(vue) {
       : `<p class="note-fine">L'écran affiche en permanence la page « ${esc(NOM_PAGE[a.page_fixe] || a.page_fixe)} », sans défilement. Pratique pour garder les agents (ou une autre page) sous les yeux.</p>`}
       <div class="actions">${btn("voir-ecran", "Voir l'écran de la tour", { icone: "monitor" })}</div>
       <p class="note-fine">${ic("info")}Ouvre un aperçu en direct de ce qu'affiche l'écran de la tour, sans te lever.</p></div>
+    ${blocMatinHorloge(a)}
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -210,6 +212,22 @@ function ecranPi(vue) {
       <div class="ligne-champ"><input class="champ" type="number" step="0.001" min="0.01" max="1.99" value="${vue.donnees.prix ?? prix}" data-champ="prix" data-entree="prix" aria-label="Prix du kWh en euros">
         ${btn("prix", "Enregistrer", { icone: "check" })}</div>
       <p class="note-fine">En euros par kWh, comme sur ta facture (tarif bleu EDF : environ 0,194 €). Sert à estimer le coût de la tour.</p></div>`;
+}
+
+// 1.0.57 : rapport du matin (page de plus dans la rotation, dans sa plage horaire) et minuteur / réveil de l'écran.
+function blocMatinHorloge(a) {
+  const m = a.matin || { actif: true, debut: "06:30", fin: "10:00", en_cours: false };
+  return `<div class="carte bloc" data-cle="bloc-matin"><h2 class="bloc-titre">${ic("sunrise")}Rapport du matin</h2>
+      <label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le résumé sur l'écran le matin</span>${interrupteur("matin-actif", m.actif, {}, "Rapport du matin sur l'écran")}</label>
+      ${m.actif ? `<div class="plage-nuit">De <input type="time" class="champ" value="${esc(m.debut)}" data-fin="matin-heure" data-cle-heure="matin_debut" aria-label="Début du rapport du matin">
+        à <input type="time" class="champ" value="${esc(m.fin)}" data-fin="matin-heure" data-cle-heure="matin_fin" aria-label="Fin du rapport du matin"></div>` : ""}
+      ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le détail sur l'écran de la tour</span>${interrupteur("matin-detail", m.detail === true, {}, "Montrer le détail sur l'écran de la tour")}
+        <small class="note-fine">${m.detail ? "Résultat de la mission, texte des alertes et de l'erreur de sauvegarde : visibles par qui passe devant l'écran." : "Sur l'écran, seulement « Mission terminée », le nombre d'alertes, « Sauvegarde : échec ». Le détail reste sur l'accueil."}</small></label>` : ""}
+      <p class="note-fine">${m.actif ? `Une page de plus dans le défilement, de ${esc(m.debut)} à ${esc(m.fin)} : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit.${m.en_cours ? " C'est le moment en ce moment." : ""}` : "Le rapport reste visible depuis l'accueil, à tout moment."}</p>
+      <div class="actions">${btn("voir-matin", "Voir le rapport du matin", { icone: "sunrise" })}</div></div>
+    <div class="carte bloc" data-cle="bloc-horloge"><h2 class="bloc-titre">${ic("timer")}Minuteur et réveil</h2>
+      <p class="note-fine">Lance un minuteur ou règle un réveil depuis ce téléphone ou l'écran tactile : c'est l'écran de la tour qui sonne, même la nuit (il se rallume).</p>
+      <div class="actions">${btn("horloge-ouvrir", "Minuteur et réveil", { icone: "timer" })}</div></div>`;
 }
 
 // --------------------------------------------------------------------------------- mises à jour
@@ -965,6 +983,21 @@ const vue = {
       Object.assign(S.etat.affichage, r);
     },
     "voir-ecran"() { ouvrirApercuEcran(); },
+    "voir-matin"() { ouvrirMatin(); },
+    async "matin-actif"() {
+      const r = await agir("/api/affichage", { matin_actif: !(S.etat.affichage?.matin?.actif ?? true) });
+      Object.assign(S.etat.affichage, r);
+    },
+    async "matin-detail"() {
+      const r = await agir("/api/affichage", { matin_detail: !(S.etat.affichage?.matin?.detail === true) });
+      Object.assign(S.etat.affichage, r);
+    },
+    async "matin-heure"({ valeur, cleHeure }) {
+      if (!/^\d\d:\d\d$/.test(valeur || "") || !["matin_debut", "matin_fin"].includes(cleHeure)) return;
+      const r = await agir("/api/affichage", { [cleHeure]: valeur });
+      Object.assign(S.etat.affichage, r);
+      toast("Plage du rapport du matin enregistrée.", "ok");
+    },
     async ville() {
       const v = (this.donnees.ville ?? "").trim();
       if (!v) return;

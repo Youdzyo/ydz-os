@@ -1895,3 +1895,197 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .mp-note { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--texte-3); font-size: 14px; }
 .mp-note .ic { flex: none; width: 16px; height: 16px; }
 @media (max-width: 420px) { .musique-panneau .musique-cible .ic { display: none; } .musique-panneau .musique-cible button { padding: 0 6px; } }
+
+/* ===================================================================================== minuteur et réveil (1.0.57) */
+/* La sonnerie : par-dessus tout (dialogues 20, messages 40, clavier 60, voile de veille 90), même en mode affichage. */
+.sonnerie {
+  position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; overflow-y: auto; pointer-events: auto;
+  padding: 24px 16px calc(24px + var(--bas));
+  background: radial-gradient(1000px 640px at 50% 26%, rgba(217, 113, 63, 0.30), transparent 70%), #070605;
+  animation: fondu 0.3s both;
+}
+.sonnerie-corps { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; width: min(960px, 100%); }
+.sonnerie-icone {
+  display: grid; place-items: center; width: 116px; height: 116px; border-radius: 50%; margin-bottom: 10px;
+  background: var(--accent-fond); color: var(--accent-clair); animation: sonne-halo 1.6s ease-out infinite;
+}
+.sonnerie-icone .ic { width: 58px; height: 58px; stroke-width: 1.6; transform-origin: 50% 12%; animation: sonne-cloche 1.6s ease-in-out infinite; }
+@keyframes sonne-halo { from { box-shadow: 0 0 0 0 rgba(217, 113, 63, 0.55); } to { box-shadow: 0 0 0 52px rgba(217, 113, 63, 0); } }
+@keyframes sonne-cloche { 0%, 60%, 100% { transform: rotate(0); } 10% { transform: rotate(15deg); } 20% { transform: rotate(-13deg); } 30% { transform: rotate(9deg); } 40% { transform: rotate(-6deg); } 50% { transform: rotate(3deg); } }
+.sonnerie-quoi { font: 600 22px/1.2 var(--corps); letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent-clair); }
+.sonnerie-nom { font: 500 clamp(40px, 7.5vw, 84px)/1.05 var(--titre); letter-spacing: -0.02em; overflow-wrap: anywhere; max-width: 100%; }
+.sonnerie-heure { font: 300 clamp(60px, 12vw, 132px)/1 var(--titre); color: var(--texte-2); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.sonnerie-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; width: 100%; margin-top: 22px; }
+.sonnerie-actions .btn { flex: 1 1 280px; max-width: 420px; min-height: 88px; padding: 0 34px; border-radius: 28px; font-size: 27px; }
+.sonnerie-actions .btn .ic { width: 32px; height: 32px; }
+.sonnerie-repeter { background: #26211d; }
+@media (max-width: 760px) {
+  .sonnerie-icone { width: 92px; height: 92px; }
+  .sonnerie-icone .ic { width: 46px; height: 46px; }
+  .sonnerie-quoi { font-size: 17px; }
+  .sonnerie-actions { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
+  .sonnerie-actions .btn { flex: none; max-width: none; min-height: 72px; font-size: 22px; }
+}
+@media (max-height: 560px) and (min-width: 761px) {
+  .sonnerie-icone { width: 84px; height: 84px; margin-bottom: 0; }
+  .sonnerie-icone .ic { width: 42px; height: 42px; }
+  .sonnerie-heure { font-size: 84px; }
+  .sonnerie-actions { margin-top: 10px; }
+}
+
+/* Anneau de progression d'un minuteur (conic-gradient ; --p avance chaque seconde, sans rendu complet) */
+.mp-anneau { --p: 0%; --fond-anneau: #1d1916; position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%; color: var(--accent-clair); background: conic-gradient(var(--accent) var(--p), var(--surface-3) 0); }
+.mp-anneau::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--fond-anneau); }
+.mp-anneau .ic { position: relative; width: 21px; height: 21px; }
+.mp-anneau.grand { width: 54px; height: 54px; --fond-anneau: var(--surface-2); }
+.mp-anneau.grand .ic { width: 24px; height: 24px; }
+
+/* Pastille de l'écran de la tour (mode affichage), vue de loin : gros chiffres */
+.minuteur-pastille {
+  position: fixed; left: 18px; bottom: 10px; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: 300px;
+  padding: 7px 20px 7px 7px; border-radius: 999px; background: #1d1916; box-shadow: inset 0 0 0 2px var(--accent), 0 12px 34px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+.minuteur-pastille .mp-anneau { width: 50px; height: 50px; }
+.minuteur-pastille .mp-anneau .ic { width: 26px; height: 26px; }
+.minuteur-pastille b { font: 600 36px/1 var(--titre); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.minuteur-pastille .mp-nom { font-size: 20px; font-weight: 600; color: var(--texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.minuteur-pastille em { font-style: normal; font-weight: 700; font-size: 20px; color: var(--accent-clair); }
+
+/* Accueil : raccourcis et minuteurs en cours */
+.bande-horloge { display: flex; flex-wrap: wrap; gap: 10px; }
+.puce-horloge {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 999px; max-width: 100%;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-size: 16px; font-weight: 600;
+  transition: transform 0.12s var(--doux), background 0.2s;
+}
+.puce-horloge > .ic { width: 20px; height: 20px; color: var(--accent-clair); }
+.puce-horloge span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3); }
+.puce-horloge.en-cours { padding-left: 6px; color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.puce-horloge.en-cours .mp-anneau { width: 38px; height: 38px; --fond-anneau: var(--surface-2); }
+.puce-horloge.en-cours .mp-anneau .ic { width: 17px; height: 17px; }
+.puce-horloge.en-cours b { font: 600 21px var(--titre); font-variant-numeric: tabular-nums; }
+.puce-horloge.info { color: var(--texte-3); background: transparent; }
+@media (max-width: 760px) {
+  .bande-horloge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .puce-horloge { justify-content: center; min-height: 48px; padding: 0 12px; font-size: 15.5px; }
+  .puce-horloge.en-cours, .puce-horloge.info { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (hover: hover) { button.puce-horloge:hover { background: var(--surface-3); } }
+
+/* Panneau « Minuteur et réveil » */
+.dlg-horloge .intertitre { display: flex; align-items: center; gap: 8px; }
+.dlg-horloge .intertitre:first-child { margin-top: 6px; }
+.dlg-horloge .intertitre .ic { width: 17px; height: 17px; color: var(--accent-clair); }
+.hz-liste { display: grid; gap: 8px; margin-bottom: 12px; }
+.hz-minuteur { display: flex; align-items: center; gap: 14px; padding: 9px 8px 9px 10px; border-radius: 18px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.hz-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hz-txt b { font: 600 30px/1.1 var(--titre); font-variant-numeric: tabular-nums; }
+.hz-txt small { color: var(--texte-3); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hz-rapides { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.hz-rapide {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 66px; border-radius: 17px;
+  background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--trait); transition: transform 0.12s var(--doux), background 0.2s;
+}
+.hz-rapide b { font: 600 26px/1 var(--titre); }
+.hz-rapide small { color: var(--texte-3); font-size: 13px; font-weight: 600; }
+.hz-rapide:active { transform: scale(0.95); background: var(--accent); color: var(--sur-accent); }
+.hz-rapide:active small { color: inherit; }
+@media (hover: hover) { .hz-rapide:hover { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+.hz-libre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.hz-min { display: flex; align-items: center; gap: 8px; color: var(--texte-2); font-weight: 600; }
+.hz-min .champ { width: 92px; text-align: center; font-size: 20px; }
+.hz-libre > .champ { flex: 1 1 200px; width: auto; min-width: 0; }
+.hz-reveil { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 18px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.hz-reveil-corps { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 4px 10px; border-radius: 13px; text-align: left; }
+.hz-reveil-corps:active { background: var(--surface-3); }
+.hz-reveil-corps b { font: 500 34px/1 var(--titre); font-variant-numeric: tabular-nums; }
+.hz-reveil-corps span { display: flex; flex-direction: column; min-width: 0; }
+.hz-reveil-corps em { font-style: normal; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hz-reveil-corps small { color: var(--texte-3); font-size: 14.5px; }
+.hz-reveil.eteint b, .hz-reveil.eteint em { color: var(--texte-3); }
+.hz-editeur { display: grid; gap: 12px; padding: 16px; margin-bottom: 12px; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.hz-heure { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.hz-pas { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hz-pas span { color: var(--texte-3); font-size: 13px; font-weight: 600; }
+.hz-heure-champ { width: 172px; min-height: 66px; text-align: center; font: 500 36px var(--titre); }
+.hz-aide { text-align: center; color: var(--texte-3); font-size: 15px; }
+.hz-jours { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.hz-jours button { min-height: 48px; border-radius: 14px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--trait); font-weight: 700; font-size: 17px; color: var(--texte-2); }
+.hz-jours button.actif { background: var(--accent); color: var(--sur-accent); box-shadow: none; }
+.hz-editeur-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hz-vide { flex: 1; }
+.hz-notifier { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 14px 16px; border-radius: 18px; background: var(--surface-2); }
+.hz-notifier > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hz-notifier small { color: var(--texte-3); font-size: 14px; }
+@media (max-width: 760px) {
+  .hz-rapides { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hz-libre > .champ { flex-basis: 100%; order: 3; }
+  .hz-libre .btn { flex: 1 1 auto; }
+  .hz-heure-champ { width: 188px; font-size: 28px; padding: 0 10px; }
+  .hz-heure-champ::-webkit-calendar-picker-indicator { display: none; }   /* le téléphone ouvre son propre sélecteur */
+  .hz-editeur { padding: 12px; }
+  .hz-editeur-pied .btn { flex: 1 1 auto; }
+  .hz-editeur-pied .hz-vide { display: none; }
+}
+
+/* ==================================================================================== rapport du matin (1.0.57) */
+.matin { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.6fr); gap: 16px; min-height: 0; }
+.affichage .matin { flex: 0 0 auto; height: 616px; }
+.matin-salut {
+  display: flex; flex-direction: column; gap: 4px; padding: 26px 30px 24px; min-height: 0;
+  background: radial-gradient(520px 300px at 0% 0%, rgba(240, 141, 92, 0.16), transparent 70%), var(--surface);
+}
+.ms-date { font: 600 21px/1.2 var(--corps); color: var(--accent-clair); letter-spacing: 0.02em; }
+.matin-salut h1 { font: 500 76px/1.02 var(--titre); letter-spacing: -0.03em; margin-top: 8px; }
+.ms-heure { font: 300 112px/1 var(--titre); color: var(--texte-2); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; margin-top: 10px; }
+.ms-meteo { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 18px; margin-top: auto; padding-top: 20px; border-top: 1px solid var(--trait); }
+.ms-meteo-icone .ic { width: 70px; height: 70px; color: var(--accent-clair); stroke-width: 1.4; }
+.ms-temp { font: 500 56px/1 var(--titre); }
+.ms-meteo p { color: var(--texte-2); font-size: 20px; margin-top: 4px; }
+.ms-meteo dl { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 30px; margin: 0; }
+.ms-meteo dt { color: var(--texte-3); font-size: 15px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.ms-meteo dd { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; font: 600 25px var(--titre); }
+.ms-meteo dd .ic { width: 22px; height: 22px; color: var(--accent-clair); }
+.matin-blocs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 16px; min-height: 0; }
+.matin-blocs { grid-auto-flow: row dense; }
+.matin-bloc.matin-nuit { grid-row: span 2; }
+.matin-bloc { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px; min-height: 0; overflow: hidden; }
+.matin-bloc .tuile-nom { font-size: 17px; }
+.matin-bloc .tuile-nom .ic { width: 19px; height: 19px; color: var(--accent-clair); }
+.matin-bloc.ok { box-shadow: inset 0 0 0 1px rgba(134, 199, 154, 0.35); }
+.matin-bloc.warn { box-shadow: inset 0 0 0 1px rgba(233, 180, 76, 0.45); }
+.matin-bloc.crit { box-shadow: inset 0 0 0 1.5px rgba(240, 100, 90, 0.6); }
+.mb-grand { font: 500 36px/1.1 var(--titre); letter-spacing: -0.01em; }
+.mb-grand.ok { color: var(--ok); } .mb-grand.warn { color: var(--warn); } .mb-grand.crit { color: var(--crit); }
+.mb-lignes { display: grid; gap: 4px; }
+.mb-lignes li { font-size: 21px; color: var(--texte-2); line-height: 1.3; }
+.mb-agenda { display: grid; gap: 8px; }
+.mb-agenda li { display: flex; gap: 14px; align-items: baseline; font-size: 22px; line-height: 1.25; }
+.mb-agenda b { flex: none; min-width: 74px; font: 600 21px var(--titre); color: var(--accent-clair); font-variant-numeric: tabular-nums; }
+.mb-agenda span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mb-agenda small { display: flex; align-items: center; gap: 4px; color: var(--texte-3); font-size: 16px; }
+.mb-agenda small .ic { width: 14px; height: 14px; }
+.mb-plus { color: var(--texte-3); font-size: 16px; }
+.mb-nuit { display: grid; gap: 7px; }
+.mb-nuit li { display: flex; gap: 10px; align-items: flex-start; font-size: 19.5px; line-height: 1.3; color: var(--texte-2); }
+.mb-nuit li .ic { width: 21px; height: 21px; margin-top: 2px; color: var(--texte-3); }
+.mb-nuit li.ok .ic { color: var(--ok); } .mb-nuit li.warn .ic { color: var(--warn); } .mb-nuit li.crit .ic { color: var(--crit); }
+.mb-mission { font-size: 19.5px; line-height: 1.4; color: var(--texte-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+/* Version dialogue (accueil, téléphone) */
+.dlg-matin .dlg-corps { padding-top: 0; }
+.matin.compact { grid-template-columns: 1fr; }
+.matin.compact .matin-salut { padding: 20px 22px; }
+.matin.compact .matin-salut h1 { font-size: 44px; }
+.matin.compact .ms-heure { font-size: 40px; }
+.matin.compact .matin-bloc.matin-nuit { grid-row: auto; }
+.matin.compact .ms-meteo { margin-top: 14px; }
+.matin.compact .ms-meteo-icone .ic { width: 52px; height: 52px; }
+.matin.compact .ms-temp { font-size: 40px; }
+.matin.compact .matin-blocs { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); grid-auto-rows: auto; }
+.matin.compact .matin-bloc { overflow: visible; }
+.matin.compact .mb-grand { font-size: 28px; }
+.matin.compact .mb-lignes li, .matin.compact .mb-agenda li, .matin.compact .mb-nuit li, .matin.compact .mb-mission { font-size: 17px; }
+.matin.compact .mb-agenda b { font-size: 17px; min-width: 60px; }
+.matin.compact .mb-mission { -webkit-line-clamp: unset; display: block; }

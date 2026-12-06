@@ -9,6 +9,8 @@ import { vueIphoneEcran } from "./iphone.js";
 import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bouton musique dans la signature de l'écran de la tour
 import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
+import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
+import { pageMatin } from "./matin.js";                               // 1.0.57 : rapport du matin
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -168,8 +170,11 @@ function piedMinecraft(m) {
 // ============================================================================ écran du Pi (mode affichage)
 const PAGES = ["tour", "maison", "reseau", "agents"];
 // 1.0.20 : la page « iphone » n'entre dans la rotation que si la fonction est active (sinon pas de page vide).
+// 1.0.57 : le rapport du matin passe en premier, seulement dans sa plage horaire (affichage.matin.en_cours, calculé par
+// le démon à l'heure de la tour) : sans défilement, c'est lui que l'écran montre le matin.
 export function pagesAffichees(e) {
-  return e?.iphone?.actif ? [...PAGES, "iphone"] : PAGES;
+  const l = e?.iphone?.actif ? [...PAGES, "iphone"] : PAGES;
+  return e?.affichage?.matin?.en_cours === true ? ["matin", ...l] : l;
 }
 // Page voulue à cet instant (rotation réglée dans Réglages > Général > Écran).
 export function pageCible() {
@@ -623,7 +628,9 @@ function rendreAffichage(e, tete) {
   const page = Math.min(pageAffichage(), liste.length - 1);
   const qr = e.wifi_invite?.qr_svg;
   const aPerso = e.agenda?.actif || e.rappels?.rappels?.length || qr;
-  const corps = rangs(liste[page] === "iphone"
+  const corps = rangs(liste[page] === "matin"
+    ? pageMatin(e)
+    : liste[page] === "iphone"
     ? vueIphoneEcran(e)
     : liste[page] === "maison"
     ? (aPerso
@@ -638,7 +645,7 @@ function rendreAffichage(e, tete) {
   const ton = e.tour.etat === "crit" ? "crit" : e.tour.etat === "warn" ? "warn" : "";
   return `${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${tete}${corps}${signature(e, page, nb)}`;
+    ${liste[page] === "matin" ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -718,6 +725,7 @@ export default {
     </header>`;
     if (S.affichage) return rendreAffichage(e, tete);
     return `${tete}
+    ${bandeHorloge(e)}
     <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
     <section class="tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}</section>`;
   },

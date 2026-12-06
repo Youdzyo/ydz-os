@@ -106,6 +106,17 @@ def libelle(node, path, b, d):
         return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
                 "choisir": "Musique de la tour : morceau choisi",
                 "flash": "Musique de la tour : flash info"}.get(a, "Musique de la tour")
+    if path == "/api/horloge":                    # 1.0.57 : minuteur et réveil (le nom choisi n'est jamais repris)
+        a = b.get("action") if isinstance(b.get("action"), str) else None
+        if a == "minuteur" and type(b.get("duree_s")) is int and 0 < b["duree_s"] <= 86400:
+            s = b["duree_s"]
+            return "Minuteur lancé (%s)" % ("%d min" % (s // 60) if s % 60 == 0 else "%d s" % s if s < 60
+                                            else "%d min %02d s" % (s // 60, s % 60))
+        if a == "reveil_regler" and isinstance(b.get("heure"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", b["heure"]):
+            return "Réveil réglé à %s" % b["heure"]
+        return {"minuteur": "Minuteur lancé", "minuteur_annuler": "Minuteur annulé", "reveil_regler": "Réveil modifié",
+                "reveil_supprimer": "Réveil supprimé", "arreter": "Sonnerie arrêtée",
+                "repeter": "Réveil répété dans 9 minutes", "regler": "Minuteur et réveil : réglage"}.get(a, "Minuteur et réveil")
     if path == "/api/infos":                      # 1.0.49 : flash info (aucun texte du client n'est repris)
         if b.get("action") == "actualiser":
             return "Flash info : titres actualisés"

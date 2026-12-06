@@ -1297,6 +1297,27 @@ def h_musique_set(n, r):
     return dict(etat, ok=True)
 
 
+# --- minuteur et réveil (1.0.57) : le téléphone ou l'écran règle, l'écran de la tour sonne (voir ydz/horloge.py) ------
+@route("GET", "/api/horloge", "lecture", hub=True)
+def h_horloge(n, r):
+    """Lue aussi par l'écran de la tour pendant sa veille (flux coupé) : une sonnerie doit le réveiller."""
+    return n.hub.horloge.status()
+
+
+@route("POST", "/api/horloge", "action", hub=True)
+def h_horloge_set(n, r):
+    """Niveau « action » ordinaire (écran local ou session PIN), sans preuve forte : rien n'est exécuté, rien de coûteux
+    ni de sensible ; tailles et nombres bornés dans ydz/horloge.py."""
+    # A57-05 : débit par client (adresse ; l'écran local compte pour un client)
+    etat, pour_ecran = n.hub.horloge.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
+    if pour_ecran and n.events.listeners:
+        try:
+            n.events.publish("etat", n.hub.snapshot(n.status()))
+        except Exception:
+            pass
+    return dict(etat, ok=True)
+
+
 # --- flash info (1.0.49) : les titres du jour entre deux morceaux (voir ydz/infos.py) ------------------------
 @route("GET", "/api/infos", "lecture", hub=True)
 def h_infos(n, r):

@@ -4,6 +4,8 @@
 
 import { S, ouvrir, appCatalogue, rendre } from "./noyau.js";
 import { esc, ic } from "./outils.js";
+import { ouvrirHorloge } from "./horloge.js";       // 1.0.57
+import { ouvrirMatin } from "./vues/matin.js";      // 1.0.57
 
 const PAGES = [
   ["accueil", "Accueil", "house"], ["apps", "Apps", "layout-grid"], ["stockage", "Stockage", "hard-drive"],
@@ -24,6 +26,9 @@ const sansAccent = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "
 function cibles() {
   const t = [];
   for (const [id, nom, icone] of PAGES) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = "#/" + id; } });
+  // 1.0.57 : ouverts dans un dialogue (après la fermeture de la palette)
+  t.push({ cat: "Outil", nom: "Minuteur et réveil", icone: "timer", aller: () => setTimeout(ouvrirHorloge, 0) });
+  t.push({ cat: "Outil", nom: "Rapport du matin", icone: "sunrise", aller: () => setTimeout(ouvrirMatin, 0) });
   for (const [id, nom] of REGLAGES) t.push({ cat: "Réglage", nom, icone: "settings", aller: () => { location.hash = "#/reglages/" + id; } });
   const vus = new Set();
   for (const n of (S.etat?.noeuds || [])) for (const a of (n.apps || [])) {
