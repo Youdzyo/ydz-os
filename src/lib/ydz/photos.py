@@ -59,7 +59,7 @@ INDEX = "index.json"
 MAX_OCTETS = 12 * 1024 * 1024          # une photo (corps de la requête)
 MAX_PHOTOS = 500
 MAX_TOTAL = 2 * 1000 ** 3              # 2 Go en tout
-MAX_PIXELS = 24_000_000                # 24 mégapixels (A60-07 : au-delà, l'écran du Pi peine)
+MAX_PIXELS = 25_000_000                # « 24 mégapixels » : un iPhone récent fait 5712 × 4284 = 24,5 (A60-07 : au-delà, l'écran du Pi peine)
 MAX_COTE = 30000
 LIBRE_MIN = 1000 ** 3                  # il reste au moins 1 Go…
 LIBRE_PCT = 10                         # … et 10 % du disque après l'écriture

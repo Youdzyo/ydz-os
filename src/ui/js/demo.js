@@ -273,7 +273,7 @@ function photosResume() {
 function photosListe() {
   const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);
   return { photos: PHOTOS.slice().sort((a, b) => b.ajout - a.ajout), nombre: PHOTOS.length, octets, max_photos: 500, max_octets: 2e9,
-    max_fichier: 12 * 1024 * 1024, max_pixels: 40e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"] };
+    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"] };
 }
 function photoAjouter(fichier) {
   if (!(typeof Blob !== "undefined" && fichier instanceof Blob)) return err(400, "photo_vide", "Envoie le fichier de la photo tel quel.");

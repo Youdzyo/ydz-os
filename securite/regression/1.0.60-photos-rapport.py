@@ -817,7 +817,8 @@ try:
              "liste blanche : HTML dans APP0 (miniature), APP14, APP2 non ICC, APPn inconnu retiré ; marqueurs réservés refusés ; "
              "PNG : bloc privé retiré, pHYs/gAMA gardés ; photo ordinaire intacte, sortie stable")
     verifier("A60-07", code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 6000, 4500, 8, 2, 0, 0, 0))) == "trop_de_pixels"
-             and code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 6000, 4000, 8, 2, 0, 0, 0))) != "trop_de_pixels",
+             and code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 6000, 4000, 8, 2, 0, 0, 0))) != "trop_de_pixels"
+             and code(PH.analyser, png(ihdr=struct.pack(">IIBBBBB", 5712, 4284, 8, 2, 0, 0, 0))) != "trop_de_pixels",
              "27 mégapixels refusés, 24 acceptés (borne abaissée pour l'écran du Pi)")
     # A60-08 : horloge qui recule, horloge en 2000
     s, node, al = nouveau(t=heure(2027, 3, 10, 12, 0))
