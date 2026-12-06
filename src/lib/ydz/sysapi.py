@@ -251,6 +251,16 @@ class System:
         except OSError as ex:
             return Res(126, "", str(ex))
 
+    def processus(self, argv, env=None, erreurs=False):
+        """1.0.58 : lance une commande SANS l'attendre : sa sortie (octets) se lit en flux (p.stdout), et l'appelant
+        peut l'arrêter (p.kill). Liste d'arguments, jamais de shell, aucune entrée. `erreurs` : la sortie d'erreur est
+        mêlée à la sortie (sinon jetée). Les secrets passent par `env`, jamais dans la ligne de commande."""
+        e = dict(os.environ, LC_ALL="C", LANG="C")
+        if env:
+            e.update(env)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT if erreurs else subprocess.DEVNULL, env=e)
+
     def tcp_ouvert(self, ip, port, delai=0.5):
         import socket
         try:
@@ -742,6 +752,26 @@ class FakeSystem(System):
         if isinstance(r, Res):
             return r
         return Res(0, r or "", "")
+
+    def processus(self, argv, env=None, erreurs=False):
+        """Comme System.processus, d'après les mêmes réponses scriptées que run (sortie en octets)."""
+        import io
+        r = self.run(argv, env=env)
+
+        class _P:
+            def __init__(self, res):
+                self.stdout = io.BytesIO(((res.out or "") + ((res.err or "") if erreurs else "")).encode("utf-8"))
+                self.returncode = res.rc
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def kill(self):
+                pass
+        return _P(r)
 
     def ran(self, *prefix):
         """Vrai si une commande commençant par `prefix` a été exécutée."""

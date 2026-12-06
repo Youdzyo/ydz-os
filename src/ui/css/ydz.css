@@ -2089,3 +2089,70 @@ button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3
 .matin.compact .mb-lignes li, .matin.compact .mb-agenda li, .matin.compact .mb-nuit li, .matin.compact .mb-mission { font-size: 17px; }
 .matin.compact .mb-agenda b { font-size: 17px; min-width: 60px; }
 .matin.compact .mb-mission { -webkit-line-clamp: unset; display: block; }
+
+/* 1.0.58 — suivi : appareils inconnus, clé Tailscale, sauvegarde vérifiée */
+.grand-icone.warn { background: rgba(233, 180, 76, 0.13); color: var(--warn); }
+.ok-texte, .warn-texte { font-weight: 600; white-space: nowrap; }
+.ok-texte { color: var(--ok); } .warn-texte { color: var(--warn); }
+.ok-texte .ic, .warn-texte .ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; }
+/* page Réseau : les inconnus, en haut et mis en avant */
+.reseau-inconnus { margin-bottom: 18px; }
+.reseau-inconnus.presents { box-shadow: inset 0 0 0 1.5px rgba(233, 180, 76, 0.55); background: linear-gradient(180deg, rgba(233, 180, 76, 0.07), transparent 140px), var(--surface); }
+.reseau-inconnus .bloc-titre > .ic { color: var(--warn); }
+.reseau-inconnus > .texte { color: var(--texte-2); font-size: 15.5px; line-height: 1.4; margin: -4px 0 6px; }
+.reseau-inconnus > .actions { margin-top: 10px; }
+.appareil.inconnu { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.appareil.inconnu .appareil-icone { background: rgba(233, 180, 76, 0.13); color: var(--warn); }
+.appareil.inconnu.absent .appareil-icone { background: var(--surface-3); color: var(--texte-3); }
+.appareil-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.appareil .btn.reconnaitre { min-height: 42px; padding: 0 14px; font-size: 14.5px; white-space: nowrap; }
+.etiquette.suivi { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-fond); color: var(--accent-clair); }
+.etiquette.suivi .ic { width: 12px; height: 12px; }
+.reglage-inconnus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--trait); }
+.reglage-inconnus .libelle-champ { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--texte); }
+.reglage-inconnus .libelle-champ .ic { width: 18px; height: 18px; color: var(--accent-clair); }
+.reglage-inconnus .segments button { min-height: 40px; }
+.reseau-appareils .note-fine + .note-fine { margin-top: 6px; }
+.reglage.cadre.eteint .reglage-nom { color: var(--texte-3); }
+.reglage .avis-suivi { grid-column: 1 / -1; display: flex; gap: 9px; align-items: flex-start; margin-top: 6px; padding: 10px 12px; border-radius: 12px; background: var(--surface-3); color: var(--texte-2); font-size: 14px; line-height: 1.4; }
+.reglage .avis-suivi .ic { flex: none; width: 17px; height: 17px; margin-top: 1px; color: var(--warn); }
+@media (max-width: 760px) {
+  .appareil.inconnu { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .appareil.inconnu .btn.reconnaitre { grid-column: 2 / -1; grid-row: 3; justify-self: start; min-height: 44px; margin-top: 2px; }
+  .appareil.inconnu .btn.rond { grid-row: 1 / 3; }
+  .reglage-inconnus { flex-direction: column; align-items: stretch; }
+  .reglage-inconnus .segments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .reglage-inconnus .segments button { min-height: 44px; }
+}
+/* accueil : pastille « inconnu » dans le compteur d'appareils, bande « suivi » */
+.accueil-tete .appareils .appareils-inconnus { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 4px 12px 4px 10px; border-radius: 999px; background: rgba(233, 180, 76, 0.16); color: var(--warn); font-weight: 600; font-size: 0.92em; }
+.accueil-tete .appareils .appareils-inconnus .ic { width: 17px; height: 17px; color: var(--warn); }
+.bande-suivi { display: flex; flex-wrap: wrap; gap: 10px; }
+.puce-suivi { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; border-radius: 16px; max-width: 100%;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-size: 15px; font-weight: 500; text-decoration: none; }
+.puce-suivi > .ic { flex: none; width: 19px; height: 19px; color: var(--texte-3); }
+.puce-suivi span { min-width: 0; line-height: 1.3; }
+.puce-suivi.ok > .ic { color: var(--ok); }
+.puce-suivi.warn { color: var(--texte); box-shadow: inset 0 0 0 1.5px rgba(233, 180, 76, 0.5); background: rgba(233, 180, 76, 0.08); }
+.puce-suivi.warn > .ic { color: var(--warn); }
+.puce-suivi.crit { color: var(--texte); box-shadow: inset 0 0 0 1.5px rgba(240, 100, 90, 0.6); background: rgba(240, 100, 90, 0.08); }
+.puce-suivi.crit > .ic { color: var(--crit); }
+@media (hover: hover) { .puce-suivi:hover { background: var(--surface-3); } }
+@media (max-width: 760px) { .bande-suivi { flex-direction: column; gap: 8px; } .puce-suivi { width: 100%; font-size: 14.5px; } }
+/* Réglages › Accès à distance : clé Tailscale */
+.cle-tailscale .cle-tete { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; margin-bottom: 6px; }
+.cle-tailscale .cle-phrase { font: 500 19px/1.3 var(--titre); color: var(--texte); margin-bottom: 4px; }
+.cle-tailscale.warn { box-shadow: inset 0 0 0 1.5px rgba(233, 180, 76, 0.5); }
+.cle-tailscale.crit { box-shadow: inset 0 0 0 1.5px rgba(240, 100, 90, 0.6); }
+@media (max-width: 760px) {
+  .cle-tailscale .cle-tete { gap: 14px; }
+  .cle-tailscale .cle-tete .grand-icone { width: 48px; height: 48px; border-radius: 16px; }
+  .cle-tailscale .cle-tete .grand-icone .ic { width: 26px; height: 26px; }
+  .cle-tailscale .cle-phrase { font: 600 17px/1.35 var(--corps); }
+  .cle-tailscale .cle-tete .texte { font-size: 15px; }
+  .sauvegarde-etat .sv-tete h2 { font-size: 17.5px; line-height: 1.3; }
+}
+@media (max-width: 760px) {
+  .accueil-tete .appareils.avec-inconnus { flex-wrap: wrap; row-gap: 6px; white-space: normal; }
+  .accueil-tete .appareils .appareils-inconnus { margin-left: 4px; }
+}

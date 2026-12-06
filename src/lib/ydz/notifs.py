@@ -34,8 +34,10 @@ TYPES = [
     ("tour", "Tour en alerte", "La tour passe en état critique.", True),
     ("app", "Application en panne", "Une application s'arrête ou redémarre en boucle.", True),
     ("disque", "Disque presque plein", "Un disque dépasse 90 %.", True),
-    ("nouvel_appareil", "Nouvel appareil", "Un appareil jamais vu arrive sur le Wi-Fi.", True),
-    ("sauvegarde", "Sauvegarde", "La sauvegarde vers le PC échoue (ou réussit, quand tu la lances).", True),
+    ("nouvel_appareil", "Appareil inconnu", "Un appareil que tu n'as pas reconnu est sur le réseau (réglable dans Réseau).", True),
+    ("presence", "Allées et venues", "Un appareil que tu suis (Réseau, « Préviens-moi ») arrive ou part.", True),
+    ("sauvegarde", "Sauvegarde", "La sauvegarde vers le PC ou sa vérification échoue (ou réussit, quand tu la lances).", True),
+    ("cle_tailscale", "Clé Tailscale", "La clé Tailscale de la tour expire bientôt : 14 jours, 3 jours, le jour même.", True),
     ("debit", "Test de débit", "Le test de débit Internet échoue.", True),
     ("minecraft", "Joueurs Minecraft", "Quelqu'un rejoint le serveur Minecraft.", False),
     ("maj_apps", "Mises à jour des apps", "Une nouvelle version d'une application est disponible.", True),
@@ -53,7 +55,8 @@ NIVEAUX = {
 }
 TITRES = {
     "noeud": "Nœud", "temperature": "Température", "tour": "Tour", "app": "Application", "disque": "Disque",
-    "nouvel_appareil": "Nouvel appareil", "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
+    "nouvel_appareil": "Appareil inconnu", "presence": "Allées et venues", "cle_tailscale": "Clé Tailscale",
+    "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil",
 }
@@ -94,7 +97,7 @@ class Limiteur:
     critique de sa place : « crit », « warn », « info » (niveaux info et ok, notification de test, missions des agents
     quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
 
-    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6}
+    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -108,6 +111,10 @@ class Limiteur:
         type_, niveau = a.get("type"), a.get("niveau")
         if type_ == "horloge":
             return "horloge"
+        # 1.0.58 (A58-07) : appareils inconnus et allées et venues : budget à part (10 par heure). Une inondation
+        # d'adresses MAC ne doit jamais priver « Sauvegarde ratée » ou une alerte critique de leur place.
+        if type_ in ("nouvel_appareil", "presence"):
+            return "voisins"
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau

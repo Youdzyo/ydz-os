@@ -11,10 +11,46 @@ import { lire, session } from "../api.js";
 
 const H = 3600;
 const RAYON_MATIN_H = 12;                 // une mission « du matin » : lancée avant midi
-const ECARTEES = new Set(["nouvel_appareil", "sauvegarde", "maj_ydz", "horloge", "agents", "minecraft", "maj_apps"]);
+const ECARTEES = new Set(["nouvel_appareil", "sauvegarde", "maj_ydz", "horloge", "agents", "minecraft", "maj_apps", "presence", "cle_tailscale"]);
 const nombre = (v) => typeof v === "number" && Number.isFinite(v);
 const hm = (t) => new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const coupe = (t, n) => { const s = String(t ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
+
+// --- 1.0.58 : phrases partagées (accueil, Réglages, rapport du matin) -----------------------------------------------
+/** « aujourd'hui à 03:00 », « hier à 03:00 », « lundi 1 mars à 03:00 ». */
+export function quandPasse(t, maintenant = Date.now()) {
+  if (!nombre(t)) return "";
+  const d = new Date(t * 1000), auj = new Date(maintenant), hier = new Date(maintenant);
+  hier.setDate(hier.getDate() - 1);
+  if (d.toDateString() === auj.toDateString()) return `aujourd'hui à ${hm(t)}`;
+  if (d.toDateString() === hier.toDateString()) return `hier à ${hm(t)}`;
+  return `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${hm(t)}`;
+}
+const VERIF = {
+  oui: ["ok", "badge-check", "vérifiée"],
+  en_cours: ["", "loader-circle", "vérification en cours"],
+  non: ["warn", "triangle-alert", "vérification ratée"],
+  impossible: ["", "clock", "pas encore vérifiée (PC éteint)"],
+  annulee: ["", "circle-slash", "vérification annulée"],
+};
+/** La dernière sauvegarde en une phrase : { ton, icone, texte, verif } ou null (texte NON échappé : esc au rendu). */
+export function etatSauvegarde(sv, maintenant = Date.now()) {
+  if (!sv || !nombre(sv.t)) return null;
+  if (sv.ok !== true) return { ton: "warn", icone: "triangle-alert", texte: `Dernière sauvegarde ratée (${quandPasse(sv.t, maintenant)})`, verif: null };
+  const v = VERIF[sv.verifiee] || ["", "hard-drive-upload", "pas encore vérifiée"];
+  return { ton: v[0], icone: v[1], texte: `Dernière sauvegarde : ${quandPasse(sv.t, maintenant)}, ${v[2]}`, verif: sv.verifiee || null };
+}
+/** La clé Tailscale de la tour : { ton, texte, jours } ou null si inconnue (Tailscale absent ou déconnecté). */
+export function etatCle(c) {
+  if (!c || typeof c !== "object") return null;
+  if (c.n_expire_pas === true) return { ton: "ok", texte: "La clé Tailscale de la tour n'expire pas", jours: null };
+  if (!nombre(c.expire)) return null;
+  const date = new Date(c.expire * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  if (c.expiree === true) return { ton: "crit", texte: `La clé Tailscale de la tour a expiré le ${date}`, jours: 0 };
+  const j = nombre(c.jours) ? c.jours : 0;
+  if (j < 1) return { ton: "crit", texte: `La clé Tailscale de la tour expire aujourd'hui, à ${hm(c.expire)}`, jours: 0 };
+  return { ton: j < 14 ? "warn" : "ok", texte: `La clé Tailscale de la tour expire dans ${j} jour${j > 1 ? "s" : ""}, le ${date}`, jours: j };
+}
 
 /** Début de « cette nuit » : hier à 20:00 (heure de cet appareil, qui est celle de la tour sur son écran). */
 export function debutNuit(maintenant = Date.now()) {
@@ -48,13 +84,24 @@ export function lignesNuit(e, entrees = journal, maintenant = Date.now(), detail
   }
   const sv = e?.sauvegarde?.derniere;
   if (sv && nombre(sv.t) && sv.t >= depuis) {
-    out.push(sv.ok === true ? { icone: "hard-drive-upload", ton: "ok", texte: `Sauvegarde faite à ${hm(sv.t)}` }
+    // 1.0.58 : avec l'état de la vérification (la raison d'un échec : seulement dans le détail)
+    const v = sv.verifiee === "oui" ? ", vérifiée" : sv.verifiee === "non" ? ", vérification ratée" : sv.verifiee === "en_cours" ? ", vérification en cours" : sv.verifiee === "annulee" ? ", vérification annulée" : ", pas encore vérifiée";
+    out.push(sv.ok === true ? { icone: sv.verifiee === "oui" ? "badge-check" : sv.verifiee === "non" ? "triangle-alert" : "hard-drive-upload", ton: sv.verifiee === "non" ? "warn" : "ok",
+      texte: `Sauvegarde faite à ${hm(sv.t)}${v}${detail && sv.verifiee === "non" && sv.verif_raison ? ` : ${coupe(sv.verif_raison, 90)}` : ""}` }
       : !detail ? { icone: "triangle-alert", ton: "warn", texte: "Sauvegarde : échec" }
       : { icone: "triangle-alert", ton: "warn", texte: `Sauvegarde ratée à ${hm(sv.t)}${sv.erreur ? ` : ${coupe(sv.erreur, 90)}` : ""}` });
   }
-  const neufs = (Array.isArray(e?.reseau_maison?.recents) ? e.reseau_maison.recents : []).filter((a) => a && nombre(a.premiere_vue) && a.premiere_vue >= depuis);
-  if (neufs.length) {
-    out.push({ icone: "wifi", ton: "warn", texte: `${neufs.length === 1 ? "Un appareil nouveau" : `${neufs.length} appareils nouveaux`} sur le réseau : ${neufs.slice(0, 3).map((a) => coupe(a.nom || "appareil inconnu", 30)).join(", ")}${neufs.length > 3 ? "…" : ""}` });
+  // 1.0.58 : inconnus présents sur le réseau maintenant (A58-11 : l'état ne publie que leur nombre ; le détail est
+  // dans la page Réseau)
+  const rm = e?.reseau_maison;
+  const nInc = nombre(rm?.inconnus_presents) ? rm.inconnus_presents : 0;
+  if (nInc > 0) {
+    out.push({ icone: "shield-alert", ton: "warn", texte: `${nInc === 1 ? "Un appareil inconnu" : `${nInc} appareils inconnus`} sur le réseau${detail ? " (le détail : page Réseau)" : ""}` });
+  }
+  // arrivés cette nuit (et pas reconnus depuis), quand aucun inconnu n'est présent en ce moment
+  const neufs = (Array.isArray(rm?.recents) ? rm.recents : []).filter((a) => a && a.connu !== true && nombre(a.premiere_vue) && a.premiere_vue >= depuis);
+  if (!nInc && neufs.length) {
+    out.push({ icone: "wifi", ton: "warn", texte: `${neufs.length === 1 ? "Un appareil nouveau" : `${neufs.length} appareils nouveaux`} sur le réseau${detail ? ` : ${neufs.slice(0, 3).map((a) => coupe(a.nom || "appareil inconnu", 30)).join(", ")}${neufs.length > 3 ? "…" : ""}` : ""}` });
   }
   const alertes = (Array.isArray(entrees) ? entrees : []).filter((x) => x && x.type === "auto" && nombre(x.t) && x.t >= depuis
     && (x.niveau === "warn" || x.niveau === "crit") && !ECARTEES.has(x.categorie) && typeof x.texte === "string");
@@ -125,6 +172,11 @@ export function blocsMatin(e, entrees = journal, maintenant = Date.now(), detail
   const nuit = lignesNuit(e, entrees, maintenant, detail);
   if (nuit.length) {
     out.push(bloc("matin-nuit", "moon", "Cette nuit", `<ul class="mb-nuit">${nuit.map((l) => `<li class="${l.ton}">${ic(l.icone)}<span>${esc(l.texte)}</span></li>`).join("")}</ul>`));
+  }
+  // 1.0.58 : la clé Tailscale expire dans moins de 14 jours
+  const cle = etatCle(e?.acces?.cle);
+  if (cle && cle.jours !== null && cle.jours < 14) {
+    out.push(bloc("matin-cle", "key-round", "Accès à distance", `<p class="mb-grand ${cle.ton}">${esc(cle.texte)}</p><p class="mb-plus">${detail ? "À faire : rouvre la session de la tour dans la console Tailscale (Machines), ou désactive l'expiration de sa clé." : "Le détail : Réglages › Accès à distance."}</p>`, cle.ton === "crit" ? "crit" : "warn"));
   }
   const majs = majsEnAttente(e);
   if (majs.length) out.push(bloc("matin-maj", "download", "Mises à jour en attente", `<ul class="mb-lignes">${majs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`));

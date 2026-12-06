@@ -291,41 +291,79 @@ function cartePihole(p) {
   </section>`;
 }
 
+// 1.0.58 : appareils « de la maison » (connus) et inconnus. Tout nom vient du réseau (box, mDNS) : esc() partout.
+const SUIVIS_MAX = 5;
+const MODES_ALERTE = [["jamais", "Jamais"], ["une_fois", "Une fois"], ["chaque_jour", "Chaque jour"]];
+export const TEXTE_SUIVI = "Suivre les allées et venues d'un appareil, c'est suivre la personne qui le porte. Ne l'active que pour tes propres appareils, ou avec l'accord de la personne.";
+export const TEXTE_MAC = "Un téléphone récent peut changer d'adresse matérielle (« adresse Wi-Fi privée ») : il revient alors comme inconnu. Sur l'iPhone : Réglages › Wi-Fi › (i) › Adresse Wi-Fi privée, « Fixe » pour ton réseau. À l'inverse, un appareil qui copie l'adresse matérielle d'un appareil connu passe pour lui : la reconnaissance repose sur cette adresse, qui n'est pas une preuve d'identité.";
+
 function ligneAppareil(a, nouveaux) {
   const nouveau = nouveaux.has(a.mac);
-  return `<li class="appareil${a.en_ligne ? "" : " absent"}" data-cle="ap-${esc(a.mac)}">
+  const inconnu = !a.connu && !a.moi;
+  return `<li class="appareil${a.en_ligne ? "" : " absent"}${inconnu ? " inconnu" : ""}" data-cle="ap-${esc(a.mac)}">
     <span class="appareil-icone">${ic(iconeAppareil(a))}</span>
     <div class="appareil-textes">
-      <b>${esc(nomAppareil(a))}${a.moi ? `<em class="etiquette">ce Pi</em>` : ""}${nouveau ? `<em class="etiquette nouveau">nouveau</em>` : ""}</b>
+      <b><span class="appareil-nom">${esc(nomAppareil(a))}</span>${a.moi ? `<em class="etiquette">ce Pi</em>` : ""}${nouveau ? `<em class="etiquette nouveau">nouveau</em>` : ""}${a.prevenir ? `<em class="etiquette suivi" title="Préviens-moi : activé">${ic("bell")}suivi</em>` : ""}</b>
       <small>${esc(a.ip || "–")}<span class="mac">${esc(a.mac.toUpperCase())}</span></small>
     </div>
-    <span class="appareil-etat">${a.en_ligne ? `<i class="voyant ok"></i>en ligne` : `vu ${ilYA(a.derniere_vue)}`}</span>
-    ${btn("renommer", "", { icone: "pencil", classe: "rond discret", titre: `Renommer ${nomAppareil(a)}`, d: { mac: a.mac } })}
+    <span class="appareil-etat">${a.en_ligne ? `<i class="voyant ${inconnu ? "warn" : "ok"}"></i>en ligne` : `vu ${ilYA(a.derniere_vue)}`}</span>
+    ${inconnu ? btn("reconnaitre", "C'est à moi", { icone: "check", classe: "reconnaitre", titre: `${nomAppareil(a)} est de la maison`, d: { mac: a.mac } }) : ""}
+    ${btn("renommer", "", { icone: "pencil", classe: "rond discret", titre: `Détails de ${nomAppareil(a)}`, d: { mac: a.mac } })}
   </li>`;
 }
 
-function carteAppareils(liste, r) {
+/** En haut de la page : les inconnus (présents d'abord), mis en avant. Rien s'il n'y en a aucun. */
+function carteInconnus(liste, r) {
+  if (!liste) return "";
   const nouveaux = new Set((r?.nouveaux || []).filter((x) => Date.now() / 1000 - x.t < 86400).map((x) => x.mac));
-  const enLigne = liste ? liste.filter((a) => a.en_ligne).length : 0;
-  return `<section class="carte bloc reseau-appareils" data-cle="r-appareils">
-    <h2 class="bloc-titre">${ic("house")}Appareils de la maison${liste ? `<span class="bloc-compte">${enLigne} en ligne sur ${liste.length}</span>` : ""}</h2>
-    ${!liste ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
-      : liste.length ? `<ul class="appareils-liste">${liste.map((a) => ligneAppareil(a, nouveaux)).join("")}</ul>`
-      : `<p class="texte">Le premier tour du réseau se fait quelques minutes après le démarrage du Pi.</p>`}
-    <p class="note-fine">${ic("info")}Le Pi fait le tour du réseau toutes les 5 minutes. Un appareil jamais vu déclenche une alerte. Les noms viennent de la box : touche le crayon pour en choisir un plus parlant.</p>
+  const inc = liste.filter((a) => !a.connu && !a.moi);
+  if (!inc.length) return "";
+  const presents = inc.filter((a) => a.en_ligne).length;
+  return `<section class="carte bloc reseau-inconnus${presents ? " presents" : ""}" data-cle="r-inconnus">
+    <h2 class="bloc-titre">${ic("shield-alert")}Inconnus<span class="bloc-compte">${presents ? `${presents} sur le réseau maintenant` : "aucun en ce moment"}</span></h2>
+    <p class="texte">${presents ? "Ces appareils ne sont pas reconnus comme étant de la maison." : "Vus récemment, jamais reconnus."} Si l'un est à toi ou à un proche, touche « C'est à moi ». Sinon, regarde ce qu'il fait là (invité, voisin sur ton Wi-Fi ?).</p>
+    <ul class="appareils-liste">${inc.map((a) => ligneAppareil(a, nouveaux)).join("")}</ul>
+    ${presents > 1 ? `<div class="actions">${btn("tout-reconnaitre", `Tout reconnaître (${presents} présents)`, { icone: "badge-check", classe: "discret" })}</div>` : ""}
   </section>`;
 }
 
-function ouvrirAppareil(a) {
+function carteAppareils(liste, r, suivi) {
+  const nouveaux = new Set((r?.nouveaux || []).filter((x) => Date.now() / 1000 - x.t < 86400).map((x) => x.mac));
+  const maison = liste ? liste.filter((a) => a.connu || a.moi) : null;
+  const enLigne = maison ? maison.filter((a) => a.en_ligne).length : 0;
+  const mode = suivi?.alerte_inconnus || "chaque_jour";
+  return `<section class="carte bloc reseau-appareils" data-cle="r-appareils">
+    <h2 class="bloc-titre">${ic("house")}De la maison${maison ? `<span class="bloc-compte">${enLigne} en ligne sur ${maison.length}</span>` : ""}</h2>
+    ${!liste ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
+      : maison.length ? `<ul class="appareils-liste">${maison.map((a) => ligneAppareil(a, nouveaux)).join("")}</ul>`
+      : `<p class="texte">${liste.length ? "Aucun appareil reconnu pour l'instant : touche « C'est à moi » sur les tiens, plus haut." : "Le premier tour du réseau se fait quelques minutes après le démarrage du Pi."}</p>`}
+    <div class="reglage-inconnus" data-cle="r-alerte-inconnus">
+      <span class="libelle-champ">${ic("bell-ring")}Prévenir pour un inconnu</span>
+      <div class="segments" role="group" aria-label="Prévenir pour un inconnu">${MODES_ALERTE.map(([m, nom]) => `<button type="button" class="${mode === m ? "actif" : ""}" data-action="alerte-inconnus" data-mode="${m}" aria-pressed="${mode === m}">${nom}</button>`).join("")}</div>
+    </div>
+    <p class="note-fine">${ic("info")}${mode === "chaque_jour" ? "À son arrivée, puis une fois par jour tant qu'un inconnu reste sur le réseau." : mode === "une_fois" ? "Seulement à son arrivée." : "Aucune alerte : les inconnus restent seulement listés ici."} Le Pi fait le tour du réseau toutes les 5 minutes ; les noms viennent de la box (touche le crayon pour en choisir un).</p>
+    <p class="note-fine">${ic("smartphone")}${TEXTE_MAC}</p>
+  </section>`;
+}
+
+function ouvrirAppareil(a0) {
   const d = ouvrir({
-    donnees: { nom: a.nom_perso || "" },
+    donnees: { nom: a0.nom_perso || "" },
     rendu: () => {
       const x = d.donnees;
+      const a = vue.appareils?.find((m) => m.mac === a0.mac) || a0;
+      const suivis = (vue.appareils || []).filter((m) => m.prevenir).length;
+      const plein = !a.prevenir && suivis >= SUIVIS_MAX;
       const date = (t) => (t ? new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "–");
-      return `${enteteDialogue("Renommer l'appareil", { icone: iconeAppareil(a), sous: `${esc(a.ip || "")} · ${esc(a.mac.toUpperCase())}` })}
+      return `${enteteDialogue(esc(nomAppareil(a)), { icone: iconeAppareil(a), ton: !a.connu && !a.moi ? "warn" : "", sous: `${esc(a.ip || "")} · ${esc(a.mac.toUpperCase())}` })}
       <div class="dlg-corps formulaire">
         <label class="reglage"><span class="reglage-nom">Nom</span>${champ("nom", x.nom, { placeholder: a.nom_auto || "iPhone de Justin", max: 40, label: "Nom de l'appareil", entree: "enregistrer" })}
           <small>${a.nom_auto ? `Nom donné par la box : <b>${esc(a.nom_auto)}</b>. Laisse vide pour le garder.` : "La box ne donne pas de nom à cet appareil. 40 caractères au plus."}</small></label>
+        ${a.moi ? "" : `<div class="reglage en-ligne cadre" data-cle="ap-connu"><span class="reglage-nom">De la maison</span>${interrupteur("connu", a.connu, {}, "De la maison")}
+          <small>${a.connu ? "Reconnu : aucune alerte pour lui." : "Inconnu : il fait une alerte (réglable dans la page Réseau)."}</small></div>
+        <div class="reglage en-ligne cadre${a.connu ? "" : " eteint"}" data-cle="ap-prevenir"><span class="reglage-nom">Préviens-moi quand il arrive ou part</span>${a.connu && !plein ? interrupteur("prevenir", a.prevenir, {}, "Préviens-moi quand il arrive ou part") : interrupteur("prevenir-off", false, {}, "Préviens-moi (indisponible)").replace("<button", "<button disabled")}
+          <small>${!a.connu ? "Reconnais-le d'abord comme étant de la maison." : plein ? `Déjà ${SUIVIS_MAX} appareils suivis : coupe-le sur un autre d'abord.` : "Une alerte quand il arrive sur le réseau, et quand il en est absent depuis 10 minutes (pas à chaque mise en veille du Wi-Fi)."}</small>
+          <p class="avis-suivi">${ic("eye")}${TEXTE_SUIVI}</p></div>`}
         <dl class="fiche compacte">
           <div><dt>État</dt><dd>${a.en_ligne ? "En ligne" : `Vu ${ilYA(a.derniere_vue)}`}</dd></div>
           <div><dt>Vu pour la première fois</dt><dd>${date(a.premiere_vue)}</dd></div>
@@ -338,15 +376,28 @@ function ouvrirAppareil(a) {
     },
     actions: {
       async enregistrer() {
-        await agir(`/api/appareils/${a.mac}`, { nom: d.donnees.nom.trim() });
+        await agir(`/api/appareils/${a0.mac}`, { nom: d.donnees.nom.trim() });
         d.fermer();
         toast("Nom enregistré.", "ok");
         await vue.chargerAppareils();
       },
+      async connu() {
+        const a = vue.appareils?.find((m) => m.mac === a0.mac) || a0;
+        await agir(`/api/appareils/${a0.mac}`, { connu: !a.connu });
+        await vue.chargerAppareils();
+        toast(!a.connu ? "Reconnu : il est de la maison." : "Il redevient inconnu.", !a.connu ? "ok" : undefined);
+      },
+      async prevenir() {
+        const a = vue.appareils?.find((m) => m.mac === a0.mac) || a0;
+        await agir(`/api/appareils/${a0.mac}`, { prevenir: !a.prevenir });
+        await vue.chargerAppareils();
+        toast(!a.prevenir ? "Tu seras prévenu quand il arrive ou part." : "Suivi coupé.", !a.prevenir ? "ok" : undefined);
+      },
       async oublier() {
-        const oui = await confirmer({ titre: `Oublier ${nomAppareil(a)} ?`, texte: "Il disparaît de la liste. S'il revient sur le réseau, il sera signalé comme un nouvel appareil.", libelle: "Oublier", danger: true, icone: "trash-2" });
+        const a = vue.appareils?.find((m) => m.mac === a0.mac) || a0;
+        const oui = await confirmer({ titre: `Oublier ${nomAppareil(a)} ?`, texte: "Il disparaît de la liste. S'il revient sur le réseau, il sera signalé comme un appareil inconnu.", libelle: "Oublier", danger: true, icone: "trash-2" });
         if (!oui) return;
-        await agir(`/api/appareils/${a.mac}`, { oublier: true });
+        await agir(`/api/appareils/${a0.mac}`, { oublier: true });
         d.fermer();
         toast("Appareil oublié.");
         await vue.chargerAppareils();
@@ -358,13 +409,14 @@ function ouvrirAppareil(a) {
 const vue = {
   cibles: null,
   appareils: null,
+  suivi: null,
   async charger() {
     const [r] = await Promise.all([lire("/api/wol").catch(() => null), this.chargerAppareils()]);
     if (r) this.cibles = r.cibles;
   },
   async chargerAppareils() {
     const r = await lire("/api/appareils").catch(() => null);
-    if (r) { this.appareils = r.appareils; rendre(); }
+    if (r) { this.appareils = r.appareils; this.suivi = r.suivi || null; this.nouveaux = Array.isArray(r.nouveaux) ? r.nouveaux : []; rendre(); }
   },
   rendu() {
     const e = S.etat;
@@ -373,10 +425,11 @@ const vue = {
     const wgIns = wg?.installations[0];
     const rm = e.reseau_maison || {};
     return `${entete("Réseau", { sous: `${enLigne} nœud${enLigne > 1 ? "s" : ""} en ligne · interface sur http://${esc(e.hub)}.local` })}
+    ${carteInconnus(this.appareils, this)}
     <div class="reseau-maison">${carteWifi(rm.wifi)}${carteDebit(rm.debit)}${cartePihole(e.pihole)}</div>
     ${carteControle(rm.controle)}
     <div class="deux-colonnes">
-      ${carteAppareils(this.appareils, rm)}
+      ${carteAppareils(this.appareils, this, this.suivi)}
       <div class="colonne">
         <section class="carte bloc">
           <h2 class="bloc-titre">${ic("network")}Nœuds</h2>
@@ -408,6 +461,26 @@ const vue = {
     renommer({ mac }) {
       const a = this.appareils?.find((x) => x.mac === mac);
       if (a) ouvrirAppareil(a);
+    },
+    // 1.0.58 : reconnaître (code PIN s'il est choisi : l'interface le demande puis rejoue l'appel)
+    async reconnaitre({ mac }) {
+      await agir(`/api/appareils/${mac}`, { connu: true });
+      await this.chargerAppareils();
+      toast("Reconnu : il est de la maison.", "ok");
+    },
+    async "tout-reconnaitre"() {
+      const n = (this.appareils || []).filter((a) => !a.connu && !a.moi && a.en_ligne).length;
+      if (!(await confirmer({ titre: `Reconnaître ${n} appareils ?`, texte: "Tous les appareils inconnus présents en ce moment deviennent « de la maison » : plus aucune alerte pour eux. Ceux qui sont partis restent inconnus.", libelle: "Tout reconnaître", icone: "badge-check" }))) return;
+      const r = await agir("/api/appareils/reconnaitre-tout", {});
+      this.appareils = r.appareils || this.appareils;
+      this.suivi = r.suivi || this.suivi;
+      rendre();
+      toast(`${r.reconnus} appareil${r.reconnus > 1 ? "s" : ""} reconnu${r.reconnus > 1 ? "s" : ""}.`, "ok");
+    },
+    async "alerte-inconnus"({ mode }) {
+      const r = await agir("/api/appareils/reglages", { alerte_inconnus: mode });
+      this.suivi = r.suivi || this.suivi;
+      rendre();
     },
     async "lancer-debit"() {
       await agir("/api/reseau/debit");

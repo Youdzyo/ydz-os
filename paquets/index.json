@@ -417,6 +417,14 @@
    "taille": 3749495,
    "sha256": "27847371c046de7dd24568ce10b7dc169770a2ec8bd0509999051fb9da176844",
    "notes": "notes/1.0.57.md"
+  },
+  {
+   "version": "1.0.58",
+   "titre": "YDZ OS 1.0.58 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée",
+   "fichier": "ydz-1.0.58.zip",
+   "taille": 3780949,
+   "sha256": "51658e1e8484b9d103dc3afbd96ed8e01d4177228b7609c7f8c2faff34f1e839",
+   "notes": "notes/1.0.58.md"
   }
  ]
 }

@@ -10,7 +10,7 @@ import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bout
 import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
 import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
-import { pageMatin } from "./matin.js";                               // 1.0.57 : rapport du matin
+import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -44,9 +44,24 @@ function courbeTemp(nom, h) {
 function appareils(r) {
   if (!r || !r.appareils) return "";
   const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}${r.tailscale} à distance</span>` : "";
-  return `<div class="appareils" title="Appareils présents sur le réseau de la maison">
-    ${ic("wifi")}<b>${r.appareils}</b><span>appareil${r.appareils > 1 ? "s" : ""} sur le réseau</span>${ts}
+  // 1.0.58 : pastille quand un appareil inconnu est présent (le nombre seulement : l'écran est vu par qui passe)
+  const n = Number.isInteger(r.inconnus_presents) && r.inconnus_presents > 0 ? r.inconnus_presents : 0;
+  const inc = n ? `<a class="appareils-inconnus" href="#/reseau" data-cle="pastille-inconnus" aria-label="${n} appareil${n > 1 ? "s" : ""} inconnu${n > 1 ? "s" : ""} sur le réseau">${ic("shield-alert")}${n} inconnu${n > 1 ? "s" : ""}</a>` : "";
+  return `<div class="appareils${n ? " avec-inconnus" : ""}" title="Appareils présents sur le réseau de la maison">
+    ${ic("wifi")}<b>${r.appareils}</b><span>appareil${r.appareils > 1 ? "s" : ""} sur le réseau</span>${ts}${inc}
   </div>`;
+}
+
+// 1.0.58 : bande « suivi » de l'accueil : dernière sauvegarde (vérifiée ?), inconnus présents, clé Tailscale qui expire.
+function bandeSuivi(e) {
+  const puces = [];
+  const n = Number.isInteger(e.reseau_maison?.inconnus_presents) ? e.reseau_maison.inconnus_presents : 0;
+  if (n > 0) puces.push(`<a class="puce-suivi warn" href="#/reseau" data-cle="bs-inconnus">${ic("shield-alert")}<span>${n === 1 ? "Un appareil inconnu" : `${n} appareils inconnus`} sur le réseau</span></a>`);
+  const cle = etatCle(e.acces?.cle);
+  if (cle && cle.jours !== null && cle.jours < 14) puces.push(`<a class="puce-suivi ${cle.ton}" href="#/reglages/acces" data-cle="bs-cle">${ic("key-round")}<span>${esc(cle.texte)}</span></a>`);
+  const sv = etatSauvegarde(e.sauvegarde?.derniere);
+  if (sv) puces.push(`<a class="puce-suivi ${sv.ton}" href="#/reglages/sauvegarde" data-cle="bs-sauvegarde">${sv.verif === "en_cours" ? ic("loader-circle", "tourne") : ic(sv.icone)}<span>${esc(sv.texte)}</span></a>`);
+  return puces.length ? `<section class="bande-suivi" data-cle="bande-suivi">${puces.join("")}</section>` : "";
 }
 
 function carteNoeud(n) {
@@ -726,6 +741,7 @@ export default {
     if (S.affichage) return rendreAffichage(e, tete);
     return `${tete}
     ${bandeHorloge(e)}
+    ${bandeSuivi(e)}
     <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
     <section class="tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}</section>`;
   },

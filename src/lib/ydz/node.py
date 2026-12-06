@@ -1008,17 +1008,45 @@ def h_affichage_set(n, r):
 @route("GET", "/api/appareils", "lecture", hub=True)
 def h_appareils(n, r):
     v = n.hub.voisins
-    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.status()["nouveaux"]}
+    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
+            "suivi": v.reglages_suivi()}
+
+
+# 1.0.58 : reconnaître un appareil, le suivre, régler l'alerte « inconnu » : code PIN (s'il est choisi), sinon quelqu'un
+# devant l'écran ferait taire l'alerte pour son propre appareil, ou suivrait les allées et venues d'un autre.
+@route("POST", "/api/appareils/reconnaitre-tout", "action", hub=True)
+def h_appareils_tout(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "reconnaître les appareils présents")
+    v = n.hub.voisins
+    nb = v.tout_reconnaitre()
+    return {"ok": True, "reconnus": nb, "appareils": v.liste(), "suivi": v.reglages_suivi()}
+
+
+@route("POST", "/api/appareils/reglages", "action", hub=True)
+def h_appareils_reglages(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "changer l'alerte des appareils inconnus")
+    return {"ok": True, "suivi": n.hub.voisins.regler_suivi(r.b)}
 
 
 @route("POST", "/api/appareils/(?P<mac>[0-9a-fA-F:]{17})", "action", hub=True)
 def h_appareil(n, r):
     v = n.hub.voisins
     if r.b.get("oublier") is True:
+        # A58-03 : oublier un appareil reconnu ou suivi efface ces deux réglages (protégés par le code) : même preuve.
+        # Oublier un inconnu reste au niveau « action ».
+        a = v.connus.get((r.p["mac"] or "").lower()) or {}
+        if a.get("connu") is True or a.get("prevenir") is True:
+            exiger_preuve_forte_si_pin(n, r.ctx, "oublier un appareil reconnu")
         v.oublier(r.p["mac"])
         return {"ok": True}
+    if "connu" in r.b:
+        exiger_preuve_forte_si_pin(n, r.ctx, "reconnaître un appareil (ou ne plus le reconnaître)")
+        return {"ok": True, "appareil": v.reconnaitre(r.p["mac"], r.b.get("connu"))}
+    if "prevenir" in r.b:
+        exiger_preuve_forte_si_pin(n, r.ctx, "suivre les allées et venues d'un appareil")
+        return {"ok": True, "appareil": v.prevenir(r.p["mac"], r.b.get("prevenir"))}
     if "nom" not in r.b:
-        raise ApiError(400, "Indique « nom » (vide pour effacer) ou « oublier ».", "nom")
+        raise ApiError(400, "Indique « nom » (vide pour effacer), « connu », « prevenir » ou « oublier ».", "nom")
     return {"ok": True, "appareil": v.renommer(r.p["mac"], r.b.get("nom"))}
 
 
@@ -1063,6 +1091,16 @@ def h_sauvegarde_set(n, r):
 @route("POST", "/api/sauvegarde/lancer", "action", hub=True)
 def h_sauvegarde_lancer(n, r):
     return dict(n.hub.sauvegarde.lancer(manuel=True), ok=True)
+
+
+@route("POST", "/api/sauvegarde/verifier", "action", hub=True)
+def h_sauvegarde_verifier(n, r):
+    """1.0.58 : relire la dernière sauvegarde sur le PC et la déchiffrer (ou annuler la vérification en cours). Code PIN
+    s'il est choisi : la relecture se lance en tâche de fond et occupe le PC ; l'annuler retarde la preuve qu'elle est bonne."""
+    exiger_preuve_forte_si_pin(n, r.ctx, "vérifier la sauvegarde (ou annuler la vérification)")
+    if r.b.get("annuler") is True:
+        return dict(n.hub.sauvegarde.annuler_verification(), ok=True)
+    return dict(n.hub.sauvegarde.verifier(manuel=True), ok=True)
 
 
 @route("POST", "/api/sauvegarde/preparer-pc", "action", hub=True)
@@ -1119,7 +1157,7 @@ def h_acces_set(n, r):
         # de son accès à distance. Les deux demandent le code PIN. « Réappliquer » (corps vide) reste libre.
         exiger_preuve_forte(n, r.ctx, "activer ou couper les adresses HTTPS")
         return dict(n.hub.acces.regler(r.b["https"]), ok=True)
-    n.hub.acces.lire()
+    n.hub.acces.lire(forcer=True)          # 1.0.58 : « Vérifier » relit aussi la date d'expiration de la clé
     n.hub.acces.appliquer()
     return dict(n.hub.acces.status(), ok=True)
 

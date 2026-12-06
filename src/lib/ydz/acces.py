@@ -20,17 +20,33 @@ petit relais TCP écoute sur 127.0.0.1:47100+ (jamais sur le réseau) et passe l
 Prérequis dans la console Tailscale (DNS) : MagicDNS et « HTTPS Certificates ». Sans eux, `tailscale serve`
 attendrait une confirmation interactive : on vérifie donc `CertDomains` dans `tailscale status --json`
 avant de lancer quoi que ce soit.
+
+1.0.58 : la clé d'un appareil Tailscale expire (180 jours par défaut) ; ce jour-là, l'accès à distance tombe sans
+prévenir. Sa date (`Self.KeyExpiry`, absente si l'expiration est désactivée pour la machine) est lue dans le MÊME
+`tailscale status --json` que ci-dessus (aucune commande de plus), retenue au plus une fois par heure, montrée dans
+Accès à distance, et une alerte part à 14 jours, 3 jours et le jour même (une seule fois chacune, même après un
+redémarrage : paliers gardés dans l'état).
 """
+import calendar
 import hashlib
 import json
 import re
 import select
 import socket
 import threading
+import time
 
 from .core import ApiError
 
 CONSOLE_DNS = "https://login.tailscale.com/admin/dns"
+# 1.0.58 : page « Machines » de la console (rouvrir la session de la tour, ou désactiver l'expiration de sa clé).
+# Adresse fixe, jamais une adresse venue de tailscale ou du client.
+CONSOLE_MACHINES = "https://login.tailscale.com/admin/machines"
+CLE_RELUE_S = 3600                    # la date d'expiration est retenue au plus une fois par heure
+PALIERS_CLE = ((0, 86400, "crit"), (3, 3 * 86400, "warn"), (14, 14 * 86400, "warn"))   # (jours, seuil, niveau)
+RE_DATE_TS = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+        "décembre")
 PORT_YDZ = 443
 PORT_RELAIS = 8790   # 1.0.15 : écoute dédiée (127.0.0.1) où `tailscale serve` pointe ; X-Forwarded-For y est fiable
 RELAIS_BASE = 47100
@@ -155,6 +171,38 @@ def lire_funnel(texte):
     return False
 
 
+def lire_expiration(v):
+    """`Self.KeyExpiry` (texte RFC 3339 écrit par tailscale) -> heure Unix, ou None (absente, date nulle « 0001-01-01 »,
+    illisible ou farfelue : expiration désactivée ou inconnue). Ne lève jamais."""
+    if not isinstance(v, str) or len(v) > 40:
+        return None
+    m = RE_DATE_TS.match(v.strip())
+    if not m:
+        return None
+    a, mo, j, h, mi, se = (int(x) for x in m.groups()[:6])
+    if not (2000 <= a <= 2200 and 1 <= mo <= 12 and h <= 23 and mi <= 59 and se <= 60):
+        return None
+    if not 1 <= j <= calendar.monthrange(a, mo)[1]:         # A58-08 : pas de « 31 février »
+        return None
+    try:
+        t = calendar.timegm((a, mo, j, h, mi, min(se, 59), 0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
+    z = m.group(7)
+    if z != "Z":
+        if int(z[1:3]) > 14 or int(z[4:6]) > 59:
+            return None
+        signe = 1 if z[0] == "+" else -1
+        t -= signe * (int(z[1:3]) * 3600 + int(z[4:6]) * 60)
+    return int(t)
+
+
+def date_fr(t):
+    """« 20 décembre » (heure locale de la tour)."""
+    lt = time.localtime(t)
+    return "%d %s" % (lt.tm_mday, MOIS[lt.tm_mon - 1])
+
+
 def lire_statut(texte):
     """`tailscale status --json` -> faits utiles (sans les pairs)."""
     try:
@@ -163,17 +211,24 @@ def lire_statut(texte):
         return None
     if not isinstance(d, dict):
         return None
-    moi = d.get("Self") or {}
-    nom = (moi.get("DNSName") or "").rstrip(".").lower()
-    tn = d.get("CurrentTailnet") or {}
+    # 1.0.58 (A58-08) : chaque champ est vérifié (type, longueur) : une sortie farfelue ne lève jamais
+    def texte(v, n=253):
+        return v[:n] if isinstance(v, str) else ""
+
+    def liste(v):
+        return v if isinstance(v, list) else []
+    moi = d.get("Self") if isinstance(d.get("Self"), dict) else {}
+    nom = texte(moi.get("DNSName")).rstrip(".").lower()
+    tn = d.get("CurrentTailnet") if isinstance(d.get("CurrentTailnet"), dict) else {}
     magic = tn.get("MagicDNSEnabled")
-    if magic is None:
-        magic = bool(d.get("MagicDNSSuffix"))
-    certs = [c.rstrip(".").lower() for c in (d.get("CertDomains") or []) if isinstance(c, str)]
-    ips = [ip for ip in (moi.get("TailscaleIPs") or []) if isinstance(ip, str)]
-    return {"etat": d.get("BackendState"), "nom_dns": nom or None, "magicdns": bool(magic),
+    if not isinstance(magic, bool):
+        magic = bool(texte(d.get("MagicDNSSuffix")))
+    certs = [c[:253].rstrip(".").lower() for c in liste(d.get("CertDomains"))[:16] if isinstance(c, str)]
+    ips = [ip[:45] for ip in liste(moi.get("TailscaleIPs"))[:4] if isinstance(ip, str)]
+    etat = d.get("BackendState") if isinstance(d.get("BackendState"), str) else None
+    return {"etat": etat[:32] if etat else None, "nom_dns": nom or None, "magicdns": magic,
             "certificats": bool(certs) and (not nom or nom in certs), "ip": ips[0] if ips else None,
-            "tailnet": tn.get("Name")}
+            "tailnet": texte(tn.get("Name"), 100) or None, "cle_expire": lire_expiration(moi.get("KeyExpiry"))}
 
 
 def lire_serve(texte):
@@ -302,6 +357,8 @@ class Acces:
         self.relais = {}                  # port local -> Relais
         self._empreinte = None
         self.migration = None             # 1.0.45 : anciennes règles « même port » retirées (ports, heure)
+        self.cle = None                   # 1.0.58 : {"expire": heure Unix ou None (n'expire pas), "lu": heure}
+        self._cle_lue = None              # monotonic de la dernière prise en compte
 
     # --- réglages ------------------------------------------------------------------------------------
     @property
@@ -373,14 +430,93 @@ class Acces:
         return out
 
     # --- lecture -------------------------------------------------------------------------------------
-    def lire(self):
+    def lire(self, forcer=False):
         self.installe = bool(self.sys.which("tailscale"))
         if not self.installe:
             self.st = None
             return None
         r = self.sys.run(["tailscale", "status", "--json", "--peers=false"], timeout=8)
         self.st = lire_statut(r.out) if r.ok else None
+        try:
+            self._noter_cle(forcer)
+        except Exception:                   # la clé ne doit jamais gêner la lecture de l'accès
+            pass
         return self.st
+
+    # --- 1.0.58 : expiration de la clé de la tour ------------------------------------------------------
+    def _noter_cle(self, forcer=False):
+        """Retient la date lue (au plus une fois par heure, ou tout de suite sur « Vérifier »), puis les alertes."""
+        mono = self.sys.monotonic()
+        if not forcer and self._cle_lue is not None and mono - self._cle_lue < CLE_RELUE_S:
+            return
+        st = self.st
+        if not st:
+            return                          # Tailscale muet : on garde ce qu'on savait (relu au prochain passage)
+        if st.get("etat") == "Running":
+            self._cle_lue = mono
+            self.cle = {"expire": st.get("cle_expire"), "lu": int(self.sys.now())}
+        elif st.get("cle_expire") is not None:
+            # A58-08 : déconnecté (clé expirée : NeedsLogin) mais la date est encore donnée : on la garde
+            self.cle = {"expire": st.get("cle_expire"), "lu": int(self.sys.now())}
+        elif self.cle is None:
+            memo = self.state.get("acces_cle")      # après un redémarrage : la dernière date connue (paliers)
+            exp = memo.get("expire") if isinstance(memo, dict) else None
+            if isinstance(exp, int) and not isinstance(exp, bool):
+                self.cle = {"expire": exp, "lu": None}
+            else:
+                return
+        self.surveiller_cle()
+
+    def surveiller_cle(self):
+        """Une alerte par palier (14 jours, 3 jours, moins de 24 h), une seule fois chacun pour une même date
+        d'expiration ; le palier le plus urgent seulement (un démarrage à J-2 n'envoie pas aussi celle de J-14).
+        Écrit l'état seulement quand une alerte part, ou quand la date change après une alerte (clé renouvelée)."""
+        exp = (self.cle or {}).get("expire")
+        if exp is None:
+            return None                     # n'expire pas (ou date absente une fois) : les paliers ne bougent pas
+        memo = self.state.get("acces_cle")
+        memo = memo if isinstance(memo, dict) else {}
+        faits = [x for x in (memo.get("faits") or []) if x in ("0", "3", "14")]
+        avant = memo.get("expire")
+        # A58-08 : paliers remis à zéro seulement quand la date AVANCE de plus d'un jour (clé vraiment renouvelée) ;
+        # une date qui bouge d'une seconde ou disparaît une fois ne refait pas partir les alertes.
+        if isinstance(avant, int) and exp > avant + 86400:
+            if faits:
+                self.state.set("acces_cle", {"expire": exp, "faits": []})
+            faits = []
+        reste = exp - self.sys.now()
+        palier = next((p for p in PALIERS_CLE if reste <= p[1]), None)
+        if palier is None or str(palier[0]) in faits:
+            return None
+        jours, _, niveau = palier
+        faits = sorted(set(faits) | {str(p[0]) for p in PALIERS_CLE if p[0] >= jours}, key=int)
+        self.state.set("acces_cle", {"expire": exp if not isinstance(avant, int) or exp > avant + 86400 else avant,
+                                     "faits": faits})
+        quoi = "rouvre la session de la tour dans la console Tailscale (Machines), ou désactive l'expiration de sa clé"
+        if reste <= 0:
+            texte = "La clé Tailscale de la tour a expiré : l'accès à distance est coupé. Sur place, %s." % quoi
+        elif jours == 0:
+            texte = "La clé Tailscale de la tour expire aujourd'hui (à %s) : l'accès à distance va tomber. %s." % (
+                time.strftime("%H:%M", time.localtime(exp)), quoi[0].upper() + quoi[1:])
+        else:
+            n = max(1, int(-(-reste // 86400)))
+            texte = "La clé Tailscale de la tour expire dans %d jour%s (le %s) : %s." % (n, "s" if n > 1 else "", date_fr(exp), quoi)
+        try:
+            self.hub.alerte("cle_tailscale", niveau, texte, cle_limite=("cle_tailscale", exp, jours))
+        except Exception:
+            pass
+        return jours
+
+    def status_cle(self):
+        c = self.cle
+        if not c:
+            return None
+        exp = c.get("expire")
+        if exp is None:
+            return {"expire": None, "n_expire_pas": True, "jours": None, "lu": c.get("lu")}
+        reste = exp - self.sys.now()
+        return {"expire": int(exp), "n_expire_pas": False, "jours": int(reste // 86400) if reste > 0 else 0,
+                "expiree": reste <= 0, "lu": c.get("lu")}
 
     def voulus(self, nodes=None):
         """Liste des correspondances voulues : [{port, cible, nom, app, noeud, relais?}]. YDZ d'abord."""
@@ -458,6 +594,7 @@ class Acces:
                 "magicdns": st.get("magicdns"), "certificats": st.get("certificats"),
                 "https_actif": self.actif, "raison_si_indispo": r, "erreur": self.erreur,
                 "liens": self.liens(voulus) if self.actif else [], "console": CONSOLE_DNS,
+                "cle": self.status_cle(), "console_machines": CONSOLE_MACHINES,
                 "plage_https": list(PLAGE_HTTPS), "migration": self.migration}
 
     # --- action --------------------------------------------------------------------------------------

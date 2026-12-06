@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.58] — 2026-12-06 — Suivi : appareils, clé Tailscale, sauvegarde vérifiée
+
+### Ajouté
+- **Appareils** (`voisins.py`) : statut `connu` et `prevenir` ; `POST /api/appareils/<mac>`, `/reconnaitre-tout`, `/reglages` sous preuve forte dès qu'un code est choisi ; alerte « appareil inconnu » au plus une fois par jour ; alertes de présence (5 appareils, départ après 10 minutes, type `presence`).
+- **Clé Tailscale** (`acces.py`) : `Self.KeyExpiry` lu dans l'appel `tailscale status` existant, publié dans `acces.cle` ; alertes à 14 jours, 3 jours et moins de 24 h (type `cle_tailscale`, paliers persistés).
+- **Sauvegarde vérifiée** (`sauvegarde.py`, `sysapi.py`) : empreinte SHA-256 à l'envoi ; relecture par `smbclient get`, déchiffrement et lecture en flux de l'archive sans extraction ; `POST /api/sauvegarde/verifier` ; `verifiee`, `verif_raison` dans l'état.
+- Interface : page Réseau (inconnus en haut), panneaux Accès à distance et Sauvegarde, accueil, rapport du matin, démonstration.
+
+### Sécurité (audit indépendant et contre-vérification, constats A58)
+- A58-01, A58-22 : relecture sous `prlimit --fsize=N --core=0`, copie effacée au dépassement. A58-02 : état « annulée » sans relance. A58-03 : oublier un appareil reconnu ou suivi demande la preuve forte.
+- A58-04, 05, 20, 21, 24 : `lister_tar`, lecteur tar en flux (octets chiffrés et décompressés bornés, en-têtes PAX validés et `size=` appliqué, CRC gzip vérifié, aucun nom gardé), 30 minutes au plus.
+- A58-06 : alerte après 3 jours sans vérification aboutie. A58-07 : une alerte « inconnus » par balayage, budget `voisins` à part. A58-08 : clé expirée affichée et alertée, paliers stables. A58-09, 23 : chiffrement SMB décidé par `smbclient --help`. A58-10 : ménage du dossier de travail au démarrage, 0700. A58-11 : `/api/etat` ne publie que le nombre d'inconnus.
+
+### Tests
+- Nouveaux : `1.0.58-suivi.py`, `1.0.58-suivi.cjs`.
+
 ## [1.0.57] — 2026-12-06 — Minuteur, réveil, rapport du matin
 
 ### Ajouté

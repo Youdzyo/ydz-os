@@ -88,6 +88,8 @@ const verifier = (id, ok, texte, detail = '') => { console.log(`${ok ? 'OK   ' :
   await p.screenshot({ path: QA + 'r40_agents_scene.png' });
 
   // --- l'écran de la tour : il montre le personnage choisi, et se recharge quand la version change ---
+  // 1.0.58 : le matin (06:30-10:00), le rapport du matin prend la première page de l'écran : on le coupe pour cet essai
+  await p.evaluate(async () => { const a = await import('/js/api.js'); try { await a.agir('/api/affichage', { matin_actif: false }); } catch (e) { /* démon plus ancien */ } });
   const k = await ctx.newPage(); await k.setViewportSize({ width: 1920, height: 1080 });
   k.on('pageerror', (x) => errs.push('kiosque PAGEERROR ' + x.message)); k.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errs.push('kiosque ' + m.text()); });
   let chargements = 0; k.on('load', () => { chargements++; });
