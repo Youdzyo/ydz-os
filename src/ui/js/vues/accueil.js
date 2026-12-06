@@ -479,6 +479,27 @@ function vueBureaux(e) {
   </section>`;
 }
 
+/**
+ * 1.0.54 — ce que la scène des Bureaux montre de la maison et de la tour, pris tel quel dans l'état déjà publié (la scène
+ * revérifie tout : listes fermées, nombres finis, booléens stricts) : la météo (affichage.meteo), le lever et le coucher du
+ * soleil (affichage.nuit), la température du nœud en ligne le plus chaud, une mise à jour qui attend (YDZ OS ou une app),
+ * une sauvegarde en cours.
+ */
+function ambianceTour(e) {
+  const aff = e?.affichage && typeof e.affichage === "object" ? e.affichage : {};
+  const temps = (Array.isArray(e?.noeuds) ? e.noeuds : []).filter((n) => n && typeof n === "object" && n.en_ligne !== false)
+    .map((n) => n.temp).filter((t) => typeof t === "number" && Number.isFinite(t));
+  const my = e?.maj_ydz;
+  const majOs = Boolean(my && Array.isArray(my.disponibles) && my.disponibles.length > 0 && my.en_cours !== true);
+  return {
+    meteo: aff.meteo && typeof aff.meteo === "object" ? aff.meteo : null,
+    soleil: aff.nuit && typeof aff.nuit === "object" ? { lever: aff.nuit.lever, coucher: aff.nuit.coucher } : null,
+    chaleur: temps.length ? Math.max(...temps) : null,
+    maj: majOs || (Array.isArray(e?.maj_apps) && e.maj_apps.length > 0),
+    sauvegarde: e?.sauvegarde?.en_cours === true,
+  };
+}
+
 // --- cycle de vie de la scène : créée quand le canvas apparaît, animée seulement quand la page est affichée.
 let scene = null, sceneCanvas = null, diaTexte = "", diaPos = 0, diaMinuteur = null;
 function majBureaux() {
@@ -486,7 +507,7 @@ function majBureaux() {
   if (!canvas || !S.etat?.agents) { if (scene) { scene.arreter(); } return; }
   if (canvas !== sceneCanvas) { if (scene) scene.detruire(); scene = creerScene(canvas); sceneCanvas = canvas; }
   const ag = S.etat.agents;
-  scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {}, { tour: S.etat.tour?.etat, mission: ag.mission || null });
+  scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {}, { tour: S.etat.tour?.etat, mission: ag.mission || null, ...ambianceTour(S.etat) });
   if (!document.hidden && !S.veille) scene.demarrer(); else scene.arreter();
   taperDialogue(ag);
 }

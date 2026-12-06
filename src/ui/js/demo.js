@@ -232,7 +232,8 @@ function etat() {
   taches = taches.slice(0, 12);
   return {
     heure: maintenant(), hub: "forge", version: D.etat.version,
-    tour: DEMO_Q.get("alerte") === "crit" ? { etat: "crit", alertes: [{ noeud: "forge", niveau: "crit", texte: "Pi One surchauffe : 86 °C" }, { noeud: "forge", niveau: "warn", texte: "Disque système plein à 94 %" }], arret_en_cours: false }
+    tour: AMBIANCE_DEMO.tour === "chaud" ? { etat: "warn", alertes: [{ noeud: "forge", niveau: "warn", texte: `Pi One chauffe : ${Math.round(N.forge.temp)} °C` }], arret_en_cours: false }
+      : DEMO_Q.get("alerte") === "crit" ? { etat: "crit", alertes: [{ noeud: "forge", niveau: "crit", texte: "Pi One surchauffe : 86 °C" }, { noeud: "forge", niveau: "warn", texte: "Disque système plein à 94 %" }], arret_en_cours: false }
       : DEMO_Q.get("alerte") === "warn" ? { etat: "warn", alertes: [{ noeud: "forge", niveau: "warn", texte: "Disque système plein à 91 %" }], arret_en_cours: false }
       : { etat: alertes.length ? "warn" : "ok", alertes, arret_en_cours: arretTour },
     noeuds, ventilo, ecran, taches,
@@ -288,7 +289,8 @@ function affichageDemo(noeuds) {
   return {
     nuit: nuitDemo(R, nuit),
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
-    meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: "Partiellement nuageux", icone: "cloud-sun", vent: 18, humidite: 72,
+    meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
+      icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
       heures, jours: [{ date: j(0), min: 8, max: 16, icone: "cloud-sun" }, { date: j(1), min: 9, max: 14, icone: "cloud-rain" }, { date: j(2), min: 6, max: 13, icone: "sun" }], maj: maintenant() },
     pc: { nom: "PC de Justin", en_ligne: true, depuis: DEMO_DEBUT - 2 * 3600 - 840 },
     services: [
@@ -1351,6 +1353,25 @@ function effacerMission() {
 }
 const enMissionAg = (id) => MISSION?.etat === "travaille" && MISSION.membres.some((mb) => mb.id === id);
 if (DEMO_Q.get("mission") === "1") setTimeout(() => lancerMission("Fais le point complet sur la tour."), 1500);
+
+// 1.0.54 — l'ambiance des Bureaux, à forcer pour la démonstration et les captures (listes fermées, rien d'autre n'est lu) :
+//   ?meteo=clair|nuages|brouillard|pluie|forte|orage|neige  le temps qu'il fait (bloc affichage.meteo, comme Open-Meteo)
+//   ?saison=noel|halloween|printemps|ete                     les décors de saison (sinon : la date du jour)
+//   ?theme=jour|nuit                                         le jour ou la nuit dans les vitres (réglage des Bureaux)
+//   ?tour=chaud|maj|sauvegarde                               UN signe de la tour à la fois : la tour qui chauffe (Pi One à
+//                                                            ~79 °C, alerte), une mise à jour en attente, une sauvegarde en
+//                                                            cours — les deux autres sont alors éteints.
+const METEO_DEMO = { clair: ["Ciel dégagé", "sun"], nuages: ["Couvert", "cloud"], brouillard: ["Brouillard", "cloud-fog"], pluie: ["Pluie", "cloud-rain"],
+  forte: ["Forte pluie", "cloud-rain"], orage: ["Orage", "cloud-lightning"], neige: ["Neige", "cloud-snow"] };
+const AMBIANCE_DEMO = { meteo: Object.prototype.hasOwnProperty.call(METEO_DEMO, DEMO_Q.get("meteo") || "") ? DEMO_Q.get("meteo") : null,
+  tour: ["chaud", "maj", "sauvegarde"].includes(DEMO_Q.get("tour")) ? DEMO_Q.get("tour") : null };
+if (["noel", "halloween", "printemps", "ete"].includes(DEMO_Q.get("saison"))) AGENTS_BUREAUX.saison = DEMO_Q.get("saison");
+if (["jour", "nuit"].includes(DEMO_Q.get("theme"))) AGENTS_BUREAUX.theme = DEMO_Q.get("theme");
+if (AMBIANCE_DEMO.tour) {
+  if (AMBIANCE_DEMO.tour !== "maj") { MAJY.releases = []; for (const k of Object.keys(MAJ_APPS)) delete MAJ_APPS[k]; }
+  if (AMBIANCE_DEMO.tour === "chaud") { base.forge.temp = 79; N.forge.temp = 79; }
+  if (AMBIANCE_DEMO.tour === "sauvegarde") Object.assign(SAUV, { en_cours: true, etape: "Envoi de l'archive vers le PC" });
+}
 // Petite tâche simulée : l'agent « travaille » puis « termine » (comme le vrai, mais sans modèle).
 function lancerTacheAgent(a, tache) {
   a.run = { etat: "travaille", tache, progression: 10, resultat: null, etapes: [], fin: null };
