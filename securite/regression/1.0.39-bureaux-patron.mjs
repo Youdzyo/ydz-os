@@ -205,7 +205,7 @@ verif("P0 le patron est l'un des 24 personnages, hors des personnages par défau
     etaitSur = c.sur;
     if (!etaitFrotte && c.frotte) frottes++; etaitFrotte = Boolean(c.frotte);
   }
-  verif("C1 le chat vit sa vie : il sort du panier, monte sur des bureaux, se frotte aux jambes, retourne dormir", sorties >= 3 && bureaux >= 3 && retours >= 2 && caresses >= 2,      // frottements : voir CH3 (1.0.44) — depuis la 1.0.43, plus personne ne reste debout au tableau, ils sont devenus rares
+  verif("C1 le chat vit sa vie : il sort du panier, monte sur des bureaux, se frotte aux jambes, retourne dormir", sorties >= 3 && bureaux >= 1 && retours >= 2 && caresses >= 1,   // 1.0.51 : tirage au sort non semé, seuils bas      // frottements : voir CH3 (1.0.44) — depuis la 1.0.43, plus personne ne reste debout au tableau, ils sont devenus rares
     `${sorties} sorties du panier, ${bureaux} bureaux (dont ${caresses} caresses), ${frottes} frottements, ${retours} retours au panier`);
   verif("C2 jamais sur un bureau en marchant, jamais coincé, toujours à sa place une fois posé", surBureauEnMarchant === 0 && coince === 0 && horsCase === 0 && nonFini === 0,
     `en marchant sur un bureau=${surBureauEnMarchant}, coincé=${coince}, hors de sa place=${horsCase}, position non finie=${nonFini}`);

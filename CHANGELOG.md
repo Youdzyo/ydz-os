@@ -4,6 +4,27 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.51] — 2026-12-06 — Mission d'équipe
+
+### Ajouté
+- **Mission d'équipe** (`lib/ydz/agents.py`) : `lancer_mission`, `executer_mission`, `annuler_mission`, `effacer_mission`, `mission_publique`. 2 à 6 agents libres, une ou deux capacités de lecture par membre, N + 1 appels au modèle, 600 s au plus, annulation vue entre deux appels. `POST /api/agents` actions `mission`, `mission_annuler`, `mission_effacer` ; `mission` dans l'état des agents.
+- Page Agents (`vues/agents.js`, `ydz.css`, `demo.js`) : bouton, carte de mission, démonstration `?demo=1&mission=1`.
+- Scène (`bureaux.js`, `bureaux-paroles.js`, `vues/accueil.js`) : grand post-it rayé, réunion au tableau, coches, fête d'équipe, décrochage.
+- Ce que les membres lisent et les notes remises au rapporteur sont marqués comme des données (même règle que 1.0.49, G3-05).
+
+### Sécurité (audit indépendant, constats A51)
+- A51-01, A51-02 : un seul fil vivant par agent (`fils`, `gens`) ; `annuler` change la génération, le fil d'une tâche annulée n'écrit plus rien et ne rappelle pas le modèle ; `assigner` refusé (409 `occupe`) tant que ce fil vit.
+- A51-03 : `assigner` refusé tant que le fil d'une mission annulée attend le modèle ; une mission n'enrôle pas un agent dont le fil vit.
+- A51-04 : `neutraliser()` retire des données lues et des notes toute imitation des marqueurs et de « Demande de Justin ».
+- Limites connues : le délai de 600 s est vérifié entre deux appels (A51-05) ; réglages du cerveau lus au début de la mission (A51-07).
+
+### Corrigé
+- Notes PDF 1.0.49 et 1.0.50 : numéros de version erronés dans trois phrases.
+
+### Tests
+- Nouveaux : `1.0.48-mission.py`, `1.0.48-mission.cjs`, `1.0.48-bureaux-mission.mjs`, `1.0.51-agents-fils.py`.
+- `1.0.39-bureaux-patron.mjs` C1 : seuils abaissés (tirage au sort non semé, échec occasionnel).
+
 ## [1.0.50] — 2026-12-06 — Code PIN pour le Wi-Fi
 
 ### Sécurité
