@@ -20,6 +20,9 @@ from .core import ApiError
 UNITE = "ydz-terminal"
 SERVICE = UNITE + ".service"
 FICHIER_UNITE = "/etc/systemd/system/" + SERVICE
+# Une unité du même nom peut vivre ailleurs (paquet, administrateur) : on la respecte aussi, jamais de doublon dans /etc.
+AUTRES_UNITES = tuple(d + SERVICE for d in ("/run/systemd/system/", "/usr/local/lib/systemd/system/",
+                                            "/usr/lib/systemd/system/", "/lib/systemd/system/"))
 PORT = 7681
 HOTE = "127.0.0.1"
 DELAI_TCP = 0.5
@@ -87,7 +90,7 @@ class Terminal:
 
     # --- lecture ----------------------------------------------------------------------------------
     def _mesurer(self):
-        unite = bool(self.sys.exists(FICHIER_UNITE))
+        unite = bool(self._unite_presente())
         ttyd = bool(self.sys.which("ttyd"))
         actif, au_demarrage = "inactive", False
         if unite:
@@ -100,6 +103,9 @@ class Terminal:
         return {"unite": unite, "ttyd": ttyd, "actif": actif, "active_au_demarrage": au_demarrage,
                 "ecoute": ecoute, "etat": etat, "message": message, "port": PORT,
                 "installation": self.installation_en_cours()}
+
+    def _unite_presente(self):
+        return any(self.sys.exists(f) for f in (FICHIER_UNITE,) + AUTRES_UNITES)
 
     def status(self, forcer=False):
         with self.lock:
@@ -132,7 +138,7 @@ class Terminal:
 
     # --- actions ----------------------------------------------------------------------------------
     def relancer(self):
-        if not self.sys.exists(FICHIER_UNITE):
+        if not self._unite_presente():
             raise ApiError(409, "Le service ydz-terminal n'est pas installé : installe-le d'abord.", "absent")
         if self.installation_en_cours():
             raise ApiError(409, "L'installation du terminal est en cours. Attends qu'elle se termine.", "occupe")
@@ -148,7 +154,7 @@ class Terminal:
         return e
 
     def installer(self):
-        if self.sys.exists(FICHIER_UNITE):
+        if self._unite_presente():
             raise ApiError(409, "Le service ydz-terminal existe déjà sur cette tour : il n'est pas remplacé. "
                                 "Relance-le plutôt.", "deja")
         modele = self.sys.read(self.base + "/systemd/" + SERVICE, None)
@@ -174,7 +180,7 @@ class Terminal:
                 if not r.ok or not self.sys.which("ttyd"):
                     raise ApiError(500, "ttyd n'a pas pu être installé (Internet coupé, ou une mise à jour en cours ?).",
                                    "apt")
-            if self.sys.exists(FICHIER_UNITE):           # créée entre-temps : on n'y touche pas
+            if self._unite_presente():           # créée entre-temps : on n'y touche pas
                 raise ApiError(409, "Le service ydz-terminal est apparu pendant l'installation : il n'est pas "
                                     "remplacé.", "deja")
             task.log("Création du service ydz-terminal…")
