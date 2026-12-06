@@ -44,6 +44,8 @@ with socket.socket() as k:
     k.bind(("127.0.0.1", 0)); port = k.getsockname()[1]
 s = SimSystem("forge", sys.argv[1])
 n = Node(s, config.Config(*config.parse_conf("noeuds=forge,vault\nrole=forge\n")), sys.argv[1])
+# 1.0.50 : sans mode nuit, sinon l'écran de la tour dessine l'horloge de nuit (essais lancés la nuit)
+n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=False))
 n.local.open = False
 srv = serve(n, port, os.path.join(sys.argv[1], "ui"), host="127.0.0.1", tries=1)
 print(json.dumps({"port": port, "ecran": s.files[auth.LocalToken.KIOSK_FILE].strip()}), flush=True)

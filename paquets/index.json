@@ -353,6 +353,14 @@
    "taille": 3614989,
    "sha256": "09ffc4c900b1383989861781cbbb1b9f0acc7c2be7524b13323fd6d1c1d99d37",
    "notes": "notes/1.0.49.md"
+  },
+  {
+   "version": "1.0.50",
+   "titre": "YDZ OS 1.0.50 — Code PIN pour le Wi-Fi",
+   "fichier": "ydz-1.0.50.zip",
+   "taille": 3615621,
+   "sha256": "f6509b492cef246e5952a57c4ab93b54f280bea0042ee392a3bd971e6c040fcf",
+   "notes": "notes/1.0.50.md"
   }
  ]
 }

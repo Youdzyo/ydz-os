@@ -555,6 +555,9 @@ class CanalClaude:
 
     def _tour(self, reg):
         url = "%s/%s/json?poll=1&since=%ds" % (reg["serveur"].rstrip("/"), reg["sujet"], CANAL_FENETRE)
+        if self.reel and not self.agents.hub.notifs.hote_permis(url):   # 1.0.50 (A49-06) : à chaque relevé
+            self.erreur = "Serveur du canal refusé : son adresse ne mène plus sur Internet ni vers un Pi du labo."
+            return
         # http_brut renvoie (code, entêtes, corps) : on déballe bien les 3 (corrige « too many values to unpack »)
         code, _ent, brut = self.sys.http_brut("GET", url, {"User-Agent": "YDZ-OS/1.0"}, timeout=8,
                                               max_octets=256 * 1024)
