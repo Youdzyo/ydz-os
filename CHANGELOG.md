@@ -4,6 +4,24 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.60] — 2026-12-06 — Cadre photo, rapport du mois, alerte code PIN
+
+### Ajouté
+- `lib/ydz/photos.py` : cadre photo. `GET/POST/DELETE /api/photos` (un fichier par requête, corps brut, 12 Mo, 25 millions de pixels, 500 photos, 2 Go, débit par client). Type reconnu aux octets (JPEG, PNG, WebP), structure parcourue sans décodage, métadonnées retirées par liste blanche (orientation gardée), nom = empreinte, écriture atomique sans suivre de lien. Dossier `/var/lib/ydz/cadre-photo` (0700), exclu de la sauvegarde. Réglages `cadre_*` dans `maison.py`.
+- `lib/ydz/rapport.py` : cumul mensuel (fonctionnement, redémarrages, température, sauvegardes, mises à jour, alertes, apps, agents, appareils inconnus) sous la clé `rapport`, 12 mois, écriture au plus une fois par jour ; `GET /api/rapport` ; alerte de type `rapport` le 1er du mois.
+- `auth.AlertesPin` et type `pin` dans `notifs.TYPES` (budget à part, jamais retenu par le mode Cinéma) : alerte au verrouillage du code PIN.
+- Interface : `vues/photos.js`, `vues/rapport.js`, cadre sur l'écran de la tour, démonstration.
+
+### Sécurité (audit indépendant et contre-vérification, constats A60)
+- A60-01 : dossier des photos sorti de `/srv/ydz` (monté par les apps) ; `apps.check_settings` refuse tout chemin sous l'état du démon.
+- A60-02 : lectures en `O_NOFOLLOW | O_NONBLOCK` avec `S_ISREG` vérifié sur le descripteur ; `resume()` sans disque ni verrou.
+- A60-03 : le verrou d'un canal et le premier passage en critique sont toujours annoncés.
+- A60-04 à A60-09 : revalidation avant de servir, reconstruction d'index bornée, liste blanche de segments et de blocs, rapport robuste à l'horloge qui recule, ménage des fichiers temporaires.
+AUDIT_CHANGELOG
+
+### Tests
+- Nouveaux : `1.0.60-photos-rapport.py`, `1.0.60-photos-rapport.cjs`.
+
 ## [1.0.59] — 2026-12-06 — Données 4G et modes en un bouton
 
 ### Ajouté
