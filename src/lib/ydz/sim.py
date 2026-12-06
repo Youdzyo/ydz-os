@@ -208,6 +208,8 @@ class SimSystem(FakeSystem):
             return FakeSystem.listdir(self, path)
 
     def exists(self, path):
+        if path == "/usr/bin/ttyd":
+            return bool(self.term["ttyd"])
         if self._real(path):
             return os.path.exists(path)
         with self.lock:
@@ -436,7 +438,7 @@ class SimSystem(FakeSystem):
 
     def _cmd_apt_get(self, argv, input):
         time.sleep(1.5)
-        if argv[1:2] == ["install"] and argv[-1] == "ttyd":
+        if "install" in argv and argv[-1] == "ttyd":
             self.term["ttyd"] = True
             return "Paramétrage de ttyd (1.7.7-1) …\n"
         return "Atteint :1 http://deb.debian.org/debian trixie InRelease\nLecture des listes de paquets…\n"

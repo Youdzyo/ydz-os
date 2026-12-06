@@ -95,6 +95,8 @@ assert srv, "port indisponible"
 ECRAN = {"X-YDZ-Local": s.files[authmod.LocalToken.KIOSK_FILE].strip()}
 RACINE = {"X-YDZ-Local": s.files[authmod.LocalToken.FILE].strip()}
 term = node.hub.terminal
+from ydz import terminal as TM          # noqa: E402
+TM.ENTRE_RELANCES = 0                   # les essais enchaînent les relances ; le délai a son propre essai (R1-R3)
 
 
 def http(methode, chemin, corps=None, entetes=None):
@@ -171,7 +173,7 @@ try:
     c, r = http("POST", "/api/terminal/relancer", {}, ECRAN)
     verifier("A3", c == 200 and r.get("ecoute") is True and r.get("etat") == "ok" and r.get("relance_ok") is True,
              "aucun code choisi (premier démarrage) : l'écran relance le terminal librement", (c, r.get("code"), r.get("etat")))
-    verifier("C1", du_terminal() == [["systemctl", "reset-failed", SVC], ["systemctl", "restart", SVC],
+    verifier("C1", du_terminal() == [["systemctl", "reset-failed", SVC], ["systemctl", "enable", SVC], ["systemctl", "restart", SVC],
                                      ["systemctl", "is-active", SVC], ["systemctl", "is-enabled", SVC]],
              "relance : reset-failed, restart, puis relecture de l'état — rien d'autre", du_terminal())
     s.terminal_scenario("absent")
@@ -209,7 +211,7 @@ try:
     c, r = http("POST", "/api/terminal/relancer", hostile, SESSION)
     vu = du_terminal()
     tout = json.dumps([x[0] for x in cmds])
-    verifier("C2", c == 200 and r.get("etat") == "ok" and vu == [["systemctl", "reset-failed", SVC],
+    verifier("C2", c == 200 and r.get("etat") == "ok" and vu == [["systemctl", "reset-failed", SVC], ["systemctl", "enable", SVC],
                                                                  ["systemctl", "restart", SVC],
                                                                  ["systemctl", "is-active", SVC],
                                                                  ["systemctl", "is-enabled", SVC]],
@@ -252,10 +254,12 @@ try:
     vu = du_terminal()
     verifier("I3", c == 200 and t and t.state == "ok" and t.target == "terminal",
              "absent : l'installation part en tâche de fond et réussit", (c, r.get("code"), t and t.state, t and t.message))
-    verifier("I4", vu[:3] == [["apt-get", "install", "-y", "--no-install-recommends", "ttyd"], ["systemctl", "daemon-reload"],
+    verifier("I4", vu[:3] == [["apt-get", "-o", "DPkg::Lock::Timeout=120", "install", "-y", "--no-install-recommends", "ttyd"],
+                          ["systemctl", "daemon-reload"],
                               ["systemctl", "enable", "--now", SVC]]
-             and all(x[:2] in (["systemctl", "is-active"], ["systemctl", "is-enabled"]) for x in vu[3:]),
-             "commandes : apt-get install ttyd, daemon-reload, enable --now — rien d'autre", vu)
+             and all(x[:2] in (["systemctl", "is-active"], ["systemctl", "is-enabled"]) for x in vu[3:])
+             and ["systemctl", "disable", "--now", "ttyd.service"] in [x[0] for x in cmds],
+             "commandes : apt-get install ttyd, coupure du service du paquet, daemon-reload, enable --now — rien d'autre", vu)
     apt = [x for x in cmds if x[0][:1] == ["apt-get"]]
     verifier("I5", apt and apt[0][1].get("DEBIAN_FRONTEND") == "noninteractive" and apt[0][2] >= 600,
              "apt : sans question, délai long", apt[:1])
@@ -304,6 +308,23 @@ try:
     lignes = [x for x in node.hub.activite.lignes if x.get("route") == "/api/terminal/installer" and x.get("ok")]
     verifier("I12", lignes and lignes[-1]["texte"] == "Installation du terminal lancée", "journal d'activité : installation notée",
              lignes[-1:] if lignes else lignes)
+
+    # ================================================================== R : audit de la version (A53)
+    s.terminal_scenario("ok")
+    term.oublier()
+    TM.ENTRE_RELANCES = 10
+    term._relance_t = None
+    c1, _ = http("POST", "/api/terminal/relancer", {}, SESSION)
+    c2, r2 = http("POST", "/api/terminal/relancer", {}, SESSION)
+    verifier("R1", c1 == 200 and c2 == 409 and r2.get("code") == "occupe", "deux relances coup sur coup : la seconde attend", (c1, c2))
+    TM.ENTRE_RELANCES = 0
+    # un autre programme répond sur le port, mais notre service est en échec : ce n'est pas « ok »
+    e, m = TM.decrire(True, True, "failed", True, True)
+    verifier("R2", e == "en_panne", "port occupé par un autre programme, service en échec : pas « ok »", (e, m[:50]))
+    e, m = TM.decrire(False, True, "inactive", False, True)
+    verifier("R3", e == "absent", "port qui répond sans unité ydz-terminal : « absent », l'installation est proposée", (e, m[:50]))
+    verifier("R4", TM.nettoyer_journal("a\u202eb\x9bc\u2066d") == ["abcd"], "journal : marques de direction et contrôles C1 retirés",
+             TM.nettoyer_journal("a\u202eb\x9bc\u2066d"))
 
     # ================================================================== J : journal
     s.terminal_scenario("en_panne")

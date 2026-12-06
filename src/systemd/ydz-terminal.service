@@ -1,5 +1,5 @@
 [Unit]
-Description=YDZ OS : terminal web (ttyd, port 7681, réseau local seulement)
+Description=YDZ OS : terminal web (ttyd, port 7681 ; jamais publié sur Internet)
 Documentation=file:/opt/ydz/TECHNIQUE.md
 # 1.0.53 : installé seulement à la demande (page Terminal > Installer le terminal), jamais par une mise à jour.
 # Une unité ydz-terminal déjà présente n'est jamais remplacée par ydzd.

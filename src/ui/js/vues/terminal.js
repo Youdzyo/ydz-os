@@ -88,7 +88,7 @@ const vue = {
   entrer() { this.t = null; this.ancien = false; },
   // Relu à l'ouverture, puis toutes les 5 s tant que le terminal ne répond pas (fin d'une installation…).
   async charger(_args, forcer) {
-    if (!forcer && (this.ancien || this.t?.ecoute)) return;
+    if (!forcer && (this.ancien || this.t?.etat === "ok")) return;
     try {
       this.t = await lire("/api/terminal");
     } catch (e) {
@@ -99,7 +99,7 @@ const vue = {
   rendu() {
     const n = S.etat.noeuds.find((x) => x.nom === S.etat.hub) || S.etat.noeuds[0] || {};
     const t = this.t;
-    const corps = this.ancien || t?.ecoute ? cadre() : t ? carte(t) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
+    const corps = this.ancien || t?.etat === "ok" ? cadre() : t ? carte(t) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
     return `${entete("Terminal", { sous: `Connecte-toi avec ton compte Linux · ${esc(location.hostname)}` })}
     <section class="carte bloc terminal-bloc">
       <div class="term-stats">
@@ -108,7 +108,7 @@ const vue = {
         ${puce("cpu", "Processeur", pct(n.cpu))}
         ${puce("memory-stick", "Mémoire", pct(n.ram?.pct))}
         ${puce("fan", "Ventilateur", S.etat.ventilo?.vitesse == null ? "–" : pct(S.etat.ventilo.vitesse))}
-        ${this.ancien || t?.ecoute ? `<a class="btn discret" href="${esc(adresse())}" target="_blank" rel="noopener">${ic("external-link")}<span>Plein écran</span></a>` : ""}
+        ${this.ancien || t?.etat === "ok" ? `<a class="btn discret" href="${esc(adresse())}" target="_blank" rel="noopener">${ic("external-link")}<span>Plein écran</span></a>` : ""}
       </div>
       ${corps}
     </section>`;
@@ -117,7 +117,7 @@ const vue = {
     async relancer() {
       const r = await agir("/api/terminal/relancer", {});
       this.t = r;
-      if (r.ecoute) toast("Terminal relancé.", "ok");
+      if (r.etat === "ok") toast("Terminal relancé.", "ok");
       else toast(r.message || "Le terminal ne répond toujours pas.", "erreur");
     },
     async installer() {
@@ -128,7 +128,7 @@ const vue = {
     journal() { ouvrirJournal(); },
     async verifier() {
       await this.charger(null, true);
-      if (this.t && !this.t.ecoute) toast("Le terminal ne répond toujours pas.", "info");
+      if (this.t && this.t.etat !== "ok") toast("Le terminal ne répond toujours pas.", "info");
     },
   },
 };
