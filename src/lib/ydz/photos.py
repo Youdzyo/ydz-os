@@ -6,8 +6,10 @@ service peut y écrire sans changer l'unité (ProtectSystem=true laisse /var éc
 réglage d'app qui vaut, contient ou est contenu dans /var/lib/ydz ou ce dossier. Le dossier est en 0700, chaque photo
 en 0600 : seul le démon les lit, et il les sert par l'API (session PIN, ou écran de la tour), jamais par l'espace
 visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go) :
-les originaux restent sur le téléphone. Migration : un ancien /srv/ydz/cadre-photo (versions de développement) est
-déplacé ici au premier accès.
+les originaux restent sur le téléphone. B60-01 : le démon ne lit, ne déplace, ne copie et ne supprime JAMAIS rien
+sous l'ancien emplacement de développement /srv/ydz/cadre-photo (jamais publié) : un conteneur aurait pu le préparer.
+Le dossier neuf est créé par le démon lui-même (mkdir 0700), puis ouvert en O_DIRECTORY | O_NOFOLLOW et vérifié
+(propriétaire = le démon, aucun droit pour les autres) ; sinon, refus propre.
 
 Comment : un fichier par requête (POST /api/photos, corps brut, 12 Mo au plus, lu seulement APRÈS le contrôle d'accès :
 voir server.py). Le type est reconnu à ses OCTETS (jamais au nom du fichier ni au Content-Type annoncé) : JPEG
@@ -54,7 +56,7 @@ import zlib
 from .core import ApiError
 
 DOSSIER = "/var/lib/ydz/cadre-photo"
-ANCIEN_DOSSIER = "/srv/ydz/cadre-photo"     # A60-01 : emplacement des versions de développement (migré)
+ANCIEN_DOSSIER = "/srv/ydz/cadre-photo"     # B60-01 : jamais lu ni touché ; seulement refusé comme réglage d'app
 INDEX = "index.json"
 MAX_OCTETS = 12 * 1024 * 1024          # une photo (corps de la requête)
 MAX_PHOTOS = 500
@@ -422,7 +424,12 @@ class Photos:
 
     def start(self):
         """Démarrage du démon : l'index est chargé dans un fil à part (l'écran de la tour n'attend jamais le disque)."""
-        threading.Thread(target=self._pret, name="ydz-photos", daemon=True).start()
+        def charger():
+            try:
+                self._pret()
+            except Exception:                   # dossier refusé : les routes le diront ; le fil ne meurt pas en silence
+                pass
+        threading.Thread(target=charger, name="ydz-photos", daemon=True).start()
 
     def _journal(self, texte):
         try:
@@ -431,52 +438,10 @@ class Photos:
             pass
 
     # --- dossier --------------------------------------------------------------------------------
-    def _migrer(self):
-        """A60-01 : un ancien dossier /srv/ydz/cadre-photo (versions de développement) est déplacé ici, puis retiré."""
-        if self.dossier != DOSSIER or os.path.lexists(self.dossier):
-            return
-        try:
-            st = os.lstat(ANCIEN_DOSSIER)
-        except OSError:
-            return
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
-            return                              # lien symbolique ou dossier d'un autre : on n'y touche pas
-        os.makedirs(os.path.dirname(self.dossier.rstrip("/")), mode=0o755, exist_ok=True)
-        try:
-            os.rename(ANCIEN_DOSSIER, self.dossier)
-            return
-        except OSError:
-            pass                                # autre système de fichiers : copie des fichiers reconnus
-        os.mkdir(self.dossier, 0o700)
-        src = os.open(ANCIEN_DOSSIER, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        dst = os.open(self.dossier, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            for nom in os.listdir(src)[:MAX_PHOTOS * 4]:
-                if RE_FICHIER.fullmatch(nom) or nom == INDEX:
-                    try:
-                        self._ecrire_photo(dst, nom, self._lire_fichier(src, nom))
-                    except (OSError, ApiError):
-                        pass
-                try:
-                    os.unlink(nom, dir_fd=src)
-                except OSError:
-                    pass
-        finally:
-            os.close(src)
-            os.close(dst)
-        try:
-            os.rmdir(ANCIEN_DOSSIER)
-        except OSError:
-            pass
-
     def _ouvrir(self, creer=False):
         """Descripteur du dossier (O_DIRECTORY | O_NOFOLLOW). Un lien symbolique, un dossier à quelqu'un d'autre que le
-        démon ou autre chose qu'un dossier est refusé. Droits remis à 0700."""
+        démon, un dossier ouvert aux autres ou autre chose qu'un dossier est refusé."""
         drap = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-        try:
-            self._migrer()
-        except OSError:
-            pass
         try:
             fd = os.open(self.dossier, drap)
         except FileNotFoundError:
@@ -496,11 +461,10 @@ class Photos:
             raise ApiError(500, "Le dossier des photos est refusé (lien symbolique ou illisible) : %s." % ex.strerror,
                            "dossier_photos")
         st = os.fstat(fd)
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
-            os.close(fd)
-            raise ApiError(500, "Le dossier des photos n'appartient pas au démon : refusé.", "dossier_photos")
-        if stat.S_IMODE(st.st_mode) != 0o700:
-            os.fchmod(fd, 0o700)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            os.close(fd)                        # B60-01 : à quelqu'un d'autre, ou ouvert aux autres : refus propre
+            raise ApiError(500, "Le dossier des photos n'appartient pas au démon (ou est ouvert aux autres) : refusé.",
+                           "dossier_photos")
         return fd
 
     @staticmethod
@@ -549,7 +513,7 @@ class Photos:
         for k, v in list(d["photos"].items())[:MAX_PHOTOS * 2]:
             if not (isinstance(k, str) and RE_ID.fullmatch(k) and isinstance(v, dict)):
                 continue
-            if v.get("type") not in TYPES or not _entier(v.get("o"), 1, MAX_OCTETS) \
+            if not isinstance(v.get("type"), str) or v["type"] not in TYPES or not _entier(v.get("o"), 1, MAX_OCTETS) \
                     or not _entier(v.get("l"), 1, MAX_COTE) or not _entier(v.get("h"), 1, MAX_COTE) \
                     or not _entier(v.get("t"), 0, 2 ** 40) or not _entier(v.get("or", 1), 1, 8):
                 continue
@@ -594,7 +558,16 @@ class Photos:
                         self._publier()
                 return
             try:
-                index, change = self._reconstruire(fd)
+                try:
+                    index, change = self._reconstruire(fd)
+                except ApiError:
+                    raise
+                except Exception:               # B60-02 : index hostile ou bug : on repart des seuls fichiers
+                    self._journal("Cadre photo : index illisible, reconstruit à partir des fichiers")
+                    try:
+                        index, change = self._reconstruire(fd, sans_index=True)
+                    except Exception:
+                        index, change = {}, True
                 with self.lock:
                     if self.index is None:
                         self.index = index
@@ -607,11 +580,11 @@ class Photos:
             finally:
                 os.close(fd)
 
-    def _reconstruire(self, fd):
+    def _reconstruire(self, fd, sans_index=False):
         """Index lu, réconcilié avec les fichiers réellement présents (réguliers, bien nommés, de la bonne taille) ;
         fichiers temporaires orphelins supprimés (A60-09) ; relectures bornées en nombre et en temps (A60-05)."""
         import time
-        lu = self._lire_index(fd)
+        lu = {} if sans_index else self._lire_index(fd)
         presents = {}
         for nom in os.listdir(fd)[:MAX_PHOTOS * 4]:
             if RE_TMP.fullmatch(nom):
@@ -635,7 +608,7 @@ class Photos:
                 self.ignores += 1               # laissé de côté jusqu'au prochain démarrage
                 continue
             relus += 1
-            e = self._relire(fd, nom, typ)
+            e = self._relire(fd, nom, typ, ident)
             if e is not None:
                 index[ident] = e
         if set(lu) - set(index):
@@ -644,14 +617,15 @@ class Photos:
             self._journal("Cadre photo : %d fichier(s) non relu(s) au démarrage (trop nombreux ou trop lents)" % self.ignores)
         return dict(sorted(index.items(), key=lambda kv: kv[1]["t"])[:MAX_PHOTOS]), change
 
-    def _relire(self, fd, nom, typ):
+    def _relire(self, fd, nom, typ, ident):
         try:
             st = self._regulier(fd, nom)
             donnees = self._lire_fichier(fd, nom)
             a = analyser(donnees)
         except (OSError, Ecart, ImageRefusee, ApiError):
             return None
-        if a["type"] != typ or st is None:
+        # B60-04 : adopté seulement si le fichier est exactement sa version nettoyée ET que son nom en est l'empreinte
+        if a["type"] != typ or st is None or a["octets"] != donnees or hashlib.sha256(donnees).hexdigest()[:32] != ident:
             return None
         return {"type": typ, "o": len(donnees), "l": a["largeur"], "h": a["hauteur"], "t": int(st.st_mtime),
                 "or": a["orientation"]}
@@ -697,6 +671,8 @@ class Photos:
             a = analyser(donnees)
             if a["type"] != e["type"] or (a["largeur"], a["hauteur"]) != (e["l"], e["h"]):
                 raison = "en-tête changé"
+            elif a["octets"] != donnees or hashlib.sha256(donnees).hexdigest()[:32] != ident:
+                raison = "contenu changé"           # B60-04 : on ne sert que ce que l'analyse accepte, à l'octet près
         except FileNotFoundError:
             raison = "fichier disparu"
         except (OSError, Ecart) as ex:          # lien symbolique (ELOOP), tube, taille changée : jamais suivi ni lu
@@ -844,14 +820,20 @@ class Photos:
             try:
                 if tout:
                     cibles = list(self.index)
+                    dossiers = 0
                     for nom in os.listdir(fd)[:MAX_PHOTOS * 8]:
                         if nom == INDEX:
                             continue
                         try:
-                            if not stat.S_ISDIR(os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode):
+                            if stat.S_ISDIR(os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode):
+                                dossiers += 1           # jamais suivi ni vidé
+                            else:
                                 os.unlink(nom, dir_fd=fd)
                         except OSError:
                             pass
+                    if dossiers:
+                        self._journal("Cadre photo : %d sous-dossier(s) inattendu(s) laissé(s) en place (seul root a pu les "
+                                      "poser)" % dossiers)
                     self.index = {}
                 else:
                     if not isinstance(ident, str) or not RE_ID.fullmatch(ident) or ident not in self.index:

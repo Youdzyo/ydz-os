@@ -104,7 +104,8 @@ class Limiteur:
     critique de sa place : « crit », « warn », « info » (niveaux info et ok, notification de test, missions des agents
     quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
 
-    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "pin": 12, "rapport": 2}
+    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
+               "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -125,10 +126,14 @@ class Limiteur:
         # 1.0.59 : forfait 4G, économie de données : budget à part (6 par heure), jamais pris sur « crit » ni « warn »
         if type_ == "donnees":
             return "donnees"
-        # 1.0.60 : code PIN verrouillé (au plus 4 par heure et par canal) et rapport du mois : budgets à part, jamais pris
-        # sur « crit » ni « warn » (et une rafale de verrous ne prive aucune autre alerte de sa place)
-        if type_ in ("pin", "rapport"):
+        # 1.0.60 : rapport du mois : budget à part. Code PIN (B60-07) : un budget PAR CANAL (10 par heure : au pire
+        # 4 verrous du canal entier, 4 verrous de client et un passage en critique par heure), jamais pris sur « crit »
+        # ni « warn » : attaquer deux canaux ne peut jamais faire perdre l'alerte (verrou, critique) du troisième.
+        if type_ == "rapport":
             return type_
+        if type_ == "pin":
+            canal = a.get("canal")
+            return "pin_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau

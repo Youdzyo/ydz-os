@@ -226,9 +226,19 @@ def check_settings(app, given, previous=None):
                 if norm == interdit or norm.startswith(interdit + "/") or interdit.startswith(norm.rstrip("/") + "/"):
                     raise ApiError(400, "« %s » : ce dossier appartient à YDZ (état du démon, photos du cadre)." % nom,
                                    "reglages", cle=k)
-            ancien = _photos.ANCIEN_DOSSIER     # ancien emplacement (migré) : jamais monté non plus
+            ancien = _photos.ANCIEN_DOSSIER     # ancien emplacement de développement : jamais monté non plus
             if norm == ancien or norm.startswith(ancien + "/"):
                 raise ApiError(400, "« %s » : ce dossier appartient à YDZ (photos du cadre)." % nom, "reglages", cle=k)
+            # B60-09 : la même règle sur le chemin RÉEL (liens symboliques résolus sur ce qui existe déjà) : un lien posé
+            # dans /srv/ydz vers l'état du démon est refusé. Limite : vérifié à la validation (installation, réglages),
+            # pas à chaque démarrage du conteneur.
+            reel = _os.path.realpath(norm)
+            for interdit in (ETAT_DEMON, _photos.DOSSIER):
+                ri = _os.path.realpath(interdit)
+                for x in {interdit, ri}:
+                    if reel == x or reel.startswith(x + "/") or x.startswith(reel.rstrip("/") + "/"):
+                        raise ApiError(400, "« %s » : ce dossier mène à YDZ (état du démon, photos du cadre)." % nom,
+                                       "reglages", cle=k)
         # 1.0.45 : un périphérique (/dev/…) se donne sans détour : pas de « .. » ni de « . » qui en sortirait.
         if v.startswith("/dev/"):
             import os as _os

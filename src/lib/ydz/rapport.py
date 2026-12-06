@@ -99,6 +99,18 @@ def nouveau_mois(cle, debut):
     return r
 
 
+def fusionner(rec, autre):
+    """B60-08 : ajoute les compteurs de `autre` (un mois tenu par erreur) à `rec`, bornés."""
+    for k in COMPTEURS:
+        rec[k] = min(MAX_COMPTEUR, rec[k] + autre.get(k, 0))
+    rec["vu_s"] = min(32 * 86400, rec["vu_s"] + autre.get("vu_s", 0))
+    rec["temp_s"] += autre.get("temp_s", 0.0)
+    rec["temp_n"] = min(32 * 1440, rec["temp_n"] + autre.get("temp_n", 0))
+    if autre.get("temp_max") is not None:
+        rec["temp_max"] = autre["temp_max"] if rec["temp_max"] is None else max(rec["temp_max"], autre["temp_max"])
+    return rec
+
+
 def propre_mois(cle, v, fini=False):
     """Un mois relu de l'état : chaque champ revérifié, None s'il est illisible."""
     if not isinstance(cle, str) or not RE_MOIS.fullmatch(cle) or not isinstance(v, dict):
@@ -179,16 +191,25 @@ class Rapport:
 
     def _changer_de_mois(self, now):
         """(sous self.lock) Le mois a changé : le mois courant est rangé (avec ses données 4G), un nouveau commence.
-        A60-08 : une horloge qui recule (mois courant « dans le futur ») ou pas encore réglée (avant 2024 : Pi sans
-        pile, avant NTP) ne change rien ; un mois déjà archivé n'est jamais écrasé ; un mois d'avant 2024 n'est jamais
-        archivé (ses compteurs passent au vrai mois quand l'horloge est réglée)."""
+        A60-08 / B60-08 : l'horloge peut mentir un moment (Pi sans pile avant NTP, réglage faux, horloge qui recule).
+          - heure d'avant 2024 : rien ne change (l'horloge n'est pas réglée) ;
+          - mois courant enregistré d'avant 2024, ou PLUS RÉCENT que le mois réel (saut dans le futur, retour en
+            arrière) : ses compteurs sont reportés sur le mois réel ; si le mois réel avait été archivé entre-temps (à
+            tort, pendant le saut), cette archive est rouverte et fusionnée (rien n'est perdu ni compté deux fois).
+            Un saut bref ne laisse donc aucun mois fantôme ;
+          - un mois déjà archivé n'est jamais écrasé."""
         cle = mois_de(now)
         c = self.d["courant"]
-        if c["mois"] == cle or cle < MOIS_MIN or c["mois"] > cle:
+        if c["mois"] == cle or cle < MOIS_MIN:
             return False
-        if c["mois"] < MOIS_MIN:
-            report = dict(c, mois=cle, debut=max(debut_mois(cle), min(int(now), fin_mois(cle))))
-            self.d["courant"] = report
+        if c["mois"] < MOIS_MIN or c["mois"] > cle:
+            base = self.d["mois"].pop(cle, None)
+            rec = nouveau_mois(cle, max(debut_mois(cle), min(int(now), fin_mois(cle))))
+            if base:
+                rec.update({k: v for k, v in base.items() if k in rec})
+                rec["mois"] = cle
+            fusionner(rec, c)
+            self.d["courant"] = rec
             self._sale = True
             return True
         if c["mois"] not in self.d["mois"]:

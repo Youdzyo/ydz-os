@@ -618,7 +618,7 @@ try:
              and st["mois"][0]["donnees"]["octets"] is None,
              "état abîmé : chaque nombre revérifié, mois illisibles oubliés, rien ne casse", [m["mois"] for m in st["mois"]])
     verifier("R12", Limiteur.budget({"type": "rapport", "niveau": "info"}) == "rapport"
-             and Limiteur.budget({"type": "pin", "niveau": "crit"}) == "pin"
+             and Limiteur.budget({"type": "pin", "niveau": "crit", "canal": "relais"}) == "pin_relais"
              and ("rapport", "Rapport du mois") == next((t[0], t[1]) for t in TYPES if t[0] == "rapport")
              and next(t[3] for t in TYPES if t[0] == "pin") is True and next(t[3] for t in TYPES if t[0] == "rapport") is True,
              "types « Code PIN » et « Rapport du mois » (cochés par défaut), budgets à part (jamais crit ni warn)")
@@ -673,7 +673,7 @@ try:
     p5 = [a for a in al if a["type"] == "pin"]
     rec = [r for r in node.hub.notifs.recentes if r["type"] == "pin"]
     verifier("N4", len(p5) == 1 and "bloquée 15 minutes" in p5[0]["texte"] and "depuis le réseau" in p5[0]["texte"]
-             and node.hub.modes.retenues == [] and rec and node.hub.notifs.limiteur.envois.get("pin"),
+             and node.hub.modes.retenues == [] and rec and node.hub.notifs.limiteur.envois.get("pin_reseau"),
              "20 codes faux de 20 adresses : verrou du canal « réseau », alerte envoyée malgré le mode Cinéma (jamais retenue)",
              p5[0]["texte"] if p5 else None)
     # par HTTP : 5 codes faux (anonyme, canal réseau)
@@ -713,19 +713,37 @@ try:
     verifier("A60-01b", refus["/srv/ydz"] == "accepte" and refus["/srv/ydz/films"] == "accepte"
              and all(v == 400 for k, v in refus.items() if k not in ("/srv/ydz", "/srv/ydz/films")),
              "réglage d'app : jamais l'état du démon, le dossier du cadre ni son ancien emplacement", refus)
-    ancien, nouveau_d = os.path.join(TMP, "a60", "srv", "cadre-photo"), os.path.join(TMP, "a60", "var", "cadre-photo")
+    # B60-01 : plus aucune migration : l'ancien emplacement (préparé par un conteneur) n'est jamais lu ni touché
+    ancien, nouveau_d = os.path.join(TMP, "b60", "srv", "cadre-photo"), os.path.join(TMP, "b60", "var", "cadre-photo")
     os.makedirs(ancien)
     p_a = PH.analyser(png(graine=4242))["octets"]
     ida = __import__("hashlib").sha256(p_a).hexdigest()[:32]
     open(os.path.join(ancien, ida + ".png"), "wb").write(p_a)
+    open(os.path.join(ancien, "index.json"), "w").write(json.dumps({"photos": {ida: {"type": "png", "o": len(p_a), "l": 6, "h": 4, "t": 1}}}))
+    gardien = os.open(ancien, os.O_RDONLY | os.O_DIRECTORY)          # le « conteneur » garde un descripteur ouvert
     vd, va = PH.DOSSIER, PH.ANCIEN_DOSSIER
     PH.DOSSIER, PH.ANCIEN_DOSSIER = nouveau_d, ancien
     ph5 = PH.Photos(node.hub)
     l5 = ph5.liste()
+    r5 = ph5.ajouter(png(graine=4243))
     PH.DOSSIER, PH.ANCIEN_DOSSIER = vd, va
-    verifier("A60-01c", l5["nombre"] == 1 and l5["photos"][0]["id"] == ida and not os.path.exists(ancien)
-             and oct(os.stat(nouveau_d).st_mode & 0o777) == "0o700",
-             "migration : l'ancien /srv/ydz/cadre-photo est déplacé (photos gardées), puis disparaît", l5["nombre"])
+    neuf = os.stat(nouveau_d)
+    verifier("B60-01a", l5["nombre"] == 0 and sorted(os.listdir(ancien)) == sorted([ida + ".png", "index.json"])
+             and os.stat(ancien).st_ino == os.fstat(gardien).st_ino and oct(neuf.st_mode & 0o777) == "0o700"
+             and neuf.st_ino != os.fstat(gardien).st_ino and sorted(os.listdir(nouveau_d)) == sorted([r5["id"] + ".png", "index.json"]),
+             "aucune migration : l'ancien /srv/ydz/cadre-photo n'est ni lu, ni déplacé, ni copié ; le dossier neuf est créé en 0700",
+             (l5["nombre"], sorted(os.listdir(nouveau_d))))
+    os.close(gardien)
+    ouvert = os.path.join(TMP, "b60", "ouvert")
+    os.makedirs(ouvert)
+    os.chmod(ouvert, 0o755)
+    try:
+        PH.Photos(node.hub, ouvert).ajouter(png(graine=5))
+        c_ouvert = 200
+    except Exception as e_:
+        c_ouvert = (getattr(e_, "status", "?"), getattr(e_, "code", "?"))
+    verifier("B60-01b", c_ouvert == (500, "dossier_photos") and os.listdir(ouvert) == [],
+             "dossier des photos ouvert aux autres (0755) : refus propre, rien n'est écrit (pas de « réparation » des droits)", c_ouvert)
     # A60-02 : tube nommé à la place d'une photo ; resume ne touche jamais le disque
     d2 = os.path.join(TMP, "a60", "tube")
     ph2 = PH.Photos(node.hub, d2)
@@ -791,7 +809,8 @@ try:
     d5 = os.path.join(TMP, "a60", "lent")
     os.makedirs(d5, 0o700)
     for i_ in range(12):
-        open(os.path.join(d5, "%032x.png" % i_), "wb").write(png(graine=300 + i_))
+        o_ = PH.analyser(png(graine=300 + i_))["octets"]          # nommé par l'empreinte de son contenu (B60-04)
+        open(os.path.join(d5, __import__("hashlib").sha256(o_).hexdigest()[:32] + ".png"), "wb").write(o_)
     vr = PH.MAX_RELUS
     PH.MAX_RELUS = 5
     ph6 = PH.Photos(node.hub, d5)
@@ -844,9 +863,10 @@ try:
     s2.t = heure(2027, 5, 3, 10, 0)
     node2.hub.rapport.tick([])
     st2 = node2.hub.rapport.status()
-    verifier("A60-08", m1 == (7, "2027-04", 4) and sorted(ra.d["mois"]) == ["2027-03"] and ra.d["courant"]["missions"] == 1
+    verifier("A60-08", m1 == (11, "2027-04", 0) and sorted(ra.d["mois"]) == ["2027-03"] and ra.d["courant"]["missions"] == 1
              and [m["mois"] for m in st2["mois"]] == [] and st2["courant"]["mois"] == "2027-05" and st2["courant"]["missions"] == 2,
-             "horloge qui recule : rien n'est écrasé (mars 7, avril 3+1) ; horloge en 2000 : pas de mois fantôme, compteurs reportés",
+             "horloge qui recule (B60-08) : avril reporté dans mars rouvert, rien de perdu (7+3+1) ; horloge en 2000 : pas de mois "
+             "fantôme, compteurs reportés",
              (m1, sorted(ra.d["mois"]), [m["mois"] for m in st2["mois"]]))
     # A60-09 : temporaires orphelins, « tout retirer » retire aussi ce qui a été écarté
     d9 = os.path.join(TMP, "a60", "restes")
@@ -864,6 +884,107 @@ try:
              and open(secret).read() == "SECRET-DU-SYSTEME",
              "temporaires orphelins supprimés au chargement ; « tout retirer » retire aussi les fichiers écartés et les liens (sans les suivre)",
              restes)
+
+    # ================================================================================ 6. contre-vérification (B60)
+    # B60-02 : index hostile (types faux) : jamais de 500 ni de fil mort ; reconstruction depuis les fichiers
+    d6 = os.path.join(TMP, "b60", "index")
+    ph7 = PH.Photos(node.hub, d6)
+    rb = ph7.ajouter(png(graine=61))
+    for hostile in ({"photos": {"0" * 32: {"type": []}}}, {"photos": {rb["id"]: {"type": {"a": 1}, "o": [], "l": None}}},
+                    {"photos": []}, [1, 2], {"photos": {rb["id"]: {"type": "png", "o": True, "l": 6.0, "h": 4, "t": "1"}}}):
+        open(os.path.join(d6, "index.json"), "w").write(json.dumps(hostile))
+        ph7.index = None
+        mort = []
+        ph7.start()
+        time.sleep(0.2)
+        res = []
+        for fn in (ph7.liste, lambda: ph7.lire(rb["id"]), lambda: ph7.place_avant(10)):
+            try:
+                fn()
+                res.append(200)
+            except Exception as e_:
+                res.append(getattr(e_, "status", type(e_).__name__))
+        mort.append(res)
+        if res != [200, 200, 200] or ph7.liste()["nombre"] != 1:
+            break
+    verifier("B60-02", res == [200, 200, 200] and ph7.liste()["nombre"] == 1 and ph7.resume()["nombre"] == 1,
+             "index aux types hostiles (liste, objet, booléen…) : aucune erreur 500, la photo est retrouvée par ses octets", res)
+    # B60-04 : un fichier dont le nom n'est pas l'empreinte de son contenu nettoyé n'est ni servi ni adopté
+    d8 = os.path.join(TMP, "b60", "empreinte")
+    ph8 = PH.Photos(node.hub, d8)
+    def png0(g):                                              # sans compression : même taille quel que soit le contenu
+        brut = b"".join(b"\x00" + bytes(((x * 40 + g) % 256, y * 60 % 256, 90)) * 1 for y in range(4) for x in range(6))
+        return PH.PNG_SIG + bloc_png(b"IHDR", struct.pack(">IIBBBBB", 6, 4, 8, 2, 0, 0, 0)) + bloc_png(b"IDAT", zlib.compress(brut, 0)) \
+            + bloc_png(b"IEND", b"")
+    r8 = ph8.ajouter(png0(81))
+    autre = PH.analyser(png0(82))["octets"]
+    f8 = os.path.join(d8, r8["id"] + ".png")
+    open(f8, "wb").write(autre)                               # même taille, mêmes dimensions, autre contenu
+    try:
+        ph8.lire(r8["id"])
+        c8 = 200
+    except Exception as e_:
+        c8 = getattr(e_, "status", "?")
+    faux = "a" * 32
+    open(os.path.join(d8, faux + ".png"), "wb").write(autre)
+    os.unlink(os.path.join(d8, "index.json"))
+    os.makedirs(os.path.join(d8, "sous-dossier"))
+    ph8.index = None
+    n8 = ph8.liste()["nombre"]
+    ph8.supprimer(tout=True)
+    lignes = [x.get("texte") for x in node.hub.activite.liste(200)]
+    verifier("B60-04", c8 == 404 and n8 == 0 and sorted(os.listdir(d8)) == ["index.json", "sous-dossier"]
+             and any("sous-dossier" in (t or "") for t in lignes) and any("contenu changé" in (t or "") for t in lignes),
+             "contenu posé sous un nom qui n'est pas son empreinte : 404 et écarté, jamais adopté à la reconstruction ; "
+             "« tout retirer » laisse un sous-dossier et le dit au journal", (c8, n8, sorted(os.listdir(d8))))
+    # B60-07 : un budget par canal
+    lim = Limiteur()
+    perdues = 0
+    for h_ in range(10):                                      # deux canaux saturés
+        lim.autoriser(("pin", "reseau", h_), 100 + h_, Limiteur.budget({"type": "pin", "canal": "reseau"}))
+        lim.autoriser(("pin", "relais", h_), 100 + h_, Limiteur.budget({"type": "pin", "canal": "relais"}))
+    ok_ecran = lim.autoriser(("pin", "ecran", 0), 200, Limiteur.budget({"type": "pin", "canal": "ecran", "niveau": "crit"}))
+    plein = lim.autoriser(("pin", "reseau", 99), 201, Limiteur.budget({"type": "pin", "canal": "reseau"}))
+    verifier("B60-07", ok_ecran and not plein and Limiteur.BUDGETS["pin_reseau"] == 10 and "pin" not in Limiteur.BUDGETS,
+             "deux canaux attaqués (budgets pleins) : l'alerte du troisième part quand même (10 par heure et par canal)")
+    # B60-08 : saut bref dans le futur : aucune trace durable
+    s, node, al = nouveau(t=heure(2026, 12, 6, 12, 0))
+    ra = node.hub.rapport
+    ra.compter("missions", 3)
+    s.t = heure(2031, 5, 1, 12, 0)
+    ra.tick([])
+    ra.compter("missions", 1)
+    s.t = heure(2026, 12, 6, 12, 1)
+    ra.tick([])
+    ra.compter("missions", 1)
+    for a_, m_ in ((2027, 1), (2027, 6), (2028, 1)):
+        s.t = heure(a_, m_, 2, 12, 0)
+        ra.tick([])
+        ra.compter("missions", 1)
+    archives = sorted(ra.d["mois"])
+    dec = ra.d["mois"].get("2026-12", {}).get("missions")
+    verifier("B60-08", ra.d["courant"]["mois"] == "2028-01" and "2031-05" not in archives and dec == 5
+             and archives == ["2026-12", "2027-01", "2027-06"],
+             "horloge un instant en 2031 : pas de mois fantôme, ses compteurs reviennent en décembre, la rotation continue",
+             (ra.d["courant"]["mois"], archives, dec))
+    # B60-09 : lien symbolique posé sous /srv/ydz vers l'état du démon
+    lien = os.path.join(TMP, "b60", "lien-etat")
+    vrai_etat = AP.ETAT_DEMON
+    AP.ETAT_DEMON = os.path.join(TMP, "b60", "etat-demon")
+    os.makedirs(AP.ETAT_DEMON)
+    os.symlink(AP.ETAT_DEMON, lien)
+    vraie_norm = AP.os.path.normpath if hasattr(AP, "os") else None
+    import posixpath
+    orig_realpath = posixpath.realpath
+    posixpath.realpath = lambda x, **k: orig_realpath(lien if x == "/srv/ydz/lien-vers-etat" else x, **k)
+    try:
+        b9 = reglage("/srv/ydz/lien-vers-etat")
+        ok9 = reglage("/srv/ydz/films")
+    finally:
+        posixpath.realpath = orig_realpath
+        AP.ETAT_DEMON = vrai_etat
+    verifier("B60-09", b9 == 400 and ok9 == "accepte",
+             "réglage d'app : un chemin sous /srv/ydz qui mène (lien symbolique) à l'état du démon est refusé", (b9, ok9))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
