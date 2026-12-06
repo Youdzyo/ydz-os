@@ -44,7 +44,6 @@ MODE_ALERTE_DEFAUT = "chaque_jour"
 RAPPEL_S = 86400            # « chaque jour » : au plus une alerte « inconnu » par 24 h tant qu'un inconnu reste présent
 SUIVIS_MAX = 5              # « Préviens-moi » : 5 appareils au plus
 ABSENCE_S = 600             # un appareil suivi est « parti » après 10 minutes sans être vu
-INCONNUS_PUBLIES = 5        # inconnus présents montrés dans l'état (accueil, rapport du matin)
 # 1.0.49 (G1-15) : le nom d'un appareil vient du réseau (box, mDNS) : n'importe quel voisin choisit le sien. Il part
 # dans les alertes (interface, Discord, ntfy) : comme hub._propre, ni caractère de contrôle ou de direction (texte
 # retourné), ni balisage, ni « @ » (« @everyone » sur Discord), et borné.
@@ -179,21 +178,28 @@ class Voisins:
         r = dict(self.res or {"appareils": None, "tailscale": None, "maj": None})
         with self.lock:
             r["connus"] = len(self.connus)
-            r["nouveaux"] = [dict(x) for x in self.nouveaux]
+            # A58-11 : l'état (/api/etat, niveau « lecture », écran de la tour) ne donne ni le nom ni l'adresse d'un
+            # inconnu : « nouveaux » détaillés seulement dans GET /api/appareils (nouveaux_detail), « recents » sans
+            # nom ni IP pour un appareil non reconnu.
+            r["nouveaux"] = [{"t": x["t"]} for x in self.nouveaux]
             recents = sorted(((m, a) for m, a in self.connus.items() if m != self.moi),
                              key=lambda x: -(x[1].get("premiere_vue") or 0))[:6]
-            r["recents"] = [{"nom": self.nom(a), "ip": a.get("ip"), "en_ligne": m in self.en_ligne,
+            r["recents"] = [{"nom": self.nom(a) if a.get("connu") is True else "",
+                             "ip": a.get("ip") if a.get("connu") is True else None, "en_ligne": m in self.en_ligne,
                              "premiere_vue": a.get("premiere_vue"), "connu": a.get("connu") is True}
                             for m, a in recents]
             # 1.0.58 : inconnus présents (pastille de l'accueil, rapport du matin), du plus récent au plus ancien
             inconnus = sorted(((m, a) for m, a in self.connus.items() if self._inconnu(m, a) and m in self.en_ligne),
                               key=lambda x: -(x[1].get("premiere_vue") or 0))
+            # A58-11 : le nombre seulement (l'état est lu au niveau « lecture ») ; noms et adresses : GET /api/appareils
             r["inconnus_presents"] = len(inconnus)
-            r["inconnus"] = [{"nom": self.nom(a), "ip": a.get("ip"), "premiere_vue": a.get("premiere_vue")}
-                             for _, a in inconnus[:INCONNUS_PUBLIES]]
             r["suivis"] = sum(1 for m, a in self.connus.items() if self._suivi_actif(m, a))
             r["alerte_inconnus"] = self.suivi["alerte_inconnus"]
         return r
+
+    def nouveaux_detail(self):
+        with self.lock:
+            return [dict(x) for x in self.nouveaux]
 
     def _inconnu(self, mac, a):
         return mac != self.moi and a.get("connu") is not True
@@ -478,7 +484,7 @@ class Voisins:
             return "%s (%s)" % (n, adr) if n else adr
 
         inc = alertes.get("inconnus") or []
-        if len(inc) > 3:                         # beaucoup d'un coup (box redémarrée…) : un seul message
+        if len(inc) > 1:                         # A58-07 : une seule alerte par balayage, quel que soit leur nombre
             self.alerte("nouvel_appareil", "warn", "%d appareils inconnus sur le réseau" % len(inc),
                         texte_envoi="%d appareils inconnus sur le réseau : %s…" % (len(inc), ", ".join(detail(f) for f in inc[:3])),
                         cle_limite=("nouvel_appareil", "lot", tuple(f["mac"] for f in inc[:8])), appareils=[f["mac"] for f in inc])

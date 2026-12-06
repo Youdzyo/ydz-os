@@ -475,7 +475,7 @@ function reseauDemo() {
   const inconnus = APPAREILS.filter((a) => !a.moi && !a.connu && a.en_ligne).sort((a, b) => b.premiere_vue - a.premiere_vue);
   return {
     appareils: enLigne, tailscale: 2, maj: DEMO_DEBUT, connus: APPAREILS.length, nouveaux: NOUVEAUX, recents,
-    inconnus_presents: inconnus.length, inconnus: inconnus.slice(0, 5).map((a) => ({ nom: nomAppareil(a), ip: a.ip, premiere_vue: a.premiere_vue })),
+    inconnus_presents: inconnus.length,
     suivis: APPAREILS.filter((a) => a.prevenir).length, alerte_inconnus: SUIVI.alerte_inconnus,
     debit: { en_cours: DEBIT.en_cours, dernier: DEBITS[DEBITS.length - 1], historique: DEBITS, erreur: DEBIT.erreur, heure_nuit: "03:30" },
     wifi: wifiDemo(),

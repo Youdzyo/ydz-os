@@ -428,7 +428,8 @@ function verifTexte(d, s) {
   if (d.verifiee === "oui") return `<span class="ok-texte">${ic("badge-check")}vérifiée</span> ${d.verifiee_le ? esc(quandPasse(d.verifiee_le)) : ""}`;
   if (d.verifiee === "non") return `<span class="warn-texte">${ic("triangle-alert")}ratée</span> ${d.verifiee_le ? esc(quandPasse(d.verifiee_le)) : ""}`;
   if (d.verifiee === "impossible") return `pas encore : ${esc(d.verif_raison || "PC éteint")}`;
-  return d.verifiable === false ? "sauvegarde d'avant la vérification : la prochaine sera vérifiée" : "pas encore vérifiée";
+  if (d.verifiee === "annulee") return "annulée : touche « Vérifier maintenant », ou attends la prochaine sauvegarde";
+  return d.verifiable === false ? "impossible pour celle-ci (faite avant la vérification, sa taille et son empreinte sont inconnues) : la prochaine sera vérifiée" : "pas encore vérifiée";
 }
 
 function ouvrirPreparerPC(r0) {

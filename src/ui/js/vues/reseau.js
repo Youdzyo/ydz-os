@@ -295,7 +295,7 @@ function cartePihole(p) {
 const SUIVIS_MAX = 5;
 const MODES_ALERTE = [["jamais", "Jamais"], ["une_fois", "Une fois"], ["chaque_jour", "Chaque jour"]];
 export const TEXTE_SUIVI = "Suivre les allées et venues d'un appareil, c'est suivre la personne qui le porte. Ne l'active que pour tes propres appareils, ou avec l'accord de la personne.";
-export const TEXTE_MAC = "Un téléphone récent peut changer d'adresse matérielle (« adresse Wi-Fi privée ») : il revient alors comme inconnu. Sur l'iPhone : Réglages › Wi-Fi › (i) › Adresse Wi-Fi privée, « Fixe » pour ton réseau.";
+export const TEXTE_MAC = "Un téléphone récent peut changer d'adresse matérielle (« adresse Wi-Fi privée ») : il revient alors comme inconnu. Sur l'iPhone : Réglages › Wi-Fi › (i) › Adresse Wi-Fi privée, « Fixe » pour ton réseau. À l'inverse, un appareil qui copie l'adresse matérielle d'un appareil connu passe pour lui : la reconnaissance repose sur cette adresse, qui n'est pas une preuve d'identité.";
 
 function ligneAppareil(a, nouveaux) {
   const nouveau = nouveaux.has(a.mac);
@@ -416,7 +416,7 @@ const vue = {
   },
   async chargerAppareils() {
     const r = await lire("/api/appareils").catch(() => null);
-    if (r) { this.appareils = r.appareils; this.suivi = r.suivi || null; rendre(); }
+    if (r) { this.appareils = r.appareils; this.suivi = r.suivi || null; this.nouveaux = Array.isArray(r.nouveaux) ? r.nouveaux : []; rendre(); }
   },
   rendu() {
     const e = S.etat;
@@ -425,11 +425,11 @@ const vue = {
     const wgIns = wg?.installations[0];
     const rm = e.reseau_maison || {};
     return `${entete("Réseau", { sous: `${enLigne} nœud${enLigne > 1 ? "s" : ""} en ligne · interface sur http://${esc(e.hub)}.local` })}
-    ${carteInconnus(this.appareils, rm)}
+    ${carteInconnus(this.appareils, this)}
     <div class="reseau-maison">${carteWifi(rm.wifi)}${carteDebit(rm.debit)}${cartePihole(e.pihole)}</div>
     ${carteControle(rm.controle)}
     <div class="deux-colonnes">
-      ${carteAppareils(this.appareils, rm, this.suivi)}
+      ${carteAppareils(this.appareils, this, this.suivi)}
       <div class="colonne">
         <section class="carte bloc">
           <h2 class="bloc-titre">${ic("network")}Nœuds</h2>

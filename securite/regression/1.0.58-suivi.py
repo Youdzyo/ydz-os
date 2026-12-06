@@ -138,7 +138,7 @@ try:
     v.integrer(dict(maison))
     st = v.status()
     rap1 = [a for a in al if a["type"] == "nouvel_appareil"]
-    verifier("A2", st["inconnus_presents"] == 1 and st["inconnus"][0]["ip"] == "192.168.1.12" and len(rap1) == 1
+    verifier("A2", st["inconnus_presents"] == 1 and "inconnus" not in st and len(rap1) == 1
              and rap1[0]["texte"] == "Un appareil inconnu est toujours sur le réseau" and len(ecrits) == 1,
              "inconnu déjà là à la mise à jour : un rappel (libellé fixe), une écriture (appareils + rappel ensemble)",
              (st["inconnus_presents"], [a["texte"] for a in rap1], len(ecrits)))
@@ -239,6 +239,37 @@ try:
         avancer(s, 300)
         v.integrer(dict(maison))
     verifier("A15", len(ecrits) <= 2, "réseau calme pendant 2 h : %d écriture(s)" % len(ecrits))
+    # A58-07 : inondation d'adresses MAC (3 nouvelles par balayage pendant 1 h) : une alerte par balayage, budget à part
+    s, node, al = nouveau()
+    v = node.hub.voisins
+    v.chercher_nom = lambda ip: ""
+    node.state.set("notifications", dict(node.state.get("notifications"), ntfy_actif=True))
+    v.integrer({"aa:00:00:00:00:01": "192.168.1.11"})
+    n_ = 0
+    for b in range(12):
+        avancer(s, 300)
+        vus = {"aa:00:00:00:00:01": "192.168.1.11"}
+        for _ in range(3):
+            n_ += 1
+            vus["02:00:%02x:%02x:00:01" % (n_ >> 8 & 255, n_ & 255)] = "192.168.1.200"
+        v.integrer(vus)
+    inc = [a for a in al if a["type"] == "nouvel_appareil"]
+    lim = node.hub.notifs.limiteur
+    warn_avant = len(lim.envois.get("warn", []))
+    sauv = node.hub.notifs.relayer({"type": "sauvegarde", "niveau": "warn", "texte": "Sauvegarde ratée : essai", "heure": int(s.t)})
+    verifier("A58-07", len(inc) == 12 and all(a["texte"] == "3 appareils inconnus sur le réseau" for a in inc)
+             and len(lim.envois.get("voisins", [])) == 10 and warn_avant == 0 and sauv is True,
+             "3 inconnus par balayage pendant 1 h : une alerte par balayage, budget « voisins » (10/h) à part, « Sauvegarde ratée » part toujours",
+             (len(inc), len(lim.envois.get("voisins", [])), sauv))
+    st = node.dispatch("GET", "/api/etat", {}, {}, {"local": True})[1]["reseau_maison"]
+    detail = node.dispatch("GET", "/api/appareils", {}, {}, {"local": True})[1]
+    verifier("A58-11", st["inconnus_presents"] == 4 and "inconnus" not in st and "192.168.1.200" not in json.dumps(st)
+             and "02:00" not in json.dumps(st) and detail["nouveaux"] and detail["nouveaux"][0]["mac"].startswith("02:00"),
+             "/api/etat (niveau « lecture ») : le nombre d'inconnus seulement, ni nom, ni adresse IP, ni adresse matérielle "
+             "(le détail reste dans GET /api/appareils)")
+    reseau_js = open(os.path.join(BASE, "ui", "js", "vues", "reseau.js"), encoding="utf-8").read()
+    verifier("A58-11b", "copie l'adresse matérielle d'un appareil connu passe pour lui" in reseau_js,
+             "interface : la limite « un appareil qui copie l'adresse matérielle d'un appareil connu passe pour lui » est écrite")
 
     # ================================================================================ 2. clé Tailscale
     s, node, al = nouveau(t=heure(2027, 3, 1, 9, 0))
@@ -348,13 +379,58 @@ try:
     verifier("K11", node.hub.acces.status()["cle"] == {"expire": None, "n_expire_pas": True, "jours": None,
                                                        "lu": int(s.t)}, "Self qui n'est pas un objet : toléré")
 
+    # A58-08 : date gardée, paliers, types
+    s, node, al = nouveau(t=heure(2027, 3, 1, 9, 0))
+    ac = node.hub.acces
+    T8 = {"etat": "Running", "k": None}
+
+    def run8(argv, *a, **k):
+        d = {"BackendState": T8["etat"], "Self": {"DNSName": "forge.t.ts.net."}}
+        if T8["k"]:
+            d["Self"]["KeyExpiry"] = T8["k"]
+        return Res(0, json.dumps(d), "")
+    s.run = run8
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))   # noqa: E731
+    exp = s.t + 2 * 86400
+    T8["k"] = iso(exp); ac.lire(forcer=True)
+    T8["k"] = None; ac.lire(forcer=True)
+    T8["k"] = iso(exp); ac.lire(forcer=True)
+    T8["k"] = iso(exp + 1); ac.lire(forcer=True)
+    n1 = len([a for a in al if a["type"] == "cle_tailscale"])
+    avancer(s, 3 * 86400)                                       # la clé expire pendant que la tour est déconnectée
+    T8["etat"], T8["k"] = "NeedsLogin", None
+    ac.lire(forcer=True)
+    c8 = ac.status()["cle"]
+    k8 = [a for a in al if a["type"] == "cle_tailscale"]
+    T8["etat"], T8["k"] = "Running", iso(exp + 3600)
+    ac.lire(forcer=True)
+    n3 = len([a for a in al if a["type"] == "cle_tailscale"])
+    T8["k"] = iso(s.t + 180 * 86400)
+    ac.lire(forcer=True)
+    bizarres = [{"Self": {"DNSName": 5}}, {"Self": {"TailscaleIPs": 7}}, {"CertDomains": 3, "Self": {"DNSName": "a."}},
+                {"BackendState": ["Running"]}, {"CurrentTailnet": {"Name": 5, "MagicDNSEnabled": "oui"}},
+                {"Self": {"KeyExpiry": "2027-02-31T00:00:00Z"}}, {"Self": {"KeyExpiry": "2027-03-01T00:00:00+99:99"}}]
+    res8 = []
+    for b in bizarres:
+        try:
+            res8.append(AC.lire_statut(json.dumps(b)))
+        except Exception as ex:                                 # noqa: BLE001
+            res8.append("EXCEPTION %r" % ex)
+    verifier("A58-08", n1 == 1 and c8 and c8["expiree"] is True and abs(c8["expire"] - int(exp)) <= 1 and len(k8) == 2
+             and k8[1]["niveau"] == "crit" and "a expiré" in k8[1]["texte"] and n3 == 2
+             and node.state.get("acces_cle")["faits"] == []
+             and all(isinstance(r, dict) for r in res8) and res8[0]["nom_dns"] is None and res8[3]["etat"] is None
+             and res8[5]["cle_expire"] is None and res8[6]["cle_expire"] is None,
+             "clé : date absente une fois ou qui bouge d'une seconde = pas de nouvelle alerte ; déconnectée (NeedsLogin) = "
+             "« expirée le … » + alerte « crit » ; paliers remis à zéro seulement si la date avance de plus d'un jour ; types farfelus tolérés",
+             (n1, c8, [a["niveau"] for a in k8], n3))
     # ================================================================================ 3. sauvegarde vérifiée
     DONNEES = os.path.join(TMP, "donnees")
     os.makedirs(os.path.join(DONNEES, "etc"), exist_ok=True)
     for i in range(5):
         with open(os.path.join(DONNEES, "etc", "f%d.conf" % i), "w") as f:
             f.write("valeur=%d\n" % i * 40)
-    PC = {"allume": True, "fichiers": {}, "lent": 0.0, "injoignable": False}
+    PC = {"allume": True, "fichiers": {}, "lent": 0.0, "injoignable": False, "aide": "  --client-protection=sign|encrypt|off\n"}
     CMD = []                                                    # toutes les commandes (run et processus), avec env
 
     def chiffre(data, phrase):
@@ -396,6 +472,8 @@ try:
             with open(dest, "wb") as f:
                 f.write(chiffre(data, env["YDZ_PHRASE"]))
             return Res(0, "", "")
+        if argv == ["smbclient", "--help"]:
+            return Res(0, "Usage: smbclient [OPTIONS] service <password>\n" + PC["aide"], "")
         if argv[0] == "smbclient":
             c = argv[argv.index("-c") + 1]
             if c.startswith("put "):
@@ -413,6 +491,9 @@ try:
 
     def processus_sv(argv, env=None, erreurs=False):
         CMD.append((list(argv), dict(env or {})))
+        fsize = None
+        if argv[0] == "prlimit":                                # le noyau borne la taille du fichier écrit
+            fsize, argv = int(argv[1].split("=")[1]), argv[3:]
         if argv[0] == "smbclient":
             c = argv[argv.index("-c") + 1]
             distant, local = c[5:-1].split('" "')
@@ -420,8 +501,11 @@ try:
                 return Proc(b"do_connect: Connection to 192.168.1.23 failed (Error NT_STATUS_HOST_UNREACHABLE)\n", 1)
             if distant not in PC["fichiers"]:
                 return Proc(b"NT_STATUS_OBJECT_NAME_NOT_FOUND opening remote file \\" + distant.encode() + b"\n", 1)
+            data = PC["fichiers"][distant] + PC.get("rallonge", b"")
             with open(local, "wb") as f:
-                f.write(PC["fichiers"][distant])
+                f.write(data[:fsize] if fsize is not None else data)
+            if fsize is not None and len(data) > fsize:
+                return Proc(b"getting file\n", -25)              # SIGXFSZ
             return Proc(b"getting file \\%s of size %d as %s\n" % (distant.encode(), len(PC["fichiers"][distant]), local.encode()), 0)
         if argv[:3] == ["openssl", "enc", "-d"]:
             with open(argv[argv.index("-in") + 1], "rb") as f:
@@ -451,11 +535,13 @@ try:
     attendues = [
         ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-salt", "-in", T + "/" + nom[:-4], "-out",
          T + "/" + nom, "-pass", "env:YDZ_PHRASE"],
+        ["smbclient", "--help"],
         ["smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth", "-m", "SMB3", "--client-protection=encrypt",
          "-c", 'put "%s/%s" "%s"' % (T, nom, nom)],
         ["smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth", "-m", "SMB3", "--client-protection=encrypt",
          "-c", "ls ydz-forge-*.tar.gz*"],
-        ["smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth-verif", "-m", "SMB3",
+        ["prlimit", "--fsize=%d" % (len(PC["fichiers"][nom]) + SV.MARGE_RELECTURE), "--",
+         "smbclient", "//192.168.1.23/YDZ-Sauvegardes", "-A", T + "/smb-auth-verif", "-m", "SMB3",
          "--client-protection=encrypt", "-c", 'get "%s" "%s/verif.tar.gz.enc"' % (nom, T)],
         ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-in", T + "/verif.tar.gz.enc", "-pass",
          "env:YDZ_PHRASE"],
@@ -478,7 +564,7 @@ try:
         + json.dumps(node.dispatch("GET", "/api/etat", {}, {}, {"local": True})[1], ensure_ascii=False) \
         + json.dumps(sv.status(), ensure_ascii=False)
     verifier("S4", PHRASE not in tout and MDP not in tout and all(e.get("YDZ_PHRASE") == PHRASE for c, e in CMD if c[0] == "openssl")
-             and not any(e for c, e in CMD if c[0] == "smbclient"),
+             and not any(e for c, e in CMD if c[0] in ("smbclient", "prlimit")),
              "phrase et mot de passe : jamais dans une commande, un journal, une alerte ni l'état publié (phrase par l'environnement)")
     # fichier corrompu sur le PC
     del al[:]
@@ -542,16 +628,36 @@ try:
              and "evasion" not in json.dumps(node.hub.activite.liste(50, "tout")),
              "archive hostile (« .. », chemin absolu, liens, périphérique, nom piégé) : listée, rien d'écrit, aucun nom repris",
              os.listdir(os.path.join(TMP, "travail")))
-    SV.MEMBRES_MAX = 50
-    deposer([(ti("f%03d" % i, 1), b"x") for i in range(80)] + [(ti(SV.RESUME_ARCHIVE, 2), b"{}")])
-    sv.verifier(manuel=True)
-    SV.MEMBRES_MAX = 500000
-    verifier("S10", sv.status()["derniere"]["verif_raison"] == SV.RAISONS["trop"], "plus d'entrées que la borne : arrêt (« trop »)")
     import gzip
-    t_ = ti("gros", SV.CONTENU_MAX + 1)                          # en-tête seul : taille annoncée énorme, aucune donnée
-    deposer(None, gzip.compress(t_.tobuf(tarfile.GNU_FORMAT) + b"\0" * 1024))
+    import resource
+    # A58-04 : en-tête PAX et nom long GNU de 50 Mio (des zéros, quelques Ko compressés) : refusés sans être chargés
+    res_ = []
+    for typ in (b"x", b"L"):
+        t_ = ti("PaxHeaders/x" if typ == b"x" else "././@LongLink", 50 << 20, typ)
+        deposer(None, gzip.compress(t_.tobuf(tarfile.GNU_FORMAT) + bytes(50 << 20), 9))
+        avant_mem = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        sv.verifier(manuel=True)
+        res_.append((sv.status()["derniere"]["verif_raison"] == SV.RAISONS["trop"],
+                     (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - avant_mem) // 1024))
+    verifier("A58-04", all(ok for ok, _ in res_) and all(m < 20 for _, m in res_),
+             "en-tête PAX / nom long GNU de 50 Mio : « trop », sans charger l'en-tête (mémoire en plus, Mo : %s)" % [m for _, m in res_])
+    # A58-04 : bombe de décompression (octets décompressés comptés après gzip)
+    SV.CLAIR_PLANCHER, SV.CLAIR_FACTEUR = 1 << 20, 10
+    t_ = ti("gros", 30 << 20)
+    deposer(None, gzip.compress(t_.tobuf(tarfile.GNU_FORMAT) + bytes(30 << 20) + bytes(1024), 9))
     sv.verifier(manuel=True)
-    verifier("S11", sv.status()["derniere"]["verif_raison"] == SV.RAISONS["trop"], "taille annoncée au-delà de la borne : « trop »")
+    SV.CLAIR_PLANCHER, SV.CLAIR_FACTEUR = 2**30, 200
+    verifier("S11", sv.status()["derniere"]["verif_raison"] == SV.RAISONS["trop"], "bombe de décompression : arrêt au plafond d'octets décompressés")
+    # A58-05 : beaucoup d'entrées (comme une vraie sauvegarde avec les données des apps) : pas de faux « trop »
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
+        for i in range(60000):
+            gz.write(ti("var/lib/ydz/donnees/mc/region/f%06d" % i, 0).tobuf(tarfile.GNU_FORMAT))
+        gz.write(ti(SV.RESUME_ARCHIVE, 2).tobuf(tarfile.GNU_FORMAT) + b"{}".ljust(512, b"\0") + bytes(1024))
+    deposer(None, buf.getvalue())
+    sv.verifier(manuel=True)
+    verifier("A58-05", sv.status()["derniere"]["verifiee"] == "oui" and SV.DUREE_VERIF_MAX == 30 * 60 and not hasattr(SV, "MEMBRES_MAX"),
+             "60 000 entrées : « oui » (plus de plafond d'entrées, durée de la liste bornée à 30 min, rien gardé en mémoire)")
     deposer(None, b"\x1f\x8b" + os.urandom(300))
     sv.verifier(manuel=True)
     verifier("S12", sv.status()["derniere"]["verif_raison"] == SV.RAISONS["illisible"], "archive abîmée : « illisible »")
@@ -562,7 +668,7 @@ try:
     t0 = time.monotonic()
     sv.verifier(manuel=True)
     duree = time.monotonic() - t0
-    PC["lent"], SV.DUREE_VERIF_MAX = 0.0, 2 * 3600
+    PC["lent"], SV.DUREE_VERIF_MAX = 0.0, 30 * 60
     verifier("S13", sv.status()["derniere"]["verif_raison"] == SV.RAISONS["trop"] and duree < 3,
              "durée bornée : arrêt (« trop ») en %.1f s" % duree)
     # annulation, jamais deux à la fois (fil à part, comme sur la tour)
@@ -584,10 +690,19 @@ try:
     journal = [x.get("texte") for x in node.hub.activite.liste(20, "auto")]
     verifier("S14", deux == (409, "verification_en_cours") and lancer == (409, "verification_en_cours")
              and en_cours == "en_cours" and not sv.verif_en_cours
-             and node.state.get("sauvegarde_etat")["derniere"] == avant
+             and node.state.get("sauvegarde_etat")["derniere"]["verifiee"] == "annulee"
              and "Vérification de la sauvegarde annulée" in journal and erreur(sv.annuler_verification) == (409, "rien_a_annuler"),
-             "annulable ; jamais deux à la fois ; pas de sauvegarde pendant ; annulée : rien n'est écrit, une ligne au journal",
+             "annulable ; jamais deux à la fois ; pas de sauvegarde pendant ; annulée : notée, une ligne au journal",
              (deux, lancer, en_cours))
+    # A58-02 : après « Annuler », pas de relance automatique (la planification attend la prochaine sauvegarde ou un clic)
+    n_get = len([c for c, _ in CMD if "smbclient" in c and c[0] == "prlimit"])
+    sv._pc_depuis = s.t - 600
+    for _ in range(30):
+        avancer(s, 60)
+        sv._verifier_en_attente(sv.reglages())
+    verifier("A58-02", len([c for c, _ in CMD if "smbclient" in c and c[0] == "prlimit"]) == n_get
+             and sv.status()["derniere"]["verifiee"] == "annulee",
+             "30 minutes après « Annuler », PC allumé : aucune relecture relancée ; « Vérifier maintenant » reste possible")
     # PC éteint : manuel refusé ; automatique « impossible » puis reprise quand le PC répond depuis 2 min
     s, node, al, sv = demon_sv()
     PC["fichiers"].clear()
@@ -614,16 +729,125 @@ try:
     verifier("S18", sv.status()["derniere"]["verifiee"] == "impossible", "après « impossible » : pas de nouvel essai avant 3 h")
     avancer(s, 2 * 3600 + 60)
     sv.planifier()
-    verifier("S19", sv.status()["derniere"]["verifiee"] == "oui", "3 h plus tard, PC allumé : reprise automatique, « oui »")
+    v18 = sv.status()["derniere"]["verifiee"]
+    avancer(s, 9 * 3600)
+    sv.planifier()
+    verifier("S19", v18 == "impossible" and sv.status()["derniere"]["verifiee"] == "oui",
+             "après deux « impossible » : l'essai suivant attend 12 h (pas 3 h), puis reprise automatique, « oui »")
     # ancienne sauvegarde (d'avant la 1.0.58), rien à vérifier
     e = dict(node.state.get("sauvegarde_etat"))
     e["derniere"] = {k: v_ for k, v_ in e["derniere"].items() if k not in ("sha256", "taille_envoi", "verifiee")}
     node.state.set("sauvegarde_etat", e)
     verifier("S20", erreur(sv.verifier) == (409, "ancienne") and sv.status()["derniere"]["verifiable"] is False,
              "sauvegarde d'avant la vérification : refusée proprement")
+    e["derniere"] = dict(e["derniere"], sha256="0" * 64)
+    node.state.set("sauvegarde_etat", e)
+    verifier("A58-01b", erreur(sv.verifier) == (409, "ancienne") and sv.status()["derniere"]["verifiable"] is False,
+             "empreinte connue mais taille envoyée inconnue : pas de relecture (rien ne la bornerait)")
     e["derniere"]["fichier"] = '../../etc/passwd" "x'
     node.state.set("sauvegarde_etat", e)
     verifier("S21", erreur(sv.verifier) == (409, "rien_a_verifier"), "nom de fichier abîmé dans l'état : jamais dans une commande")
+
+    # A58-01 : le PC renvoie bien plus que la taille envoyée : copie bornée par le noyau (faux PC), raison fixe
+    s, node, al, sv = demon_sv()
+    PC["fichiers"].clear()
+    sv.lancer(manuel=True)
+    PC["rallonge"] = bytes(5 << 20)
+    sv.verifier(manuel=True)
+    PC.pop("rallonge")
+    d = sv.status()["derniere"]
+    verifier("A58-01", d["verifiee"] == "non" and d["verif_raison"] == SV.RAISONS["taille"] and os.listdir(SV.DOSSIER_TMP) == [],
+             "PC qui renvoie 5 Mio de trop : copie arrêtée à la taille envoyée + 4 Kio, effacée, « le fichier n'a pas la bonne taille »", d["verif_raison"])
+    # A58-01 (vrai processus) : faux smbclient local qui écrit 300 Mio, vrai prlimit, vrai System.processus
+    from ydz.sysapi import System
+    if shutil.which("prlimit"):
+        bin_ = os.path.join(TMP, "bin")
+        os.makedirs(bin_, exist_ok=True)
+        with open(os.path.join(bin_, "smbclient"), "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do c="$a"; done\nf=$(printf "%s" "$c" | sed \'s/.*" "\\(.*\\)"$/\\1/\')\n'
+                    'dd if=/dev/zero of="$f" bs=1M count=300 2>/dev/null\necho "getting file"\n')
+        os.chmod(os.path.join(bin_, "smbclient"), 0o755)
+        chemin = os.environ["PATH"]
+        os.environ["PATH"] = bin_ + ":" + chemin
+        s.processus = lambda argv, env=None, erreurs=False: System.processus(s, argv, env=env, erreurs=erreurs)
+        pic, fini = [0], threading.Event()
+        local = os.path.join(SV.DOSSIER_TMP, SV.FICHIER_VERIF)
+
+        def guet():
+            while not fini.is_set():
+                try:
+                    pic[0] = max(pic[0], os.path.getsize(local))
+                except OSError:
+                    pass
+                time.sleep(0.002)
+        threading.Thread(target=guet, daemon=True).start()
+        sv.verifier(manuel=True)
+        fini.set()
+        os.environ["PATH"] = chemin
+        s.processus = processus_sv
+        attendu = node.state.get("sauvegarde_etat")["derniere"]["taille_envoi"] + SV.MARGE_RELECTURE
+        verifier("A58-01c", pic[0] <= attendu and sv.status()["derniere"]["verif_raison"] == SV.RAISONS["taille"]
+                 and os.listdir(SV.DOSSIER_TMP) == [],
+                 "vrai processus (faux smbclient qui écrit 300 Mio) : le fichier ne dépasse jamais %d octets (pic : %d)" % (attendu, pic[0]))
+    else:
+        verifier("A58-01c", False, "prlimit absent de la machine d'essai")
+    # A58-06 : PC allumé qui refuse la relecture pendant 30 jours : essais espacés, écritures rares, alerte au bout de 3 jours
+    s, node, al, sv = demon_sv()
+    PC["fichiers"].clear()
+    sv.lancer(manuel=True)
+    e = dict(node.state.get("sauvegarde_etat"))
+    e["derniere"] = dict(e["derniere"], verifiee=None)
+    node.state.set("sauvegarde_etat", e)
+    essais = []
+    s.processus = lambda argv, env=None, erreurs=False: (essais.append(s.t), Proc(
+        b"do_connect: Connection to 192.168.1.23 failed (Error NT_STATUS_CONNECTION_REFUSED)\n", 1))[1]
+    sv.lancer = lambda manuel=True: None
+    sv.surveiller_retard = lambda: None
+    ecrits = compter_ecritures(s, node)
+    del al[:]
+    for _ in range(30 * 24 * 60):
+        avancer(s, 60)
+        sv.planifier()
+    av = [a for a in al if "vérifiée depuis" in a["texte"]]
+    verifier("A58-06", 1 <= len(av) <= 5 and av[0]["niveau"] == "warn" and "3 jours" in av[0]["texte"] and len(essais) <= 65
+             and len(ecrits) <= len(av) + 2,
+             "30 jours de relecture refusée : %d essais (3 h puis 12 h), %d alertes (à 3 jours puis chaque semaine), %d écritures"
+             % (len(essais), len(av), len(ecrits)))
+    s.processus = processus_sv
+    # A58-09 : smbclient sans --client-protection : demandé une fois (--help), jamais déduit d'une session ; une alerte
+    s, node, al, sv = demon_sv()
+    PC["fichiers"].clear()
+    PC["aide"] = "  -m, --max-protocol=LEVEL\n"
+    PC["fichiers"]["Unknown nrecognized client-protection.txt"] = b"x"
+    del CMD[:]
+    sv.lancer(manuel=True)
+    sv.verifier(manuel=True)
+    smb = [c for c, _ in CMD if "smbclient" in c]
+    alertes_smb = [a for a in al if "chiffrer la connexion SMB" in a["texte"]]
+    PC["aide"] = "  --client-protection=sign|encrypt|off\n"
+    PC["fichiers"].pop("Unknown nrecognized client-protection.txt")
+    s, node, al2, sv2 = demon_sv()
+    PC["fichiers"].clear()
+    del CMD[:]
+    sv2.lancer(manuel=True)
+    sv2.verifier(manuel=True)
+    smb2 = [c for c, _ in CMD if "smbclient" in c and "--help" not in c]
+    verifier("A58-09", sum(1 for c in smb if "--help" in c) == 1 and not any("--client-protection=encrypt" in c for c in smb)
+             and len(alertes_smb) == 1 and alertes_smb[0]["niveau"] == "warn"
+             and all("--client-protection=encrypt" in c for c in smb2) and sum(1 for c, _ in CMD if "--help" in c) == 1
+             and sv2.status()["derniere"]["verifiee"] == "oui",
+             "chiffrement SMB : décidé une fois par « smbclient --help » (envoi comme vérification), un nom de fichier du partage n'y change rien ; sans lui : une alerte")
+    # A58-10 : restes d'une vérification interrompue, dossier en 0755 : ménage au démarrage, 0700
+    os.makedirs(SV.DOSSIER_TMP, exist_ok=True)
+    os.chmod(SV.DOSSIER_TMP, 0o755)
+    for f in ("verif.tar.gz.enc", "verif.x", "smb-auth-verif", "smb-auth", "autre.txt"):
+        open(os.path.join(SV.DOSSIER_TMP, f), "w").write("reste")
+    s, node, al, sv = demon_sv()
+    import stat
+    verifier("A58-10", sorted(os.listdir(SV.DOSSIER_TMP)) == ["autre.txt"] and stat.S_IMODE(os.stat(SV.DOSSIER_TMP).st_mode) == 0o700,
+             "démarrage du démon : copie relue et identifiants SMB d'avant effacés, dossier de travail en 0700",
+             (os.listdir(SV.DOSSIER_TMP), oct(stat.S_IMODE(os.stat(SV.DOSSIER_TMP).st_mode))))
+    os.remove(os.path.join(SV.DOSSIER_TMP, "autre.txt"))
 
     # ================================================================================ 4. accès par niveau, visiteurs
 
@@ -696,6 +920,13 @@ try:
                  and mauvais[3] == 404 and mauvais[4] == 409,
                  "avec le code : tout passe ; valeurs invalides 400, adresse farfelue 404, rien à vérifier 409",
                  ([c for c, _ in ok], mauvais))
+        oubli_connu = http("POST", MAC, {"oublier": True}, ECRAN)
+        v4.connus["cc:00:00:00:00:01"] = {"ip": "192.168.1.70", "nom_perso": "", "nom_auto": "", "connu": False, "prevenir": False}
+        oubli_inconnu = http("POST", "/api/appareils/cc:00:00:00:00:01", {"oublier": True}, ECRAN)
+        verifier("A58-03", oubli_connu[0] == 401 and oubli_connu[1].get("code") == "pin_requis" and "bb:00:00:00:00:09" in v4.connus
+                 and v4.connus["bb:00:00:00:00:09"]["prevenir"] is True and oubli_inconnu[0] == 200 and "cc:00:00:00:00:01" not in v4.connus,
+                 "« oublier » un appareil reconnu ou suivi demande le code (comme connu/prevenir) ; un inconnu s'oublie au niveau « action »",
+                 (oubli_connu[0], oubli_inconnu[0]))
         e4 = http("GET", "/api/etat", entetes=ECRAN)[1]
         rm = e4.get("reseau_maison", {})
         verifier("H5", rm.get("inconnus_presents") == 0 and rm.get("alerte_inconnus") == "une_fois" and "cle" in e4.get("acces", {})

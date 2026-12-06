@@ -31,6 +31,7 @@ const VERIF = {
   en_cours: ["", "loader-circle", "vérification en cours"],
   non: ["warn", "triangle-alert", "vérification ratée"],
   impossible: ["", "clock", "pas encore vérifiée (PC éteint)"],
+  annulee: ["", "circle-slash", "vérification annulée"],
 };
 /** La dernière sauvegarde en une phrase : { ton, icone, texte, verif } ou null (texte NON échappé : esc au rendu). */
 export function etatSauvegarde(sv, maintenant = Date.now()) {
@@ -84,18 +85,18 @@ export function lignesNuit(e, entrees = journal, maintenant = Date.now(), detail
   const sv = e?.sauvegarde?.derniere;
   if (sv && nombre(sv.t) && sv.t >= depuis) {
     // 1.0.58 : avec l'état de la vérification (la raison d'un échec : seulement dans le détail)
-    const v = sv.verifiee === "oui" ? ", vérifiée" : sv.verifiee === "non" ? ", vérification ratée" : sv.verifiee === "en_cours" ? ", vérification en cours" : ", pas encore vérifiée";
+    const v = sv.verifiee === "oui" ? ", vérifiée" : sv.verifiee === "non" ? ", vérification ratée" : sv.verifiee === "en_cours" ? ", vérification en cours" : sv.verifiee === "annulee" ? ", vérification annulée" : ", pas encore vérifiée";
     out.push(sv.ok === true ? { icone: sv.verifiee === "oui" ? "badge-check" : sv.verifiee === "non" ? "triangle-alert" : "hard-drive-upload", ton: sv.verifiee === "non" ? "warn" : "ok",
       texte: `Sauvegarde faite à ${hm(sv.t)}${v}${detail && sv.verifiee === "non" && sv.verif_raison ? ` : ${coupe(sv.verif_raison, 90)}` : ""}` }
       : !detail ? { icone: "triangle-alert", ton: "warn", texte: "Sauvegarde : échec" }
       : { icone: "triangle-alert", ton: "warn", texte: `Sauvegarde ratée à ${hm(sv.t)}${sv.erreur ? ` : ${coupe(sv.erreur, 90)}` : ""}` });
   }
-  // 1.0.58 : inconnus présents sur le réseau maintenant (en rotation sur l'écran : seulement leur nombre)
+  // 1.0.58 : inconnus présents sur le réseau maintenant (A58-11 : l'état ne publie que leur nombre ; le détail est
+  // dans la page Réseau)
   const rm = e?.reseau_maison;
   const nInc = nombre(rm?.inconnus_presents) ? rm.inconnus_presents : 0;
   if (nInc > 0) {
-    const noms = (Array.isArray(rm.inconnus) ? rm.inconnus : []).filter((a) => a && typeof a === "object").slice(0, 3).map((a) => coupe(a.nom || a.ip || "sans nom", 30));
-    out.push({ icone: "shield-alert", ton: "warn", texte: `${nInc === 1 ? "Un appareil inconnu" : `${nInc} appareils inconnus`} sur le réseau${detail && noms.length ? ` : ${noms.join(", ")}${nInc > 3 ? "…" : ""}` : ""}` });
+    out.push({ icone: "shield-alert", ton: "warn", texte: `${nInc === 1 ? "Un appareil inconnu" : `${nInc} appareils inconnus`} sur le réseau${detail ? " (le détail : page Réseau)" : ""}` });
   }
   // arrivés cette nuit (et pas reconnus depuis), quand aucun inconnu n'est présent en ce moment
   const neufs = (Array.isArray(rm?.recents) ? rm.recents : []).filter((a) => a && a.connu !== true && nombre(a.premiere_vue) && a.premiere_vue >= depuis);

@@ -180,7 +180,9 @@ def lire_expiration(v):
     if not m:
         return None
     a, mo, j, h, mi, se = (int(x) for x in m.groups()[:6])
-    if not (2000 <= a <= 2200 and 1 <= mo <= 12 and 1 <= j <= 31 and h <= 23 and mi <= 59 and se <= 60):
+    if not (2000 <= a <= 2200 and 1 <= mo <= 12 and h <= 23 and mi <= 59 and se <= 60):
+        return None
+    if not 1 <= j <= calendar.monthrange(a, mo)[1]:         # A58-08 : pas de « 31 février »
         return None
     try:
         t = calendar.timegm((a, mo, j, h, mi, min(se, 59), 0, 0, 0))
@@ -188,6 +190,8 @@ def lire_expiration(v):
         return None
     z = m.group(7)
     if z != "Z":
+        if int(z[1:3]) > 14 or int(z[4:6]) > 59:
+            return None
         signe = 1 if z[0] == "+" else -1
         t -= signe * (int(z[1:3]) * 3600 + int(z[4:6]) * 60)
     return int(t)
@@ -207,17 +211,24 @@ def lire_statut(texte):
         return None
     if not isinstance(d, dict):
         return None
-    moi = d.get("Self") if isinstance(d.get("Self"), dict) else {}       # 1.0.58 : sortie tolérée même farfelue
-    nom = (moi.get("DNSName") or "").rstrip(".").lower()
+    # 1.0.58 (A58-08) : chaque champ est vérifié (type, longueur) : une sortie farfelue ne lève jamais
+    def texte(v, n=253):
+        return v[:n] if isinstance(v, str) else ""
+
+    def liste(v):
+        return v if isinstance(v, list) else []
+    moi = d.get("Self") if isinstance(d.get("Self"), dict) else {}
+    nom = texte(moi.get("DNSName")).rstrip(".").lower()
     tn = d.get("CurrentTailnet") if isinstance(d.get("CurrentTailnet"), dict) else {}
     magic = tn.get("MagicDNSEnabled")
-    if magic is None:
-        magic = bool(d.get("MagicDNSSuffix"))
-    certs = [c.rstrip(".").lower() for c in (d.get("CertDomains") or []) if isinstance(c, str)]
-    ips = [ip for ip in (moi.get("TailscaleIPs") or []) if isinstance(ip, str)]
-    return {"etat": d.get("BackendState"), "nom_dns": nom or None, "magicdns": bool(magic),
+    if not isinstance(magic, bool):
+        magic = bool(texte(d.get("MagicDNSSuffix")))
+    certs = [c[:253].rstrip(".").lower() for c in liste(d.get("CertDomains"))[:16] if isinstance(c, str)]
+    ips = [ip[:45] for ip in liste(moi.get("TailscaleIPs"))[:4] if isinstance(ip, str)]
+    etat = d.get("BackendState") if isinstance(d.get("BackendState"), str) else None
+    return {"etat": etat[:32] if etat else None, "nom_dns": nom or None, "magicdns": magic,
             "certificats": bool(certs) and (not nom or nom in certs), "ip": ips[0] if ips else None,
-            "tailnet": tn.get("Name"), "cle_expire": lire_expiration(moi.get("KeyExpiry"))}
+            "tailnet": texte(tn.get("Name"), 100) or None, "cle_expire": lire_expiration(moi.get("KeyExpiry"))}
 
 
 def lire_serve(texte):
@@ -439,11 +450,21 @@ class Acces:
         if not forcer and self._cle_lue is not None and mono - self._cle_lue < CLE_RELUE_S:
             return
         st = self.st
-        if not st or st.get("etat") != "Running":
-            self.cle = None                 # Tailscale coupé ou déconnecté : on ne sait pas (relu au prochain passage)
-            return
-        self._cle_lue = mono
-        self.cle = {"expire": st.get("cle_expire"), "lu": int(self.sys.now())}
+        if not st:
+            return                          # Tailscale muet : on garde ce qu'on savait (relu au prochain passage)
+        if st.get("etat") == "Running":
+            self._cle_lue = mono
+            self.cle = {"expire": st.get("cle_expire"), "lu": int(self.sys.now())}
+        elif st.get("cle_expire") is not None:
+            # A58-08 : déconnecté (clé expirée : NeedsLogin) mais la date est encore donnée : on la garde
+            self.cle = {"expire": st.get("cle_expire"), "lu": int(self.sys.now())}
+        elif self.cle is None:
+            memo = self.state.get("acces_cle")      # après un redémarrage : la dernière date connue (paliers)
+            exp = memo.get("expire") if isinstance(memo, dict) else None
+            if isinstance(exp, int) and not isinstance(exp, bool):
+                self.cle = {"expire": exp, "lu": None}
+            else:
+                return
         self.surveiller_cle()
 
     def surveiller_cle(self):
@@ -451,22 +472,26 @@ class Acces:
         d'expiration ; le palier le plus urgent seulement (un démarrage à J-2 n'envoie pas aussi celle de J-14).
         Écrit l'état seulement quand une alerte part, ou quand la date change après une alerte (clé renouvelée)."""
         exp = (self.cle or {}).get("expire")
+        if exp is None:
+            return None                     # n'expire pas (ou date absente une fois) : les paliers ne bougent pas
         memo = self.state.get("acces_cle")
         memo = memo if isinstance(memo, dict) else {}
         faits = [x for x in (memo.get("faits") or []) if x in ("0", "3", "14")]
-        if memo.get("expire") != exp:
+        avant = memo.get("expire")
+        # A58-08 : paliers remis à zéro seulement quand la date AVANCE de plus d'un jour (clé vraiment renouvelée) ;
+        # une date qui bouge d'une seconde ou disparaît une fois ne refait pas partir les alertes.
+        if isinstance(avant, int) and exp > avant + 86400:
             if faits:
                 self.state.set("acces_cle", {"expire": exp, "faits": []})
             faits = []
-        if exp is None:
-            return None
         reste = exp - self.sys.now()
         palier = next((p for p in PALIERS_CLE if reste <= p[1]), None)
         if palier is None or str(palier[0]) in faits:
             return None
         jours, _, niveau = palier
         faits = sorted(set(faits) | {str(p[0]) for p in PALIERS_CLE if p[0] >= jours}, key=int)
-        self.state.set("acces_cle", {"expire": exp, "faits": faits})
+        self.state.set("acces_cle", {"expire": exp if not isinstance(avant, int) or exp > avant + 86400 else avant,
+                                     "faits": faits})
         quoi = "rouvre la session de la tour dans la console Tailscale (Machines), ou désactive l'expiration de sa clé"
         if reste <= 0:
             texte = "La clé Tailscale de la tour a expiré : l'accès à distance est coupé. Sur place, %s." % quoi

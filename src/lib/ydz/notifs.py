@@ -97,7 +97,7 @@ class Limiteur:
     critique de sa place : « crit », « warn », « info » (niveaux info et ok, notification de test, missions des agents
     quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
 
-    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6}
+    BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -111,6 +111,10 @@ class Limiteur:
         type_, niveau = a.get("type"), a.get("niveau")
         if type_ == "horloge":
             return "horloge"
+        # 1.0.58 (A58-07) : appareils inconnus et allées et venues : budget à part (10 par heure). Une inondation
+        # d'adresses MAC ne doit jamais priver « Sauvegarde ratée » ou une alerte critique de leur place.
+        if type_ in ("nouvel_appareil", "presence"):
+            return "voisins"
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau

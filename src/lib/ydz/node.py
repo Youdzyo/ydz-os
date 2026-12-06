@@ -1008,7 +1008,7 @@ def h_affichage_set(n, r):
 @route("GET", "/api/appareils", "lecture", hub=True)
 def h_appareils(n, r):
     v = n.hub.voisins
-    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.status()["nouveaux"],
+    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
             "suivi": v.reglages_suivi()}
 
 
@@ -1032,6 +1032,11 @@ def h_appareils_reglages(n, r):
 def h_appareil(n, r):
     v = n.hub.voisins
     if r.b.get("oublier") is True:
+        # A58-03 : oublier un appareil reconnu ou suivi efface ces deux réglages (protégés par le code) : même preuve.
+        # Oublier un inconnu reste au niveau « action ».
+        a = v.connus.get((r.p["mac"] or "").lower()) or {}
+        if a.get("connu") is True or a.get("prevenir") is True:
+            exiger_preuve_forte_si_pin(n, r.ctx, "oublier un appareil reconnu")
         v.oublier(r.p["mac"])
         return {"ok": True}
     if "connu" in r.b:

@@ -215,6 +215,32 @@ const DEBORDE = (largeur) => ({
       'code PIN choisi : « C\'est à moi » ouvre le pavé du code, rien n\'a changé dans le démon', JSON.stringify({ pave }));
     await ctx.close();
 
+    // ============================================================== 1 bis. constats de l'audit (A58)
+    ctx = await nav.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addInitScript(() => { try { localStorage.setItem('ydz_assistant', 'fait'); } catch {} });
+    await ctx.route('**/api/events', (rt) => rt.abort());          // l'état passe par /api/etat (modifié au passage)
+    await ctx.route('**/api/etat', async (route) => {
+      const rep = await route.fetch();
+      const e = await rep.json();
+      if (e.sauvegarde?.derniere) Object.assign(e.sauvegarde.derniere, { verifiee: 'annulee', verif_raison: null });
+      return route.fulfill({ response: rep, json: e });
+    });
+    p = await ctx.newPage();
+    p.on('pageerror', (x) => errs.push('A58 : ' + x.message));
+    await p.goto(`${B}/?billet=${await billet()}#/reglages/sauvegarde`);
+    await p.waitForSelector('[data-cle="sv-verif"]', { timeout: 10000 }).catch(() => {});
+    r = await p.evaluate(() => ({ t: document.querySelector('[data-cle="sv-etat"]')?.innerText || '', btn: !!document.querySelector('[data-action="sv-verifier"]') }));
+    verifier('A58-02', /vérification annulée/.test(r.t) && /annulée : touche « Vérifier maintenant »/.test(r.t) && r.btn,
+      'vérification annulée : affichée comme telle, « Vérifier maintenant » proposé (pas de relance automatique)', r.t.slice(0, 160).replace(/\n/g, ' '));
+    const etatBrut = await (await fetch(B + '/api/etat', { headers: ECRAN })).json();
+    const rmj = JSON.stringify(etatBrut.reseau_maison || {});
+    await p.goto(`${B}/#/reseau`);
+    await p.waitForSelector('.reseau-appareils', { timeout: 10000 }).catch(() => {});
+    r = await p.evaluate(() => document.querySelector('.reseau-appareils')?.innerText || '');
+    verifier('A58-11', /copie l'adresse matérielle d'un appareil connu passe pour lui/.test(r) && !rmj.includes('192.168.1.77') && !rmj.includes('02:7d:c4'),
+      '/api/etat sans nom ni adresse d\'inconnu ; page Réseau : la limite « un appareil qui copie une adresse connue passe pour lui » est écrite');
+    await ctx.close();
+
     // ============================================================== 2. téléphone (390 px, démonstration)
     ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     await ctx.addInitScript(() => { try { localStorage.setItem('ydz_assistant', 'fait'); } catch {} });
