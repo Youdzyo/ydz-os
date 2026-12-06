@@ -52,9 +52,18 @@ export function resteMode(m) {
   return "sans limite";
 }
 
+// A59-09 : les textes fixes de chaque mode ne sont plus dans chaque /api/etat : lus une fois sur GET /api/mode.
+let TEXTES_MODES = null;
+async function chargerTextesModes() {
+  if (TEXTES_MODES) return;
+  const r = await lire("/api/mode").catch(() => null);
+  if (Array.isArray(r?.modes)) TEXTES_MODES = r.modes;
+}
 function changeDe(id, e = S.etat) {
-  const m = (e?.mode?.modes || []).find((x) => x.id === id);
-  return Array.isArray(m?.change) ? m.change.filter((t) => typeof t === "string").slice(0, 8) : [];
+  const propre = (l) => (Array.isArray(l) ? l.filter((t) => typeof t === "string").slice(0, 8) : []);
+  if (e?.mode?.actif === id && Array.isArray(e.mode.change) && e.mode.change.length) return propre(e.mode.change);
+  const m = (TEXTES_MODES || e?.mode?.modes || []).find((x) => x?.id === id);
+  return propre(m?.change);
 }
 
 /** Pastille du mode actif (nom et temps restant). */
@@ -103,6 +112,7 @@ export async function ouvrirMode(id) {
     toast("Retour au mode normal : les réglages sont revenus.", "ok");
     return;
   }
+  await chargerTextesModes();
   const d = MODE[id];
   const actif = m?.actif === id;
   ouvrir({
@@ -248,7 +258,11 @@ export function panneauDonnees(vue) {
       <small>${eco.actif ? `Allumée${eco.par === "auto80" ? " toute seule à 80 % du forfait" : eco.par === "mode" ? " par le mode Absent" : ""}${Number.isFinite(eco.depuis) ? ` depuis ${esc(new Date(eco.depuis * 1000).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}` : ""}.` : "Éteinte : la tour garde ses cadences habituelles."}</small></label>
     ${effets.length ? `<ul class="dn-effets">${effets.map((t, i) => `<li class="${i === effets.length - 1 ? "jamais" : ""}">${ic(i === effets.length - 1 ? "shield-check" : "minus")}<span>${esc(t)}</span></li>`).join("")}</ul>` : ""}
     <label class="reglage en-ligne cadre${d.forfait?.go ? "" : " eteint"}"><span class="reglage-nom">L'activer tout seul à 80 % du forfait</span>${interrupteur("dn-auto80", Boolean(eco.auto80), {}, "Activer tout seul à 80 % du forfait")}
-      <small>${d.forfait?.go ? "Elle s'éteint d'elle-même à la période suivante." : "Indique d'abord ton forfait."}</small></label>
+      <small>${!d.forfait?.go ? "Indique d'abord ton forfait." : d.portee === "internet" ? "Une fois par période au plus ; si tu l'éteins, elle reste éteinte jusqu'à la période suivante."
+        : eco.auto80_effectif ? "Forcée malgré le réseau local : une fois par période au plus ; si tu l'éteins, elle reste éteinte jusqu'à la période suivante."
+        : "Sans effet pour l'instant : le compteur inclut le réseau local de la tour (sauvegarde, autres Pi), il surestime ce qui passe par la 4G et déclencherait trop tôt."}</small></label>
+    ${d.forfait?.go && eco.auto80 && d.portee !== "internet" ? `<label class="reglage en-ligne cadre" data-cle="dn-auto80-local"><span class="reglage-nom">L'activer quand même, réseau local compris</span>${interrupteur("dn-auto80-local", Boolean(eco.auto80_local), {}, "Activer quand même, réseau local compris")}
+      <small>En connaissance de cause : le compteur de la tour compte aussi le trafic vers le PC et les autres Pi.</small></label>` : ""}
     <div class="sous-reglage"><span class="libelle-champ">${ic("gauge")}Mesure du débit pendant l'économie</span>
       <div class="segments">${[["jour", "1 fois par jour", "15 Mo"], ["jamais", "Jamais", "0 Mo"]].map(([v, nom, em]) => `<button type="button" class="${eco.debit === v ? "actif" : ""}" data-action="dn-eco-debit" data-v="${v}">${nom}<em>${em}</em></button>`).join("")}</div></div>
   </div>
@@ -327,6 +341,10 @@ export const actionsDonnees = {
     const d = this.dn || S.etat?.donnees;
     if (!d?.forfait?.go) { toast("Indique d'abord ton forfait."); return; }
     await enregistrer(this, { eco_auto80: !d.eco?.auto80 });
+  },
+  async "dn-auto80-local"() {
+    const d = this.dn || S.etat?.donnees;
+    await enregistrer(this, { eco_auto80_local: !d?.eco?.auto80_local });
   },
   async "dn-eco-debit"({ v }) {
     if (v !== "jour" && v !== "jamais") return;

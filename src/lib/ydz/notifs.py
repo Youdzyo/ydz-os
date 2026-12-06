@@ -267,7 +267,7 @@ class Notifications:
         r = self.reglages()
         canaux = self._canaux(r)
         if not canaux or not r["types"].get(a.get("type"), a.get("type") == "test"):
-            return False
+            return "non_voulu"            # A59-01 : aucun canal, ou type décoché : rien à retenter (Hub.alerte le sait)
         # 1.0.59 : mode Cinéma (Ne pas déranger) : les alertes non critiques attendent la fin (3 h au plus)
         modes = getattr(self.hub, "modes", None)
         try:

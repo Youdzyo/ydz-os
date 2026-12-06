@@ -1372,7 +1372,7 @@ def h_donnees_set(n, r):
 # --- modes en un bouton (1.0.59) : Nuit, Absent, Cinéma, Normal (voir ydz/modes.py) ------------------------------
 @route("GET", "/api/mode", "lecture", hub=True)
 def h_mode(n, r):
-    return n.hub.modes.status()
+    return n.hub.modes.status(complet=True)
 
 
 @route("POST", "/api/mode", "action", hub=True)

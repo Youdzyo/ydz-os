@@ -46,26 +46,31 @@ ECRITURE_S = 3600                      # au plus une écriture de l'état par he
 FORFAIT_GO = (1, 1000)                 # bornes du forfait, en Go
 JOUR_REMISE = (1, 28)                  # jour de remise à zéro (28 au plus : il existe chaque mois)
 DEBIT_ECO = ("jour", "jamais")         # mesure du débit en mode économie
-MAJ_ATTENTE_S = 3 * 86400              # mode économie : alerte si une mise à jour de YDZ OS attend depuis 3 jours
+MAJ_ATTENTE_S = 3 * 86400              # mode économie : alerte si une mise à jour de YDZ OS attend depuis 3 jours (et tous les 3 jours)
+MAJ_REESSAI_S = 3600                   # A59-01 : alerte refusée par le limiteur ou un canal : nouvel essai au plus une fois par heure
 DEBIT_MAX_OCTETS_S = 1_250_000_000     # 10 Gbit/s : au-delà, un écart de compteur est une incohérence (jeté)
 OCTETS_MAX = 10 ** 15
 GO = 1_000_000_000
 DEBIT_FENETRE, DEBIT_MAX = 60, 20      # 20 réglages par minute et par client, au plus
 
-RE_IFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+RE_IFACE = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,15}")   # A59-06 : ni « . », ni « .. », ni nom qui commence par un point
 RE_MOBILE = re.compile(r"(wwan|ppp|rmnet|wwp|usb)[A-Za-z0-9_.-]*")
 RE_BOOT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 RE_JOUR = re.compile(r"\d{4}-\d{2}-\d{2}")
 RE_MOIS = re.compile(r"\d{4}-\d{2}")
 PAR_ECO = ("main", "mode", "auto80")
 
-DEFAUTS = {"forfait_go": None, "jour": 1, "eco": False, "eco_auto80": False, "eco_par": None, "eco_debit": "jour",
-           "eco_depuis": None, "alertes": {"periode": None, "p80": False, "p100": False}, "maj_alertee": None}
+DEFAUTS = {"forfait_go": None, "jour": 1, "eco": False, "eco_auto80": False, "eco_auto80_local": False, "eco_par": None,
+           "eco_debit": "jour", "eco_depuis": None, "alertes": {"periode": None, "p80": False, "p100": False, "auto": False},
+           "maj_alerte": None}
+RE_VERSION = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?")
 
 # Ce que le mode économie change (texte affiché tel quel par l'interface).
 EFFETS_ECO = [
     "Mesure du débit : une fois par jour (ou jamais, réglable) au lieu de la cadence choisie ; pas de test complet la nuit.",
-    "Mises à jour de YDZ OS : vérifiées une fois par jour ; téléchargement automatique suspendu (« Télécharger » à la main).",
+    "Mises à jour de YDZ OS : vérifiées une fois par jour ; téléchargement automatique suspendu (« Télécharger » à la main). "
+    "Une alerte tous les 3 jours tant qu'une version attend ; au-delà de 14 jours, elle est téléchargée (quelques Mo) et "
+    "installée quand même à 04:00 : ce sont souvent des correctifs de sécurité.",
     "Flash info : suspendu.",
     "Météo et agenda : relevés toutes les 3 h.",
     "Canal Claude : relevé toutes les minutes au lieu de toutes les 5 s.",
@@ -158,6 +163,7 @@ class Donnees:
         self._sale = False
         self._debits = {}
         self.ecritures = 0                  # écritures du compteur (essais)
+        self._maj_essai = None              # A59-01 : dernier essai d'alerte « mise à jour en attente » (monotone)
 
     # =========================================================================================== réglages
     def reglages(self):
@@ -167,18 +173,21 @@ class Donnees:
         go = r.get("forfait_go")
         a = r.get("alertes") if isinstance(r.get("alertes"), dict) else {}
         per = a.get("periode")
-        maj = r.get("maj_alertee")
+        maj = r.get("maj_alerte") if isinstance(r.get("maj_alerte"), dict) else {}
         dep = r.get("eco_depuis")
         return {"forfait_go": go if entier(go, *FORFAIT_GO) else None,
                 "jour": r.get("jour") if entier(r.get("jour"), *JOUR_REMISE) else DEFAUTS["jour"],
                 "eco": r.get("eco") if isinstance(r.get("eco"), bool) else False,
                 "eco_auto80": r.get("eco_auto80") if isinstance(r.get("eco_auto80"), bool) else False,
+                "eco_auto80_local": r.get("eco_auto80_local") if isinstance(r.get("eco_auto80_local"), bool) else False,
                 "eco_par": r.get("eco_par") if r.get("eco_par") in PAR_ECO else None,
                 "eco_debit": r.get("eco_debit") if r.get("eco_debit") in DEBIT_ECO else DEFAUTS["eco_debit"],
                 "eco_depuis": dep if entier(dep, 0, 2 ** 40) else None,
                 "alertes": {"periode": per if isinstance(per, str) and RE_JOUR.fullmatch(per) else None,
-                            "p80": a.get("p80") is True, "p100": a.get("p100") is True},
-                "maj_alertee": maj if isinstance(maj, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?", maj)
+                            "p80": a.get("p80") is True, "p100": a.get("p100") is True, "auto": a.get("auto") is True},
+                # A59-01 : dernière alerte « mise à jour en attente » ACCEPTÉE (version, moment) ; répétée tous les 3 jours
+                "maj_alerte": {"version": maj["version"], "t": maj["t"]}
+                if isinstance(maj.get("version"), str) and RE_VERSION.fullmatch(maj["version"]) and entier(maj.get("t"), 0, 2 ** 40)
                 else None}
 
     def eco_actif(self):
@@ -194,11 +203,23 @@ class Donnees:
         return r
 
     def apres_eco(self):
-        """Après un changement du mode économie : les cadences se replanifient tout de suite."""
+        """Après un changement du mode économie : les cadences se replanifient tout de suite. A59-04 : en sortant de
+        l'économie, la prochaine vérification des mises à jour de YDZ OS repart dans quelques minutes (pas dans 24 h)."""
         try:
             self.hub.reseau._prochain_controle = None
         except Exception:
             pass
+        try:
+            if not self.eco_actif():
+                self.hub.majydz.apres_economie()
+        except Exception:
+            pass
+
+    def auto80_permis(self, r=None):
+        """A59-03 : l'économie automatique à 80 % ne compte que si le compteur ne voit QUE l'Internet (modem 4G sur le
+        Pi), ou si Justin l'a forcée en connaissance de cause (le compteur inclut alors le réseau local : il surestime)."""
+        r = r or self.reglages()
+        return bool(r["eco_auto80"] and (portee(self.iface) == "internet" or r["eco_auto80_local"]))
 
     def _debit(self, client):
         if client is None:
@@ -215,8 +236,8 @@ class Donnees:
         l.append(t)
 
     def regler(self, b, client=None):
-        """POST /api/donnees : {forfait_go (null = pas de forfait), jour, eco, eco_auto80, eco_debit}."""
-        permis = {"forfait_go", "jour", "eco", "eco_auto80", "eco_debit"}
+        """POST /api/donnees : {forfait_go (null = pas de forfait), jour, eco, eco_auto80, eco_auto80_local, eco_debit}."""
+        permis = {"forfait_go", "jour", "eco", "eco_auto80", "eco_auto80_local", "eco_debit"}
         if not isinstance(b, dict) or not b:
             raise ApiError(400, "Indique au moins un réglage (forfait_go, jour, eco, eco_auto80, eco_debit).", "champ")
         en_trop = set(b) - permis
@@ -226,7 +247,7 @@ class Donnees:
             raise ApiError(400, "Forfait : un nombre entier de Go, de %d à %d (ou rien)." % FORFAIT_GO, "forfait_go")
         if "jour" in b and not entier(b["jour"], *JOUR_REMISE):
             raise ApiError(400, "Jour de remise à zéro : de %d à %d." % JOUR_REMISE, "jour")
-        for k in ("eco", "eco_auto80"):
+        for k in ("eco", "eco_auto80", "eco_auto80_local"):
             if k in b and not isinstance(b[k], bool):
                 raise ApiError(400, "« %s » doit valoir vrai ou faux." % k, k)
         if "eco_debit" in b and b["eco_debit"] not in DEBIT_ECO:
@@ -239,7 +260,7 @@ class Donnees:
                 r["forfait_go"] = b["forfait_go"]
             if "jour" in b:
                 r["jour"] = b["jour"]
-            for k in ("eco_auto80", "eco_debit"):
+            for k in ("eco_auto80", "eco_auto80_local", "eco_debit"):
                 if k in b:
                     r[k] = b[k]
             change_eco = "eco" in b and b["eco"] != r["eco"]
@@ -248,6 +269,14 @@ class Donnees:
             self.state.set(CLE_REGLAGES, r)
             if r["jour"] != avant_jour:
                 self._recalculer_periode()
+                # A59-08 : nouvelle date de remise : les alertes déjà parties ne repartent pas si le pourcentage recalculé
+                # reste au-dessus de leur seuil (elles se réarment seulement s'il passe dessous)
+                p = self.periode(r)
+                pc = p["pourcent"] or 0
+                a = r["alertes"]
+                r["alertes"] = {"periode": p["debut"], "p80": a["p80"] and pc >= 80, "p100": a["p100"] and pc >= 100,
+                                "auto": a["auto"] and pc >= 80}
+                self.state.set(CLE_REGLAGES, r)
         if change_eco:
             self.apres_eco()
         return self.status()
@@ -414,23 +443,28 @@ class Donnees:
                     eco_change = True
                     alertes.append(("info", "Nouvelle période du forfait : le mode économie de données, activé tout "
                                             "seul à 80 %, est désactivé."))
-                r["alertes"] = {"periode": p["debut"], "p80": False, "p100": False}
+                r["alertes"] = {"periode": p["debut"], "p80": False, "p100": False, "auto": False}
                 ecrire = True
             pc = p["pourcent"]
             if pc is not None:
+                # A59-03 : l'alerte dit ce que le compteur voit (réseau local compris, ou Internet seul)
+                quoi = ("compteur de la tour, Internet seul" if portee(self.iface) == "internet"
+                        else "compteur de la tour, réseau local compris : il surestime")
                 go = "%s Go sur %d" % (_fr(round(p["octets"] / GO, 1)), r["forfait_go"])
                 if pc >= 100 and not r["alertes"]["p100"]:
                     r["alertes"]["p100"] = r["alertes"]["p80"] = True
                     ecrire = True
-                    alertes.append(("warn", "Forfait 4G dépassé : %s (compteur de la tour)." % go))
+                    alertes.append(("warn", "Forfait 4G dépassé : %s (%s)." % (go, quoi)))
                 elif pc >= 80 and not r["alertes"]["p80"]:
                     r["alertes"]["p80"] = True
                     ecrire = True
-                    alertes.append(("warn", "Forfait 4G : 80 %% consommés (%s, compteur de la tour)." % go))
-                if pc >= 80 and r["eco_auto80"] and not r["eco"]:
+                    alertes.append(("warn", "Forfait 4G : 80 %% consommés (%s, %s)." % (go, quoi)))
+                # A59-03 : une seule fois par période ; éteinte à la main, elle le reste jusqu'à la période suivante
+                if pc >= 80 and self.auto80_permis(r) and not r["eco"] and not r["alertes"]["auto"]:
                     r = self.avec_eco(r, True, "auto80")
+                    r["alertes"]["auto"] = True
                     ecrire = eco_change = True
-                    alertes.append(("warn", "Mode économie de données activé tout seul (80 % du forfait)."))
+                    alertes.append(("warn", "Mode économie de données activé tout seul (80 %% du forfait, %s)." % quoi))
             if ecrire:
                 self.state.set(CLE_REGLAGES, r)
         if eco_change:
@@ -440,7 +474,10 @@ class Donnees:
         return [t for _, t in alertes]
 
     def verifier_maj_attente(self):
-        """Mode économie : une mise à jour de YDZ OS qui attend depuis plus de 3 jours -> une alerte (par version)."""
+        """Mode économie : une mise à jour de YDZ OS qui attend depuis plus de 3 jours -> une alerte, répétée tous les
+        3 jours tant qu'elle attend. A59-01 : type « maj_ydz » (une alerte de sécurité, rangée avec les mises à jour :
+        elle traverse le mode Cinéma et ne dépend pas de la case « Données 4G ») ; elle n'est notée comme faite
+        qu'APRÈS un envoi accepté (sinon nouvel essai dans l'heure)."""
         r = self.reglages()
         if not r["eco"]:
             return None
@@ -448,16 +485,27 @@ class Donnees:
         if maj is None:
             return None
         v, depuis = maj.attente_la_plus_vieille()
-        if not v or depuis is None or self.sys.now() - depuis < MAJ_ATTENTE_S or r["maj_alertee"] == v:
+        now = self.sys.now()
+        if not v or depuis is None or now - depuis < MAJ_ATTENTE_S:
+            return None
+        der = r["maj_alerte"]
+        if der and der["version"] == v and now - der["t"] < MAJ_ATTENTE_S:
+            return None
+        mono = self.sys.monotonic()
+        if self._maj_essai is not None and mono - self._maj_essai < MAJ_REESSAI_S:
+            return None
+        self._maj_essai = mono
+        jours = int((now - depuis) // 86400)
+        envoye = self.hub.alerte("maj_ydz", "warn", "Mode économie de données : YDZ OS %s attend depuis %d jours (elle "
+                                 "peut contenir des correctifs de sécurité). Installe-la à la main : Réglages > Mises à "
+                                 "jour. Au-delà de 14 jours, elle s'installera quand même à 04:00." % (v, jours),
+                                 version=v, cle_limite=("maj_ydz", "attente", v, int(now) // MAJ_ATTENTE_S))
+        if not envoye:
             return None
         with self.lock:
             r = self.reglages()
-            r["maj_alertee"] = v
+            r["maj_alerte"] = {"version": v, "t": int(now)}
             self.state.set(CLE_REGLAGES, r)
-        jours = int((self.sys.now() - depuis) // 86400)
-        self.hub.alerte("donnees", "warn", "Mode économie de données : YDZ OS %s attend depuis %d jours (elle peut "
-                        "contenir des correctifs de sécurité). Installe-la à la main : Réglages > Mises à jour."
-                        % (v, jours), version=v)
         return v
 
     # =========================================================================================== état publié
@@ -472,7 +520,8 @@ class Donnees:
                 "aujourdhui": {"rx": j[0], "tx": j[1]}, "mois": {"rx": m[0], "tx": m[1]},
                 "periode": self.periode(r),
                 "forfait": {"go": r["forfait_go"], "jour": r["jour"]},
-                "eco": {"actif": r["eco"], "auto80": r["eco_auto80"], "par": r["eco_par"], "debit": r["eco_debit"],
+                "eco": {"actif": r["eco"], "auto80": r["eco_auto80"], "auto80_local": r["eco_auto80_local"],
+                        "auto80_effectif": self.auto80_permis(r), "par": r["eco_par"], "debit": r["eco_debit"],
                         "depuis": r["eco_depuis"]}}
 
     def status(self):

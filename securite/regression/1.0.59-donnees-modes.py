@@ -273,7 +273,7 @@ try:
     d.mesurer()
     d.verifier_forfait()
     verifier("F2", d.resume()["periode"]["debut"] == "2027-04-05" and d.resume()["periode"]["octets"] == 0
-             and d.reglages()["alertes"] == {"periode": "2027-04-05", "p80": False, "p100": False},
+             and d.reglages()["alertes"] == {"periode": "2027-04-05", "p80": False, "p100": False, "auto": False},
              "nouvelle période : compteur de période à zéro, alertes réarmées")
     n0 = len([a for a in al if a["type"] == "donnees"])
     consommer(15 * GO)
@@ -284,7 +284,7 @@ try:
     s, node, al = nouveau(t=heure(2027, 3, 10, 9, 0))
     d = node.hub.donnees
     d.mesurer()
-    d.regler({"forfait_go": 10, "jour": 5, "eco_auto80": True})
+    d.regler({"forfait_go": 10, "jour": 5, "eco_auto80": True, "eco_auto80_local": True})
     consommer(8500 * MO_)
     r = d.reglages()
     textes = [a["texte"] for a in al if a["type"] == "donnees"]
@@ -375,7 +375,7 @@ try:
     a3 = h.donnees.verifier_maj_attente()
     avancer(s, 3600)
     a4 = h.donnees.verifier_maj_attente()
-    txt = [a for a in al if a["type"] == "donnees" and "attend" in a["texte"]]
+    txt = [a for a in al if a["type"] == "maj_ydz" and "attend" in a["texte"]]
     verifier("E6", a2 is None and a3 == "1.0.60" and a4 is None and len(txt) == 1 and txt[0]["niveau"] == "warn"
              and "sécurité" in txt[0]["texte"], "économie : mise à jour en attente depuis plus de 3 jours -> une alerte claire, "
              "une seule fois", [a["texte"] for a in txt])
@@ -505,32 +505,32 @@ try:
     vraie_pousser = h.notifs.pousser
     h.notifs.pousser = lambda a, canaux=None: (envoyes.append(a["texte"]) or True)
     mo.agir({"mode": "cinema"})
-    h.alerte("sauvegarde", "warn", "Sauvegarde ratée")
-    h.alerte("maj_ydz", "info", "YDZ OS prête")
+    h.alerte("app", "warn", "Jellyfin en panne")
+    h.alerte("maj_apps", "info", "Mise à jour disponible pour Pi-hole")
     h.alerte("temperature", "crit", "PI ONE à 82 °C")
     pendant = list(envoyes)
     att = mo.status()["notifs_en_attente"]
     mo.agir({"mode": "normal"})
-    verifier("M14", pendant == ["PI ONE à 82 °C"] and att == 2 and envoyes == ["PI ONE à 82 °C", "Sauvegarde ratée", "YDZ OS prête"],
+    verifier("M14", pendant == ["PI ONE à 82 °C"] and att == 2 and envoyes == ["PI ONE à 82 °C", "Jellyfin en panne", "Mise à jour disponible pour Pi-hole"],
              "Cinéma : la critique passe, les autres attendent puis partent au retour", envoyes)
     envoyes.clear()
     mo.agir({"mode": "cinema", "duree": "7h"})
     avancer(s, 3600)
-    h.alerte("sauvegarde", "warn", "Sauvegarde ratée 2")
+    h.alerte("app", "warn", "Jellyfin en panne 2")
     avancer(s, 2 * 3600 + 10)
     r_lib = mo.tick()
     h.alerte("app", "warn", "Jellyfin en panne")
-    verifier("M15", r_lib == "liberees" and envoyes == ["Sauvegarde ratée 2", "Jellyfin en panne"] and mo.actif() == "cinema",
+    verifier("M15", r_lib == "liberees" and envoyes == ["Jellyfin en panne 2", "Jellyfin en panne"] and mo.actif() == "cinema",
              "Cinéma plus long que 3 h : les notifications repartent au bout de 3 h", (r_lib, envoyes))
     mo.agir({"mode": "normal"})
     envoyes.clear()
     mo.agir({"mode": "cinema"})
     for i in range(30):
         h.alerte("app", "warn", "Panne %d" % i)
-    verifier("M16", len(mo.retenues) == MO.RETENUES_MAX and mo.retenues_perdues == 10,
+    verifier("M16", len(mo.retenues) == MO.RETENUES_MAX and mo.retenues_perdues == {"warn": 10, "info": 0},
              "attente bornée : 20 gardées, les autres comptées", len(mo.retenues))
     mo.agir({"mode": "normal"})
-    verifier("M17", len(envoyes) == 21 and "10 autres" in envoyes[-1], "au retour : 20 envois + un résumé", envoyes[-1:])
+    verifier("M17", len(envoyes) == 21 and "10 autres" in envoyes[-1] and "10 avertissements" in envoyes[-1], "au retour : 20 envois + un résumé", envoyes[-1:])
     h.notifs.pousser = vraie_pousser
     # Absent : alerte à chaque arrivée d'un appareil inconnu, sans toucher au réglage protégé
     v = h.voisins
@@ -574,7 +574,7 @@ try:
     codes = [erreur(h.donnees.regler, b) for b in hostile_d]
     verifier("V2", all(c and c[0] == 400 for c in codes), "données : valeurs hostiles refusées (400)", codes)
     node3.state.d["donnees_reglages"] = {"forfait_go": "<b>", "jour": 99, "eco": "oui", "eco_par": "pirate",
-                                         "alertes": [], "maj_alertee": "../etc", "eco_debit": 3}
+                                         "alertes": [], "maj_alerte": {"version": "../etc", "t": 1}, "eco_debit": 3}
     node3.state.d["donnees_compteur"] = {"iface": "eth0;rm", "rx": -1, "jours": {"x": 1, "2027-03-01": "a"}, "mois": [],
                                         "periode": "z"}
     node3.state.d["mode"] = {"id": "cinema", "avant": {"musique": "oui", "ventilo": "turbo", "eco": True},
@@ -585,7 +585,7 @@ try:
         e = mo.etat()
         snap = h.snapshot(node3.status())
         abime = (r["forfait_go"] is None and r["jour"] == 1 and r["eco"] is False and r["eco_par"] is None
-                 and r["maj_alertee"] is None and c["iface"] is None and c["rx"] is None and c["jours"] == {"2027-03-01": [0, 0]}
+                 and r["maj_alerte"] is None and c["iface"] is None and c["rx"] is None and c["jours"] == {"2027-03-01": [0, 0]}
                  and e["id"] == "cinema" and e["avant"] == {} and e["fin"] is None and snap["mode"]["actif"] == "cinema"
                  and snap["donnees"] is not None)
         node3.state.d["mode"] = "n'importe quoi"
@@ -606,6 +606,218 @@ try:
     trop_d = erreur(h.donnees.regler, {"jour": 3}, client="192.168.1.50")
     verifier("V4", trop == (429, "trop_vite") and autre is None and apres is None and trop_d == (429, "trop_vite"),
              "débit par client : 20 changements par minute, puis 429 (un autre client n'est pas gêné)", (trop, autre, apres, trop_d))
+
+    # ================================================================================ 5 bis. constats de l'audit (A59)
+    import threading
+    INDEX60 = json.dumps({"format": 1, "versions": [{"version": "1.0.60", "fichier": "ydz-1.0.60.zip", "taille": 3_900_000,
+                                                     "sha256": "a" * 64, "notes": "Correctifs."}]}).encode()
+
+    def preparer_maj(h):
+        mj = h.majydz
+        mj.version_fn = lambda: "1.0.59"
+        mj._requete = lambda url, hotes, entetes=None, max_octets=None, timeout=20: (200, {"etag": '"e1"'}, INDEX60)
+        tele = []
+        mj.telecharger_une = lambda r: tele.append(r["version"])
+        return mj, tele
+
+    def envois(h, accepter=True):
+        env = []
+        h.notifs.regler({"ntfy_actif": True})
+        h.notifs.pousser = lambda a, canaux=None: (env.append(a["texte"]) or accepter)
+        return env
+
+    # A59-01 : alerte « en attente » : traverse Cinéma, marquée seulement après un envoi accepté, répétée, type maj_ydz
+    s, node, al = nouveau(t=heure(2027, 3, 10, 9, 0))
+    h = node.hub
+    mj, tele = preparer_maj(h)
+    refuse = [True]
+    env = []
+    h.notifs.regler({"ntfy_actif": True, "types": {"donnees": False}})
+    h.notifs.pousser = lambda a, canaux=None: (env.append(a["texte"]) or not refuse[0])
+    h.donnees.regler({"eco": True})
+    mj.verifier()
+    h.modes.agir({"mode": "cinema"})
+    avancer(s, 3 * 86400 + 60)
+    v1 = h.donnees.verifier_maj_attente()
+    marque1 = h.donnees.reglages()["maj_alerte"]
+    avancer(s, 600)
+    v2 = h.donnees.verifier_maj_attente()                # moins d'une heure : pas de nouvel essai
+    refuse[0] = False
+    avancer(s, 3600)
+    v3 = h.donnees.verifier_maj_attente()                # limiteur d'accord cette fois
+    marque3 = h.donnees.reglages()["maj_alerte"]
+    avancer(s, 2 * 86400)
+    v4 = h.donnees.verifier_maj_attente()
+    avancer(s, 86400 + 60)
+    v5 = h.donnees.verifier_maj_attente()
+    verifier("A59-01", v1 is None and marque1 is None and v2 is None and v3 == "1.0.60" and marque3["version"] == "1.0.60"
+             and v4 is None and v5 == "1.0.60" and len([e for e in env if "attend depuis" in e]) == 3 and not h.modes.retenues
+             and any(a["type"] == "maj_ydz" and "attend" in a["texte"] for a in al),
+             "alerte « en attente » : type maj_ydz (case « Données 4G » décochée : part quand même), traverse Cinéma, "
+             "notée seulement après un envoi accepté (refus -> nouvel essai dans l'heure), répétée tous les 3 jours",
+             (v1, v2, v3, v4, v5, len(env)))
+    h.modes.agir({"mode": "normal"})
+    s.t = heure(*time.localtime(s.t + 30 * 86400)[:3], 4, 10)
+    s.m += 30 * 86400
+    fait = mj.planifier_nuit()
+    fait2 = mj.planifier_nuit()
+    txt_gf = [a["texte"] for a in al if a["type"] == "maj_ydz" and "en suspens" in a["texte"]]
+    verifier("A59-01b", fait is True and fait2 is False and tele == ["1.0.60"] and len(txt_gf) == 1
+             and any("14 jours" in t for t in DO.EFFETS_ECO),
+             "garde-fou : en économie, au-delà de 14 jours, téléchargée et installée à 04:00 (une fois par nuit), alerte, "
+             "et le texte du mode économie le dit", (fait, fait2, tele, txt_gf[:1]))
+
+    # A59-02 : Cinéma : alertes de sécurité jamais retenues, éviction des « info » d'abord, file persistée
+    s, node, al = nouveau()
+    h = node.hub
+    env = envois(h)
+    h.modes.agir({"mode": "cinema"})
+    secu = [("nouvel_appareil", "warn", "Appareil inconnu"), ("sauvegarde", "warn", "Sauvegarde ratée"),
+            ("cle_tailscale", "warn", "Clé qui expire"), ("donnees", "warn", "Forfait 80 %"), ("maj_ydz", "info", "YDZ OS prête"),
+            ("maj_ydz", "warn", "YDZ OS attend")]
+    for t_, n_, x_ in secu:
+        h.alerte(t_, n_, x_)
+    passes = list(env)
+    h.alerte("sauvegarde", "ok", "Sauvegarde réussie")
+    for i in range(20):
+        h.alerte("app", "info", "Info %d" % i)
+    for i in range(5):
+        h.alerte("app", "warn", "Panne %d" % i)
+    garde = [a["niveau"] for a in h.modes.retenues]
+    ec = compter_ecritures(s, node)
+    h.modes.tick()
+    avancer(s, 30)
+    h.alerte("app", "warn", "Panne 5")
+    h.modes.tick()
+    ecr_30s = len(ec)
+    avancer(s, 31)
+    h.modes.tick()
+    ecr_61s = len(ec)
+    s, node2, al2 = nouveau(s)                               # redémarrage : la file revient
+    h2 = node2.hub
+    env2 = envois(h2)
+    rec = len(h2.modes.retenues)
+    h2.modes.agir({"mode": "normal"})
+    resume = env2[-1] if env2 else ""
+    verifier("A59-02", passes == [x for _, _, x in secu] and garde.count("warn") == 5 and len(garde) == 20 and ecr_30s == 1
+             and ecr_61s == 2 and rec == 20 and len(env2) == 21 and "avertissement" not in resume and "7 informations" in resume
+             and node2.state.get(MO.CLE_RETENUES) is None,
+             "Cinéma : inconnu, sauvegarde ratée, clé, données, mises à jour passent ; file pleine : les « info » cèdent leur "
+             "place ; file écrite au plus une fois par minute, retrouvée après un redémarrage, vidée au retour ; résumé par niveau",
+             (passes[:2], garde.count("warn"), ecr_30s, ecr_61s, rec, resume[:120]))
+
+    # A59-03 : économie automatique : jamais sur eth0 sans « forcer » ; une fois par période ; éteinte à la main, elle le reste
+    s, node, al = nouveau(t=heure(2027, 3, 10, 9, 0))
+    h = node.hub
+    d = h.donnees
+    d.mesurer()
+    d.regler({"forfait_go": 10, "eco_auto80": True})
+    compteurs(s, 9 * GO, 0)
+    avancer(s, 60)
+    d.mesurer()
+    d.verifier_forfait()
+    sans_forcer = (d.eco_actif(), d.resume()["eco"]["auto80_effectif"])
+    txt80 = [a["texte"] for a in al if a["type"] == "donnees"]
+    d.regler({"eco_auto80_local": True})
+    d.verifier_forfait()
+    force = d.eco_actif()
+    d.regler({"eco": False})
+    compteurs(s, 9500 * MO_, 0)
+    avancer(s, 60)
+    d.mesurer()
+    d.verifier_forfait()
+    reste_eteinte = d.eco_actif()
+    avancer(s, 30 * 86400)                                     # période suivante
+    compteurs(s, 18 * GO, 0)
+    avancer(s, 60)
+    d.mesurer()
+    d.verifier_forfait()
+    verifier("A59-03", sans_forcer == (False, False) and "réseau local compris" in txt80[0] and force is True
+             and reste_eteinte is False and d.eco_actif() is True,
+             "économie auto à 80 % : sans effet sur eth0 tant qu'elle n'est pas forcée (l'alerte dit la portée) ; une fois "
+             "par période ; éteinte à la main, elle reste éteinte jusqu'à la période suivante",
+             (sans_forcer, txt80[:1], force, reste_eteinte, d.eco_actif()))
+
+    # A59-04 : sortie de l'économie : prochaine vérification dans quelques minutes
+    s, node, al = nouveau()
+    h = node.hub
+    mj, tele = preparer_maj(h)
+    h.donnees.regler({"eco": True})
+    mj.verifier()
+    loin = mj.prochaine - s.m
+    h.donnees.regler({"eco": False})
+    verifier("A59-04", loin > 20 * 3600 and 60 <= mj.prochaine - s.m <= 600,
+             "sortie de l'économie : la vérification des mises à jour repart dans 2 à 10 min (pas 24 h)",
+             (round(loin / 3600, 1), round(mj.prochaine - s.m)))
+
+    # A59-05 : début de mode dans le futur
+    s, node, al = nouveau()
+    h = node.hub
+    h.modes.agir({"mode": "cinema"})
+    st_ = dict(node.state.get("mode"))
+    st_["debut"] = int(s.t) + 10 * 365 * 86400
+    node.state.d["mode"] = st_
+    e_ = h.modes.etat()
+    h.modes.tick()
+    verifier("A59-05", e_["debut"] == int(s.t) and node.state.get("mode")["debut"] == int(s.t)
+             and h.modes.status()["notifs_jusqua"] == int(s.t) + MO.NOTIFS_S,
+             "début de mode dans le futur : compté pour maintenant, et réécrit ainsi")
+
+    # A59-06 : noms d'interface
+    verifier("A59-06", [x for x in (".", "..", ".eth0", "eth0", "wlan0", "a/b", "eth0\n") if DO.RE_IFACE.fullmatch(x)] == ["eth0", "wlan0"],
+             "RE_IFACE : ni « . », ni « .. », ni nom commençant par un point")
+
+    # A59-07 : réglage touché à la main pendant le mode, même revenu à la valeur posée : pas restauré
+    s, node, al = nouveau(t=heure(2027, 3, 10, 14, 0))
+    h = node.hub
+    h.musique.agir({"action": "regler", "allumee": True})
+    h.modes.agir({"mode": "nuit"})
+    h.musique.agir({"action": "regler", "allumee": True})
+    h.musique.agir({"action": "regler", "allumee": False})
+    h.modes.tick()
+    persiste = h.modes.etat()["touches"]
+    out = h.modes.agir({"mode": "normal"})
+    verifier("A59-07", persiste == ["musique"] and out["remis"] == [] and h.musique.reglages()["allumee"] is False,
+             "musique rallumée puis recoupée à la main pendant Nuit : notée « touchée », pas rallumée au retour", (persiste, out["remis"]))
+
+    # A59-08 : changer le jour de remise ne rejoue pas les alertes
+    s, node, al = nouveau(t=heure(2027, 3, 20, 9, 0))
+    h = node.hub
+    d = h.donnees
+    d.mesurer()
+    d.regler({"forfait_go": 10})
+    compteurs(s, 9 * GO, 0)
+    avancer(s, 60)
+    d.mesurer()
+    d.verifier_forfait()
+    n1 = len([a for a in al if a["type"] == "donnees"])
+    for i in range(6):
+        d.regler({"jour": 1 if i % 2 else 15})
+        avancer(s, 61)
+        d.mesurer()
+        d.verifier_forfait()
+    verifier("A59-08", n1 == 1 and len([a for a in al if a["type"] == "donnees"]) == 1,
+             "jour de remise changé 6 fois, toujours au-dessus de 80 % : l'alerte ne repart pas", n1)
+
+    # A59-09 : listes fixes seulement sur GET /api/mode
+    snap = h.snapshot(node.status())
+    complet = h.modes.status(complet=True)
+    verifier("A59-09", "modes" not in snap["mode"] and "durees" not in snap["mode"] and len(complet["modes"]) == 4
+             and complet["durees"] == ["1h", "3h", "7h"], "/api/etat sans les listes fixes ; GET /api/mode les donne")
+
+    # A59-11 : changer() prend le verrou de Donnees
+    s, node, al = nouveau()
+    h = node.hub
+    fini = []
+    h.donnees.lock.acquire()
+    fil = threading.Thread(target=lambda: fini.append(h.modes.changer("absent")))
+    fil.start()
+    fil.join(0.5)
+    bloque = not fini
+    h.donnees.lock.release()
+    fil.join(5)
+    verifier("A59-11", bloque and fini and h.economie(), "changement de mode : attend le verrou de Donnees avant d'en lire et "
+             "d'en écrire les réglages")
 
     # ================================================================================ 6. accès par niveau, visiteurs
     def port_libre():

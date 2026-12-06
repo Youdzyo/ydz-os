@@ -392,6 +392,7 @@ class Hub:
         self.historique.sauver(force=True)
         try:
             self.donnees.sauver(force=True)            # 1.0.59 : cumuls du compteur de données
+            self.modes.sauver_retenues(force=True)     # 1.0.59 (A59-02) : notifications retenues par le mode Cinéma
         except Exception:
             pass
         try:
@@ -418,11 +419,17 @@ class Hub:
         if ui:
             self.node.events.publish("notification", {"niveau": niveau, "texte": texte})
         a = dict(details, type=type_, niveau=niveau, texte=texte, heure=int(self.sys.now()))
+        envoye = False
         for relais in list(self.relais):
             try:
-                relais(a)
+                r = relais(a)
             except Exception:             # un relais en panne ne doit jamais gêner le démon
-                pass
+                r = False
+            # 1.0.59 (A59-01) : vrai si le relais des notifications a accepté l'envoi, ou si Justin n'en veut pas (aucun
+            # canal, type décoché) : l'appelant sait alors s'il doit retenter plus tard (limiteur plein, mise en attente)
+            if getattr(relais, "__self__", None) is getattr(self, "notifs", None) and r in (True, "non_voulu"):
+                envoye = True
+        return envoye
 
     def aff(self, hote):
         """Nom d'affichage d'un nœud (« Pi One ») pour les messages."""

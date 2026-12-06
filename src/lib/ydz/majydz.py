@@ -53,6 +53,8 @@ CHAINE = "chaine.json"
 UNITE = "ydz-maj-chaine"
 INTERVALLE = 6 * 3600             # une vérification toutes les 6 h
 INTERVALLE_ECO = 24 * 3600        # 1.0.59 : mode économie de données (forfait 4G) : une fois par jour
+GARDE_FOU_ECO = 14 * 86400        # A59-01 : en économie, une version qui attend depuis 14 jours s'installe quand même à 04:00
+APRES_ECO = (120, 600)            # A59-04 : en sortant de l'économie, prochaine vérification dans 2 à 10 min
 PREMIERE = 300                    # la première, ~5 min après le démarrage
 HASARD = 900                      # jusqu'à 15 min de décalage (tous les Pi du monde ne frappent pas en même temps)
 PAUSE_MANUELLE = 20               # deux « Rechercher » coup sur coup : une seule requête
@@ -472,6 +474,49 @@ class MajYdz:
             return False
         return True
 
+    def apres_economie(self):
+        """A59-04 : sortie du mode économie : la prochaine vérification (et le téléchargement en retard) dans quelques
+        minutes, pas dans 24 h."""
+        self._planifier(self.sys.now() + random.randint(*APRES_ECO))
+        return self.prochaine
+
+    def garde_fou_economie(self):
+        """A59-01 : mode économie, 04:00 : une version de YDZ OS qui attend depuis plus de 14 jours est téléchargée
+        (quelques Mo) puis installée quand même, une fois par nuit au plus. Une ligne au journal et une alerte."""
+        if not self._eco() or self.chaine_active() or self.verification:
+            return False
+        t = time.localtime(self.sys.now())
+        jour = time.strftime("%Y-%m-%d", t)
+        if t.tm_hour != HEURE_NUIT or self._etat().get("garde_fou_jour") == jour:
+            return False
+        v, depuis = self.attente_la_plus_vieille()
+        if not v or depuis is None or self.sys.now() - depuis < GARDE_FOU_ECO:
+            return False
+        self._regler(garde_fou_jour=jour)
+        paquet._journal("mises à jour : économie de données, YDZ OS %s attend depuis plus de 14 jours : téléchargement "
+                        "et installation quand même (garde-fou)" % v)
+        try:
+            self.hub.activite.auto("Économie de données : YDZ OS %s attendait depuis plus de 14 jours, installation "
+                                   "quand même" % v, categorie="maj_ydz")
+        except Exception:
+            pass
+        self.verifier(manuel=True)                   # télécharge ce qui manque (vérifié comme d'habitude)
+        try:
+            self.installer("garde_fou")
+            ok = True
+        except ApiError:
+            ok = False
+        # une alerte quand l'installation part ; un échec n'est signalé qu'une fois par version (nouvel essai chaque nuit)
+        if ok:
+            self.hub.alerte("maj_ydz", "warn", "Économie de données : YDZ OS %s était en suspens depuis plus de 14 jours. "
+                            "Elle est téléchargée (quelques Mo) et installée cette nuit." % v, version=v)
+        elif self._etat().get("garde_fou_echec") != v:
+            self._regler(garde_fou_echec=v)
+            self.hub.alerte("maj_ydz", "warn", "Économie de données : YDZ OS %s est en suspens depuis plus de 14 jours et "
+                            "n'a pas pu être installée cette nuit : nouvel essai la nuit prochaine. Réglages > Mises à "
+                            "jour." % v, version=v)
+        return True
+
     def attente_la_plus_vieille(self):
         """(version, depuis) : la plus ancienne version en attente et le moment où YDZ l'a vue pour la première fois
         (None si aucune). Sert à l'alerte « mise à jour bloquée par le mode économie »."""
@@ -795,6 +840,8 @@ class MajYdz:
     # --- 5. la nuit --------------------------------------------------------------------------------------
     def planifier_nuit(self):
         """À 04:00 (heure du Pi), si l'option est cochée et que des versions sont prêtes : installation."""
+        if self.garde_fou_economie():                # A59-01 : avant tout, le garde-fou du mode économie
+            return True
         e = self._etat()
         if not e.get("auto_nuit"):
             return False

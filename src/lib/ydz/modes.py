@@ -27,6 +27,7 @@ Un seul mode à la fois. Durée facultative (1 h, 3 h, jusqu'à 7 h), retour aut
 survit à un redémarrage du démon. Une écriture par changement de mode : les réglages touchés et le mode partent ensemble
 (State.set_plusieurs). Débit par client sur la route (20 changements par minute). État abîmé : repli sur Normal.
 """
+import re
 import threading
 import time
 
@@ -41,6 +42,12 @@ DUREES = ("1h", "3h", "7h")              # 7h = « jusqu'à 7 h » (la prochaine
 NOTIFS_S = 3 * 3600                      # Cinéma : notifications en attente 3 h au plus
 TEMP_SURE = 70.0                         # Cinéma : au-delà, le ventilateur reprend son mode habituel
 RETENUES_MAX = 20
+CLE_RETENUES = "mode_retenues"           # A59-02 : la file retenue survit à un redémarrage du démon
+ECRITURE_RETENUES_S = 60                 # au plus une écriture de la file par minute (plus l'entrée et la sortie)
+# A59-02 : liste FERMÉE des types jamais retenus par le mode Cinéma (en plus de tout ce qui est critique) : alertes de
+# sécurité. « sauvegarde » seulement pour un échec (warn ou crit), pas pour « sauvegarde réussie ».
+JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin")
+RE_TYPE = re.compile(r"[a-z_]{1,24}")
 DEBIT_FENETRE, DEBIT_MAX = 60, 20
 
 # mode -> réglages touchés (nom -> valeur posée). Liste FERMÉE ; « ecran », « notifs », « inconnus » sont des surcouches.
@@ -80,9 +87,15 @@ class Modes:
         self.state = hub.node.state
         self.lock = threading.RLock()
         self._debits = {}
-        self.retenues = []               # Cinéma : alertes non critiques en attente (en mémoire)
-        self.retenues_perdues = 0
-        self._liberees = False
+        self.retenues = []               # Cinéma : alertes non critiques en attente (persistées : CLE_RETENUES)
+        self.retenues_perdues = {"warn": 0, "info": 0}
+        self._retenues_sale = False
+        self._retenues_ecrit = None      # horloge monotone de la dernière écriture de la file
+        self._touches = set()            # A59-07 : réglages touchés à la main pendant le mode (pas encore écrits)
+        self._charger_retenues()
+        if not hasattr(self.state, "observateurs"):
+            self.state.observateurs = []
+        self.state.observateurs.append(self._sur_ecriture)
 
     # =========================================================================================== état persisté
     def etat(self):
@@ -91,7 +104,8 @@ class Modes:
         e = e if isinstance(e, dict) else {}
         mid = e.get("id") if e.get("id") in MODES else "normal"
         if mid == "normal":
-            return {"id": "normal", "debut": None, "fin": None, "duree": None, "avant": {}, "pose": {}, "chaleur": False}
+            return {"id": "normal", "debut": None, "fin": None, "duree": None, "avant": {}, "pose": {}, "chaleur": False,
+                    "touches": [], "debut_futur": False}
         avant, pose = {}, {}
         a = e.get("avant") if isinstance(e.get("avant"), dict) else {}
         p = e.get("pose") if isinstance(e.get("pose"), dict) else {}
@@ -99,9 +113,15 @@ class Modes:
             if k in a and k in p and self._valeur_ok(k, a[k]) and self._valeur_ok(k, p[k]):
                 avant[k], pose[k] = a[k], p[k]
         debut = e.get("debut") if entier(e.get("debut"), 0, 2 ** 40) else None
+        now = int(self.sys.now())
+        if debut is not None and debut > now:
+            debut = now                     # A59-05 : un début dans le futur (état trafiqué, horloge) compte pour maintenant
         fin = e.get("fin") if entier(e.get("fin"), 0, 2 ** 40) else None
+        t = e.get("touches") if isinstance(e.get("touches"), list) else []
         return {"id": mid, "debut": debut, "fin": fin, "duree": e.get("duree") if e.get("duree") in DUREES else None,
-                "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True}
+                "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True,
+                "touches": sorted({k for k in t if k in pose}),
+                "debut_futur": entier(e.get("debut"), 0, 2 ** 40) and e["debut"] > now}
 
     @staticmethod
     def _valeur_ok(k, v):
@@ -153,10 +173,11 @@ class Modes:
     def _restaurer(self, e, en_cours, apres):
         """Remet chaque réglage que le mode `e` a posé, s'il a gardé la valeur posée. Renvoie les réglages remis."""
         remis = []
+        touches = set(e["touches"]) | self._touches
         for k, posee in e["pose"].items():
             cur = self._lire(k, en_cours)
-            if cur != posee:
-                continue                              # changé à la main entre-temps : on n'y touche plus
+            if cur != posee or k in touches:
+                continue                              # A59-07 : touché à la main entre-temps (même revenu) : on n'y touche plus
             if k == "eco" and self._eco_par(en_cours) != "mode":
                 continue                              # rallumée à la main, ou toute seule à 80 % : on la laisse
             self._poser(k, e["avant"][k], en_cours, apres, par="main")
@@ -215,8 +236,10 @@ class Modes:
             return self.changer(mode, duree)
 
     def changer(self, mode, duree=None, origine="manuel"):
-        """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change."""
-        with self.lock:
+        """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change.
+        A59-11 : le verrou de Donnees entoure la lecture et l'écriture de ses réglages (ordre : Modes, puis Donnees,
+        puis State ; Donnees ne prend jamais celui de Modes)."""
+        with self.lock, self.hub.donnees.lock:
             now = int(self.sys.now())
             cur = self.etat()
             if mode == "normal" and cur["id"] == "normal":
@@ -237,6 +260,7 @@ class Modes:
             en_cours[CLE] = nouveau
             sortie_cinema = cur["id"] == "cinema"
             self.state.set_plusieurs(en_cours)
+            self._touches = set()
             for f in apres:
                 try:
                     f()
@@ -266,6 +290,15 @@ class Modes:
         """Boucle du hub : fin de durée, chaleur pendant Cinéma, fin des 3 h de notifications en attente."""
         e = self.etat()
         now = self.sys.now()
+        if e["id"] != "normal" and (e["debut_futur"] or not self._touches <= set(e["touches"])):
+            with self.lock:                   # A59-05 / A59-07 : début ramené à maintenant, réglages touchés notés
+                n = dict(self.state.get(CLE) or {})
+                if e["debut_futur"]:
+                    n["debut"] = e["debut"]
+                n["touches"] = sorted((set(e["touches"]) | self._touches) & set(e["pose"]))
+                self.state.set(CLE, n)
+            e = self.etat()
+        self.sauver_retenues()
         if e["id"] != "normal" and e["fin"] is not None and now >= e["fin"]:
             self.changer("normal", origine="auto")
             return "fin"
@@ -299,6 +332,72 @@ class Modes:
         except Exception:
             pass
 
+    # =========================================================================================== touchés à la main
+    def _sur_ecriture(self, k, v):
+        """State.set (jamais set_plusieurs) : un réglage posé par le mode actif, écrit avec une autre valeur, est noté
+        « touché ». Appelé sous le verrou de State : ne prend aucun autre verrou, n'écrit rien (la boucle le fera)."""
+        if k == CLE:
+            return
+        try:
+            from .donnees import CLE_REGLAGES
+            nom = {"musique_tour": "musique", "ventilo_mode": "ventilo", CLE_REGLAGES: "eco"}.get(k)
+            if nom is None:
+                return
+            val = v.get("allumee") if nom == "musique" and isinstance(v, dict) else \
+                v.get("eco") if nom == "eco" and isinstance(v, dict) else v
+            e = self.state.d.get(CLE) if isinstance(self.state.d.get(CLE), dict) else {}
+            pose = e.get("pose") if isinstance(e.get("pose"), dict) else {}
+            if e.get("id") in MODES and e.get("id") != "normal" and nom in pose and val != pose[nom]:
+                self._touches.add(nom)
+        except Exception:
+            pass
+
+    # =========================================================================================== file retenue (A59-02)
+    @staticmethod
+    def _propre_alerte(a):
+        """Ce qu'on garde (et écrit) d'une alerte retenue : champs connus, bornés ; None si elle est abîmée."""
+        if not isinstance(a, dict) or not isinstance(a.get("type"), str) or not RE_TYPE.fullmatch(a["type"]):
+            return None
+        if a.get("niveau") not in ("info", "ok", "warn") or not isinstance(a.get("texte"), str):
+            return None
+        out = {"type": a["type"], "niveau": a["niveau"], "texte": a["texte"][:500],
+               "heure": a["heure"] if entier(a.get("heure"), 0, 2 ** 40) else 0}
+        if isinstance(a.get("texte_envoi"), str):
+            out["texte_envoi"] = a["texte_envoi"][:2000]
+        c = a.get("cle_limite")
+        if isinstance(c, (list, tuple)) and len(c) <= 10 and all(isinstance(x, (str, int)) and not isinstance(x, bool)
+                                                                  for x in c):
+            out["cle_limite"] = [x[:80] if isinstance(x, str) else x for x in c]
+        return out
+
+    def _charger_retenues(self):
+        d = self.state.get(CLE_RETENUES)
+        d = d if isinstance(d, dict) else {}
+        l = d.get("liste") if isinstance(d.get("liste"), list) else []
+        self.retenues = [x for x in (self._propre_alerte(a) for a in l[:RETENUES_MAX]) if x]
+        p = d.get("perdues") if isinstance(d.get("perdues"), dict) else {}
+        self.retenues_perdues = {k: p[k] if entier(p.get(k), 0, 10 ** 6) else 0 for k in ("warn", "info")}
+
+    def sauver_retenues(self, force=False):
+        """Au plus une écriture par minute (et tout de suite à la sortie du mode, ou à l'arrêt : force)."""
+        with self.lock:
+            if not self._retenues_sale:
+                return False
+            mono = self.sys.monotonic()
+            if not force and self._retenues_ecrit is not None and mono - self._retenues_ecrit < ECRITURE_RETENUES_S:
+                return False
+            v = {"liste": [dict(a) for a in self.retenues], "perdues": dict(self.retenues_perdues)}
+            try:
+                if not v["liste"] and not any(v["perdues"].values()):
+                    self.state.delete(CLE_RETENUES)
+                else:
+                    self.state.set(CLE_RETENUES, v)
+            except Exception:
+                return False
+            self._retenues_ecrit = mono
+            self._retenues_sale = False
+            return True
+
     # =========================================================================================== surcouches
     def ecran_force(self):
         """« eteint » / « horloge » si le mode actif met l'écran en nuit, sinon None."""
@@ -315,18 +414,36 @@ class Modes:
     def _retient(self, e, now):
         return e["id"] == "cinema" and e["debut"] is not None and now < e["debut"] + NOTIFS_S
 
+    @staticmethod
+    def jamais_retenue(a):
+        """A59-02 : critiques et alertes de sécurité (liste FERMÉE) passent toujours, même pendant Cinéma."""
+        t, n = a.get("type"), a.get("niveau")
+        return n == "crit" or t in JAMAIS_RETENUS or (t == "sauvegarde" and n in ("warn", "crit"))
+
     def retenir(self, a):
-        """Notifs.relayer : vrai si l'alerte `a` doit attendre (Cinéma, non critique, dans les 3 h)."""
-        if a.get("niveau") == "crit":
+        """Notifs.relayer : vrai si l'alerte `a` doit attendre (Cinéma, ni critique ni de sécurité, dans les 3 h).
+        File pleine : une « info » laisse sa place à un avertissement ; le résumé compte ce qui est perdu, par niveau."""
+        if self.jamais_retenue(a):
             return False
         e = self.etat()
         if not self._retient(e, self.sys.now()):
             return False
+        x = self._propre_alerte(a)
+        if x is None:
+            return False
+        niveau = "warn" if x["niveau"] == "warn" else "info"
         with self.lock:
             if len(self.retenues) >= RETENUES_MAX:
-                self.retenues_perdues += 1
+                infos = [i for i, r in enumerate(self.retenues) if r["niveau"] != "warn"]
+                if niveau == "warn" and infos:
+                    del self.retenues[infos[0]]           # la plus ancienne info laisse sa place
+                    self.retenues_perdues["info"] += 1
+                    self.retenues.append(x)
+                else:
+                    self.retenues_perdues[niveau] += 1
             else:
-                self.retenues.append(dict(a))
+                self.retenues.append(x)
+            self._retenues_sale = True
         return True
 
     def liberer(self):
@@ -334,34 +451,49 @@ class Modes:
         alertes n'ont pas pu être gardées."""
         with self.lock:
             l, self.retenues = self.retenues, []
-            perdues, self.retenues_perdues = self.retenues_perdues, 0
+            perdues, self.retenues_perdues = self.retenues_perdues, {"warn": 0, "info": 0}
+            if l or any(perdues.values()):
+                self._retenues_sale = True
+        self.sauver_retenues(force=True)              # file vidée sur le disque AVANT les envois
         notifs = getattr(self.hub, "notifs", None)
         for a in l:
+            a = dict(a)
+            if isinstance(a.get("cle_limite"), list):
+                a["cle_limite"] = tuple(a["cle_limite"])
             try:
                 notifs.pousser(a)
             except Exception:
                 pass
-        if perdues and notifs is not None:
+        n = perdues["warn"] + perdues["info"]
+        if n and notifs is not None:
+            detail = ", ".join(x for x in ("%d avertissement%s" % (perdues["warn"], "s" * (perdues["warn"] > 1))
+                                           if perdues["warn"] else "",
+                                           "%d information%s" % (perdues["info"], "s" * (perdues["info"] > 1))
+                                           if perdues["info"] else "") if x)
             try:
-                notifs.pousser({"type": "mode", "niveau": "info", "heure": int(self.sys.now()),
-                                "texte": "Pendant le mode Cinéma, %d autre%s notification%s n'%s pas été gardée%s "
-                                         "(voir l'interface)." % (perdues, "s" * (perdues > 1), "s" * (perdues > 1),
-                                                                  "ont" if perdues > 1 else "a", "s" * (perdues > 1))})
+                notifs.pousser({"type": "mode", "niveau": "warn" if perdues["warn"] else "info", "heure": int(self.sys.now()),
+                                "texte": "Pendant le mode Cinéma, %d autre%s notification%s n'%s pas été gardée%s : %s "
+                                         "(voir l'interface)." % (n, "s" * (n > 1), "s" * (n > 1), "ont" if n > 1 else "a",
+                                                                  "s" * (n > 1), detail)})
             except Exception:
                 pass
         return len(l)
 
     # =========================================================================================== état publié
-    def status(self):
+    def status(self, complet=False):
+        """/api/etat : l'état du mode. A59-09 : listes fixes (modes, textes, durées) seulement si `complet`
+        (GET /api/mode)."""
         e = self.etat()
         now = self.sys.now()
         reste = max(0, int(e["fin"] - now)) if e["fin"] is not None else None
         retient = self._retient(e, now)
-        return {"actif": e["id"], "nom": NOMS[e["id"]], "icone": ICONES[e["id"]], "debut": e["debut"], "fin": e["fin"],
+        out = {"actif": e["id"], "nom": NOMS[e["id"]], "icone": ICONES[e["id"]], "debut": e["debut"], "fin": e["fin"],
                 "duree": e["duree"], "reste_s": reste, "change": list(TEXTES[e["id"]]) if e["id"] != "normal" else [],
                 "touche": sorted(e["pose"]) + list(SURCOUCHES[e["id"]]),
                 "notifs_en_attente": len(self.retenues) if retient else 0,
                 "notifs_jusqua": e["debut"] + NOTIFS_S if retient else None,
-                "ventilo_rendu": e["chaleur"],
-                "modes": [{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m])} for m in MODES],
-                "durees": list(DUREES)}
+                "ventilo_rendu": e["chaleur"], "touches": list(e["touches"])}
+        if complet:
+            out.update(modes=[{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m])} for m in MODES],
+                       durees=list(DUREES))
+        return out

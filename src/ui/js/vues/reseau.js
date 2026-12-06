@@ -233,7 +233,7 @@ function carteDonnees(d) {
   return `<a class="carte bloc reseau-donnees" href="#/reglages/donnees" data-cle="r-donnees">
     <h2 class="bloc-titre">${ic("signal")}Données 4G${d.eco?.actif ? `<span class="pastille ok">${ic("leaf")}Économie</span>` : ""}</h2>
     <div class="rd-ligne"><span><b>${esc(volume(total(d.aujourdhui)))}</b> aujourd'hui</span><span><b>${esc(volume(total(d.mois)))}</b> ce mois-ci</span>
-      ${go && pc != null ? `<span class="rd-forfait"><b>${Math.floor(pc)} %</b> du forfait (${go} Go)</span>` : `<span class="rd-forfait">Aucun forfait indiqué</span>`}${ic("chevron-right", "pale")}</div>
+      ${go && pc != null ? `<span class="rd-forfait"><b>${esc(Math.floor(pc))} %</b> du forfait (${esc(go)} Go)</span>` : `<span class="rd-forfait">Aucun forfait indiqué</span>`}${ic("chevron-right", "pale")}</div>
     ${go && pc != null ? jauge(Math.min(100, pc), pc >= 100 ? "crit" : pc >= 80 ? "warn" : "accent") : ""}
   </a>`;
 }

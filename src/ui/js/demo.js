@@ -520,7 +520,7 @@ function cadenceDemo() {
            choix: [60, 360, 1440, 0].map((i) => ({ intervalle_min: i, mo_jour: estimationMo(i) })),
            mo_jour: Math.round((eff ? 24 * 60 / eff : 0) * 15 + (nuit ? 60 : 0)) };
 }
-const DN = { go: 100, jour: 12, eco: DEMO_Q.get("eco") === "1" || DEMO_Q.get("mode") === "absent", auto80: true,
+const DN = { auto80_local: false, go: 100, jour: 12, eco: DEMO_Q.get("eco") === "1" || DEMO_Q.get("mode") === "absent", auto80: true,
              par: DEMO_Q.get("mode") === "absent" ? "mode" : DEMO_Q.get("eco") === "1" ? "main" : null, debit: "jour", depuis: null };
 if (DN.eco) DN.depuis = Math.floor(Date.now() / 1000) - 5 * 3600;
 const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -556,7 +556,7 @@ function donneesResume() {
   return { disponible: true, interface: "eth0", portee: "local_compris", aujourdhui: { rx: auj.rx, tx: auj.tx },
     mois: { rx: m.reduce((s, j) => s + j.rx, 0), tx: m.reduce((s, j) => s + j.tx, 0) },
     periode: { debut, fin: isoJour(p.fin), octets, pourcent: DN.go ? Math.round(1000 * octets / (DN.go * 1e9)) / 10 : null, jours_restants: p.restants },
-    forfait: { go: DN.go, jour: DN.jour }, eco: { actif: DN.eco, auto80: DN.auto80, par: DN.par, debit: DN.debit, depuis: DN.depuis } };
+    forfait: { go: DN.go, jour: DN.jour }, eco: { actif: DN.eco, auto80: DN.auto80, auto80_local: DN.auto80_local, auto80_effectif: DN.auto80 && DN.auto80_local, par: DN.par, debit: DN.debit, depuis: DN.depuis } };
 }
 const INVENTAIRE_DEMO = [
   ["controle", "Contrôle du débit (Cloudflare)", "toutes les heures (réglable)", 360, 15, "1 fois par jour ou jamais"],
@@ -589,16 +589,17 @@ function donneesComplet() {
 }
 function donneesAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const permis = ["forfait_go", "jour", "eco", "eco_auto80", "eco_debit"];
+  const permis = ["forfait_go", "jour", "eco", "eco_auto80", "eco_auto80_local", "eco_debit"];
   if (!b || typeof b !== "object" || !Object.keys(b).length) return err(400, "champ", "Indique au moins un réglage.");
   if (Object.keys(b).some((k) => !permis.includes(k))) return err(400, "champ", "Champ non permis.");
   if ("forfait_go" in b && b.forfait_go !== null && !ent(b.forfait_go, 1, 1000)) return err(400, "forfait_go", "Forfait : un nombre entier de Go, de 1 à 1000 (ou rien).");
   if ("jour" in b && !ent(b.jour, 1, 28)) return err(400, "jour", "Jour de remise à zéro : de 1 à 28.");
-  for (const k of ["eco", "eco_auto80"]) if (k in b && typeof b[k] !== "boolean") return err(400, k, `« ${k} » doit valoir vrai ou faux.`);
+  for (const k of ["eco", "eco_auto80", "eco_auto80_local"]) if (k in b && typeof b[k] !== "boolean") return err(400, k, `« ${k} » doit valoir vrai ou faux.`);
   if ("eco_debit" in b && !["jour", "jamais"].includes(b.eco_debit)) return err(400, "eco_debit", "Mesure du débit en économie : « jour » ou « jamais ».");
   if ("forfait_go" in b) DN.go = b.forfait_go;
   if ("jour" in b) DN.jour = b.jour;
   if ("eco_auto80" in b) DN.auto80 = b.eco_auto80;
+  if ("eco_auto80_local" in b) DN.auto80_local = b.eco_auto80_local;
   if ("eco_debit" in b) DN.debit = b.eco_debit;
   if ("eco" in b && b.eco !== DN.eco) { DN.eco = b.eco; DN.par = b.eco ? "main" : null; DN.depuis = b.eco ? maintenant() : null; }
   return ok(donneesComplet());
