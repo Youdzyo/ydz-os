@@ -2392,3 +2392,85 @@ button.pastille-mode:active { transform: scale(0.97); }
 .cp-heure.decale { bottom: 78px; }
 .cp-reglages > .reglage .reglage-nom { display: inline-flex; align-items: center; gap: 10px; }
 .cp-reglages > .reglage .reglage-nom .ic { color: var(--accent-clair); }
+
+/* ===================================================================== 1.0.61 : « Parler à la tour », Raccourcis Siri */
+.bande-parler { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 16px 10px 10px; border-radius: 20px; text-align: left;
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); transition: transform 0.12s var(--doux), background 0.2s; }
+.bande-parler:active { transform: scale(0.985); }
+.bande-parler .bp-ic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--accent-fond); color: var(--accent-clair); }
+.bande-parler .bp-ic .ic { width: 22px; height: 22px; }
+.bande-parler .bp-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bande-parler .bp-txt b { font: 500 17px/1.15 var(--titre); color: var(--texte); }
+.bande-parler .bp-txt small { color: var(--texte-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bande-parler > .ic:last-child { flex: none; width: 18px; height: 18px; }
+@media (hover: hover) { .bande-parler:hover { background: var(--surface-2); } }
+
+.dialogue.dlg-parler { width: min(560px, 100%); }
+.dlg-parler .dlg-corps { display: flex; flex-direction: column; gap: 14px; }
+.parler-saisie { display: flex; gap: 10px; align-items: center; }
+.parler-saisie .champ { flex: 1; min-width: 0; }
+.parler-saisie .btn.rond { flex: none; }
+.parler-reponse { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--rayon-2); background: var(--surface-2); animation: entree 0.25s var(--doux) both; }
+.parler-reponse > .ic { flex: none; width: 22px; height: 22px; margin-top: 2px; }
+.parler-reponse.ok { background: rgba(134, 199, 154, 0.1); }
+.parler-reponse.ok > .ic { color: var(--ok); }
+.parler-reponse.rate > .ic { color: var(--warn); }
+.parler-reponse div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.parler-reponse small, .parler-historique small { color: var(--texte-3); font-size: 13.5px; overflow-wrap: anywhere; }
+.parler-reponse p { color: var(--texte); font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.parler-historique { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.parler-historique li { display: flex; flex-direction: column; gap: 2px; padding: 0 0 8px; border-bottom: 1px solid var(--trait); font-size: 15px; color: var(--texte-2); }
+.parler-historique span { overflow-wrap: anywhere; }
+.parler-titre { color: var(--texte-3); font: 500 13px var(--titre); letter-spacing: 0.07em; text-transform: uppercase; margin-bottom: -4px; }
+.parler-exemples { display: flex; flex-wrap: wrap; gap: 8px; }
+.parler-exemple { min-height: 40px; padding: 8px 14px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-size: 14.5px; text-align: left; }
+.parler-exemple:active { background: var(--surface-3); }
+@media (hover: hover) { .parler-exemple:hover { color: var(--texte); background: var(--surface-3); } }
+
+.rs-liste { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.rs-ligne { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--trait); }
+.rs-ligne:first-child { border-top: 0; padding-top: 4px; }
+.rs-tete { display: flex; align-items: center; gap: 12px; }
+.rs-ic { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 13px; background: var(--accent-fond); color: var(--accent-clair); }
+.rs-ic .ic { width: 20px; height: 20px; }
+.rs-noms { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rs-noms b { font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+.rs-noms small { color: var(--texte-3); font-size: 14px; line-height: 1.3; }
+.rs-tete .btn { flex: none; min-height: 42px; }
+.rs-puces { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 54px; }
+.rs-puce { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px; border-radius: 10px; background: var(--surface-2); color: var(--texte-2); font-size: 13.5px; }
+.rs-puce .ic { width: 15px; height: 15px; color: var(--accent-clair); }
+.rs-regles { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rs-regles li { display: flex; gap: 10px; color: var(--texte-2); font-size: 15px; line-height: 1.4; }
+.rs-regles .ic { flex: none; width: 17px; height: 17px; margin-top: 2px; color: var(--ok); }
+.bandeau a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.bandeau .mono { overflow-wrap: anywhere; }
+
+.dialogue.dlg-raccourci { width: min(640px, 100%); }
+.dlg-raccourci .dlg-corps { display: flex; flex-direction: column; gap: 12px; }
+.rs-champ { display: flex; flex-direction: column; gap: 6px; }
+.rs-sous { color: var(--texte-3); font: 500 13px var(--titre); letter-spacing: 0.07em; text-transform: uppercase; margin-top: 6px; }
+.rs-cases { margin-top: 0; }
+.rs-cases .choix-liberer { min-height: 56px; }
+.rs-cases .choix-liberer b { font-weight: 600; }
+.rs-cases .choix-liberer.indispo { opacity: 0.5; cursor: not-allowed; }
+.rs-case-ic { flex: none; display: grid; place-items: center; color: var(--accent-clair); }
+.rs-case-ic .ic { width: 19px; height: 19px; }
+.rs-jeton { display: flex; flex-direction: column; gap: 10px; }
+.rs-code { user-select: all; -webkit-user-select: all; font-size: 15px !important; line-height: 1.35; }
+.rs-url code { font-size: 14.5px !important; color: var(--texte) !important; }
+.rs-adresse { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rs-actions { max-width: 100%; }
+.rs-h3 { display: flex; align-items: center; gap: 8px; margin-top: 6px; font: 500 16px var(--titre); color: var(--texte); }
+.rs-h3 .ic { width: 18px; height: 18px; color: var(--accent-clair); }
+.rs-emploi .etapes li { font-size: 15.5px; }
+.rs-emploi .etapes .btn { min-height: 34px; padding: 0 10px; margin: 4px 0 0; font-size: 14px; vertical-align: middle; }
+.rs-emploi .etapes .btn .ic { width: 16px; height: 16px; }
+.rs-emploi .note-fine code { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .rs-puces { padding-left: 0; }
+  .rs-tete .btn span { display: none; }
+  .rs-tete .btn { width: 44px; padding: 0; justify-content: center; }
+  .rs-adresse .segments { width: 100%; }
+}
+.rs-actions button { min-height: 40px; padding: 0 12px; font-size: 14.5px; }

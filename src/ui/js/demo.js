@@ -3,6 +3,7 @@
 import DONNEES from "./demo-donnees.js";
 import CATALOGUE_COMPLET from "./demo-catalogue.js";
 import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
+import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -1858,6 +1859,20 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/photos") return photoAjouter(corps);
   if (P && voie === "/api/photos/supprimer") return photoRetirer(corps);
   if (G && voie === "/api/rapport") return lu(rapportDemo());          // 1.0.60 : rapport du mois
+  if (G && voie === "/api/raccourcis") return raccourcisDemo();        // 1.0.61 : raccourcis Siri
+  if (P && voie === "/api/raccourcis") return raccourcisAgir(corps, noterAction);
+  if (P && voie === "/api/parler") {
+    return parlerDemo(corps, {
+      mode: (b) => modeAgir(b),
+      minuteur: (s, nom) => horlogeAgir({ action: "minuteur", duree_s: s, ...(nom ? { nom } : {}) }),
+      etat: () => {
+        const e = etat();
+        const en = e.noeuds.filter((n) => n.en_ligne).length;
+        const t = Math.max(...e.noeuds.filter((n) => n.en_ligne && n.temp != null).map((n) => n.temp));
+        return `La tour va bien : ${Math.round(t)} degrés, ${en} Pi sur ${e.noeuds.length} en ligne, ${e.tour.alertes.length ? `${e.tour.alertes.length} alerte${e.tour.alertes.length > 1 ? "s" : ""} en cours` : "aucune alerte"}.`;
+      },
+    });
+  }
   if (G && voie === "/api/horloge") return lu(horlogeDemo());
   if (P && voie === "/api/horloge") return horlogeAgir(corps);
   // Flash info (1.0.49)
