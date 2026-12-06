@@ -97,6 +97,11 @@ export function lignesNuit(e, entrees = journal, maintenant = Date.now(), detail
     const noms = (Array.isArray(rm.inconnus) ? rm.inconnus : []).filter((a) => a && typeof a === "object").slice(0, 3).map((a) => coupe(a.nom || a.ip || "sans nom", 30));
     out.push({ icone: "shield-alert", ton: "warn", texte: `${nInc === 1 ? "Un appareil inconnu" : `${nInc} appareils inconnus`} sur le réseau${detail && noms.length ? ` : ${noms.join(", ")}${nInc > 3 ? "…" : ""}` : ""}` });
   }
+  // arrivés cette nuit (et pas reconnus depuis), quand aucun inconnu n'est présent en ce moment
+  const neufs = (Array.isArray(rm?.recents) ? rm.recents : []).filter((a) => a && a.connu !== true && nombre(a.premiere_vue) && a.premiere_vue >= depuis);
+  if (!nInc && neufs.length) {
+    out.push({ icone: "wifi", ton: "warn", texte: `${neufs.length === 1 ? "Un appareil nouveau" : `${neufs.length} appareils nouveaux`} sur le réseau${detail ? ` : ${neufs.slice(0, 3).map((a) => coupe(a.nom || "appareil inconnu", 30)).join(", ")}${neufs.length > 3 ? "…" : ""}` : ""}` });
+  }
   const alertes = (Array.isArray(entrees) ? entrees : []).filter((x) => x && x.type === "auto" && nombre(x.t) && x.t >= depuis
     && (x.niveau === "warn" || x.niveau === "crit") && !ECARTEES.has(x.categorie) && typeof x.texte === "string");
   if (!detail) {
