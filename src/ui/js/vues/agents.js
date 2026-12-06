@@ -5,6 +5,7 @@ import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogu
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
 import { apercuPerso, personnageDe, PERSONNAGES, PATRON, styleDecor } from "../bureaux.js";
+import { sons } from "../bureaux-sons.js";
 
 const ETAT = { en_attente: ["En attente", ""], travaille: ["Travaille", "cours"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Erreur", "crit"], termine: ["Terminé", "ok"] };
 const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F"];
@@ -218,10 +219,12 @@ function majApercu(d, demarrer) {
 // Même scène que sur l'écran de la tour : l'hôte « bureaux-canvas » est pris en charge par le cycle de vie unique de
 // vues/accueil.js (créée quand l'hôte apparaît, arrêtée quand il disparaît ou que la page est cachée). Ici, pas de
 // panneau « Équipe » ni de boîte de dialogue : les cartes sont juste en dessous. Le bouton l'agrandit à tout l'écran.
+// 1.0.55 : à côté, le bouton haut-parleur allume ou coupe les bruitages de la scène (gardé sur cet appareil).
 function sceneBureaux() {
-  const place = styleDecor();
+  const place = styleDecor(), son = sons.allumes();
   return `<section class="bureaux ag-scene${vue.plein ? " plein" : ""}" data-cle="ag-scene"${place ? ` style="${esc(place)}"` : ""}>
     <div class="bureaux-canvas" data-cle="bureaux-canvas" data-fige role="img" aria-label="Les bureaux de Claude : les agents à leur poste"></div>
+    <button type="button" class="btn rond ag-scene-bouton ag-scene-sons${son ? " actif" : ""}" data-action="ag-sons" aria-pressed="${son}" aria-label="Bruitages des bureaux" title="${son ? "Couper les bruitages" : "Allumer les bruitages"}">${ic(son ? "volume-2" : "volume-x")}</button>
     ${btn("ag-plein", "", { icone: vue.plein ? "reduire" : "agrandir", classe: "rond ag-scene-bouton", titre: vue.plein ? "Réduire les bureaux" : "Agrandir les bureaux" })}
   </section>`;
 }
@@ -343,6 +346,7 @@ const vue = {
       await this.charger();
     },
     "ag-plein"() { this.plein = !this.plein; rendre(); },
+    "ag-sons"() { toast(sons.basculer() ? "Bruitages des bureaux allumés." : "Bruitages des bureaux coupés."); rendre(); },
     "ag-perso"({ id }) { const a = (this.agents?.equipe || []).find((x) => x.id === id) || (S.etat.agents?.equipe || []).find((x) => x.id === id); if (a) ouvrirPerso(a); },
     async "bu-theme"({ v }) { await this.bureaux({ theme: v }); },
     async "bu-panneau"() { await this.bureaux({ panneau: !(this.bur()?.panneau !== false) }); },

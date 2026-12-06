@@ -59,6 +59,25 @@ export const PAROLES = {
   /** 1.0.54 — la tour chauffe (la température réelle du nœud le plus chaud, ou l'état de la tour) : une réplique, rare. */
   chaud: (n) => au(["Il fait chaud ici…", "Ouf, la tour chauffe…", "On ouvrirait bien une fenêtre.", "Quelqu'un a vu le ventilateur ?"], n),
 
+  /**
+   * 1.0.55 — on touche un agent dans la scène : il dit où il en est. mb : sa part dans la mission d'équipe en cours, s'il en
+   * est. Tout ce qui vient des données (étape, tâche, résultat, part) passe par court().
+   */
+  clic(p, mb, n) {
+    const etape = court(p.etape, 52), tache = court(p.tache, 50), dit = court(p.resultat, 56), part = court(mb?.part, 46);
+    if (p.etat === "travaille") {
+      if (part) return "Ma part : " + point(part);
+      return etape ? "J'en suis à : " + (/[.…!?]$/.test(etape) ? etape : etape + "…") : tache ? "Je travaille sur : " + point(tache) : "Je suis dessus !";
+    }
+    if (p.etat === "termine") return dit ? "Fini ! " + point(dit) : tache ? "Fini : " + point(tache) : "Tâche terminée !";
+    if (p.etat === "besoin_aide") return dit ? court("Ma question : " + dit, 70) : "J'attends ta réponse dans l'appli.";
+    if (p.etat === "erreur") return dit ? court("Ça a échoué : " + dit, 70) : "Ma tâche a échoué : regarde dans l'appli.";
+    return au(["Rien à faire pour l'instant.", "Prêt pour une tâche !", "Confie-moi une tâche dans l'appli."], n);
+  },
+
+  /** 1.0.55 — un trophée gagné : un agent le fait remarquer (nom : un nom de la liste fermée des trophées). */
+  trophee: (nom, n) => { const t = court(nom, 36); return t ? au([`Nouveau trophée : ${t} !`, `Un trophée de plus : ${t} !`, `Bravo ! ${t} !`], n) : "Un nouveau trophée !"; },
+
   /** L'homme de ménage (1.0.41). */
   menage: { vide: "Je vide la poubelle.", poussiere: "Un peu de poussière…", propre: "Voilà, c'est propre !",
     gamelles: "De l'eau fraîche et des croquettes !", pas: "Des traces de pas… serpillière !", flaque: "Une flaque ! Je passe la serpillière.", papier: "Du papier par terre… aspirateur !",

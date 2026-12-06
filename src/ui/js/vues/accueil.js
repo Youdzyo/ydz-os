@@ -1,12 +1,14 @@
 // Accueil : la tour d'un coup d'œil.
 import { esc, ic, octets, memoire, debit, debitCourt, duree, pct, trace, ilYA, val } from "../outils.js";
-import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialogue, confirmer, toast } from "../noyau.js";
+import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialogue, confirmer, toast, dialogues } from "../noyau.js";
 import { etatCommun, heure, jour } from "../cadre.js";
-import { agir } from "../api.js";
+import { agir, session } from "../api.js";
 import { iconeAppareil, grapheDebits, grapheControle, quandDebit, mbit, NIVEAU_WIFI, bande, CONSEIL_WIFI_COURT } from "./reseau.js";
 import { creerScene, personnageDe, entraide, styleDecor, PATRON } from "../bureaux.js";
 import { vueIphoneEcran } from "./iphone.js";
-import { boutonMusique } from "../musique.js";   // 1.0.42 : bouton musique dans la signature de l'écran de la tour
+import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bouton musique dans la signature de l'écran de la tour
+import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
+import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -500,12 +502,88 @@ function ambianceTour(e) {
   };
 }
 
+// ============================================================================ tableau d'honneur (1.0.55)
+// Les trophées (bureaux-trophees.js) suivent l'état publié — à chaque nouvel état, quelle que soit la page affichée — et
+// sont gardés dans CE navigateur (localStorage). En mode démo : une mémoire de page seulement ; ?trophees=1 en préremplit
+// une partie (et l'un d'eux est gagné sous tes yeux quelques secondes après l'ouverture des bureaux).
+let trophees = null, etatTrophees = null, demoTrophee = 0;
+function memoireDePage(depart) {
+  const m = new Map(depart ? [...Object.entries(depart)] : []);
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } };
+}
+function lesTrophees() {
+  if (trophees) return trophees;
+  let stockage = null;
+  if (session.demo) {
+    const q = new URLSearchParams(location.search), J = 86400000, t = Date.now();
+    stockage = memoireDePage(q.get("trophees") === "1" ? { ydz_bureaux_trophees: JSON.stringify({ v: 1, n: 9, c: 47, k: [], m: [1],
+      g: { "premiere-tache": t - 6 * J, "premiere-mission": t - 3 * J, "equipe-complete": t - J } }) } : null);
+    if (q.get("trophees") === "1") demoTrophee = 1;
+  } else {
+    try { stockage = window.localStorage; } catch { stockage = null; }
+  }
+  trophees = creerTrophees({ stockage });
+  return trophees;
+}
+/** Les trophées tout juste gagnés : la scène les fête (si elle est là ; sinon ils sont simplement allumés au tableau). */
+function annoncerTrophees(nouveaux) {
+  for (const t of nouveaux) { const rang = TROPHEES.indexOf(t); if (scene && rang >= 0) scene.trophee(rang, t.nom); }
+}
+function suivreTrophees() {
+  if (!S.etat) return;
+  const tr = lesTrophees();
+  if (S.etat !== etatTrophees) { etatTrophees = S.etat; annoncerTrophees(tr.observer(S.etat)); }
+}
+const dateTrophee = (ms) => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const tonTrophee = (c) => (/^#[0-9A-Fa-f]{6}$/.test(c || "") ? c : "#F6C445");
+function ligneTrophee(t) {
+  return `<li class="trophee${t.gagne ? " gagne" : ""}" style="--c:${esc(tonTrophee(t.ton))}">
+    <span class="trophee-icone">${ic(t.icone)}</span>
+    <span class="trophee-txt"><b>${esc(t.nom)}</b><small>${esc(t.gagne ? "Gagné le " + dateTrophee(t.date) : t.quoi)}</small>${!t.gagne && t.progres ? `<em>${esc(t.progres)}</em>` : ""}</span>
+    ${t.gagne ? `<span class="trophee-ok" aria-label="gagné">${ic("check")}</span>` : ""}
+  </li>`;
+}
+/** Le dialogue du tableau d'honneur : les trophées gagnés en couleur (avec la date), les autres grisés (avec ce qu'il faut faire). */
+function ouvrirTrophees() {
+  if (dialogues.some((d) => d.trophees)) return;
+  ouvrir({
+    trophees: true,
+    classe: "dlg-trophees",
+    rendu: () => {
+      const l = lesTrophees().liste(), n = l.filter((t) => t.gagne).length;
+      return `${enteteDialogue("Tableau d'honneur", { icone: "trophy", sous: esc(`${n} trophée${n > 1 ? "s" : ""} sur ${l.length}`) })}
+      <div class="dlg-corps">
+        <ul class="trophees-liste">${l.filter((t) => t.gagne).concat(l.filter((t) => !t.gagne)).map(ligneTrophee).join("")}</ul>
+        <p class="note-fine">${ic("info")}Gagnés avec ce qui se passe vraiment sur la tour, vu depuis cet appareil, et gardés dans ce navigateur seulement.</p>
+      </div>
+      <footer class="dlg-pied">${btn("fermer", "Fermer", { classe: "plein" })}</footer>`;
+    },
+  });
+}
+
+// ============================================================================ bruitages (1.0.55)
+// Éteints par défaut ; le bouton haut-parleur de la scène (vue Agents) les allume. Jamais sur l'écran de la tour en mode
+// nuit (ni quand sa scène est dans la nuit), jamais pendant la veille de l'écran ; le volume suit celui de la musique.
+sons.permettre(() => !S.veille && !(S.affichage && (S.etat?.affichage?.nuit?.en_cours === true || scene?.nuit === true)));
+
 // --- cycle de vie de la scène : créée quand le canvas apparaît, animée seulement quand la page est affichée.
 let scene = null, sceneCanvas = null, diaTexte = "", diaPos = 0, diaMinuteur = null;
 function majBureaux() {
+  suivreTrophees();                                                        // (1.0.55) même sans scène affichée
   const canvas = document.querySelector('[data-cle="bureaux-canvas"]');     // l'hôte : la scène y crée son propre canvas
   if (!canvas || !S.etat?.agents) { if (scene) { scene.arreter(); } return; }
-  if (canvas !== sceneCanvas) { if (scene) scene.detruire(); scene = creerScene(canvas); sceneCanvas = canvas; }
+  if (canvas !== sceneCanvas) {
+    if (scene) scene.detruire();
+    scene = creerScene(canvas, {
+      bruit: (nom, decalage) => sons.jouer(nom, decalage),
+      surCaresse: () => annoncerTrophees(lesTrophees().caresse()),
+      surTrophees: ouvrirTrophees,
+    });
+    sceneCanvas = canvas;
+  }
+  scene.honneur(lesTrophees().masque());
+  sons.volume(volumeMusique());
+  if (demoTrophee === 1) { demoTrophee = Date.now() + 6000; } else if (demoTrophee > 1 && Date.now() > demoTrophee) { demoTrophee = -1; annoncerTrophees(lesTrophees().accorder("dix-taches")); }
   const ag = S.etat.agents;
   scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {}, { tour: S.etat.tour?.etat, mission: ag.mission || null, ...ambianceTour(S.etat) });
   if (!document.hidden && !S.veille) scene.demarrer(); else scene.arreter();

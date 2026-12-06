@@ -599,6 +599,8 @@ let ctx = null, moteur = null, minuterie = null;
 const file = creerFile(NB_MORCEAUX);
 
 const enMarche = () => Boolean(ctx && ctx.state === "running");
+/** 1.0.55 — le volume général de cet appareil (0 à 100, celui de la musique) : les bruitages des Bureaux le suivent. */
+export const volumeMusique = () => etat.volume;
 /** eteinte | attente (allumée, mais le navigateur attend un geste) | lecture */
 export const phase = () => (!etat.allumee ? "eteinte" : enMarche() ? "lecture" : "attente");
 

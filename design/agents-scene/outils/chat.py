@@ -12,6 +12,11 @@ changer, refaire chat.png avec les mêmes cases (voir CASES) ou modifier les des
 chat.png : une rangée de cases de 128 x 80 px (32 x 20 « gros pixels » de 4 px, comme les personnages), ancrées en bas
 au milieu : marche A, marche B (profil droit), assis, assis content (de face), endormi en boule, panier, bord avant
 du panier (redessiné par-dessus le chat qui dort dedans).
+
+1.0.55 : deux cases de plus, dessinées ici dans le style des siennes (mêmes tons, même trait ; ce ne sont pas des dessins
+de Justin) : « etire » (il s'étire au réveil, l'arrière-train en l'air, les pattes avant allongées) et « dos » (il se
+roule sur le dos, le ventre en l'air, quand on le caresse plusieurs fois de suite). Les huit premières cases sont
+inchangées, pixel pour pixel.
 """
 import sys, os
 import numpy as np
@@ -19,7 +24,7 @@ from PIL import Image
 
 PX = 4                                                   # un « gros pixel »
 CL, CH = 32, 20                                          # une case, en gros pixels (1.0.41 : 24 x 16 avant)
-CASES = ["marcheA", "marcheB", "assis", "content", "dort", "panier", "panierDevant", "debout"]
+CASES = ["marcheA", "marcheB", "assis", "content", "dort", "panier", "panierDevant", "debout", "etire", "dos"]
 TONS = {
     "K": (27, 20, 16),      # trait
     "O": (233, 150, 62),    # roux
@@ -174,6 +179,42 @@ DESSINS = {
         "..KBBBBbBBbBBbBBbBBbBBbBBBBBBK..",
         "...KKBBBBBBBBBBBBBBBBBBBBBBKK...",
         ".....KKKKKKKKKKKKKKKKKKKKKK.....",
+    ],
+    # 1.0.55 — il s'étire (profil droit) : l'arrière-train en l'air, la tête basse, les pattes avant allongées
+    "etire": [
+        "..K.............................",
+        ".KOK............................",
+        ".KOK............................",
+        "..KOK...........................",
+        "..KOKKKKKKK.....................",
+        "...KOODOODOKKK.......K....K.....",
+        "...KOOOOOOOODOKK....KOK..KOK....",
+        "...KOOOOOOOOOODOKK..KOPKKOPK....",
+        "...KOOOOOOOOOOOOODKKKOOOOOOOK...",
+        "...KOOOOOOOOOOOOOOOOOOOOOOOOOK..",
+        "...KOOCCCOOOOOOOOOOOOOOOOKOOOK..",
+        "...KOOKKKCCCCOOOOOOOOOOOOKOCCPK.",
+        "...KOOK..KKKKCCCCOOOODOOOOCCCK..",
+        "...KOOK......KKKKCCCOOOOOOCCK...",
+        "...KOOK.........KKKKKKKKKKKKK...",
+        "...KOOK.........KOOOOOOOOOOCCK..",
+        "...KCCK.........KOOOOOOOOOOCCK..",
+        "...KKKK.........KKKKKKKKKKKKKK..",
+    ],
+    # 1.0.55 — sur le dos, le ventre en l'air, les quatre pattes repliées vers le haut, la tête à l'envers
+    "dos": [
+        "...KKK.KKK..KKK.KKK.............",
+        "...KCK.KCK..KCK.KCK.............",
+        "...KOK.KOK..KOK.KOK..KKOOOOOKK..",
+        "...KOK.KOK..KOK.KOK.KOOOCKCOOOK.",
+        "...KOKKKOKKKKOKKKOKKDOOCCCCCOODK",
+        "...KCCCCCCCCCCCCCCCCOKKOCPCOKKOK",
+        "..KCCCCCCCCCCCCCCCCCOOOOOOOOOOOK",
+        "KKOOCCCCCCCCCCCCCCCOOOOOOOOOOOOK",
+        "KOODOODOODOODOOOOOOOKOOOKKKOOOK.",
+        "KOOOOOOOOOOOOOOOOOOOKOPK...KPOK.",
+        ".KKKKKKKKKKKKKKKKKKK.KK.....KK..",
+        ".....................K.......K..",
     ],
 }
 

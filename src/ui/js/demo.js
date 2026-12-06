@@ -1353,6 +1353,9 @@ function effacerMission() {
 }
 const enMissionAg = (id) => MISSION?.etat === "travaille" && MISSION.membres.some((mb) => mb.id === id);
 if (DEMO_Q.get("mission") === "1") setTimeout(() => lancerMission("Fais le point complet sur la tour."), 1500);
+// 1.0.55 — ?trophees=1 : le tableau d'honneur des Bureaux prérempli (trois trophées gagnés, 9 tâches sur 10, 47 caresses sur
+// 50 : trois caresses au chat gagnent « Ami du chat ») ; « Équipe rodée » est gagné sous tes yeux six secondes après
+// l'ouverture des bureaux. En démo, les trophées ne vivent que le temps de la page (vues/accueil.js, rien n'est écrit).
 
 // 1.0.54 — l'ambiance des Bureaux, à forcer pour la démonstration et les captures (listes fermées, rien d'autre n'est lu) :
 //   ?meteo=clair|nuages|brouillard|pluie|forte|orage|neige  le temps qu'il fait (bloc affichage.meteo, comme Open-Meteo)
