@@ -4,6 +4,20 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.55] — 2026-12-06 — Le chat, les bruitages, les trophées
+
+### Ajouté (interface seulement)
+- `bureaux.js`, `vues/accueil.js` : appui sur le chat (réveil, ronron, sur le dos, bouderie après 5 appuis en 6 s) et sur un agent (bulle d'état) ; zone d'appui de 44 px au moins, un glissement ne compte pas. Deux poses de plus dans `img/bureaux/chat.png`.
+- `bureaux-sons.js` (nouveau) : neuf bruitages synthétisés (Web Audio), éteints par défaut, bouton haut-parleur, `localStorage` `ydz_bureaux_sons` ; jamais avant un geste, page cachée, veille ou mode nuit de l'écran ; trois sons au plus ; volume de la musique (`musique.js` : `volumeMusique`).
+- `bureaux-trophees.js` (nouveau) : huit trophées calculés depuis l'état publié, retenus par appareil (`ydz_bureaux_trophees`) ; tableau d'honneur dans la scène, dialogue de la liste. Icônes `trophy` et `heart`.
+- Démonstration : `?demo=1&trophees=1`.
+
+### Tests
+- Nouveaux : `1.0.55-bureaux-chat-trophees.mjs`, `1.0.55-bureaux-sons-trophees.cjs`.
+
+### Sécurité
+- Interface pure : audit par relecture (aucune requête nouvelle, textes échappés, stockage local relu comme une donnée douteuse).
+
 ## [1.0.54] — 2026-12-06 — La scène vit avec la maison
 
 ### Ajouté (interface seulement : `bureaux.js`, `bureaux-paroles.js`, `vues/accueil.js`, `demo.js`)

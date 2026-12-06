@@ -393,6 +393,14 @@
    "taille": 3682725,
    "sha256": "7b69576d22de8a0331ead1d104423070cd1723553e054a7244019306295fd705",
    "notes": "notes/1.0.54.md"
+  },
+  {
+   "version": "1.0.55",
+   "titre": "YDZ OS 1.0.55 — Le chat, les bruitages, les trophées",
+   "fichier": "ydz-1.0.55.zip",
+   "taille": 3702798,
+   "sha256": "d4d858d0dc5742847998bcac0f828d70979d2fa01a489a52ddcd17a555d82f7c",
+   "notes": "notes/1.0.55.md"
   }
  ]
 }
