@@ -70,7 +70,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication, en simulation, sans toucher à ta tour : aucun moyen de créer ou modifier un programme sans ton code, aucune action possible pour un agent en dehors de la lecture. Dix constats corrigés avant publication, dont trois importants : un lien cliquable pouvait survivre dans l'alerte du résultat ; une heure mal formée était acceptée ; et si le disque refusait d'écrire, une mission pouvait repartir à chaque redémarrage du service (désormais, sans trace sur le disque, elle ne part pas). En plus : les souvenirs s'effacent après 7 jours, le détail du résultat ne part que dans l'alerte, et changer le modèle d'une API en ligne demande le code PIN.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.56 · 2026-12-06</span></footer>
 </body></html>`;
 

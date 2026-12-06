@@ -11,6 +11,13 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - **Mémoire des agents** : 5 dernières tâches par agent et 5 missions (`agents_memoire`, écriture différée groupée `State.set_plusieurs`) ; rappel borné et neutralisé ajouté aux messages du modèle ; actions `memoire_effacer`, `memoire_regler`.
 - Interface (`vues/agents.js`, `vues/reglages.js`, `ydz.css`, `demo.js`) : section « Missions programmées », dialogues, mémoire par agent et de l'équipe, réglage général.
 
+### Sécurité (audit indépendant, constats A56)
+- A56-01 : `texte_alerte` retire tout lien (`://`, `www.`, domaine nu) du texte envoyé à ntfy/Discord. A56-02 : heure et identifiant validés jusqu'à la fin de la chaîne.
+- A56-03 : pas de lancement programmé sans trace écrite sur le disque (`State.set_plusieurs` relance l'erreur). A56-04 : dernier lancement programmé gardé à part (`agents_programmes_dernier`).
+- A56-05 : le détail du résultat ne va que dans l'envoi ; alertes récentes et journal gardent un libellé fixe. A56-06 : souvenirs de 7 jours au plus, pas de recopie du rappel.
+- A56-07 : mémoire écrite au plus une fois par minute. A56-08 : état abîmé toléré. A56-09 : preuve forte pour changer le modèle d'une API en ligne. A56-11 : tâche d'un programme limitée à 600 caractères.
+- Limites connues : homoglyphes dans un rappel ; une horloge reculée d'un jour peut relancer une mission.
+
 ### Tests
 - Nouveaux : `1.0.56-programmes-memoire.py`, `1.0.56-programmes-memoire.cjs`.
 
