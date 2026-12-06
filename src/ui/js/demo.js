@@ -435,13 +435,17 @@ const APPAREILS = [
   ["a8:51:ab:77:31:36", "192.168.1.36", "iPad", "iPad du salon", 60 * J, 0, true],
   ["e4:f0:42:9b:00:21", "192.168.1.21", "Google Nest Mini", "", 33 * J, 0, true],
   ["ec:b5:fa:0d:44:22", "192.168.1.22", "Philips hue", "Pont Philips Hue", 60 * J, 0, true],
-  ["02:7d:c4:19:e8:77", "192.168.1.77", "", "", 40 * 60, 0, true],
+  ["02:7d:c4:19:e8:77", "192.168.1.77", "android-7f3a2c", "", 40 * 60, 0, true],
   ["3c:2a:f4:6e:c1:70", "192.168.1.70", "HP DeskJet 2700", "", 58 * J, 3 * H + 1200, false],
   ["5a:12:fe:33:70:38", "192.168.1.38", "Galaxy A54", "", 19 * J, 5 * H, false],
   ["f0:18:98:aa:12:45", "192.168.1.45", "MacBook Air", "", 25 * J, 2 * J + 4 * H, false],
 ].map(([mac, ip, nom_auto, nom_perso, depuis, vu, en_ligne, moi]) => ({
   mac, ip, nom_auto, nom_perso, premiere_vue: DEMO_DEBUT - depuis, derniere_vue: DEMO_DEBUT - vu, en_ligne, moi: Boolean(moi),
+  // 1.0.58 : un seul inconnu (le téléphone arrivé il y a 40 min) ; l'iPhone de Justin est suivi
+  connu: Boolean(moi) || mac !== "02:7d:c4:19:e8:77", prevenir: mac === "f2:6b:91:3c:aa:35",
 }));
+const SUIVI = { alerte_inconnus: "chaque_jour" };
+const suiviDemo = () => ({ alerte_inconnus: SUIVI.alerte_inconnus, modes: ["jamais", "une_fois", "chaque_jour"], suivis: APPAREILS.filter((a) => a.prevenir).length, suivis_max: 5 });
 const nomAppareil = (a) => a.nom_perso || a.nom_auto || "";
 function listeAppareils() {
   return APPAREILS.map((a) => ({ ...a, nom: nomAppareil(a), derniere_vue: a.en_ligne ? maintenant() - 40 : a.derniere_vue }))
@@ -467,9 +471,12 @@ function wifiDemo() {
 function reseauDemo() {
   const enLigne = APPAREILS.filter((a) => a.en_ligne).length;
   const recents = APPAREILS.filter((a) => !a.moi).sort((a, b) => b.premiere_vue - a.premiere_vue).slice(0, 6)
-    .map((a) => ({ nom: nomAppareil(a), ip: a.ip, en_ligne: a.en_ligne, premiere_vue: a.premiere_vue }));
+    .map((a) => ({ nom: nomAppareil(a), ip: a.ip, en_ligne: a.en_ligne, premiere_vue: a.premiere_vue, connu: a.connu }));
+  const inconnus = APPAREILS.filter((a) => !a.moi && !a.connu && a.en_ligne).sort((a, b) => b.premiere_vue - a.premiere_vue);
   return {
     appareils: enLigne, tailscale: 2, maj: DEMO_DEBUT, connus: APPAREILS.length, nouveaux: NOUVEAUX, recents,
+    inconnus_presents: inconnus.length, inconnus: inconnus.slice(0, 5).map((a) => ({ nom: nomAppareil(a), ip: a.ip, premiere_vue: a.premiere_vue })),
+    suivis: APPAREILS.filter((a) => a.prevenir).length, alerte_inconnus: SUIVI.alerte_inconnus,
     debit: { en_cours: DEBIT.en_cours, dernier: DEBITS[DEBITS.length - 1], historique: DEBITS, erreur: DEBIT.erreur, heure_nuit: "03:30" },
     wifi: wifiDemo(),
     controle: controleDemo(),
@@ -506,6 +513,23 @@ function piholeDemo() {
 }
 function routeAppareil(mac, corps) {
   const a = APPAREILS.find((x) => x.mac === mac.toLowerCase());
+  if ("connu" in corps) {                                   // 1.0.58
+    if (typeof corps.connu !== "boolean") return err(400, "connu", "Champ « connu » invalide (vrai ou faux).");
+    if (!a) return err(404, "appareil", "Cet appareil n'est pas (ou plus) connu.");
+    if (a.moi) return err(400, "appareil", "Le Pi lui-même est toujours de la maison.");
+    a.connu = corps.connu;
+    if (!a.connu) a.prevenir = false;
+    diffuser("surEtat", etat());
+    return ok({ appareil: listeAppareils().find((x) => x.mac === a.mac) });
+  }
+  if ("prevenir" in corps) {
+    if (typeof corps.prevenir !== "boolean") return err(400, "prevenir", "Champ « prevenir » invalide (vrai ou faux).");
+    if (!a) return err(404, "appareil", "Cet appareil n'est pas (ou plus) connu.");
+    if (corps.prevenir && (!a.connu || a.moi)) return err(400, "prevenir", "Reconnais d'abord cet appareil comme étant de la maison.");
+    if (corps.prevenir && !a.prevenir && APPAREILS.filter((x) => x.prevenir).length >= 5) return err(400, "prevenir", "5 appareils suivis au plus : coupe « Préviens-moi » sur un autre d'abord.");
+    a.prevenir = corps.prevenir;
+    return ok({ appareil: listeAppareils().find((x) => x.mac === a.mac) });
+  }
   if (corps.oublier === true) {
     if (!a) return err(404, "appareil", "Cet appareil n'est pas (ou plus) connu.");
     if (a.moi) return err(400, "appareil", "Le Pi lui-même ne peut pas être oublié.");
@@ -557,7 +581,8 @@ const SAUV = {
   utilisateur: "ydz-sauvegarde", mot_de_passe: "k3QzR8mWv2LpX7nTa9Ye",
   derniere: DEMO_Q.get("sauvegarde") === "echec"
     ? { t: DEMO_DEBUT - 5 * H, ok: false, taille: null, erreur: "Le PC refuse le mot de passe : relance « Préparer le PC ».", fichier: null }
-    : { t: DEMO_DEBUT - 5 * H, ok: true, taille: 3_480_000, erreur: null, fichier: "ydz-forge-" + new Date((DEMO_DEBUT - 5 * H) * 1000).toISOString().slice(0, 10).replace(/-/g, "") + "-0400.tar.gz" },
+    : { t: DEMO_DEBUT - 5 * H, ok: true, taille: 3_480_000, erreur: null, fichier: "ydz-forge-" + new Date((DEMO_DEBUT - 5 * H) * 1000).toISOString().slice(0, 10).replace(/-/g, "") + "-0400.tar.gz.enc",
+      verifiee: "oui", verifiee_le: DEMO_DEBUT - 5 * H + 95, verif_raison: null, verifiable: true },
   dernier_ok: DEMO_DEBUT - (DEMO_Q.get("sauvegarde") === "echec" ? 29 : 5) * H, en_cours: false, etape: null,
 };
 function prochaineSauvegarde() {
@@ -604,10 +629,28 @@ function lancerSauvegarde() {
     const t = maintenant();
     const f = new Date(t * 1000);
     const nom = `ydz-forge-${f.getFullYear()}${String(f.getMonth() + 1).padStart(2, "0")}${String(f.getDate()).padStart(2, "0")}-${String(f.getHours()).padStart(2, "0")}${String(f.getMinutes()).padStart(2, "0")}.tar.gz`;
-    Object.assign(SAUV, { en_cours: false, etape: null, derniere: { t, ok: true, taille: 3_512_000, erreur: null, fichier: nom }, dernier_ok: t });
+    Object.assign(SAUV, { en_cours: false, etape: null, derniere: { t, ok: true, taille: 3_512_000, erreur: null, fichier: nom + ".enc", verifiee: "en_cours", verifiee_le: null, verif_raison: null, verifiable: true }, dernier_ok: t });
     notifier("Sauvegarde envoyée sur le PC (3,5 Mo)", "ok");
     diffuser("surEtat", etat());
+    verifierSauvegardeDemo();
   }, 6000);
+  return ok(sauvegardeDemo());
+}
+// 1.0.58 : vérification simulée (relecture, empreinte, déchiffrement) : quelques secondes, toujours réussie
+let VERIF_MINUTEUR = null;
+function verifierSauvegardeDemo() {
+  const d = SAUV.derniere;
+  if (!d?.ok) return err(409, "rien_a_verifier", "Aucune sauvegarde réussie à vérifier pour l'instant.");
+  if (VERIF_MINUTEUR) return err(409, "verification_en_cours", "Une vérification est déjà en cours.");
+  d.verifiee = "en_cours";
+  SAUV.verif_etape = "Relecture sur le PC";
+  VERIF_MINUTEUR = setTimeout(() => {
+    VERIF_MINUTEUR = null;
+    Object.assign(d, { verifiee: "oui", verifiee_le: maintenant(), verif_raison: null });
+    SAUV.verif_etape = null;
+    diffuser("surEtat", etat());
+  }, 4000);
+  diffuser("surEtat", etat());
   return ok(sauvegardeDemo());
 }
 function reglerSauvegarde(c) {
@@ -624,8 +667,10 @@ const TYPES_NOTIFS = [
   ["tour", "Tour en alerte", "La tour passe en état critique.", true],
   ["app", "Application en panne", "Une application s'arrête ou redémarre en boucle.", true],
   ["disque", "Disque presque plein", "Un disque dépasse 90 %.", true],
-  ["nouvel_appareil", "Nouvel appareil", "Un appareil jamais vu arrive sur le Wi-Fi.", true],
-  ["sauvegarde", "Sauvegarde", "La sauvegarde vers le PC échoue (ou réussit, quand tu la lances).", true],
+  ["nouvel_appareil", "Appareil inconnu", "Un appareil que tu n'as pas reconnu est sur le réseau (réglable dans Réseau).", true],
+  ["presence", "Allées et venues", "Un appareil que tu suis (Réseau, « Préviens-moi ») arrive ou part.", true],
+  ["sauvegarde", "Sauvegarde", "La sauvegarde vers le PC ou sa vérification échoue (ou réussit, quand tu la lances).", true],
+  ["cle_tailscale", "Clé Tailscale", "La clé Tailscale de la tour expire bientôt : 14 jours, 3 jours, le jour même.", true],
   ["debit", "Test de débit", "Le test de débit Internet échoue.", true],
   ["minecraft", "Joueurs Minecraft", "Quelqu'un rejoint le serveur Minecraft.", false],
 ];
@@ -634,7 +679,7 @@ const NOTIFS = {
   types: Object.fromEntries(TYPES_NOTIFS.map((t) => [t[0], t[3]])),
 };
 const RECENTES = [
-  { t: DEMO_DEBUT - 40 * 60, type: "nouvel_appareil", niveau: "warn", texte: "Nouvel appareil sur le réseau : 192.168.1.77 (02:7D:C4:19:E8:77)" },
+  { t: DEMO_DEBUT - 40 * 60, type: "nouvel_appareil", niveau: "warn", texte: "Appareil inconnu sur le réseau" },
   { t: DEMO_DEBUT - 5 * H, type: "sauvegarde", niveau: "ok", texte: "Sauvegarde envoyée sur le PC (3,5 Mo)" },
   { t: DEMO_DEBUT - 26 * H, type: "temperature", niveau: "warn", texte: "FORGE chauffe : 76 °C" },
 ];
@@ -681,6 +726,7 @@ function minecraftDemo() {
 // (?https=0 : adresses HTTPS coupées, ?https=indispo : certificats pas encore activés dans la console)
 const NOM_TS = "forge.tail1234.ts.net";
 const ACCES = { actif: DEMO_Q.get("https") !== "0" && DEMO_Q.get("https") !== "indispo" };
+const CLE_EXPIRE = DEMO_DEBUT + 9 * 86400 + 6 * 3600;
 function adresseHttps(a) {
   if (!ACCES.actif || !a.web) return null;
   return `https://${NOM_TS}:${a.web.port}${a.web.chemin}`;
@@ -693,6 +739,10 @@ function accesDemo() {
     disponible: !indispo, installe: true, connecte: true, nom_dns: NOM_TS, ip: "100.75.50.89", magicdns: true, certificats: !indispo,
     https_actif: ACCES.actif, raison_si_indispo: indispo ? "Les certificats HTTPS ne sont pas activés dans la console Tailscale." : null,
     erreur: null, liens, console: "https://login.tailscale.com/admin/dns",
+    // 1.0.58 : la clé de la tour expire dans 9 jours (?cle=sans : expiration désactivée)
+    cle: DEMO_Q.get("cle") === "sans" ? { expire: null, n_expire_pas: true, jours: null, lu: maintenant() }
+      : { expire: CLE_EXPIRE, n_expire_pas: false, jours: Math.max(0, Math.floor((CLE_EXPIRE - maintenant()) / 86400)), expiree: false, lu: maintenant() },
+    console_machines: "https://login.tailscale.com/admin/machines",
   };
 }
 // Espace visiteurs (1.0.16) : coupé au départ (?visiteur=1 pour l'ouvrir d'emblée dans l'aperçu).
@@ -1839,7 +1889,18 @@ function router(methode, chemin, corps) {
   }
 
   // Réseau de la maison
-  if (G && voie === "/api/appareils") return lu({ appareils: listeAppareils(), maj: DEMO_DEBUT, nouveaux: NOUVEAUX });
+  if (G && voie === "/api/appareils") return lu({ appareils: listeAppareils(), maj: DEMO_DEBUT, nouveaux: NOUVEAUX, suivi: suiviDemo() });
+  if (P && voie === "/api/appareils/reconnaitre-tout") {
+    const l = APPAREILS.filter((a) => !a.moi && !a.connu && a.en_ligne);
+    l.forEach((a) => { a.connu = true; });
+    diffuser("surEtat", etat());
+    return ok({ reconnus: l.length, appareils: listeAppareils(), suivi: suiviDemo() });
+  }
+  if (P && voie === "/api/appareils/reglages") {
+    if (!["jamais", "une_fois", "chaque_jour"].includes(corps.alerte_inconnus)) return err(400, "alerte_inconnus", "Alerte pour un inconnu : « jamais », « une_fois » ou « chaque_jour ».");
+    SUIVI.alerte_inconnus = corps.alerte_inconnus;
+    return ok({ suivi: suiviDemo() });
+  }
   if (P && p[0] === "appareils" && /^[0-9a-f:]{17}$/i.test(p[1] || "")) return routeAppareil(p[1], corps);
   if (G && voie === "/api/reseau") return lu({ reseau_maison: reseauDemo(), pihole: piholeDemo() });
   if (P && voie === "/api/reseau/debit") return lancerDebit();
@@ -1863,6 +1924,15 @@ function router(methode, chemin, corps) {
   if (G && voie === "/api/sauvegarde") return lu(sauvegardeDemo());
   if (P && voie === "/api/sauvegarde") return reglerSauvegarde(corps);
   if (P && voie === "/api/sauvegarde/lancer") return lancerSauvegarde();
+  if (P && voie === "/api/sauvegarde/verifier") {
+    if (corps.annuler === true) {
+      if (!VERIF_MINUTEUR) return err(409, "rien_a_annuler", "Aucune vérification en cours.");
+      clearTimeout(VERIF_MINUTEUR); VERIF_MINUTEUR = null;
+      Object.assign(SAUV.derniere, { verifiee: null }); SAUV.verif_etape = null;
+      return ok(sauvegardeDemo());
+    }
+    return verifierSauvegardeDemo();
+  }
   if (P && voie === "/api/sauvegarde/preparer-pc") {
     if (corps.nouveau_mot_de_passe) SAUV.mot_de_passe = Array.from({ length: 20 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"[Math.floor(Math.random() * 56)]).join("");
     return ok({ script: scriptPC(SAUV.mot_de_passe), utilisateur: SAUV.utilisateur, partage: SAUV.partage, hote: SAUV.hote, dossier: "C:\\YDZ-Sauvegardes", ip_pi: "192.168.1.41", regle: "YDZ-SMB-forge" });

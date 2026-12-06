@@ -12,7 +12,7 @@ import { ouvrirAssistant } from "./assistant.js";
 import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./general.js";
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
-import { ouvrirMatin } from "./matin.js";             // 1.0.57 : rapport du matin
+import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";   // 1.0.57 : rapport du matin ; 1.0.58 : phrases du suivi
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 
 const SECTIONS = [
@@ -382,7 +382,11 @@ function blocSauvegarde(vue) {
   let tete;
   if (s.en_cours) tete = [`${ic("loader-circle", "tourne")}`, "cours", "Sauvegarde en cours", esc(s.etape || "…")];
   else if (!d) tete = [ic("hard-drive-upload"), "", "Aucune sauvegarde pour l'instant", s.actif ? (pcAllume ? "La première se fera dès que le PC s'allume." : `La première se fera ${quand(s.prochaine)}.`) : "Prépare le PC, puis active la sauvegarde."];
-  else if (d.ok) tete = [ic("circle-check"), "ok", `Sauvegardé ${ilYA(d.t)}`, `${octetsFr(d.taille)} envoyés sur le PC · ${esc(d.fichier || "")}`];
+  else if (d.ok) {
+    // 1.0.58 : « Dernière sauvegarde : hier à 03:00, vérifiée »
+    const es = etatSauvegarde(d);
+    tete = [d.verifiee === "en_cours" ? ic("loader-circle", "tourne") : ic(es.icone), d.verifiee === "non" ? "warn" : d.verifiee === "oui" ? "ok" : "", esc(es.texte), `${octetsFr(d.taille)} envoyés sur le PC · ${esc(d.fichier || "")}`];
+  }
   else tete = [ic("triangle-alert"), "crit", "La dernière sauvegarde a échoué", `${esc(d.erreur || "Raison inconnue")} · ${ilYA(d.t)}`];
   const heure = vue.donnees.svHeure ?? s.heure;
   return `
@@ -396,8 +400,13 @@ function blocSauvegarde(vue) {
         <div><dt>Prochaine</dt><dd>${prochaineSauvegarde(s)}</dd></div>
         <div><dt>Dernière réussie</dt><dd>${s.dernier_succes ? ilYA(s.dernier_succes) : "jamais"}</dd></div>
         <div><dt>Vers</dt><dd>\\\\${esc(s.hote || "?")}\\${esc(s.partage)}</dd></div>
+        ${d?.ok ? `<div data-cle="sv-verif"><dt>Vérification</dt><dd>${verifTexte(d, s)}</dd></div>` : ""}
       </dl>
-      <div class="actions">${btn("sv-maintenant", s.en_cours ? "En cours…" : "Sauvegarder maintenant", { icone: "hard-drive-upload", classe: "plein", off: s.en_cours })}${btn("sv-preparer", "Préparer le PC", { icone: "monitor" })}</div>
+      ${d?.ok && d.verifiee === "non" && d.verif_raison ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(d.verif_raison)} Relance une sauvegarde, puis vérifie-la.</p>` : ""}
+      <div class="actions">${btn("sv-maintenant", s.en_cours ? "En cours…" : "Sauvegarder maintenant", { icone: "hard-drive-upload", classe: "plein", off: s.en_cours || d?.verifiee === "en_cours" })}${d?.verifiee === "en_cours"
+        ? btn("sv-verif-annuler", "Annuler la vérification", { icone: "x", classe: "discret" })
+        : d?.ok && d.verifiable !== false ? btn("sv-verifier", "Vérifier maintenant", { icone: "badge-check", off: s.en_cours }) : ""}${btn("sv-preparer", "Préparer le PC", { icone: "monitor" })}</div>
+      <p class="note-fine">${ic("badge-check")}Après chaque sauvegarde, ${esc(NOM(S.etat.hub))} relit le fichier sur le PC (par le réseau de la maison, jamais par la 4G), vérifie qu'il est identique à celui envoyé, puis qu'il se déchiffre et se lit, sans rien extraire.</p>
     </div>
     <div class="carte bloc" data-cle="sv-reglages"><h2 class="bloc-titre">${ic("clock")}Quand et combien</h2>
       <div class="segments">${[["pc_allume", "Dès que le PC s'allume"], ["heure", "À heure fixe"]].map(([m, nom]) => `<button type="button" class="${(pcAllume ? "pc_allume" : "heure") === m ? "actif" : ""}" data-action="sv-mode" data-mode="${m}">${nom}</button>`).join("")}</div>
@@ -411,6 +420,15 @@ function blocSauvegarde(vue) {
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
     </div>
     <p class="note-fine">${ic("info")}Chaque sauvegarde est un fichier <b>ydz-${esc(S.etat.hub)}-AAAAMMJJ-HHMM.tar.gz</b> dans <b>C:\\YDZ-Sauvegardes</b> : /etc/ydz et /var/lib/ydz (réglages, apps, clés). Il contient des mots de passe : garde ce dossier pour toi.</p>`;
+}
+
+// 1.0.58 : ligne « Vérification » du panneau Sauvegarde
+function verifTexte(d, s) {
+  if (d.verifiee === "en_cours") return `${ic("loader-circle", "tourne")} en cours${s.verif_etape ? ` · ${esc(s.verif_etape)}` : ""}`;
+  if (d.verifiee === "oui") return `<span class="ok-texte">${ic("badge-check")}vérifiée</span> ${d.verifiee_le ? esc(quandPasse(d.verifiee_le)) : ""}`;
+  if (d.verifiee === "non") return `<span class="warn-texte">${ic("triangle-alert")}ratée</span> ${d.verifiee_le ? esc(quandPasse(d.verifiee_le)) : ""}`;
+  if (d.verifiee === "impossible") return `pas encore : ${esc(d.verif_raison || "PC éteint")}`;
+  return d.verifiable === false ? "sauvegarde d'avant la vérification : la prochaine sera vérifiée" : "pas encore vérifiée";
 }
 
 function ouvrirPreparerPC(r0) {
@@ -509,6 +527,7 @@ function blocAcces(vue) {
       </li>`).join("")}</ul>
       ${a.migration?.ports?.length ? `<p class="bandeau">${ic("info")}<span>Les adresses ont changé : chaque app a maintenant son propre port dans Tailscale (${esc((a.plage_https || [18400, 18799]).join("–"))}), différent de celui qu'elle utilise à la maison. Mets à jour tes favoris.</span></p>` : ""}
       <p class="note-fine">${ic("info")}Chaque app a son propre port dans Tailscale, jamais celui qu'elle utilise à la maison : ainsi l'adresse HTTPS ne peut pas empêcher l'app de démarrer. Une app qui n'est pas sur ${esc(NOM(S.etat.hub))} passe par lui (relais local). Home Assistant et Nextcloud demandent parfois d'autoriser cette adresse dans leurs propres réglages (proxy de confiance, domaines autorisés).</p></div>` : ""}
+    ${blocCle(a)}
     <div class="carte bloc" data-cle="ac-etapes"><h2 class="bloc-titre">${ic("settings")}Dans la console Tailscale (une seule fois)</h2>
       <ol class="etapes">
         <li>Ouvre la console Tailscale, page <b>DNS</b> : <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener">login.tailscale.com/admin/dns</a> (connecte-toi avec ton compte Apple, celui du Pi).</li>
@@ -518,6 +537,31 @@ function blocAcces(vue) {
       <div class="actions"><a class="btn" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener">${ic("external-link")}<span>Console Tailscale (DNS)</span></a>${btn("ac-verifier", "Vérifier", { icone: "refresh-cw", classe: "discret" })}</div>
       <p class="note-fine">${ic("info")}Les certificats HTTPS sont publics : le nom « ${esc(S.etat.hub)} » et celui de ton tailnet (tailXXXX.ts.net) apparaissent dans un registre de certificats. Ton nom et tes données, non.</p>
     </div>`;
+}
+
+// 1.0.58 : expiration de la clé Tailscale de la tour. Lien fixe vers la console (jamais une adresse venue du démon).
+const CONSOLE_MACHINES = "https://login.tailscale.com/admin/machines";
+function blocCle(a) {
+  const c = etatCle(a.cle);
+  if (!c) {
+    return a.installe === false ? "" : `<div class="carte bloc cle-tailscale" data-cle="ac-cle"><h2 class="bloc-titre">${ic("key-round")}Clé Tailscale de la tour</h2>
+      <p class="texte">Date d'expiration inconnue pour l'instant : Tailscale ne répond pas, ou la tour n'y est pas connectée.</p></div>`;
+  }
+  const urgent = c.ton !== "ok";
+  return `<div class="carte bloc cle-tailscale${urgent ? ` ${c.ton}` : ""}" data-cle="ac-cle">
+    <h2 class="bloc-titre">${ic("key-round")}Clé Tailscale de la tour</h2>
+    <div class="cle-tete"><span class="grand-icone ${c.ton}">${ic(c.jours === null ? "shield-check" : urgent ? "triangle-alert" : "clock")}</span>
+      <div><p class="cle-phrase">${esc(c.texte)}.</p>
+      <p class="texte">${c.jours === null ? "L'expiration est désactivée pour cette machine : l'accès à distance ne tombera pas tout seul."
+        : "Ce jour-là, l'accès à distance tombe sans prévenir (adresses HTTPS, espace visiteurs, connexion depuis ton téléphone hors de la maison)."}</p></div></div>
+    ${c.jours === null ? "" : `<ol class="etapes">
+      <li>Ouvre la console Tailscale, page <b>Machines</b> (connecte-toi avec le compte de la tour).</li>
+      <li>Sur la ligne de <b>${esc(S.etat.hub)}</b>, menu <b>…</b> : <b>Disable key expiry</b> (désactiver l'expiration), ou bien <b>Reauthenticate</b> pour rouvrir sa session pour 180 jours de plus.</li>
+      <li>Reviens ici et touche <b>Vérifier</b>.</li>
+    </ol>`}
+    <div class="actions"><a class="btn${urgent ? " plein" : ""}" href="${CONSOLE_MACHINES}" target="_blank" rel="noopener">${ic("external-link")}<span>Console Tailscale (Machines)</span></a>${btn("ac-verifier", "Vérifier", { icone: "refresh-cw", classe: "discret" })}</div>
+    <p class="note-fine">${ic("bell")}Une alerte part 14 jours avant, 3 jours avant et le jour même (Réglages › Notifications, « Clé Tailscale »).</p>
+  </div>`;
 }
 
 // ------------------------------------------------------------------------- espace visiteurs (1.0.16)
@@ -1124,6 +1168,14 @@ const vue = {
       toast("Sauvegarde lancée : le résultat arrive dans une minute ou deux.");
     },
     async "sv-preparer"() { ouvrirPreparerPC(await agir("/api/sauvegarde/preparer-pc")); },
+    async "sv-verifier"() {
+      S.etat.sauvegarde = await agir("/api/sauvegarde/verifier", {});
+      toast("Vérification lancée : le fichier est relu sur le PC.");
+    },
+    async "sv-verif-annuler"() {
+      S.etat.sauvegarde = await agir("/api/sauvegarde/verifier", { annuler: true });
+      toast("Vérification annulée.");
+    },
     async "nt-ntfy"() { this.notifs = await agir("/api/notifications", { ntfy_actif: !this.notifs.ntfy.actif }); },
     async "nt-discord"() {
       if (!this.notifs.discord.defini) { toast("Colle d'abord l'adresse du webhook Discord.", "erreur"); return; }
