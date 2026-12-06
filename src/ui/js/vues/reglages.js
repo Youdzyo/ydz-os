@@ -810,7 +810,7 @@ function terminal() {
       <p class="texte">Le même terminal qu'en SSH. Connecte-toi avec ton nom d'utilisateur et ton mot de passe Linux.</p>
       <iframe class="terminal-cadre" src="${esc(url)}" title="Terminal" allow="clipboard-read; clipboard-write"></iframe>
       <div class="actions"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ic("external-link")}<span>Ouvrir en plein écran</span></a></div>
-      <p class="note-fine">${ic("info")}Écran noir ou « connexion refusée » : le service ydz-terminal n'est pas lancé (sudo systemctl restart ydz-terminal). Réservé au réseau local : n'ouvre jamais le port ${PORT_TERMINAL} sur Internet.</p>
+      <p class="note-fine">${ic("info")}Écran noir ou « connexion refusée » : ouvre la page <a href="#/terminal">Terminal</a>, elle dit ce qui ne va pas et relance (ou installe) le service ydz-terminal. Réservé au réseau local : n'ouvre jamais le port ${PORT_TERMINAL} sur Internet.</p>
     </div>`;
 }
 

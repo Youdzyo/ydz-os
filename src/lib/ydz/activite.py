@@ -203,6 +203,10 @@ def libelle(node, path, b, d):
         return "Wi-Fi %s" % ("allumé" if b.get("actif") is True else "coupé")
     if path == "/api/wifi/scan":
         return "Recherche de réseaux Wi-Fi"
+    if path == "/api/terminal/relancer":          # 1.0.53
+        return "Terminal relancé" if d.get("relance_ok") is True else "Relance du terminal"
+    if path == "/api/terminal/installer":
+        return "Installation du terminal lancée"
     if path == "/api/bluetooth":
         return "Bluetooth %s" % ("allumé" if b.get("actif") is True else "coupé")
     if path == "/api/bluetooth/scan":

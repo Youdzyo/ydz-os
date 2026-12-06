@@ -4,6 +4,21 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.53] — 2026-12-06 — Le terminal se répare depuis l'appli
+
+### Ajouté
+- `lib/ydz/terminal.py` : état du terminal web (unité, binaire, `is-active`, port 7681 en local), `relancer()` (`reset-failed` puis `restart`), `installer()` (seulement si aucune unité `ydz-terminal` n'existe, y compris hors de `/etc` : `apt-get install ttyd` si besoin, unité livrée `systemd/ydz-terminal.service`, `enable --now`), `journal()` (20 lignes nettoyées). Commandes fixes, aucune valeur du client.
+- Routes : `GET /api/terminal` (lecture), `POST /api/terminal/relancer` (preuve forte dès qu'un code est choisi), `POST /api/terminal/installer` et `GET /api/terminal/journal` (preuve forte).
+- Page Terminal (`vues/terminal.js`, `ydz.css`, `demo.js`) : carte de diagnostic à la place du cadre blanc, boutons Relancer, Installer, Voir le journal, Vérifier.
+
+### Sécurité (audit indépendant, constats A53)
+- A53-01 : `ok` seulement si l'unité est active ET le port répond ; l'installation coupe le service `ttyd.service` du paquet (même port).
+- A53-03 : une relance à la fois, 10 s entre deux. A53-04 : `/usr/bin/ttyd` testé précisément. A53-05 : `DPkg::Lock::Timeout=120`. A53-06 : la sortie d'apt ne va plus dans le journal de la tâche. A53-07 : marques de direction et contrôles C1 retirés du journal. A53-08 : la relance fait aussi `enable`.
+- Limite connue (A53-02) : ttyd écoute sur toutes les interfaces (réseau local et Tailscale), jamais publié sur Internet.
+
+### Tests
+- Nouveaux : `1.0.53-terminal.py`, `1.0.53-terminal.cjs`.
+
 ## [1.0.52] — 2026-12-06 — Flash info entre les musiques
 
 ### Ajouté

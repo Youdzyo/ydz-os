@@ -18,6 +18,8 @@ from .node import Node
 from .sysapi import FakeSystem, Res, System
 
 GB = 10**9
+TERM_UNITE = "/etc/systemd/system/ydz-terminal.service"
+TERM_UNITE_SIMULEE = "[Unit]\nDescription=terminal web (installé à la main, simulé)\n"
 PROFILES = {
     "forge": {"ip": "192.168.1.20", "ram": 16, "base_temp": 49.0, "load": 0.22, "port": 8787,
               "model": "Raspberry Pi 5 Model B Rev 1.1"},
@@ -86,6 +88,12 @@ class SimSystem(FakeSystem):
         f["/proc/mdstat"] = "Personalities : [raid1]\nunused devices: <none>\n"
         f["/dev/ttyACM0"] = ""
         f["/var/log/ydz/install.log"] = "[ok] installation simulée\n"
+        # 1.0.53 : terminal web simulé (ttyd, port 7681) : présent, actif et lancé au démarrage par défaut
+        self.term = {"ttyd": True, "actif": "active", "au_demarrage": True, "casse": False,
+                     "journal": ["Started ydz-terminal.service - YDZ OS : terminal web.",
+                                 "[2026/12/06 08:00:00:0000] N: ttyd 1.7.7 (libwebsockets 4.3.3)",
+                                 "[2026/12/06 08:00:00:0001] N:   Listening on port: 7681"]}
+        f[TERM_UNITE] = TERM_UNITE_SIMULEE
         self.vfs = {"/": ((235 if name == "forge" else 29) * GB, (171 if name == "forge" else 21) * GB)}
         if name == "forge":
             f["/sys/class/pwm/pwmchip0/npwm"] = "4\n"
@@ -113,6 +121,61 @@ class SimSystem(FakeSystem):
                                    "acces": "invite_lecture", "adresse": "\\\\vault\\films",
                                    "adresse_mac": "smb://vault.local/films"}]
             f["/var/lib/ydz/etat.json"] = json.dumps(st)
+
+    # --- terminal web simulé (1.0.53) ---------------------------------------
+    def terminal_scenario(self, nom):
+        """Met le terminal simulé dans un état : « ok », « arrete », « en_panne » (s'est arrêté sur une erreur ;
+        une relance le répare), « casse » (chaque relance échoue), « absent » (ni unité ni ttyd),
+        « sans_unite » (ttyd présent, unité absente)."""
+        t = self.term
+        t.update(ttyd=True, actif="active", au_demarrage=True, casse=False)
+        with self.lock:
+            self.files[TERM_UNITE] = TERM_UNITE_SIMULEE
+        if nom == "arrete":
+            t.update(actif="inactive", au_demarrage=False)
+        elif nom in ("en_panne", "casse"):
+            t.update(actif="failed", casse=nom == "casse")
+            t["journal"] = t["journal"] + ["ydz-terminal.service: Main process exited, code=exited, status=1/FAILURE",
+                                           "ydz-terminal.service: Failed with result 'exit-code'."]
+        elif nom in ("absent", "sans_unite"):
+            t.update(ttyd=nom == "sans_unite", actif="inactive", au_demarrage=False)
+            with self.lock:
+                self.files.pop(TERM_UNITE, None)
+
+    def tcp_ouvert(self, ip, port, delai=0.5):
+        if ip in ("127.0.0.1", "localhost") and port == 7681:
+            return self.term["actif"] == "active" and self.term["ttyd"] and self.exists(TERM_UNITE)
+        return System.tcp_ouvert(self, ip, port, delai)
+
+    def _cmd_journalctl(self, argv, input):
+        return "\n".join(self.term["journal"][-20:]) + "\n"
+
+    def _systemctl_terminal(self, verbe):
+        t = self.term
+        if verbe == "is-active":
+            return Res(0 if t["actif"] == "active" else 3, t["actif"] + "\n", "")
+        if verbe == "is-enabled":
+            if not self.exists(TERM_UNITE):
+                return Res(1, "", "Failed to get unit file state for ydz-terminal.service: No such file or directory\n")
+            return Res(0 if t["au_demarrage"] else 1, ("enabled" if t["au_demarrage"] else "disabled") + "\n", "")
+        if verbe == "reset-failed":
+            if t["actif"] == "failed":
+                t["actif"] = "inactive"
+            return Res(0)
+        if verbe in ("restart", "start", "enable"):
+            if not self.exists(TERM_UNITE):
+                return Res(5, "", "Failed to restart ydz-terminal.service: Unit ydz-terminal.service not found.\n")
+            if verbe == "enable":
+                t["au_demarrage"] = True
+            if not t["ttyd"] or t["casse"]:
+                t["actif"] = "failed"
+                t["journal"].append("ydz-terminal.service: Failed with result 'exit-code'.")
+                return Res(1, "", "Job for ydz-terminal.service failed because the control process exited with error code.\n")
+            t["actif"] = "active"
+            t["journal"].append("Started ydz-terminal.service - YDZ OS : terminal web.")
+            del t["journal"][:-40]
+            return Res(0)
+        return Res(0)
 
     # --- temps réel, fichiers réels du catalogue -----------------------------
     now = System.now
@@ -145,6 +208,8 @@ class SimSystem(FakeSystem):
             return FakeSystem.listdir(self, path)
 
     def exists(self, path):
+        if path == "/usr/bin/ttyd":
+            return bool(self.term["ttyd"])
         if self._real(path):
             return os.path.exists(path)
         with self.lock:
@@ -266,6 +331,8 @@ class SimSystem(FakeSystem):
 
     # --- commandes -----------------------------------------------------------------
     def which(self, name):
+        if name == "ttyd":
+            return "/usr/bin/ttyd" if self.term["ttyd"] else None
         if name in ("smbd", "smbpasswd", "mdadm") and self.host != "vault":
             return None
         return "/usr/bin/" + name
@@ -291,6 +358,8 @@ class SimSystem(FakeSystem):
         return "[all]\nBOOT_UART=1\nBOOT_ORDER=0xf416\nPSU_MAX_CURRENT=5000\n"
 
     def _cmd_systemctl(self, argv, input):
+        if argv[-1] == "ydz-terminal.service":
+            return self._systemctl_terminal(argv[1])
         if argv[1] == "is-active":
             if argv[2].startswith("ydz-maj"):
                 return "active\n" if time.time() < self.maj_until else "inactive\n"
@@ -369,6 +438,9 @@ class SimSystem(FakeSystem):
 
     def _cmd_apt_get(self, argv, input):
         time.sleep(1.5)
+        if "install" in argv and argv[-1] == "ttyd":
+            self.term["ttyd"] = True
+            return "Paramétrage de ttyd (1.7.7-1) …\n"
         return "Atteint :1 http://deb.debian.org/debian trixie InRelease\nLecture des listes de paquets…\n"
 
     def _cmd_apt(self, argv, input):

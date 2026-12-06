@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.52 — Flash info entre les musiques",
-  "version": "1.0.52",
-  "description": "Une voix lit les titres du jour entre deux morceaux, comme à la radio (éteint par défaut : Réglages → Musique). Source au choix parmi franceinfo, Le Monde et France 24 ; sans voix sur l'appareil, les titres s'affichent. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.53 — Le terminal se répare depuis l'appli",
+  "version": "1.0.53",
+  "description": "La page Terminal dit pourquoi le terminal ne répond pas et propose de le relancer, ou de l'installer s'il manque, depuis ton téléphone avec ton code PIN. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

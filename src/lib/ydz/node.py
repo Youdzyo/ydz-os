@@ -1444,6 +1444,32 @@ def h_wifi_radio(n, r):
     return {"ok": True, "actif": n.hub.wifi.regler_radio(r.b.get("actif"))}
 
 
+# --- terminal web (1.0.53) : ttyd, port 7681. Aucune valeur du corps n'entre dans une commande. ----------------
+@route("GET", "/api/terminal", "lecture", hub=True)
+def h_terminal(n, r):
+    return n.hub.terminal.status()
+
+
+@route("POST", "/api/terminal/relancer", "action", hub=True)
+def h_terminal_relancer(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "relancer le terminal")
+    return dict(n.hub.terminal.relancer(), ok=True)
+
+
+@route("POST", "/api/terminal/installer", "action", hub=True)
+def h_terminal_installer(n, r):
+    """Strict (même avant le premier code PIN) : crée un service qui ouvre une invite de connexion Linux sur le
+    réseau local."""
+    exiger_preuve_forte(n, r.ctx, "installer le terminal")
+    return _task(n.hub.terminal.installer())
+
+
+@route("GET", "/api/terminal/journal", "lecture", hub=True)
+def h_terminal_journal(n, r):
+    exiger_preuve_forte(n, r.ctx, "lire le journal du terminal")
+    return n.hub.terminal.journal()
+
+
 @route("GET", "/api/bluetooth", "lecture", hub=True)
 def h_bt(n, r):
     return n.hub.bluetooth.status()
