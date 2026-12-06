@@ -29,12 +29,18 @@ DEFAUTS = {
     # 1.0.57 (A57-03) : sur l'écran de la tour (vu par quiconque passe devant), le rapport ne montre le détail (texte de
     # la mission, des alertes de la nuit, de l'erreur de sauvegarde) que si Justin le demande
     "matin_detail": False,
+    # 1.0.60 : cadre photo (une page de plus dans la rotation, éteinte par défaut ; voir photos.py)
+    "cadre_actif": False, "cadre_duree_s": 30, "cadre_ordre": "aleatoire", "cadre_plage": False,
+    "cadre_debut": "08:00", "cadre_fin": "22:00", "cadre_seul": False, "cadre_horloge": "bas-droite",
 }
+CADRE_DUREE = (10, 300)            # 1.0.60 : secondes par photo
+CADRE_ORDRES = ("aleatoire", "date")
+CADRE_HORLOGES = ("bas-droite", "bas-gauche", "haut-droite", "haut-gauche", "aucune")
 METEO_S = 15 * 60                  # météo : toutes les 15 min
 METEO_ECO_S = 3 * 3600             # 1.0.59 : mode économie de données (forfait 4G) : toutes les 3 h
 METEO_REESSAI_S = 3 * 60           # pas encore de météo : nouvel essai après 3 min (30 min en économie)
-HEURES_REGLAGES = ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin")
-BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail")
+HEURES_REGLAGES = ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin", "cadre_debut", "cadre_fin")
+BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul")
 DECALAGE_MIN, DECALAGE_MAX = -120, 240
 
 # codes météo WMO (Open-Meteo) -> (texte, icône)
@@ -228,6 +234,12 @@ class Maison:
                 r[k] = DEFAUTS[k]
         if r.get("nuit_mode") not in ("eteint", "horloge"):
             r["nuit_mode"] = DEFAUTS["nuit_mode"]
+        if type(r.get("cadre_duree_s")) is not int or not CADRE_DUREE[0] <= r["cadre_duree_s"] <= CADRE_DUREE[1]:
+            r["cadre_duree_s"] = DEFAUTS["cadre_duree_s"]
+        if r.get("cadre_ordre") not in CADRE_ORDRES:
+            r["cadre_ordre"] = DEFAUTS["cadre_ordre"]
+        if r.get("cadre_horloge") not in CADRE_HORLOGES:
+            r["cadre_horloge"] = DEFAUTS["cadre_horloge"]
         for k in ("nuit_decalage_coucher", "nuit_decalage_lever"):
             if type(r.get(k)) is not int or not DECALAGE_MIN <= r[k] <= DECALAGE_MAX:
                 r[k] = DEFAUTS[k]
@@ -247,12 +259,12 @@ class Maison:
             if not isinstance(b["nuit_actif"], bool):
                 raise ApiError(400, "Champ « nuit_actif » invalide.", "nuit_actif")
             r["nuit_actif"] = b["nuit_actif"]
-        for k in ("matin_actif", "matin_detail"):
+        for k in ("matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul"):
             if k in b:
                 if not isinstance(b[k], bool):
                     raise ApiError(400, "Champ « %s » invalide (vrai ou faux)." % k, k)
                 r[k] = b[k]
-        for k in ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin"):
+        for k in ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin", "cadre_debut", "cadre_fin"):
             if k in b:
                 if not isinstance(b[k], str) or not RE_HEURE.fullmatch(b[k]):   # 1.0.57 : fullmatch (« 07:30\n » refusé)
                     raise ApiError(400, "Heure invalide (forme attendue : 07:30).", k)
@@ -267,6 +279,19 @@ class Maison:
                 if isinstance(v, bool) or not isinstance(v, int) or not DECALAGE_MIN <= v <= DECALAGE_MAX or v % 15:
                     raise ApiError(400, "Décalage de -120 à +240 minutes, par pas de 15.", k)
                 r[k] = v
+        if "cadre_duree_s" in b:
+            v = b["cadre_duree_s"]
+            if type(v) is not int or not CADRE_DUREE[0] <= v <= CADRE_DUREE[1]:
+                raise ApiError(400, "Chaque photo reste de 10 secondes à 5 minutes.", "cadre_duree_s")
+            r["cadre_duree_s"] = v
+        if "cadre_ordre" in b:
+            if b["cadre_ordre"] not in CADRE_ORDRES:
+                raise ApiError(400, "Ordre des photos : « aleatoire » ou « date ».", "cadre_ordre")
+            r["cadre_ordre"] = b["cadre_ordre"]
+        if "cadre_horloge" in b:
+            if b["cadre_horloge"] not in CADRE_HORLOGES:
+                raise ApiError(400, "Place de l'horloge inconnue.", "cadre_horloge")
+            r["cadre_horloge"] = b["cadre_horloge"]
         if "nuit_mode" in b:
             if b["nuit_mode"] not in ("eteint", "horloge"):
                 raise ApiError(400, "La nuit, l'écran peut être « eteint » ou « horloge ».", "nuit_mode")
@@ -530,9 +555,18 @@ class Maison:
         return {"actif": bool(r["matin_actif"]), "debut": r["matin_debut"], "fin": r["matin_fin"], "en_cours": en_cours,
                 "detail": bool(r["matin_detail"])}
 
+    def cadre(self):
+        """1.0.60 : le cadre photo (réglages et « c'est le moment », à l'heure locale de la tour)."""
+        r = self.reglages()
+        t = time.localtime(self.sys.now())
+        dans = not r["cadre_plage"] or dans_plage(t.tm_hour * 60 + t.tm_min, r["cadre_debut"], r["cadre_fin"])
+        return {"actif": r["cadre_actif"], "duree_s": r["cadre_duree_s"], "ordre": r["cadre_ordre"],
+                "plage": r["cadre_plage"], "debut": r["cadre_debut"], "fin": r["cadre_fin"], "seul": r["cadre_seul"],
+                "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans)}
+
     def status(self, nodes=None):
         r = self.reglages()
-        return {"nuit": self.nuit(), "matin": self.matin(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
+        return {"nuit": self.nuit(), "matin": self.matin(), "cadre": self.cadre(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}

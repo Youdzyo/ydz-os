@@ -884,6 +884,16 @@ class Sauvegarde:
         if ok:
             e["dernier_ok"] = e["derniere"]["t"]
         self.state.set("sauvegarde_etat", e)
+        self._compter("sauvegardes_ok" if ok else "sauvegardes_ratees")
+
+    def _compter(self, cle):
+        """1.0.60 : rapport du mois (sauvegardes réussies, ratées, vérifiées)."""
+        r = getattr(self.hub, "rapport", None)
+        if r is not None:
+            try:
+                r.compter(cle)
+            except Exception:
+                pass
 
     # --- 1.0.58 : vérification ---------------------------------------------------------------------------
     @staticmethod
@@ -1154,6 +1164,8 @@ class Sauvegarde:
         raison = raison if raison in RAISONS.values() else None
         if d.get("verifiee") == etat and d.get("verif_raison") == raison and etat in ("impossible", "annulee"):
             return
+        if etat == "oui" and d.get("verifiee") != "oui":
+            self._compter("sauvegardes_verifiees")
         d.update(verifiee=etat, verifiee_le=int(self.sys.now()), verif_raison=raison)
         e["derniere"] = d
         if etat in ("oui", "non"):                    # une vérification a abouti : le compte des 3 jours repart

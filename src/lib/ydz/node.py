@@ -1388,6 +1388,51 @@ def h_mode_set(n, r):
     return dict(out, ok=True)
 
 
+# --- cadre photo (1.0.60) : les photos sur l'écran de la tour (voir ydz/photos.py) ----------------------------------
+# Lecture : « lecture » (session PIN, écran de la tour, ou hub signé) : jamais anonyme, jamais l'espace visiteurs (il a
+# son propre serveur, qui ne connaît pas ces routes). Écrire ou effacer des fichiers sur la tour : « action » ET la preuve
+# forte dès qu'un code PIN est choisi (l'écran seul ne suffit plus alors).
+@route("GET", "/api/photos", "lecture", hub=True)
+def h_photos(n, r):
+    return n.hub.photos.liste()
+
+
+@route("GET", "/api/photos/(?P<id>[0-9a-f]{32})", "lecture", hub=True)
+def h_photo(n, r):
+    """Le fichier lui-même (server.py l'envoie tel quel : type d'après l'analyse faite à l'ajout, nosniff, inline)."""
+    return n.hub.photos.lire(r.p["id"])
+
+
+def autoriser_envoi_photo(n, ctx):
+    """Contrôles d'un envoi de photo, faits par server.py AVANT de lire le corps (12 Mo), puis redits par la route."""
+    exiger_preuve_forte_si_pin(n, ctx, "ajouter des photos sur la tour")
+
+
+@route("POST", "/api/photos", "action", hub=True)
+def h_photos_ajouter(n, r):
+    """Corps : le fichier brut (un seul par requête). Le nom d'origine n'est jamais transmis ni utilisé."""
+    autoriser_envoi_photo(n, r.ctx)          # défense en profondeur : server.py l'a déjà vérifié avant la lecture
+    brut = r.b.get("_brut")
+    if not isinstance(brut, (bytes, bytearray)) or not brut:
+        raise ApiError(400, "Envoie le fichier de la photo tel quel (un seul par envoi).", "photo_vide")
+    return dict(n.hub.photos.ajouter(brut), ok=True)
+
+
+@route("POST", "/api/photos/supprimer", "action", hub=True)
+def h_photos_supprimer(n, r):
+    """{"id": "<32 hex>"} ou {"tout": true}."""
+    exiger_preuve_forte_si_pin(n, r.ctx, "retirer des photos de la tour")
+    if r.b.get("tout") is True:
+        return dict(n.hub.photos.supprimer(tout=True), ok=True)
+    return dict(n.hub.photos.supprimer(r.b.get("id")), ok=True)
+
+
+# --- rapport du mois (1.0.60) : voir ydz/rapport.py ------------------------------------------------------------------
+@route("GET", "/api/rapport", "lecture", hub=True)
+def h_rapport(n, r):
+    return n.hub.rapport.status()
+
+
 # --- flash info (1.0.49) : les titres du jour entre deux morceaux (voir ydz/infos.py) ------------------------
 @route("GET", "/api/infos", "lecture", hub=True)
 def h_infos(n, r):

@@ -29,10 +29,13 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import auth as authmod
 from .core import ApiError
+from .photos import Fichier
 
 MAX_BODY = 64 * 1024
 MAX_PAQUET = 40 * 1024 * 1024          # paquets de mise à jour (.zip), route /api/maj/paquet
 ROUTE_PAQUET = "/api/maj/paquet"
+MAX_PHOTO = 12 * 1024 * 1024           # 1.0.60 : une photo du cadre (route /api/photos), voir photos.py
+ROUTE_PHOTOS = "/api/photos"
 MAX_CONNEXIONS = 64                    # connexions traitées en même temps (le reste attend un peu, puis 503)
 MAX_PAR_IP = 8                         # connexions ouvertes par adresse (1.0.49 : 16 -> 8)
 MAX_PAR_IP_LOCAL = 24                  # 127.0.0.1 : l'écran (Chromium ouvre jusqu'à 6 connexions + le flux), la CLI, et,
@@ -226,8 +229,8 @@ class Handler(BaseHTTPRequestHandler):
         node = self.server.node
         u = urlsplit(self.path)
         body = {}
-        if u.path == ROUTE_PAQUET and self.command == "POST":
-            body = {"_brut": raw}             # zip brut : pas de JSON
+        if u.path in (ROUTE_PAQUET, ROUTE_PHOTOS) and self.command == "POST":
+            body = {"_brut": raw}             # zip ou photo brute : pas de JSON
         elif raw:
             try:
                 body = json.loads(raw.decode("utf-8"))
@@ -242,7 +245,23 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/events" and self.command == "GET":
             return self._sse(ctx)
         code, data = node.dispatch(self.command, u.path, dict(parse_qsl(u.query)), body, ctx)
+        if isinstance(data, Fichier):
+            return self._send_fichier(data)
         self._send(code, data)
+
+    def _send_fichier(self, f):
+        """1.0.60 : réponse binaire (photo du cadre) : type fixé par le démon, nosniff, en-têtes de sécurité habituels
+        (la CSP ne change pas : l'image est de la même origine)."""
+        self.send_response(200)
+        self.send_header("Content-Type", f.ctype)
+        self.send_header("Content-Length", str(len(f.donnees)))
+        self._secu()                          # porte déjà X-Content-Type-Options: nosniff
+        for k, v in f.entetes.items():
+            if k not in ENTETES_SECU:
+                self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(f.donnees)
 
     def _sse(self, ctx):
         node = self.server.node
@@ -406,10 +425,19 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 n = -1
             paquet = urlsplit(self.path).path == ROUTE_PAQUET
-            limite = MAX_PAQUET if paquet else MAX_BODY
+            photo = urlsplit(self.path).path == ROUTE_PHOTOS
+            limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_BODY
             if n < 0 or n > limite:
                 self.close_connection = True
-                return self._send(413, {"erreur": "Requête trop grosse.", "code": "taille"})
+                return self._send(413, {"erreur": "Photo trop lourde (12 Mo au plus)." if photo else "Requête trop grosse.",
+                                        "code": "taille"})
+            # 1.0.60 : une photo (12 Mo) : accès, preuve forte (si un code est choisi), débit par client, nombre de
+            # photos et place restante vérifiés AVANT de lire le corps.
+            if photo:
+                refus = self._photo_refusee(n)
+                if refus:
+                    self.close_connection = True
+                    return self._send(*refus)
             # 1.0.15 (F-10) : pour un paquet (40 Mo), on vérifie l'accès AVANT de lire le corps.
             # 1.0.45 (P-01) : un paquet peut contenir un apres.sh lancé en root : l'écran local seul ne suffit plus,
             # il faut une session ouverte par le code PIN (ou la CLI root). Le corps n'est jamais lu sans elle.
@@ -432,6 +460,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.connection.settimeout(self.timeout)
             except OSError:
                 pass
+
+    def _photo_refusee(self, taille):
+        """(statut, corps) du refus d'un envoi de photo, ou None si le corps peut être lu."""
+        node = self.server.node
+        if not node.hub:
+            return 404, {"erreur": "Ce nœud n'est pas le hub.", "code": "pas_hub"}
+        ctx = self._ctx(b"")
+        from .node import autoriser_envoi_photo
+        try:
+            node.check_access("action", ctx)
+            autoriser_envoi_photo(node, ctx)
+            node.hub.photos.debit(ctx.get("client") or "?")
+            node.hub.photos.place_avant(taille)
+        except ApiError as ex:
+            return ex.status, ex.body()
+        return None
 
     def _paquet_autorise(self):
         """Preuve forte (session PIN valide, ou CLI root) : seule elle peut envoyer un paquet. Jamais un visiteur
