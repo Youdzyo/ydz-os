@@ -144,8 +144,16 @@ const DEBORDE = (largeur) => ({
     await ctx.route('**/api/etat', async (route) => {
       const rep = await route.fetch();
       const j = await rep.json();
-      j.mode = { ...j.mode, actif: 'nuit', fin: Math.floor(Date.now() / 1000) + 3000, duree: '1h', change: ['Musique ' + XSS], modes: (j.mode.modes || []).map((m) => ({ ...m, change: ['Texte ' + XSS] })) };
-      j.donnees = { ...j.donnees, interface: 'eth0' + XSS, eco: { ...j.donnees.eco, actif: true, par: XSS } };
+      j.mode = { ...j.mode, actif: 'nuit', fin: Math.floor(Date.now() / 1000) + 3000, duree: '1h', change: ['Musique ' + XSS] };
+      j.donnees = { ...j.donnees, interface: 'eth0' + XSS, eco: { ...j.donnees.eco, actif: true, par: XSS }, forfait: { go: XSS, jour: 3 },
+        periode: { ...j.donnees.periode, pourcent: 50 } };
+      return route.fulfill({ response: rep, json: j });
+    });
+    await ctx.route('**/api/mode', async (route) => {          // A59-09 : textes fixes lus sur GET /api/mode
+      if (route.request().method() !== 'GET') return route.continue();
+      const rep = await route.fetch();
+      const j = await rep.json();
+      j.modes = (j.modes || []).map((m) => ({ ...m, change: ['Texte ' + XSS] }));
       return route.fulfill({ response: rep, json: j });
     });
     p = await ctx.newPage();
@@ -155,9 +163,18 @@ const DEBORDE = (largeur) => ({
     await p.click('[data-cle="mb-absent"]').catch(() => {});
     await pause(500);
     r = await p.evaluate(SONDE);
-    verifier('X1', !r.actifs.length && !r.xss && r.texte.includes('Texte <img src=x data-xss')
+    verifier('X1', !r.actifs.length && !r.xss && r.texte.includes('Texte <img src=x data-xss') && r.texte.includes('Musique <img src=x data-xss')
       && /Économie de données/.test(r.texte), 'textes de mode et de données hostiles : affichés comme du texte, rien d\'injecté', r.actifs.join(' | '));
+    await p.keyboard.press('Escape');
+    await p.goto(`${B}/#/reseau`);
+    await p.waitForSelector('[data-cle="r-donnees"]', { timeout: 8000 }).catch(() => {});
+    r = await p.evaluate(SONDE);
+    verifier('A59-10', !r.actifs.length && !r.xss && r.texte.includes('(<img src=x data-xss'), 'page Réseau : forfait hostile affiché comme du texte (esc)', r.actifs.join(' | '));
     await ctx.close();
+    const etatBrut = await etat();
+    const modeBrut = await (await fetch(B + '/api/mode', { headers: ECRAN })).json();
+    verifier('A59-09', !('modes' in etatBrut.mode) && !('durees' in etatBrut.mode) && modeBrut.modes?.length === 4,
+      '/api/etat sans les listes fixes des modes ; l\'interface les lit sur GET /api/mode (dialogue M2 et X1)');
 
     // ============================================================== 3. Réglages › Données 4G
     ctx = await nav.newContext({ viewport: { width: 1280, height: 800 } });
@@ -166,6 +183,7 @@ const DEBORDE = (largeur) => ({
     p.on('pageerror', (x) => errs.push('données : ' + x.message));
     await p.goto(`${B}/?billet=${await billet()}#/reglages/donnees`);
     await p.waitForSelector('[data-cle="dn-compteur"]', { timeout: 10000 }).catch(() => {});
+    await p.waitForSelector('.dn-inv li[data-cle]', { timeout: 10000 }).catch(() => {});   // GET /api/donnees arrivé
     r = await p.evaluate(() => ({ t: document.querySelector('[data-cle="dn-compteur"]')?.innerText || '', portee: document.querySelector('[data-cle="dn-portee"]')?.innerText || '',
       inv: document.querySelectorAll('.dn-inv li').length }));
     verifier('D1', /Aujourd'hui/.test(r.t) && /Indique ton forfait/.test(r.t) && /trafic local/.test(r.portee) && /pas celui de toute la maison/.test(r.portee)
@@ -180,6 +198,14 @@ const DEBORDE = (largeur) => ({
     r = await p.evaluate(() => ({ f: document.querySelector('[data-cle="dn-forfait"]')?.innerText || '', barre: !!document.querySelector('[data-cle="dn-forfait"] .jauge') }));
     verifier('D2', e.donnees.forfait.go === 100 && e.donnees.forfait.jour === 12 && /sur 100 Go/.test(r.f) && r.barre,
       'forfait : enregistré par le démon (100 Go, le 12), barre affichée', r.f.replace(/\n/g, ' | ').slice(0, 120));
+    await p.click('[data-cle="dn-eco"] [data-action="dn-auto80"]');
+    await pause(1200);
+    r = await p.evaluate(() => ({ t: document.querySelector('[data-cle="dn-eco"]')?.innerText || '', forcer: !!document.querySelector('[data-cle="dn-auto80-local"]') }));
+    e = await etat();
+    verifier('A59-03', e.donnees.eco.auto80 === true && e.donnees.eco.auto80_effectif === false && r.forcer && /inclut le réseau local/.test(r.t),
+      'économie auto à 80 % sur eth0 : sans effet, l\'interface dit pourquoi et propose de la forcer', r.t.replace(/\n/g, ' ').slice(0, 160));
+    await p.click('[data-cle="dn-eco"] [data-action="dn-auto80"]');
+    await pause(800);
     await p.click('[data-cle="dn-eco"] [data-action="dn-eco"]');
     await pause(1200);
     e = await etat();
