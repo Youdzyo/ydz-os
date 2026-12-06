@@ -37,6 +37,11 @@
 //     petit post-it multicolore sur leur bureau, une coche à l'écran pour qui a fini sa part. Le rapporteur rédige la
 //     réponse ; mission réussie : fête d'équipe, puis il décroche le grand post-it et le jette. Erreur ou question : le
 //     patron vient le décrocher. Annulée : il disparaît, chacun retourne à sa place.
+//   - 1.0.55 : on touche la scène. Le chat réagit à un appui (il se réveille et s'étire, miaule et se frotte, ronronne, se
+//     roule sur le dos si on insiste ; cinq appuis en quelques secondes : il s'en va, vexé, et boude une minute) ; un agent
+//     touché dit où il en est ; le tableau d'honneur (des trophées gagnés selon des faits réels, voir bureaux-trophees.js) est
+//     accroché au mur de devant, un appui l'ouvre. Les bruitages (bureaux-sons.js) sont signalés à l'hôte par bruit() : la
+//     scène ne crée aucun son elle-même.
 //
 // Perf (Pi 5) : le décor est mis à l'échelle UNE fois dans un canvas hors écran et recopié tel quel ; ~30 images/s
 // quand quelqu'un bouge, ~12 sinon ; en pause quand la page n'est pas affichée. prefers-reduced-motion : image fixe.
@@ -44,9 +49,10 @@
 // Toutes les mesures sont en pixels du décor (1536 × 1024).
 
 import { propre, dureeLecture, PAROLES } from "./bureaux-paroles.js";
+import { TROPHEES } from "./bureaux-trophees.js";
 
 const L = 1536, H = 1024;
-const VERSION_IMAGES = "3";
+const VERSION_IMAGES = "4";                     // 1.0.55 : chat.png a deux cases de plus (il s'étire, sur le dos)
 const url = (nom) => new URL(`../img/bureaux/${nom}?v=${VERSION_IMAGES}`, import.meta.url).href;
 
 // ------------------------------------------------------------------------------------ personnages
@@ -91,8 +97,25 @@ export function entraide(equipe) {
 // Le chat du bureau. Planche img/bureaux/chat.png : des cases de 128 × 80, ancrées en bas au milieu (1.0.41 : de profil et
 // endormi, il est redessiné à la taille du chat assis, que Justin préfère ; son panier est agrandi d'autant — dessinées par
 // design/agents-scene/outils/chat.py — ce n'est pas un dessin de Justin : sa planche n'avait pas de chat).
-const CHAT = { id: "chat", cw: 128, ch: 80, echelle: 0.66, img: { marcheA: 0, marcheB: 1, assis: 2, content: 3, dort: 4, panier: 5, panierDevant: 6, debout: 7 } };
+const CHAT = { id: "chat", cw: 128, ch: 80, echelle: 0.66, img: { marcheA: 0, marcheB: 1, assis: 2, content: 3, dort: 4, panier: 5, panierDevant: 6, debout: 7, etire: 8, dos: 9 } };
 const PANIER = { x: 1468, y: 772 };              // son panier : dans le coin en bas à droite, à l'écart des allées
+// 1.0.55 — le chat qu'on caresse. Les appuis des FENETRE dernières secondes comptent : DOS appuis (ou plus) et il se roule sur
+// le dos ; VEXE appuis : il s'en va, vexé, et ne réagit plus pendant BOUDE secondes. zone : la moitié de la zone d'appui, en
+// pixels CSS (44 px de côté au moins, même sur un téléphone où le chat ne fait qu'une vingtaine de pixels).
+const CARESSE = { fenetre: 6, dos: 3, vexe: 5, boude: 60, zone: 22, coeurs: 14 };
+// 1.0.55 — le tableau d'honneur : un cadre de bois accroché au mur de devant, entre la plante de droite et la poubelle du
+// décor (le mur est libre là, personne n'y passe). Deux étagères de quatre trophées, dans l'ordre de TROPHEES. Les dessins
+// (originaux, en « pixels » de px) : K trait, Y couleur du trophée, y son ombre, W reflet, B socle, R ruban.
+const HONNEUR = { x: 1012, y: 838, l: 200, h: 82, bord: 5, px: 3, cols: 4 };
+const DESSINS_TROPHEE = {
+  coupe: ["..KKKKKKK..", "KKKYWYYYKKK", "K.KYWYYyK.K", "KKKYYYYyKKK", "..KYYYYyK..", "...KYYyK...", "....KyK....", "...KKKKK...", "..KBBBBBK..", "..KKKKKKK.."],
+  medaille: [".KKK.KKK.", ".KRRKRRK.", "..KRRRK..", "...KRK...", "..KKKKK..", ".KYYWYYK.", "KYYWYYYyK", "KYYYYYYyK", ".KYYYYyK.", "..KKKKK.."],
+  etoile: ["....K....", "...KWK...", "...KYK...", "KKKKYKKKK", "KYWYYYYyK", ".KYYYYyK.", "..KYYYK..", ".KYyKyyK.", ".KyK.KyK.", ".KK...KK."],
+  horloge: ["..KKKKK..", ".KYYYYYK.", "KYWWKWWyK", "KYWWKWWyK", "KYWWKKWyK", "KYWWWWWyK", ".KYYYYyK.", "..KKKKK..", "..KBBBK..", "..KKKKK.."],
+  bouclier: ["KKKKKKKKK", "KYYYYYYyK", "KYYYYYWyK", "KYWYYWYyK", "KYYWWYYyK", ".KYYYYyK.", "..KYYyK..", "...KyK...", "....K...."],
+  patte: ["..KK.KK..", ".KYYKYYK.", ".KYYKYYK.", "KKKKKKKKK", "KYYK.KYYK", "KKKKKKKKK", "..KYYYK..", ".KYYYYYK.", ".KYYYYYK.", "..KKKKK.."],
+};
+const TONS_TROPHEE = { K: "#1E1814", W: "#FFF8DC", B: "#6E4628", R: "#D0343B" };
 const ECHELLE = 0.83;                             // taille des personnages dans le décor
 const persp = (y) => 1 + 0.00017 * (y - 345);    // le décor est en légère perspective : plus grand vers le bas
 const IMAGE = { bas: 0, haut: 3, droite: 6, gauche: 6 };
@@ -490,7 +513,12 @@ const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [],
   bloque: null, porteP: 0, contexte: { tour: "" }, envie: null, impression: -99, glouglou: -99, reglages: {}, vu: 0, flocons: null, nuit: false,
   commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
   eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, mission: null, grand: null, reunionVue: -1,
-  ciel: null, signes: null, gouttes: null, nuees: null, eclairA: -99, eclairApres: 0, eclairX: 0, chaudDit: 0, dessine: null };
+  ciel: null, signes: null, gouttes: null, nuees: null, eclairA: -99, eclairApres: 0, eclairX: 0, chaudDit: 0, dessine: null,
+  coeurs: [], caresses: 0, honneur: null, frappeApres: 0, pluieApres: 0, bruits: 0 };
+// 1.0.55 — coeurs : les petits cœurs qui montent quand on caresse le chat (bornés) ; caresses : celles qu'il a acceptées ;
+// honneur : le tableau d'honneur (masque des trophées gagnés, fêtes à venir) ; frappeApres, pluieApres : pas de bruit de
+// clavier ni de pluie avant ; bruits : combien de bruitages la scène a signalés (essais).
+const honneurVide = () => ({ masque: 0, file: [], feteA: -99, rang: -1, prochaine: 0 });
 // 1.0.54 — ciel : la météo et le soleil tels que l'état les donne (nettoyés par lireCiel) ; signes : ce que la scène montre
 // de la tour (chaud, mise à jour en attente, sauvegarde en cours) ; gouttes, nuees : les particules de pluie et les nuages
 // (créées une fois, bornées) ; eclairA / eclairApres : le dernier éclair, le prochain pas avant ; chaudDit : la prochaine
@@ -499,7 +527,13 @@ const cielVide = () => ({ meteo: "", vent: 0, lever: null, coucher: null });
 const signesVides = () => ({ chaud: false, maj: false, sauvegarde: false });
 const dessineVide = () => ({ meteo: "", mode: "", gouttes: 0, flocons: 0, nuages: 0, eclair: false, brouillard: false, soleil: false, lune: false,
   etoiles: false, saison: "", accessoires: "", guirlande: 0, colis: false, voyant: false, lueur: false, pales: -1 });
-monde.ciel = cielVide(); monde.signes = signesVides(); monde.dessine = dessineVide();
+monde.ciel = cielVide(); monde.signes = signesVides(); monde.dessine = dessineVide(); monde.honneur = honneurVide();
+// 1.0.55 — les bruitages : la scène dit ce qui se passe (« plop », « miaou »…), l'hôte joue le son (bureaux-sons.js) — ou rien.
+let bruiteur = null;
+function bruit(nom, decalage = 0) {
+  monde.bruits++;
+  if (bruiteur) { try { bruiteur(nom, decalage); } catch { /* sans son */ } }
+}
 const nouveauSeuil = () => (Math.random() < 0.5 ? 4 : 5);
 monde.seuil = nouveauSeuil();
 
@@ -514,7 +548,8 @@ function nouveauPerso(o) {
     part: false, fini: false, alpha: 1, discute: 0, slot: null, tourVu: -1, cede: false, patron: false, chat: false,
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
     sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
-    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, missionN: null, reunion: false, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0, ...o };
+    pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, missionN: null, reunion: false, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0,
+    posture: null, postureFin: 0, boudeJusqua: 0, tapes: [], ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -854,7 +889,7 @@ function collerGrand(p, g, plan) {
       if (m.grand !== g || !mi || mi.n !== g.n) { s.tient = null; return; }      // annulée, effacée ou remplacée en chemin
       if (mi.etat === "erreur" || mi.etat === "besoin_aide") { m.grand = null; parler(s, PAROLES.mission.retrait(mi.etat, alea()), 2.8); return; }
       s.tient = null;
-      poserGrand(g, tt); g.pret = false;
+      poserGrand(g, tt); g.pret = false; bruit("plop");
       // il recule d'un pas vers l'équipe (au second rang de la réunion, encore libre) et se tourne vers elle pour
       // l'annoncer : sa bulle, plus bas, ne cache pas le grand post-it qu'il vient de coller
       const x = centreGrand(g.paire), recul = [...REUNION.arriere].sort((a, b) => Math.abs(xPoste(a) - x) - Math.abs(xPoste(b) - x)).find(libre);
@@ -957,6 +992,7 @@ function demarrerFete(g, t) {
   libererReunion();
   const mi = monde.mission, qui = membresPresents(), r = qui.find((p) => p.id === mi.rapporteur) || null;
   Object.assign(g, { fin: "fete", tFin: t, preneur: r ? r.id : null, patronApres: t + 4 });
+  bruit("carillon");                                          // (1.0.55) mission accomplie : un petit carillon
   qui.forEach((p, k) => {
     rentrer(p, 1.25, false);
     p.file.push(A.tourner("bas"), A.pause(0.15 + k * 0.22), A.fn(feterEnEquipe), A.pause(2.2),
@@ -1024,7 +1060,7 @@ function occupation(p) {
   const f = [A.lever(), A.pause(0.35)];
   if (quoi === "fontaine") {
     occuper(p, "fontaine");
-    f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); }), A.pause(3.4), A.fn(() => { if (Math.random() < 0.5) salir("flaque"); }), A.tourner("bas"), A.pause(0.8));
+    f.push(A.aller("fontaine"), A.tourner(regard("fontaine")), A.pause(0.4), A.fn((q, tt) => { m.glouglou = tt; dire(q, "goutte", 2.6); bruit("glouglou"); }), A.pause(3.4), A.fn(() => { if (Math.random() < 0.5) salir("flaque"); }), A.tourner("bas"), A.pause(0.8));
   } else if (quoi === "tableau") {
     const poste = auHasard(tab); occuper(p, poste);
     f.push(A.aller(poste), A.tourner("haut"), A.pause(1.2), A.fn((q) => parler(q, PAROLES.tableau(contexte(), alea()))), A.pause(3.6));
@@ -1033,7 +1069,7 @@ function occupation(p) {
     f.push(A.aller("biblio"), A.tourner(regard("biblio")), A.pause(1), A.bulle("note", 2.2), A.pause(3.2));
   } else if (quoi === "imprimante") {
     occuper(p, "imprimante");
-    m.impression = m.t;                                     // on lance l'impression de sa place, puis on va chercher la feuille
+    m.impression = m.t; bruit("imprimante");                // on lance l'impression de sa place, puis on va chercher la feuille
     f.push(A.aller("imprimante"), A.tourner("haut"), A.pause(0.9), A.fn(() => { m.impression = -99; if (Math.random() < 0.25) salir("papier"); }), A.pause(0.9));
   } else if (quoi === "fenetre") {
     const poste = auHasard(fen); occuper(p, poste);
@@ -1174,7 +1210,7 @@ function piloterChat(p, t) {
     p.file = [A.aller(poste, 0.95), A.pause(0.3),
       A.fn((c) => { if (!toujours()) { quitter(c); c.file = [fin]; return "stop"; } }),
       A.sauter(bx, by, 34),
-      A.fn((c, tt) => { quitter(c); c.sur = i; c.pose = "assis"; c.contentA = tt + 30; q.tourne = "droite"; q.discute = tt + 12; dire(c, "coeur", 2.2); }),
+      A.fn((c, tt) => { quitter(c); c.sur = i; c.pose = "assis"; c.contentA = tt + 30; q.tourne = "droite"; q.discute = tt + 12; dire(c, "coeur", 2.2); bruit("ronron"); }),
       A.pause(1.6), A.fn(() => { if (toujours() && q.tourne) parler(q, auHasard(MOTS_DOUX)); }), A.pause(hasard(4.5, 7)),
       A.fn((c) => { if (c.sur >= 0) c.file = descendre(c).concat(fin); return "stop"; })];
   } else if (quoi === "frotte") {
@@ -1188,8 +1224,125 @@ function piloterChat(p, t) {
   } else {
     const coin = auHasard(["chat-a", "chat-b", "chat-c", "chat-d", "chat-a", "chat-d", "c2", "d2"]);
     p.file = [A.aller(coin, 0.85), A.fn((c) => { c.pose = "assis"; }), A.pause(hasard(3, 7)),
-      A.fn((c) => { if (Math.random() < 0.45) parler(c, auHasard(["Miaou !", "Miaou ?", "Mrrr…"]), 2.2); }), A.pause(hasard(1.5, 4)), A.fn((c) => { c.pose = "debout"; }), fin];
+      A.fn((c) => { if (Math.random() < 0.45) { parler(c, auHasard(["Miaou !", "Miaou ?", "Mrrr…"]), 2.2); bruit("miaou"); } }), A.pause(hasard(1.5, 4)), A.fn((c) => { c.pose = "debout"; }), fin];
   }
+}
+
+// ------------------------------------------------------------------------------------ on touche la scène (1.0.55)
+/** Des petits cœurs qui montent au-dessus de lui (bornés : les plus vieux s'en vont). */
+function coeurs(p, t, n) {
+  const m = monde, y = p.y - p.haut - 52 * CHAT.echelle * persp(p.y);
+  for (let i = 0; i < n; i++) {
+    if (m.coeurs.length >= CARESSE.coeurs) m.coeurs.shift();
+    m.coeurs.push({ x: p.x + hasard(-16, 16), y: y + hasard(-6, 6), t0: t + i * 0.28, d: 1.5, ph: hasard(0, 6) });
+  }
+}
+/** Il s'arrête là où il est (il marchait, se frottait, mangeait) : plus de trajet, plus rien en cours. */
+function surPlace(p) {
+  if (p.frotte) { p.x = p.frotte.x0; p.y = p.frotte.y0; p.frotte = null; }
+  interrompre(p);
+  p.chemin = null; p.mange = 0; p.posture = null;
+}
+/** La fin d'une réaction : perché sur un bureau, il en redescend d'un bond ; arrêté entre deux points des allées, il rejoint
+ *  à pas lents le dernier point passé (jamais à travers un meuble : c'est le tronçon qu'il suivait) ; puis il reprend sa vie. */
+function apresReaction() {
+  return A.fn((c, tt) => {
+    if (c.sur >= 0) { c.file = descendre(c).concat(A.fn((q, t2) => { q.prochain = t2 + hasard(1.5, 4); })); return "stop"; }
+    const n = c.noeud >= 0 ? G.noeuds[c.noeud] : null;
+    if (n && Math.hypot(c.x - n.x, c.y - n.y) > 3) { c.chemin = [{ x: n.x, y: n.y, n: c.noeud }]; c.ic = 0; c.allure = 0.8; }
+    c.prochain = tt + hasard(2, 5);
+  });
+}
+/** Vexé : il dit ce qu'il en pense, sort de son panier ou descend du bureau, et va s'asseoir dans le coin le plus éloigné. */
+function bouder(p, t) {
+  p.boudeJusqua = t + CARESSE.boude; p.tapes.length = 0; p.contentA = -99;
+  const dodo = p.dodo && !p.vol, perche = p.sur >= 0;
+  surPlace(p);
+  const coin = ["chat-a", "chat-b", "chat-c", "chat-d"].map((nom) => [nom, G.noeuds[G.idx[nom]]]).sort((a, b) => Math.hypot(b[1].x - p.x, b[1].y - p.y) - Math.hypot(a[1].x - p.x, a[1].y - p.y))[0][0];
+  const sortir = dodo ? [A.fn((c) => { c.dodo = false; c.pose = "debout"; c.cote = "gauche"; }), A.sauter(G.noeuds[G.idx["chat-panier"]].x, G.noeuds[G.idx["chat-panier"]].y, 18)]
+    : perche ? descendre(p) : [apresReaction()];
+  p.file = [A.fn((c) => { c.pose = "debout"; parler(c, auHasard(["Hmpf !", "Ça suffit !", "Pfff… je m'en vais."]), 1.9); bruit("miaou"); }), A.pause(0.5), ...sortir,
+    A.aller(coin, 1.25), A.fn((c) => { c.pose = "assis"; }), A.pause(hasard(10, 16)), A.fn((c, tt) => { c.pose = "debout"; c.prochain = tt + hasard(3, 8); })];
+}
+/**
+ * Un appui sur le chat. Il dort : il se réveille, s'étire et ronronne. Il se promène (ou se repose) : il s'arrête, miaule et
+ * se frotte ; un deuxième appui : il ronronne ; trois ou plus (en quelques secondes) : il se roule sur le dos. Cinq : il s'en
+ * va, vexé, et boude une minute (les appuis ne font plus rien). Renvoie sa réaction : "reveil", "miaou", "ronron", "dos",
+ * "vexe" — ou "boude", "occupe" (en plein bond, en fuite devant le balai), "absent" : rien ne se passe.
+ */
+function caresserChat(t) {
+  const m = monde, p = m.persos.get(CHAT.id);
+  if (!p || p.alpha === 0) return "absent";
+  if (t < p.boudeJusqua) return "boude";
+  if (p.vol || p.fuite) return "occupe";
+  const tapes = p.tapes;
+  tapes.push(t);
+  while (tapes.length && t - tapes[0] > CARESSE.fenetre) tapes.shift();
+  if (tapes.length > 8) tapes.splice(0, tapes.length - 8);
+  const k = tapes.length;
+  if (k >= CARESSE.vexe) { bouder(p, t); return "vexe"; }
+  m.caresses++;
+  if (p.dodo) {                                               // il dormait : il sort du panier, s'étire, ronronne
+    const n = G.noeuds[G.idx["chat-panier"]];
+    surPlace(p);
+    p.file = [A.fn((c) => { c.dodo = false; c.pose = "debout"; c.cote = "gauche"; }), A.sauter(n.x, n.y, 18),
+      A.fn((c, tt) => { c.posture = "etire"; c.postureFin = tt + 1.4; }), A.pause(1.4),
+      A.fn((c, tt) => { c.posture = null; c.pose = "assis"; c.contentA = tt + 3.2; parler(c, "Prrr… prrr…", 3); coeurs(c, tt, 4); bruit("ronron"); }), A.pause(3.4),
+      A.fn((c) => { c.pose = "debout"; }), apresReaction()];
+    return "reveil";
+  }
+  if (k >= CARESSE.dos) {                                     // on insiste : il se roule sur le dos
+    surPlace(p);
+    p.file = [A.fn((c, tt) => { c.pose = "debout"; c.posture = "dos"; c.postureFin = tt + 2.8; parler(c, "Prrrrrr…", 2.4); coeurs(c, tt, 5); bruit("ronron"); }), A.pause(2.8),
+      A.fn((c, tt) => { c.posture = null; c.pose = "assis"; c.contentA = tt + 1.6; }), A.pause(1.6), apresReaction()];
+    return "dos";
+  }
+  if (k === 2 || p.sur >= 0) {                                // une caresse de plus (ou sur un bureau) : il ronronne
+    surPlace(p);
+    p.file = [A.fn((c, tt) => { c.pose = "assis"; c.contentA = tt + 2.6; parler(c, "Prrr…", 2.2); coeurs(c, tt, 3); bruit("ronron"); }), A.pause(2.6), apresReaction()];
+    return "ronron";
+  }
+  surPlace(p);                                                // il s'arrête, miaule, se frotte (à la main qui le caresse)
+  p.file = [A.fn((c) => { c.pose = "debout"; parler(c, auHasard(["Miaou !", "Miaou ?", "Mrraou !"]), 1.8); bruit("miaou"); }), A.pause(0.6),
+    A.fn((c, tt) => { c.frotte = { t0: tt, d: 2.2, x: c.x, y: c.y, x0: c.x, y0: c.y }; c.contentA = tt + 2.2; coeurs(c, tt, 2); }), A.pause(2.4),
+    A.fn((c, tt) => { c.pose = "assis"; c.contentA = tt + 1.2; }), A.pause(1.2), A.fn((c) => { c.pose = "debout"; }), apresReaction()];
+  return "miaou";
+}
+/** Un appui sur un agent de l'équipe : il dit où il en est (sa dernière étape, son état). false : rien à dire maintenant. */
+function cliquerAgent(p, t) {
+  if (!p || !p.equipe || p.part || p.alpha === 0 || p.bureau < 0) return false;
+  if (p.bulle && p.bulle.texte && t - p.bulle.t0 < 0.8) return false;      // il vient de parler : on le laisse finir
+  parler(p, PAROLES.clic(p, membreDe(p), alea()), undefined);
+  if (p.bulle) p.bulle.d = Math.min(4.6, p.bulle.d);
+  return true;
+}
+/** Un trophée vient d'être gagné : il sera fêté (étincelles sur le tableau d'honneur, réplique, carillon), un à la fois. */
+function feterTrophee(rang, nom) {
+  const h = monde.honneur;
+  if (!Number.isInteger(rang) || rang < 0 || rang >= TROPHEES.length) return;
+  h.file.push({ rang, nom: propre(nom, 40) });
+  if (h.file.length > TROPHEES.length) h.file.splice(0, h.file.length - TROPHEES.length);
+}
+/** Le centre d'une case du tableau d'honneur, en pixels du décor. */
+function caseHonneur(rang) {
+  const H = HONNEUR, il = H.l - 2 * H.bord, ih = H.h - 2 * H.bord, lc = il / H.cols, hc = ih / 2;
+  return [H.x + H.bord + (rang % H.cols + 0.5) * lc, H.y + H.bord + (Math.floor(rang / H.cols) + 0.5) * hc];
+}
+/** Une image : la fête du prochain trophée, s'il y en a un (et pas plus d'une toutes les 5 s). Renvoie true pendant la fête. */
+function piloterHonneur(t) {
+  const m = monde, h = m.honneur;
+  if (h.file.length && t >= h.prochaine) {
+    const { rang, nom } = h.file.shift();
+    h.feteA = t; h.rang = rang; h.prochaine = t + 5;
+    h.masque |= 1 << rang;
+    const [cx, cy] = caseHonneur(rang);
+    for (let i = 0; i < 4; i++) eclat(cx + hasard(-20, 20), cy + hasard(-8, 14), t + i * 0.18, 1.4, HONNEUR.y + HONNEUR.h + 2);
+    bruit("carillon");
+    const qui = [...m.persos.values()].filter((p) => p.equipe && !p.part && auSiege(p) && p.assise === 1 && !p.file.length && !p.bulle && !p.reunion
+      && p.etat !== "besoin_aide" && p.etat !== "erreur");
+    if (qui.length) parler(auHasard(qui), PAROLES.trophee(nom, alea()), 3.2);
+  }
+  return t - h.feteA < 3;
 }
 
 /** Où le patron se tient pour aider l'agent du bureau i : à sa droite, devant le bureau. */
@@ -1223,7 +1376,7 @@ function coller(p, q, plan) {
       const grand = placesDuGrand();
       if (m.postits.some((e) => e.place === place) || grand.includes(place)) place = POSTIT.places.findIndex((_, i) => !m.postits.some((e) => e.place === i) && !grand.includes(i));
       if (place < 0) { q.pi = "bureau"; return; }
-      m.postits.push({ id: q.id, couleur, place, t0: tt, pret: false });
+      m.postits.push({ id: q.id, couleur, place, t0: tt, pret: false }); bruit("plop");
       q.pi = "tableau"; q.piT0 = tt;
       parler(s, PAROLES.commande(q), 2.6);
     }),
@@ -1352,6 +1505,8 @@ function piloter(p, t) {
   if (m.nuit && p.etat === "en_attente" && !p.bulle && !p.file.length && Math.random() < 0.0016) dire(p, "z", 3);
   // au travail : quand il passe à une nouvelle étape, il la dit (pas plus d'une bulle toutes les 6 secondes)
   if (auTravail(p) && p.etape !== p.etapeDite && p.assise === 1 && !p.bulle && t - p.parleA > 6) { p.etapeDite = p.etape; parler(p, PAROLES.etape(p), 3.2); }
+  // 1.0.55 — de temps en temps, quelques touches de clavier (un seul agent à la fois, pas plus d'une fois toutes les 12 s)
+  if (auTravail(p) && p.assise === 1 && t >= m.frappeApres) { m.frappeApres = t + hasard(12, 28); bruit("frappe"); }
 }
 
 // ------------------------------------------------------------------------------------ l'homme de ménage (1.0.41)
@@ -1568,7 +1723,7 @@ function remettreEnPlace(fige = false) {
     p.tient = null; p.outil = null;
     if (p.chat) {                                             // dans son panier
       poser(p, "chat-panier"); p.x = PANIER.x; p.y = PANIER.y - 6;
-      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, fuite: false, pose: "debout", prochain: m.t + hasard(4, 14) });
+      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, fuite: false, pose: "debout", prochain: m.t + hasard(4, 14), posture: null, mange: 0 });
     } else if (p.patron) {                                    // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
       const cible = fige === true && m.bloque !== null ? posteAide(m.bloque) : null;
       if (cible) { poser(p, cible); occuper(p, cible); p.mission = cible; p.alpha = 1; p.dir = "gauche"; }
@@ -1581,7 +1736,8 @@ function remettreEnPlace(fige = false) {
     } else if (p.visite) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; p.sort = false; }      // dans le bureau du patron
     else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
   }
-  m.confettis = []; m.porte = 0; m.porteP = 0;
+  m.confettis = []; m.porte = 0; m.porteP = 0; m.coeurs = [];
+  m.honneur.file.length = 0; m.honneur.feteA = -99;           // (1.0.55) une fête manquée n'est pas rejouée
   m.postits = []; m.commandes = []; m.eclats = []; atterrirTout();
   reglerMission();                                            // (1.0.48) le grand post-it d'une mission en cours : au tableau
 }
@@ -1692,6 +1848,16 @@ function avancer(dt) {
   if (m.confettis.length) { m.confettis = m.confettis.filter((c) => t - c.t0 < c.d); bouge = true; }
   if (t - m.impression < 2 || t - m.glouglou < 3) bouge = true;
   if (piloterAmbiance(t)) bouge = true;                        // (1.0.54) un éclair, une réplique quand la tour chauffe
+  // 1.0.55 — les petits cœurs du chat s'envolent (retirés sur place, sans nouvelle liste) ; la fête d'un trophée
+  if (m.coeurs.length) {
+    bouge = true;
+    let j = 0;
+    for (let i = 0; i < m.coeurs.length; i++) if (t - m.coeurs[i].t0 < m.coeurs[i].d) m.coeurs[j++] = m.coeurs[i];
+    m.coeurs.length = j;
+  }
+  const chat = m.persos.get(CHAT.id);
+  if (chat && chat.posture) { bouge = true; if (t >= chat.postureFin + 0.5) chat.posture = null; }
+  if (piloterHonneur(t)) bouge = true;
   return bouge;
 }
 
@@ -1767,9 +1933,11 @@ function piloterAmbiance(t) {
   const m = monde;
   let vif = false;
   if (m.ciel.meteo === "orage") {
-    if (t >= m.eclairApres) { if (m.eclairApres > 0) { m.eclairA = t; m.eclairX = Math.random(); } m.eclairApres = t + hasard(7, 16); }
+    if (t >= m.eclairApres) { if (m.eclairApres > 0) { m.eclairA = t; m.eclairX = Math.random(); bruit("tonnerre", hasard(0.8, 2.2)); } m.eclairApres = t + hasard(7, 16); }
     vif = t - m.eclairA < 0.5;
   } else m.eclairApres = 0;
+  // 1.0.55 — la pluie douce, par vagues, tant qu'elle tombe derrière les vitres (le son lui-même dure six secondes)
+  if (GOUTTES[m.ciel.meteo] && t >= m.pluieApres) { m.pluieApres = t + hasard(8, 14); bruit("pluie"); }
   if (!m.signes.chaud) { m.chaudDit = 0; return vif; }
   if (!m.chaudDit) m.chaudDit = t + hasard(4, 9);              // ça vient de chauffer : quelqu'un le dira bientôt
   if (t < m.chaudDit) return vif;
@@ -1796,8 +1964,12 @@ export const styleDecor = () => placeDecor;
  * agents.mission de l'état, ou null) ; 1.0.54 : contexte.meteo (affichage.meteo), contexte.soleil ({ lever, coucher }),
  * contexte.chaleur (°C du nœud le plus chaud), contexte.maj et contexte.sauvegarde (booléens) — tous revérifiés ici ;
  * demarrer() / arreter() selon que la page est affichée ou non.
+ * 1.0.55 — o (facultatif) : { bruit(nom, decalage) : joue un bruitage (la scène dit lequel), surCaresse(reaction) : une
+ * caresse acceptée par le chat, surTrophees() : on a touché le tableau d'honneur }. honneur(masque) : les trophées gagnés
+ * (bit i : TROPHEES[i]) ; trophee(rang, nom) : un trophée vient d'être gagné, à fêter ; toucher(x, y) : un appui, en pixels
+ * du décor (le canvas les reçoit lui-même : un appui bref, pas un glissement — le défilement de la page reste libre).
  */
-export function creerScene(hote) {
+export function creerScene(hote, o = {}) {
   const canvas = toileDe(hote);
   const ctx = canvas.getContext("2d");
   let cam = null, fond = null, avant = null, voile = null, vitres = null, amb = { mode: "jour", neige: false, meteo: "", saison: "" }, cleFond = "";
@@ -1806,6 +1978,9 @@ export function creerScene(hote) {
   // tournent. lutins : les dessins des décors, rendus une fois à la taille de l'écran. lueur : le dégradé de la tour qui
   // chauffe. fondVu : ce que le fond (en cache) montre du ciel.
   let fige = false, lueur = null;
+  let honneurImg = null, honneurMasque = -1, honneurK = 0;                      // (1.0.55) le tableau d'honneur rendu, et ce qu'il montre
+  const rappel = (nom, ...args) => { const f = o && typeof o[nom] === "function" ? o[nom] : null; if (f) { try { f(...args); } catch { /* l'hôte se débrouille */ } } };
+  if (o && typeof o.bruit === "function") bruiteur = o.bruit;
   const lutins = new Map(), fondVu = { soleil: false, lune: false, etoiles: false, brouillard: false };
   const cleDe = (a) => `${a.mode}|${a.meteo}|${a.saison === "printemps" ? "fleurs" : ""}`;
   let finesse = 1, lentes = 0;                                // 1 = un pixel de canvas par pixel d'écran
@@ -1830,7 +2005,7 @@ export function creerScene(hote) {
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== Ht) canvas.height = Ht;
     cam = c;
-    if (change) { fond = avant = voile = vitres = lueur = null; etiquettes.clear(); phrases.clear(); lutins.clear(); }
+    if (change) { fond = avant = voile = vitres = lueur = null; etiquettes.clear(); phrases.clear(); lutins.clear(); honneurMasque = -1; }
     const section = hote.closest?.(".bureaux");
     if (section) {
       const sr = section.getBoundingClientRect(), px = (v) => Math.round(v) + "px";
@@ -2250,6 +2425,7 @@ export function creerScene(hote) {
     const e = CHAT.echelle * persp(p.y) * cam.k;
     let img = CHAT.img.debout, miroir = p.cote === "gauche";
     if (p.vol) img = CHAT.img.marcheA;
+    else if (p.posture === "etire" || p.posture === "dos") img = CHAT.img[p.posture];      // (1.0.55) il s'étire, il est sur le dos
     else if (p.chemin || p.frotte) img = Math.floor(p.marche / 9) % 2 ? CHAT.img.marcheA : CHAT.img.marcheB;
     else if (p.pose === "assis") { img = t < p.contentA ? CHAT.img.content : CHAT.img.assis; miroir = false; }
     if (p.sur < 0) { ctx.fillStyle = "rgba(70,52,22,0.20)"; ctx.beginPath(); ctx.ellipse(ex(p.x), ey(p.y) - 1.5 * e, (p.pose === "assis" && !p.chemin ? 30 : 42) * e, 8 * e, 0, 0, 7); ctx.fill(); }
@@ -2259,7 +2435,7 @@ export function creerScene(hote) {
 
   /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
   function sommet(p) {
-    if (p.chat) return p.y - p.haut - (p.dodo ? 46 : p.pose === "assis" && !p.chemin ? 64 : 68) * CHAT.echelle * persp(p.y);
+    if (p.chat) return p.y - p.haut - (p.dodo ? 46 : p.posture === "dos" ? 44 : p.posture === "etire" ? 56 : p.pose === "assis" && !p.chemin ? 64 : 68) * CHAT.echelle * persp(p.y);
     const s = ECHELLE * persp(p.y);
     if (p.assise > 0.5 && p.bureau >= 0 && !p.chemin) { const sg = SIEGES[p.bureau]; return sg.y - 27 * persp(sg.y) - PERSOS[p.sprite][regardAssis(p, monde.t) === "haut" ? 3 : 4] * s; }
     return p.y - PERSOS[p.sprite][p.dir === "bas" ? 2 : p.dir === "haut" ? 3 : 4] * s;
@@ -2582,6 +2758,51 @@ export function creerScene(hote) {
     return on;
   }
 
+  // ---- le tableau d'honneur (1.0.55) : rendu une fois (et à chaque trophée gagné) à la taille de l'écran
+  function tableauHonneur() {
+    const H = HONNEUR, k = cam.k, masque = monde.honneur.masque;
+    if (!honneurImg || honneurMasque !== masque || honneurK !== k) {
+      const l = Math.ceil(H.l * k) + 2, h = Math.ceil(H.h * k) + 2;
+      if (!honneurImg || honneurImg.width !== l || honneurImg.height !== h) honneurImg = toile(l, h);
+      const c = honneurImg.getContext("2d"), r = (x, y, lx, ly, couleur) => {
+        const x0 = Math.round(x * k), y0 = Math.round(y * k);
+        c.fillStyle = couleur; c.fillRect(x0, y0, Math.max(1, Math.round((x + lx) * k) - x0), Math.max(1, Math.round((y + ly) * k) - y0));
+      };
+      c.clearRect(0, 0, l, h);
+      r(0, 0, H.l, H.h, "#2A1A0E");                                 // le cadre de bois, son liseré sombre, son reflet
+      r(1.5, 1.5, H.l - 3, H.h - 3, "#8A5A2B"); r(1.5, 1.5, H.l - 3, 1.5, "#B07A41");
+      r(H.bord, H.bord, H.l - 2 * H.bord, H.h - 2 * H.bord, "#1F2A3D");      // le fond de feutre
+      const il = H.l - 2 * H.bord, hc = (H.h - 2 * H.bord) / 2, lc = il / H.cols;
+      for (let rg = 0; rg < 2; rg++) {                              // les deux étagères
+        const y = H.bord + (rg + 1) * hc - 3.5;
+        r(H.bord, y, il, 3, "#6B4423"); r(H.bord, y, il, 1, "#9A6B3A");
+      }
+      TROPHEES.forEach((tr, i) => {
+        const g = DESSINS_TROPHEE[tr.dessin], gagne = Boolean(masque & (1 << i));
+        if (!g) return;
+        const p = H.px, lg = g[0].length * p, hg = g.length * p;
+        const x0 = H.bord + (i % H.cols + 0.5) * lc - lg / 2, y0 = H.bord + (Math.floor(i / H.cols) + 1) * hc - 3.5 - hg;
+        const ton = couleurSure(tr.ton, "#F6C445"), ombre = melange(ton, "#000000", 0.3);
+        for (let ry = 0; ry < g.length; ry++) for (let rx = 0; rx < g[ry].length; rx++) {
+          const ch = g[ry][rx];
+          if (ch === ".") continue;
+          // pas encore gagné : une silhouette à peine plus claire que le feutre
+          const couleur = !gagne ? (ch === "K" ? "#2C3950" : "#3A4862") : ch === "Y" ? ton : ch === "y" ? ombre : TONS_TROPHEE[ch] || ton;
+          r(x0 + rx * p, y0 + ry * p, p, p, couleur);
+        }
+      });
+      honneurMasque = masque; honneurK = k;
+    }
+    const X = Math.round(ex(H.x)), Y = Math.round(ey(H.y)), h = monde.honneur, u = monde.t - h.feteA;
+    ctx.drawImage(honneurImg, X, Y);
+    if (h.rang >= 0 && u >= 0 && u < 3 && !fige) {                  // un trophée tout neuf : il brille un moment
+      const [cx, cy] = caseHonneur(h.rang);
+      ctx.globalAlpha = 0.28 * (1 - u / 3) * (0.6 + 0.4 * Math.sin(u * 9));
+      pix(ctx, cx - 22, cy - 17, 44, 34, "#FFF3B0");
+      ctx.globalAlpha = 1;
+    }
+  }
+
   // ---- une image
   function dessiner() {
     if (!cam && !disposer()) return;
@@ -2657,6 +2878,7 @@ export function creerScene(hote) {
       liste.push({ y: prof, f: () => perso(p, t) });
     }
     liste.push({ y: PANIER.y - 0.5, f: () => panier(t) });       // le panier du chat
+    liste.push({ y: HONNEUR.y + HONNEUR.h, f: tableauHonneur });  // (1.0.55) le tableau d'honneur, au mur de devant
     if (a.saison === "noel" || a.saison === "halloween" || a.saison === "ete") liste.push({ y: DECOR.coin.y, f: () => coin(t) });      // (1.0.54)
     if (sg.maj) liste.push({ y: DECOR.colis.y, f: () => poserLutin("colis", DECOR.colis.x, DECOR.colis.y) });      // une mise à jour attend
     liste.push({ y: PORTE.y0, f: porteDessus });               // les battants : derrière quiconque est sur le seuil ou dehors
@@ -2674,6 +2896,14 @@ export function creerScene(hote) {
       const u = borne((t - j.t0) / j.d, 0, 1);
       boule(j.x0 + (j.x1 - j.x0) * u, j.y0 + (j.y1 - j.y0) * u - Math.sin(u * Math.PI) * 26, 5, j.c);
     }
+    // 1.0.55 — les petits cœurs du chat qu'on caresse : ils montent en ondulant et s'effacent
+    for (const c of m.coeurs) {
+      const u = (t - c.t0) / c.d;
+      if (u < 0 || u >= 1) continue;
+      ctx.globalAlpha = borne((1 - u) / 0.35, 0, 1);
+      points(ctx, "coeur", c.x + Math.sin(u * 6 + c.ph) * 4, c.y - u * 48, 1.8, "#E5484D");
+    }
+    ctx.globalAlpha = 1;
     // confettis
     for (const c of m.confettis) {
       const u = t - c.t0;
@@ -2732,6 +2962,84 @@ export function creerScene(hote) {
     ctx.restore();
     noms();
     for (const p of m.persos.values()) bulle(p, t);              // les bulles en dernier : rien ne passe devant ce qui se dit
+  }
+
+  // ---- on touche la scène (1.0.55)
+  /** La zone d'appui minimale (sa moitié), en pixels du décor : CARESSE.zone pixels CSS. */
+  function zoneDecor() {
+    if (!cam) return 60;
+    const r = canvas.getBoundingClientRect?.();
+    const parCss = r && r.width > 0 ? cam.W / r.width : cam.dpr;
+    return CARESSE.zone * parCss / cam.k;
+  }
+  /** Ce qu'il y a sous (x, y), en pixels du décor : "honneur", "chat", un agent, ou null. */
+  function sous(x, y, zone) {
+    const H = HONNEUR, zx = Math.max(0, zone - H.l / 2), zy = Math.max(0, zone - H.h / 2);
+    if (x >= H.x - zx && x <= H.x + H.l + zx && y >= H.y - zy && y <= H.y + H.h + zy) return { quoi: "honneur" };
+    const m = monde, chat = m.persos.get(CHAT.id);
+    if (chat && chat.alpha !== 0) {
+      const panierVu = chat.dodo && !chat.vol, e = CHAT.echelle * persp(chat.y);
+      const cx = panierVu ? PANIER.x : chat.x, cy = panierVu ? PANIER.y - 22 : chat.y - chat.haut - 26 * e;
+      if (Math.abs(x - cx) <= Math.max(44 * e, zone) && Math.abs(y - cy) <= Math.max(28 * e, zone)) return { quoi: "chat", p: chat };
+    }
+    let mieux = null;
+    for (const p of m.persos.values()) {
+      if (!p.equipe || p.part || p.alpha === 0) continue;
+      const haut = sommet(p), bas = p.assise > 0.5 && p.bureau >= 0 && !p.chemin ? SIEGES[p.bureau].y - 20 : p.y;
+      const demi = Math.max(26, zone), cy = (haut + bas) / 2, dh = Math.max((bas - haut) / 2, zone);
+      if (Math.abs(x - p.x) <= demi && Math.abs(y - cy) <= dh) {
+        const d = Math.hypot(x - p.x, y - cy);
+        if (!mieux || d < mieux.d) mieux = { quoi: "agent", p, d };
+      }
+    }
+    return mieux;
+  }
+  /** Un appui en (x, y), pixels du décor. Renvoie ce qui a été touché et ce qui s'est passé. */
+  function toucher(x, y, zone = zoneDecor()) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const cible = sous(x, y, zone);
+    if (!cible) return null;
+    if (cible.quoi === "honneur") { rappel("surTrophees"); return { quoi: "honneur" }; }
+    if (cible.quoi === "chat") {
+      const reaction = caresserChat(monde.t);
+      if (["reveil", "miaou", "ronron", "dos"].includes(reaction)) rappel("surCaresse", reaction);
+      if (!actif && pret) dessiner();
+      return { quoi: "chat", reaction };
+    }
+    const dit = cliquerAgent(cible.p, monde.t);
+    if (!actif && pret && dit) dessiner();
+    return { quoi: "agent", id: cible.p.id, dit };
+  }
+  /** D'un point de l'écran (clientX, clientY) au décor. */
+  function versDecor(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    if (!cam || !r || r.width <= 0 || r.height <= 0) return null;
+    const px = (cx - r.left) * (cam.W / r.width), py = (cy - r.top) * (cam.H / r.height);
+    return [(px - cam.ox) / cam.k, (py - cam.oy) / cam.k];
+  }
+  // Un appui bref, presque immobile : on touche. Un glissement (le défilement de la page) : pointercancel, ou trop de
+  // mouvement — rien. Aucun preventDefault : la page défile comme avant ; le canvas garde son rôle (aria-hidden, l'hôte
+  // reste role="img").
+  let appui = null, survol = "";
+  const ecoute = typeof canvas.addEventListener === "function";
+  const surAppui = (ev) => { if (!ev.isPrimary || (ev.pointerType === "mouse" && ev.button !== 0)) { appui = null; return; } appui = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp, id: ev.pointerId }; };
+  const surLacher = (ev) => {
+    const a = appui; appui = null;
+    if (!a || ev.pointerId !== a.id || Math.hypot(ev.clientX - a.x, ev.clientY - a.y) > 12 || ev.timeStamp - a.t > 700 || !pret) return;
+    const d = versDecor(ev.clientX, ev.clientY);
+    if (d) toucher(d[0], d[1]);
+  };
+  const surAnnule = () => { appui = null; };
+  const surSurvol = (ev) => {                                   // à la souris : une main sur ce qu'on peut toucher
+    if (ev.pointerType !== "mouse" || !pret) return;
+    const d = versDecor(ev.clientX, ev.clientY), c = d ? sous(d[0], d[1], 0) : null, v = c ? "pointer" : "";
+    if (v !== survol) { survol = v; canvas.style.cursor = v; }
+  };
+  if (ecoute) {
+    canvas.addEventListener("pointerdown", surAppui, { passive: true });
+    canvas.addEventListener("pointerup", surLacher, { passive: true });
+    canvas.addEventListener("pointercancel", surAnnule, { passive: true });
+    canvas.addEventListener("pointermove", surSurvol, { passive: true });
   }
 
   // ---- boucle
@@ -2801,8 +3109,31 @@ export function creerScene(hote) {
     },
     /** Redessine tout de suite (utile hors animation). */
     dessiner() { if (pret) dessiner(); },
-    detruire() { this.arreter(); detruit = true; observateur?.disconnect(); },
+    /** 1.0.55 — les trophées gagnés (masque : bit i pour TROPHEES[i]) ; ceux qui restent à fêter ne s'allument qu'à leur fête. */
+    honneur(masque) {
+      const h = monde.honneur;
+      let v = Number.isInteger(masque) && masque >= 0 ? masque & ((1 << TROPHEES.length) - 1) : 0;
+      for (const f of h.file) v &= ~(1 << f.rang);              // ceux qui attendent leur fête s'allumeront avec elle
+      if (v !== h.masque) { h.masque = v; if (pret && (!actif || sansMouvement())) dessiner(); }
+    },
+    /** 1.0.55 — un trophée vient d'être gagné : la scène le fête (sans animation : il s'allume, c'est tout). */
+    trophee(rang, nom) {
+      if (!actif || sansMouvement()) { if (Number.isInteger(rang) && rang >= 0 && rang < TROPHEES.length) monde.honneur.masque |= 1 << rang; if (pret) dessiner(); return; }
+      feterTrophee(rang, nom);
+    },
+    /** 1.0.55 — un appui en (x, y), pixels du décor (essais ; le canvas reçoit lui-même les vrais appuis). */
+    toucher(x, y, zone) { return toucher(x, y, zone); },
+    detruire() {
+      this.arreter(); detruit = true; observateur?.disconnect();
+      if (ecoute) {
+        canvas.removeEventListener("pointerdown", surAppui); canvas.removeEventListener("pointerup", surLacher);
+        canvas.removeEventListener("pointercancel", surAnnule); canvas.removeEventListener("pointermove", surSurvol);
+      }
+      if (bruiteur === o?.bruit) bruiteur = null;
+    },
     get actif() { return actif; },
+    /** 1.0.55 — la scène est-elle dans la nuit (les bruitages se taisent alors sur l'écran de la tour) ? */
+    get nuit() { return monde.nuit; },
   };
 }
 
@@ -2858,11 +3189,15 @@ export const _banc = {
   monde, avancer, remettreEnPlace, G, tracer, PORTE_PATRON, BUREAUX, CHAT_BUREAU, PANIER, POSTIT, POSTIT_BUREAU, CORBEILLE, MENAGE, POUBELLE_MAX, PERSOS, GAMELLES, SALE, salir,
   GRAND, REUNION, SIEGES, boiteGrand, lireMission,
   ambiance, saison, lireCiel, lireSignes, DECOR, LUTINS, PALES, AMPOULES, VITRES, boiteLutin,
+  CARESSE, HONNEUR, caresserChat, feterTrophee, caseHonneur,
+  /** 1.0.55 — écouter les bruitages que la scène signale (sans scène, sans son). */
+  ecouter(fn) { bruiteur = typeof fn === "function" ? fn : null; },
   vider() {
     Object.assign(monde, { t: 0, amorce: false, occupe: {}, postits: [], confettis: [], porte: 0, porteP: 0, bloque: null, contexte: { tour: "" }, impression: -99, glouglou: -99, vu: 0,
       commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
       eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null, mission: null, grand: null, reunionVue: -1,
-      ciel: cielVide(), signes: signesVides(), eclairA: -99, eclairApres: 0, chaudDit: 0, dessine: dessineVide() });
+      ciel: cielVide(), signes: signesVides(), eclairA: -99, eclairApres: 0, chaudDit: 0, dessine: dessineVide(),
+      coeurs: [], caresses: 0, honneur: honneurVide(), frappeApres: 0, pluieApres: 0, bruits: 0 });
     monde.persos.clear();
   },
 };
