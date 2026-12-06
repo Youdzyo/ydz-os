@@ -12,11 +12,18 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 - Scène (`bureaux.js`, `bureaux-paroles.js`, `vues/accueil.js`) : grand post-it rayé, réunion au tableau, coches, fête d'équipe, décrochage.
 - Ce que les membres lisent et les notes remises au rapporteur sont marqués comme des données (même règle que 1.0.49, G3-05).
 
+### Sécurité (audit indépendant, constats A51)
+- A51-01, A51-02 : un seul fil vivant par agent (`fils`, `gens`) ; `annuler` change la génération, le fil d'une tâche annulée n'écrit plus rien et ne rappelle pas le modèle ; `assigner` refusé (409 `occupe`) tant que ce fil vit.
+- A51-03 : `assigner` refusé tant que le fil d'une mission annulée attend le modèle ; une mission n'enrôle pas un agent dont le fil vit.
+- A51-04 : `neutraliser()` retire des données lues et des notes toute imitation des marqueurs et de « Demande de Justin ».
+- Limites connues : le délai de 600 s est vérifié entre deux appels (A51-05) ; réglages du cerveau lus au début de la mission (A51-07).
+
 ### Corrigé
 - Notes PDF 1.0.49 et 1.0.50 : numéros de version erronés dans trois phrases.
 
 ### Tests
-- Nouveaux : `1.0.48-mission.py`, `1.0.48-mission.cjs`, `1.0.48-bureaux-mission.mjs`.
+- Nouveaux : `1.0.48-mission.py`, `1.0.48-mission.cjs`, `1.0.48-bureaux-mission.mjs`, `1.0.51-agents-fils.py`.
+- `1.0.39-bureaux-patron.mjs` C1 : seuils abaissés (tirage au sort non semé, échec occasionnel).
 
 ## [1.0.50] — 2026-12-06 — Code PIN pour le Wi-Fi
 
