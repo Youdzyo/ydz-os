@@ -529,14 +529,14 @@ try:
     # redémarrage du Pi et mise à jour de YDZ OS
     node.hub.arreter()
     vraie_version = config.version
-    config.version = lambda sys=None: "1.0.61"
+    config.version = lambda sys=None: "9.9.9"
     s, node, al = nouveau(s, boot=BOOT2)
     rp = node.hub.rapport
     c = rp.status()["courant"]
     node.hub.arreter()
     s, node, al = nouveau(s, boot=BOOT2)
     c2 = node.hub.rapport.status()["courant"]
-    config.version = lambda sys=None: "1.0.59"
+    config.version = lambda sys=None: "1.0.1"
     s, node, al = nouveau(s, boot=BOOT2)
     c3 = node.hub.rapport.status()["courant"]
     config.version = vraie_version
