@@ -40,7 +40,7 @@ function rendu(d) {
   const n = noeud(d.nom);
   const r = d.r;
   const titre = `Qui utilise le processeur`;
-  const sous = `${NOM(d.nom)}${n && fini(n.cpu) ? ` · ${Math.round(n.cpu)} % en ce moment` : ""}`;
+  const sous = `${NOM(d.nom)} · relu toutes les 3 s`;
   let corps;
   if (d.erreur && !r) corps = `<p class="bandeau warn">${ic("triangle-alert")}${esc(d.erreur)}</p>`;
   else if (!r) corps = `<div class="attente">${ic("loader-circle", "tourne")}<p class="note-fine">Deux relevés à une demi-seconde d'écart…</p></div>`;

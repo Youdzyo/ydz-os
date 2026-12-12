@@ -387,7 +387,7 @@ const GARDES = [3, 7, 14, 30];
 const SEUILS_RETARD = [[3, "3 jours"], [7, "7 jours"], [14, "14 jours"], [30, "30 jours"], [0, "Jamais"]];
 const fini = (v) => typeof v === "number" && Number.isFinite(v);
 const dureeCourte = (s) => (!fini(s) ? "–" : s < 60 ? `${Math.max(0, Math.round(s))} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`);
-const RESULTATS = { oui: ["badge-check", "ok", "Vérifiée"], non: ["triangle-alert", "non", "Ratée"], impossible: ["clock", "attente", "Pas pu se faire"], annulee: ["x", "attente", "Annulée"] };
+const RESULTATS = { oui: ["badge-check", "ok", "Vérifiée"], non: ["triangle-alert", "non", "Ratée"], impossible: ["clock", "pause", "Pas pu se faire"], annulee: ["x", "pause", "Annulée"] };
 const ETAPES_CR = ["Fichier relu sur le PC", "Taille comparée", "Empreinte SHA-256 comparée", "Archive déchiffrée", "Contenu listé (sans rien extraire)"];
 /** 1.0.62 : compte rendu d'un contrôle de sauvegarde (les 10 derniers, du plus récent au plus ancien). */
 function compteRendu(c) {
@@ -397,7 +397,10 @@ function compteRendu(c) {
   return `<li class="sv-cr ${ton}">
     <div class="sv-cr-tete">${ic(icone)}<b>${libelle}</b>${c.manuel ? `<span class="pastille">à la main</span>` : ""}<time>${esc(quand)}</time></div>
     <div class="sv-cr-chiffres"><span>Durée : ${esc(dureeCourte(c.duree_s))}</span><span>Taille : ${esc(octetsFr(fini(c.taille) ? c.taille : null))}</span><span>Fichiers : ${fini(c.fichiers) ? esc(c.fichiers.toLocaleString("fr-FR")) : "–"}</span></div>
-    <div class="sv-cr-etapes">${ETAPES_CR.map((e) => `<span class="${relu.has(e) ? "fait" : ""}">${ic(relu.has(e) ? "check" : "minus")}${esc(e)}</span>`).join("")}</div>
+    ${!relu.size && c.resultat !== "non" ? ""
+      : ETAPES_CR.every((e) => relu.has(e))
+      ? `<div class="sv-cr-etapes"><span class="fait">${ic("check")}Tout relu : fichier, taille, empreinte, déchiffrement, contenu</span></div>`
+      : `<div class="sv-cr-etapes">${ETAPES_CR.map((e) => `<span class="${relu.has(e) ? "fait" : ""}">${ic(relu.has(e) ? "check" : "minus")}${esc(e)}</span>`).join("")}</div>`}
     ${c.raison ? `<p class="sv-cr-raison">${esc(c.raison)}</p>` : ""}
   </li>`;
 }
@@ -434,7 +437,7 @@ function blocSauvegarde(vue) {
   const controles = Array.isArray(vue.sauv?.controles) ? vue.sauv.controles.filter((c) => c && typeof c === "object").slice(0, 10) : null;
   const seuil = Number.isInteger(s.alerte_jours) ? s.alerte_jours : 7;
   return `
-    ${dg ? `<div class="bandeau warn sv-degrade" data-cle="sv-degrade">${ic("hard-drive")}<b>Mode dégradé : ${esc(dg.texte || "le disque du PC est plein.")}</b>
+    ${dg ? `<div class="bandeau warn sv-degrade" data-cle="sv-degrade">${ic("hard-drive")}<b>Mode dégradé</b><br>${esc(dg.texte || "Le disque du PC est plein.")}
       ${fini(dg.besoin) ? `<br>Il faut au moins ${esc(octetsFr(dg.besoin))} libres sur le PC${fini(dg.libre_pc) ? ` (il y en avait ${esc(octetsFr(dg.libre_pc))} au dernier coup d'œil${fini(dg.sonde_le) ? `, ${esc(ilYA(dg.sonde_le))}` : ""})` : ""}. Tes anciennes sauvegardes sont gardées.` : ""}
       ${quoiFaire.length ? `<ul>${quoiFaire.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : ""}
     ${ret && !dg ? `<p class="bandeau warn" data-cle="sv-retard">${ic("clock")}Aucune sauvegarde réussie depuis ${Number(ret.jours) || "?"} jours : allume ton PC pour que la sauvegarde parte (elle part toute seule dans les minutes qui suivent).</p>` : ""}
@@ -1027,7 +1030,7 @@ const vue = {
     if (section === "donnees") await chargerDonnees(this);
     if (section === "sauvegarde") {               // 1.0.62 : comptes rendus des derniers contrôles
       const sv = await lire("/api/sauvegarde").catch(() => null);
-      if (sv) { this.sauv = sv; if (S.etat) S.etat.sauvegarde = { ...S.etat.sauvegarde, ...sv }; }
+      if (sv) this.sauv = { controles: sv.controles };   // le reste vient de /api/etat (toujours à jour)
     }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);

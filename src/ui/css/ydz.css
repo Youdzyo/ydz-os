@@ -2525,6 +2525,7 @@ button.pastille-mode:active { transform: scale(0.97); }
 .sv-cr-etapes .ic { width: 14px; height: 14px; }
 .sv-cr-etapes .fait { color: var(--ok); }
 .sv-cr-raison { font-size: 15px; color: #f1cc84; }
+.dlg-place .fiche { margin-top: 14px; }
 .sv-cr.non .sv-cr-raison { color: #ff9d95; }
 
 /* données : mesure du débit seulement au calme */
