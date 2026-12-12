@@ -2576,7 +2576,7 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .rc-fait { flex: none; min-height: 52px; padding: 0 18px; border-radius: 16px; }
 .rappels-ecran { position: fixed; left: 18px; bottom: 14px; z-index: 7; display: flex; flex-direction: column; gap: 10px; width: min(480px, calc(100vw - 36px)); }
 .rappels-ecran.avec-minuteur { bottom: 92px; }
-.rappels-ecran .rappel-carte { background: #1d1916; box-shadow: inset 0 0 0 2px #f0a36b, 0 14px 38px rgba(0, 0, 0, 0.65); padding: 12px 12px 12px 14px; animation: rappel-arrive 0.5s var(--doux) both; }
+.rappels-ecran .rappel-carte { flex: none; background: #1d1916; box-shadow: inset 0 0 0 2px #f0a36b, 0 14px 38px rgba(0, 0, 0, 0.65); padding: 12px 12px 12px 14px; animation: rappel-arrive 0.5s var(--doux) both; }
 .rappels-ecran .rc-ic { width: 60px; height: 60px; border-radius: 18px; }
 .rappels-ecran .rc-ic .ic { width: 30px; height: 30px; }
 .rappels-ecran .rc-txt b { font-size: 28px; }
@@ -2613,6 +2613,9 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .qr-freq, .qr-annonce { display: flex; flex-wrap: wrap; width: 100%; }
 .qr-freq button, .qr-annonce button { flex: 1 1 auto; min-height: 44px; justify-content: center; gap: 6px; }
 .qr-annonce button .ic { width: 17px; height: 17px; }
+.qr-annonce button { flex-direction: row; }
+.dlg-rappels .intertitre { display: flex; align-items: center; gap: 8px; }
+.dlg-rappels .intertitre .ic { width: 18px; height: 18px; color: var(--texte-3); }
 .qr-notifier { margin-top: 0; }
 .qr-vide { display: flex; align-items: flex-start; gap: 14px; padding: 16px; margin-bottom: 14px; border-radius: 18px; background: var(--surface-2); color: var(--texte-2); line-height: 1.45; }
 .qr-vide b { color: var(--texte); }
@@ -2620,6 +2623,7 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 @media (max-width: 760px) {
   .qr-icones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .qr-editeur { padding: 12px; }
+  .qr-editeur .hz-jours { gap: 4px; margin: 0 -8px; }      /* sept cibles de 44 px dans 390 px */
   .qr .actions .btn { flex: 1 1 100%; }
   .rappel-carte { flex-basis: 100%; }
   .rc-txt b { font-size: 17.5px; }
@@ -2648,3 +2652,7 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .me-txt b { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me-txt small { color: var(--texte-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me-pause { flex: none; width: 48px; height: 48px; }
+@media (min-width: 761px) {
+  .qr-freq { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .qr-freq button { padding: 0 8px; font-size: 15px; text-align: center; }
+}

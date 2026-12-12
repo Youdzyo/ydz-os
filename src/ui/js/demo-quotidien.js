@@ -1,7 +1,7 @@
 // 1.0.63 : vie quotidienne en démonstration. Même contrat que ydz/quotidien.py (GET/POST /api/quotidien, bloc
 // « quotidien » de /api/etat). Données d'exemple : « Poubelle jaune » (un mardi sur deux), « Arroser les plantes »,
 // « Dentiste » (rendez-vous). Rien ne sort de la page, rien n'est gardé.
-//   ?rappels=vide      aucun rappel (état vide)
+//   ?rappels_vide=1    aucun rappel (état vide)
 //   ?carte=1           la carte « Poubelle jaune » est affichée (écran de la tour, accueil)
 const Q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 const JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
@@ -17,7 +17,7 @@ const err = (statut, code, erreur) => ({ statut, json: { erreur, code } });
 const RE_SALE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
 const nettoyer = (v) => String(v ?? "").replace(RE_SALE, "").replace(/[<>"'`\\]/g, (c) => ({ "<": "‹", ">": "›", '"': "”", "'": "’", "`": "ˋ", "\\": "/" }[c])).replace(/\s+/g, " ").trim().slice(0, 40);
 
-const R = Q.get("rappels") === "vide" ? [] : [
+const R = Q.get("rappels_vide") === "1" ? [] : [
   { id: "d1a2b3c4", nom: "Poubelle jaune", heure: "19:30", icone: "poubelle", frequence: "2semaines", jours: ["mar"], jour_mois: null, date: null, depart: dans(0), annonce: "son", notifier: true, actif: true },
   { id: "e5f6a7b8", nom: "Arroser les plantes", heure: "18:00", icone: "plante", frequence: "semaine", jours: ["mer", "sam"], jour_mois: null, date: null, depart: null, annonce: "visuel", notifier: false, actif: true },
   { id: "c9d0e1f2", nom: "Dentiste", heure: "16:30", icone: "rendez-vous", frequence: "date", jours: [], jour_mois: null, date: dans(0), depart: null, annonce: "son", notifier: true, actif: true },
