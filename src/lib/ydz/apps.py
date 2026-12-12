@@ -22,6 +22,9 @@ MASK = "••••••"
 # accordées : l'installation échouait en route. Deux heures ; Docker garde les couches déjà reçues d'un essai à l'autre.
 PULL_TIMEOUT = 7200
 CONTROLE_FOND_S = 900                  # 1.0.62 : dossiers montés revérifiés toutes les 15 min (et au démarrage du démon)
+VUS_MAX = 8                            # B62-03 : chemins réels déjà signalés gardés par montage
+DELAI_TACHE_S = 45                     # B62-02 : dans une tâche (installation, mise à jour), on attend un disque qui
+                                       # se réveille : 45 s, puis une seconde chance de 45 s avant d'abandonner
 DELAI_CONTROLE_S = 1.5                 # A62-08 : contrôle avant « Démarrer / Redémarrer » : réponse claire au-delà
 PLACE_IMAGE_MIN = 300 * 10**6         # 1.0.62 (A62-02) : place pour la nouvelle image d'une app : au moins 300 Mo…
 PLACE_IMAGE_MARGE = 1.5                # … ou 1,5 × la taille de ses images actuelles…
@@ -397,18 +400,33 @@ class Apps:
         m = analyse if analyse is not None else self._analyser(app_id)
         d = self._dossiers()
         vu = {x["cle"]: x["reel"] for x in m}
-        if d["acceptes"].get(app_id) != vu:
+        if d["acceptes"].get(app_id) != vu or app_id in self._statut:
             d["acceptes"][app_id] = vu
             d["signales"].pop(app_id, None)
+            if (self._statut.get(app_id) or {}).get("niveau") == "warn":
+                self._statut.pop(app_id, None)        # réglages validés : l'avertissement doux est levé
+            d["statut"] = dict(self._statut)
             self.state.set("apps_dossiers", d)
 
-    def _avec_delai(self, app_id, fn):
-        """A62-08 : sur la tour, le contrôle avant « Démarrer / Redémarrer » a un délai : un disque réseau figé (realpath
-        qui ne répond plus) donne une réponse claire au lieu d'une requête bloquée."""
+    def _avec_delai(self, app_id, fn, delai=None, essais=1):
+        """A62-08 / B62-02 : sur la tour, le contrôle a un délai : `essais` attentes de `delai` secondes (1,5 s pour une
+        réponse HTTP immédiate ; 45 s puis une seconde chance dans une tâche). Un disque réseau figé (realpath qui ne
+        répond plus) donne alors une réponse claire au lieu d'une requête ou d'une tâche bloquée."""
         if type(self.sys).__name__ != "System":
             return fn()
         import threading
+        delai = DELAI_CONTROLE_S if delai is None else delai
+
+        def attendre(fil):
+            for _ in range(essais):
+                fil.join(delai)
+                if not fil.is_alive():
+                    return True
+            return False
         fil = self._verifs.get(app_id)
+        if fil is not None and fil.is_alive() and not attendre(fil):     # le contrôle précédent ne répond toujours pas
+            raise ApiError(504, "Le contrôle des dossiers de cette app ne répond pas (disque réseau figé, disque en "
+                                "veille ?) : réessaie dans un moment.", "controle_lent")
         res = {}
 
         def lancer():
@@ -416,14 +434,10 @@ class Apps:
                 res["ok"] = fn()
             except Exception as ex:          # ApiError ou autre : rendue à l'appelant
                 res["err"] = ex
-        lent = fil is not None and fil.is_alive()          # le contrôle précédent n'a toujours pas répondu
-        if not lent:
-            fil = threading.Thread(target=lancer, name="ydz-apps-verif", daemon=True)
-            self._verifs[app_id] = fil
-            fil.start()
-            fil.join(DELAI_CONTROLE_S)
-            lent = fil.is_alive()
-        if lent:
+        fil = threading.Thread(target=lancer, name="ydz-apps-verif", daemon=True)
+        self._verifs[app_id] = fil
+        fil.start()
+        if not attendre(fil):
             raise ApiError(504, "Le contrôle des dossiers de cette app ne répond pas (disque réseau figé, disque en "
                                 "veille ?) : réessaie dans un moment.", "controle_lent")
         if "err" in res:
@@ -434,7 +448,9 @@ class Apps:
         """Contrôle juste avant un `up`/`restart` : seul le motif B60-09 (montage DANS l'état du démon) refuse. Un refus
         va au journal de la tâche, au journal du démon (une ligne par changement) et en alerte critique."""
         try:
-            m = self._avec_delai(app_id, lambda: self.controler_montages(app_id, app, **k))
+            # B62-02 : 1,5 s pour une réponse HTTP immédiate ; dans une tâche, 45 s puis une seconde chance
+            m = self._avec_delai(app_id, lambda: self.controler_montages(app_id, app, **k),
+                                 DELAI_TACHE_S if task is not None else DELAI_CONTROLE_S, 2 if task is not None else 1)
             if (self._statut.get(app_id) or {}).get("niveau") == "crit":
                 self._noter(app_id, None, None)        # le motif a disparu : le refus est oublié
                 self._ecrire_statut()
@@ -443,7 +459,8 @@ class Apps:
             if ex.code == "dossier_interdit":
                 if task is not None:
                     task.log(ex.message)
-                self._noter(app_id, "crit", ex.message, alerte=True)
+                if (self._statut.get(app_id) or {}).get("niveau") != "crit":   # déjà signalée : ni ligne, ni alerte
+                    self._noter(app_id, "crit", ex.message, alerte=True)
                 self._ecrire_statut()
             raise
 
@@ -510,7 +527,18 @@ class Apps:
                 acceptes[app_id] = {x["cle"]: x["reel"] for x in m}
                 change = True
             base = acceptes[app_id]
-            deja = dict(signales.get(app_id) or {})
+            # B62-03 : par montage, l'ensemble (borné à 8) des chemins réels déjà signalés : chacun une fois pour toutes
+            deja = {k: ([v] if isinstance(v, str) else [x for x in v if isinstance(x, str)][-VUS_MAX:])
+                    for k, v in (signales.get(app_id) or {}).items() if isinstance(v, (str, list))}
+            avant_deja = {k: list(v) for k, v in deja.items()}
+
+            def vu(montage, valeur):
+                l = deja.setdefault(montage, [])
+                if valeur in l:
+                    return False
+                l.append(valeur)
+                del l[:-VUS_MAX]
+                return True
             graves = [x for x in m if x["gravite"] == "etat"]
             if graves:
                 arretees.append(app_id)
@@ -524,34 +552,32 @@ class Apps:
                     except ApiError:
                         arretee = False
                     self._refresh()
-                cle = "etat|" + graves[0]["reel"]
-                nouveau = cle not in deja.values()
+                nouveau = vu(graves[0]["cle"], "etat|" + graves[0]["reel"])
                 avant = self._statut.get(app_id) or {}
                 if arretee:
                     texte += " Elle a été arrêtée."
                 elif avant.get("niveau") == "crit" and not nouveau:
                     texte = avant.get("texte") or texte          # même cause : statut inchangé, aucune ligne de plus
                 self._noter(app_id, "crit", texte, alerte=nouveau)
-                if nouveau:
-                    deja[graves[0]["cle"]] = cle
-                signales[app_id] = deja
-                change = True
+                if deja != avant_deja:
+                    signales[app_id] = deja
+                    change = True
                 continue
             avis = []
             for x in m:
                 if x["gravite"] == "contient" or (x["gravite"] == "doux" and base.get(x["cle"]) != x["reel"]):
                     avis.append(x)
-            vus = {}
-            for x in avis:
-                cle = "%s|%s" % (x["gravite"], x["reel"])
-                vus[x["cle"]] = cle
-                if deja.get(x["cle"]) != cle:
-                    self._alertes_a_envoyer.append(("warn", app_id, "%s : %s" % (nom, _min(x["texte"]))))
-            if vus != deja:
-                signales[app_id] = vus
+            nouveaux = [x for x in avis if vu(x["cle"], "%s|%s" % (x["gravite"], x["reel"]))]
+            for x in nouveaux:
+                self._alertes_a_envoyer.append(("warn", app_id, "%s : %s" % (nom, _min(x["texte"]))))
+            if deja != avant_deja:                     # aucune écriture quand rien de nouveau
+                signales[app_id] = deja
                 change = True
-            texte = "%s : %s" % (nom, _min(avis[0]["texte"])) if avis else None
-            self._noter(app_id, "warn", texte) if texte else self._noter(app_id, None, None)
+            if nouveaux:                               # B62-03 : le statut ne bouge que sur du nouveau
+                self._noter(app_id, "warn", "%s : %s" % (nom, _min(nouveaux[0]["texte"])))
+            elif (self._statut.get(app_id) or {}).get("niveau") == "crit":
+                self._noter(app_id, None, None)        # le motif B60-09 a disparu : l'arrêt est oublié
+            # un avertissement doux déjà donné reste affiché (fiche de l'app) jusqu'à la prochaine validation
         for app_id in [a for a in list(acceptes) if a not in self._installed()]:
             acceptes.pop(app_id, None)
             signales.pop(app_id, None)

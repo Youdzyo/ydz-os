@@ -92,13 +92,28 @@ def analyser(app, settings, data, compose, etat_demon, photos, donnees_dir):
     Aucune écriture, aucune commande : des appels à realpath seulement."""
     reserve, permis = zones(etat_demon, photos, donnees_dir)
     out, reels = [], {}
-    propres = []
+    propres, donnees_liees = [], False
     if data:
         n = posixpath.normpath(data)
-        propres = sorted({n, reel(n)})
+        # B62-01 : là où le dossier de données mènerait sans aucun lien (seuls /var/lib/ydz/donnees, ou /srv/ydz, peuvent
+        # être eux-mêmes des liens vers un disque). S'il ne mène pas là (lui ou un de ses composants sous le disque de
+        # données est devenu un lien), AUCUNE exemption : son chemin réel et ses sous-dossiers montés sont jugés comme les
+        # autres, et un dossier de données qui CONTIENT l'état du système compte comme « etat » (jamais une disposition
+        # légitime : c'est ce qu'un conteneur obtiendrait en remplaçant son dossier par un lien vers /var ou /).
+        if sous(n, donnees_dir):
+            attendu = reel(donnees_dir) + n[len(donnees_dir.rstrip("/")):]
+        elif sous(n, RACINE_APPS):
+            attendu = reel(RACINE_APPS) + n[len(RACINE_APPS):]
+        else:
+            attendu = n
+        donnees_liees = reel(n) != attendu
+        propres = [] if donnees_liees else [n]
 
     def ajouter(cle, nom, chemin, r, doux=None):
-        g = gravite(r, reserve, permis, propres if cle.startswith(("donnees", "sous:YDZ_DATA")) else None)
+        de_donnees = cle.startswith(("donnees", "sous:YDZ_DATA"))
+        g = gravite(r, reserve, permis, propres if de_donnees else None)
+        if g == CONTIENT and de_donnees and donnees_liees:
+            g = ETAT
         if g == ETAT:
             texte = "%s mène dans l'espace réservé au système (état de YDZ, photos du cadre) : %s." % (nom, r)
         elif g == CONTIENT:
@@ -131,7 +146,7 @@ def analyser(app, settings, data, compose, etat_demon, photos, donnees_dir):
         rp = reel(posixpath.dirname(n))
         r = reel(n)
         doux = None
-        if r != posixpath.join(rp, posixpath.basename(n)):
+        if donnees_liees or r != posixpath.join(rp, posixpath.basename(n)):
             doux = "Son dossier de données est un lien symbolique vers %s." % r
         elif sous(n, donnees_dir) and not any(sous(r, p) for p in permis):
             doux = "Son dossier de données mène hors de l'emplacement des données des apps (%s)." % r

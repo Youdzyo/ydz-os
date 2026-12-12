@@ -1002,7 +1002,7 @@ class Sauvegarde:
                 # A62-05 : disque du PC plein : le ménage passe AVANT l'envoi (la dernière vérifiée n'est jamais touchée)
                 self.etape = "Ménage sur le PC"
                 try:
-                    self._elaguer(r, auth)
+                    self._elaguer(r, auth, exiger_protegee=True)
                 except Exception:
                     pass
                 self.etape = "Envoi vers le PC"
@@ -1058,7 +1058,7 @@ class Sauvegarde:
             except ApiError:
                 pass
 
-    def _elaguer(self, r, auth):
+    def _elaguer(self, r, auth, exiger_protegee=False):
         # 1.0.13 : les archives faites sous l'ancien nom du Pi (ydz-forge-…) comptent aussi
         noms = []
         anciens = list(getattr(getattr(self.hub, "noms", None), "anciens", []) or [])
@@ -1072,6 +1072,8 @@ class Sauvegarde:
         # son tour (une archive envoyée mais abîmée ne doit pas pousser dehors la dernière bonne)
         protegee = (self.state.get("sauvegarde_etat") or {}).get("derniere_verifiee")
         protegee = protegee.get("fichier") if isinstance(protegee, dict) else None
+        if exiger_protegee and (not protegee or protegee not in noms):
+            return []                     # B62-04 : sans dernière vérifiée connue ET présente sur le PC, rien n'est effacé
         trop = [n for n in trop if n != protegee]
         if trop:
             self._smb(r, auth, "; ".join('del "%s"' % n for n in trop))

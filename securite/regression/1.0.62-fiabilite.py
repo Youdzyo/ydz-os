@@ -456,9 +456,10 @@ try:
     time.sleep(0.3)
     posixpath.realpath = realpath_racine
     verifier("A62-08", len(fils) == 1 and e is not None and e.code == "controle_lent" and e.status == 504
-             and duree < AP.DELAI_CONTROLE_S + 1 and e_b is not None and e_b.code == "controle_lent" and duree2 < 0.5,
+             and duree < AP.DELAI_CONTROLE_S + 1 and e_b is not None and e_b.code == "controle_lent"
+             and duree2 < AP.DELAI_CONTROLE_S + 1,
              "realpath figé : un seul contrôle de fond en vol (pas d'accumulation de fils) ; « Redémarrer » répond en "
-             "%.1f s par une erreur claire, puis tout de suite tant que le contrôle précédent n'a pas fini" % duree,
+             "%.1f s par une erreur claire, de même tant que le contrôle précédent n'a pas fini" % duree,
              (len(fils), e and e.message, round(duree2, 2)))
     lignes = []
     import builtins
@@ -475,6 +476,80 @@ try:
         builtins.print = vrai_print
     verifier("A62-08b", len([x for x in lignes if "jellyfin" in x]) == 1,
              "une ligne au journal par changement d'état, pas une toutes les 15 min", lignes)
+    # B62-01 : dossier de données d'une app (sur un disque) remplacé par un lien vers l'état, /var ou / : arrêtée, refusée
+    res_b1 = {}
+    for cible in ("/var/lib/ydz", "/var", "/", "/mnt/autre"):
+        R = tour("b1" + cible.replace("/", "_"))
+        mk(R, "/srv/ydz/ssd/apps", "/mnt/autre")
+        s, node, al = nouveau()
+        installer_tel_quel(node, R, {"vaultwarden": {}}, data={"vaultwarden": "/srv/ydz/ssd/apps/vaultwarden"})
+        node.tick()                                   # référence prise : dossier sain
+        lien(R, "/srv/ydz/ssd/apps/vaultwarden", cible)
+        del DOCKER[:]
+        del al[:]
+        fond(node, s)
+        e = code(node.apps.restart, "vaultwarden")
+        res_b1[cible] = (arretees(), e.code if e else None, [a["niveau"] for a in al if a["type"] == "app"])
+    verifier("B62-01", all(res_b1[c] == (["vaultwarden"], "dossier_interdit", ["crit"]) for c in ("/var/lib/ydz", "/var", "/"))
+             and res_b1["/mnt/autre"] == ([], None, ["warn"]),
+             "dossier de données remplacé par un lien vers l'état, /var ou / : arrêtée, redémarrage refusé, alerte critique ; "
+             "lié à la main vers un autre disque : alerte douce seule", res_b1)
+    # B62-02 : dans une tâche, le contrôle attend un disque qui se réveille (puis une seconde chance) ; HTTP : 1,5 s
+    R = tour("b2")
+    mk(R, "/srv/ydz/nas/films")
+    sf = System("forge", BASE)
+    sf.t, sf.m = heure(2027, 3, 10, 12, 0), 1000.0
+    sf.now, sf.monotonic, sf._cmd_docker = (lambda: sf.t), (lambda: sf.m), faux_docker
+    nf = Node(sf, config.Config(*config.parse_conf(CONF)), BASE, sync_tasks=True)
+    installer_tel_quel(nf, R, {"jellyfin": {"MEDIAS": "/srv/ydz/nas/films"}})
+    reveil = {"fin": 0}
+
+    def lent(p, **k):
+        if "/nas" in p and time.time() < reveil["fin"]:
+            time.sleep(max(0, reveil["fin"] - time.time()))
+        return realpath_racine(p, **k)
+    posixpath.realpath = lent
+    vrai_delai = AP.DELAI_TACHE_S
+    AP.DELAI_TACHE_S = 1.2                            # 45 s en vrai : réduit pour l'essai
+    reveil["fin"] = time.time() + 2.0                 # le disque met 2 s à se réveiller : > 1 attente, < 2
+    del DOCKER[:]
+    tache = nf.apps.configure("jellyfin", {})
+    reveil["fin"] = time.time() + 3.0
+    time.sleep(0.05)
+    e_http = code(nf.apps.restart, "jellyfin")
+    time.sleep(3.2)
+    AP.DELAI_TACHE_S = vrai_delai
+    posixpath.realpath = realpath_racine
+    verifier("B62-02", tache.state == "ok" and cmds(" up ") and e_http is not None and e_http.code == "controle_lent",
+             "tâche (réglages, mise à jour) : le contrôle attend le disque qui se réveille (seconde chance) puis passe ; "
+             "requête HTTP : réponse claire au bout de 1,5 s", (tache.message, e_http and e_http.code))
+    # B62-03 : clé USB qui va et vient (deux chemins réels) : chacun signalé une fois pour toutes, pas d'écriture sinon
+    R = tour("b3")
+    mk(R, "/media/justin/USB/Documents")
+    lien(R, "/srv/ydz/cle", "/media/justin/USB")
+    os.symlink("Documents", R + "/media/justin/USB/partage")
+    s, node, al = nouveau()
+    installer_tel_quel(node, R, {"syncthing": {"DOSSIER": "/srv/ydz/cle/partage"}})
+    node.tick()
+    ecrits = []
+    vrai_set = node.state.set
+    node.state.set = lambda k_, v_: (ecrits.append(k_) if k_ == "apps_dossiers" else None, vrai_set(k_, v_))[1]
+    del al[:]
+    for k in range(10):
+        if k % 2 == 0:
+            os.rename(R + "/media/justin/USB", R + "/media/justin/USB.absent")
+            mk(R, "/media/justin/USB")
+        else:
+            shutil.rmtree(R + "/media/justin/USB")
+            os.rename(R + "/media/justin/USB.absent", R + "/media/justin/USB")
+        fond(node, s)
+    n_al = len([a for a in al if a["type"] == "app"])
+    n_ecr = len(ecrits)
+    for k in range(4):
+        fond(node, s)
+    verifier("B62-03", n_al == 1 and len(ecrits) == n_ecr and not arretees(),
+             "clé USB qui va et vient pendant 10 contrôles : le chemin réel nouveau n'est signalé qu'une fois ; aucune "
+             "écriture d'état quand rien de nouveau", (n_al, n_ecr, len(ecrits)))
     posixpath.realpath = faux_realpath
     RACINE[0] = None
     AP.ETAT_DEMON, AP.DATA_DIR, PH.DOSSIER = ETAT_ESSAI
@@ -945,6 +1020,23 @@ try:
              == ["ydz-forge-20270301-0900.tar.gz.enc", A],
              "noms à la seconde (deux sauvegardes la même minute ne se confondent plus) ; l'ancien format reste relu et trié ; "
              "la sauvegarde vérifiée n'est jamais effacée par le « del » du morceau", (A, sorted(PC["fichiers"])))
+    # B62-04 : PC plein, dernière vérifiée INCONNUE (ou plus sur le PC) : rien n'est effacé avant un envoi réussi et vérifié
+    e_ = dict(node.state.get("sauvegarde_etat"))
+    garde_dv = e_.pop("derniere_verifiee", None)
+    node.state.set("sauvegarde_etat", e_)
+    for k in range(4):
+        PC["fichiers"]["ydz-forge-2027050%d-0400.tar.gz.enc" % k] = b"x"
+    avant_b4 = sorted(PC["fichiers"])
+    del SMB[:]
+    avancer(s, 600)
+    sv.lancer(manuel=True)
+    verifier("B62-04", "put" in SMB and "del" not in SMB[:SMB.index("put")] and all(f in PC["fichiers"] for f in avant_b4),
+             "PC plein, dernière vérifiée inconnue : aucun effacement avant l'envoi (seul le morceau de l'envoi raté est retiré)", SMB)
+    for k in range(4):
+        PC["fichiers"].pop("ydz-forge-2027050%d-0400.tar.gz.enc" % k, None)
+    e_ = dict(node.state.get("sauvegarde_etat"))
+    e_["derniere_verifiee"] = garde_dv
+    node.state.set("sauvegarde_etat", e_)
     # PC plein : 4 vieilles archives et garder=3 : le ménage passe AVANT l'envoi (la dernière vérifiée gardée)
     for k in range(4):
         PC["fichiers"]["ydz-forge-2027052%d-0400.tar.gz.enc" % k] = b"x"
