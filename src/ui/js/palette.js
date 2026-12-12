@@ -7,6 +7,7 @@ import { esc, ic } from "./outils.js";
 import { ouvrirHorloge } from "./horloge.js";       // 1.0.57
 import { ouvrirMatin } from "./vues/matin.js";      // 1.0.57
 import { MODES_UI, ouvrirMode } from "./vues/donnees.js";   // 1.0.59 : modes en un bouton
+import { ouvrirParler } from "./vues/parler.js";              // 1.0.61 : « Parler à la tour »
 
 const PAGES = [
   ["accueil", "Accueil", "house"], ["apps", "Apps", "layout-grid"], ["stockage", "Stockage", "hard-drive"],
@@ -16,7 +17,7 @@ const PAGES = [
 // (id de section, libellé) — doit rester aligné avec SECTIONS de vues/reglages.js
 const REGLAGES = [
   ["general", "Général"], ["photos", "Cadre photo"], ["perso", "Perso"], ["iphone", "iPhone"], ["mises-a-jour", "Mises à jour"], ["donnees", "Données 4G"],
-  ["sauvegarde", "Sauvegarde"], ["notifications", "Notifications"], ["agents", "Agents"], ["acces", "Accès à distance"],
+  ["sauvegarde", "Sauvegarde"], ["notifications", "Notifications"], ["raccourcis-siri", "Raccourcis Siri"], ["agents", "Agents"], ["acces", "Accès à distance"],
   ["visiteurs", "Espace visiteurs"], ["ventilateur", "Ventilateur"], ["alimentation", "Redémarrer, éteindre"],
   ["code-pin", "Code PIN"], ["badges", "Badges"], ["diagnostic", "Diagnostic"], ["journal", "Journal d'activité"],
   ["a-propos", "À propos"],
@@ -30,6 +31,7 @@ function cibles() {
   // 1.0.57 : ouverts dans un dialogue (après la fermeture de la palette)
   t.push({ cat: "Outil", nom: "Minuteur et réveil", icone: "timer", aller: () => setTimeout(ouvrirHorloge, 0) });
   t.push({ cat: "Outil", nom: "Rapport du matin", icone: "sunrise", aller: () => setTimeout(ouvrirMatin, 0) });
+  t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Réglage", nom: "Photos de l'écran (cadre photo)", icone: "images", aller: () => { location.hash = "#/reglages/photos"; } });
   // 1.0.59 : modes en un bouton (dialogue « ce que ça change », ou retour immédiat pour Normal)
@@ -52,12 +54,20 @@ function filtrer(q) {
   const toutes = cibles();
   const n = sansAccent(q).trim();
   if (!n) return toutes.slice(0, 8);
-  return toutes
+  const res = toutes
     .map((c) => ({ c, s: sansAccent(c.nom) }))
     .filter((x) => x.s.includes(n))
     .sort((a, b) => (b.s.startsWith(n) ? 1 : 0) - (a.s.startsWith(n) ? 1 : 0))
     .slice(0, 8)
     .map((x) => x.c);
+  // 1.0.61 : une phrase (au moins deux mots) peut être dite à la tour, en dernière proposition (ou seule, si rien ne
+  // correspond) : jamais envoyée sans que l'on choisisse cette ligne.
+  const phrase = String(q || "").trim();
+  if (phrase.split(/\s+/).length >= 2 && phrase.length <= 200) {
+    const dire = { cat: "Parler", nom: `Dire à la tour : « ${phrase} »`, icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(phrase), 0) };
+    return res.length ? [...res.slice(0, 7), dire] : [dire];
+  }
+  return res;
 }
 
 export function ouvrirPalette() {

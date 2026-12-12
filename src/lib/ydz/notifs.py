@@ -50,6 +50,9 @@ TYPES = [
     ("pin", "Code PIN", "Quelqu'un rate le code plusieurs fois et le verrouille (écran de la tour, réseau ou accès à "
                         "distance). Critique si cela se répète 3 fois en une heure.", True),
     ("rapport", "Rapport du mois", "Le 1er du mois à 9 h : le bilan du mois écoulé est prêt.", True),
+    # 1.0.61
+    ("raccourci", "Raccourcis Siri", "Des jetons de raccourci faux arrivent plusieurs fois (écran de la tour, réseau ou "
+                                     "accès à distance). Critique si cela se répète 3 fois en une heure.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -65,7 +68,7 @@ TITRES = {
     "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
-    "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois",
+    "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri",
 }
 
 
@@ -105,7 +108,8 @@ class Limiteur:
     quel que soit leur niveau) et « horloge » (minuteurs et réveils : 6 par heure, à part de tout le reste)."""
 
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
-               "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10}
+               "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
+               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -131,9 +135,10 @@ class Limiteur:
         # ni « warn » : attaquer deux canaux ne peut jamais faire perdre l'alerte (verrou, critique) du troisième.
         if type_ == "rapport":
             return type_
-        if type_ == "pin":
+        if type_ in ("pin", "raccourci"):
+            # 1.0.61 : jetons de raccourci faux : même découpage par canal que le code PIN, budgets à part des siens
             canal = a.get("canal")
-            return "pin_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
+            return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau

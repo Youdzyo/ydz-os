@@ -12,6 +12,7 @@ import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : 
 import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
 import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
 import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
+import { bandeParler } from "./parler.js";                                         // 1.0.61 : « Parler à la tour »
 import { pagePhotos } from "./photos.js";                                     // 1.0.60 : cadre photo
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
@@ -760,6 +761,7 @@ export default {
     return `${tete}
     ${bandeHorloge(e)}
     ${bandeModes(e)}
+    ${bandeParler()}
     ${bandeSuivi(e)}
     <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
     <section class="tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}</section>`;

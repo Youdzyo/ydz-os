@@ -16,6 +16,7 @@ import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";  
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
 import { panneauPhotos, chargerPhotos, actionsPhotos } from "./photos.js";             // 1.0.60 : cadre photo
+import { panneauRaccourcisSiri, chargerRaccourcisSiri, actionsRaccourcisSiri } from "./raccourcis-siri.js";   // 1.0.61
 
 const SECTIONS = [
   ["ventilateur", "Ventilateur", "fan"],
@@ -30,6 +31,7 @@ const SECTIONS = [
   ["donnees", "Données 4G", "signal"],            // 1.0.59 : compteur, forfait, économie de données
   ["sauvegarde", "Sauvegarde", "hard-drive-upload"],
   ["notifications", "Notifications", "bell"],
+  ["raccourcis-siri", "Raccourcis Siri", "mic"],    // 1.0.61 : jetons des raccourcis de l'iPhone, « Parler à la tour »
   ["agents", "Agents", "bot"],                   // 1.0.19 : cerveau des agents + Canal Claude
   ["acces", "Accès à distance", "globe-lock"],
   ["visiteurs", "Espace visiteurs", "users"],
@@ -987,6 +989,7 @@ const vue = {
     if (section === "perso") this.perso = await lire("/api/agenda").catch(() => this.perso);
     if (section === "donnees") await chargerDonnees(this);
     if (section === "photos") await chargerPhotos(this);
+    if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
     if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
@@ -998,7 +1001,7 @@ const vue = {
   rendu(args) {
     const section = SECTIONS.find((s) => s[0] === args[0]);
     const courante = section || SECTIONS[0];
-    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, photos: panneauPhotos, "mises-a-jour": misesAJour, donnees: panneauDonnees, sauvegarde: blocSauvegarde, notifications: blocNotifications, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
+    const panneaux = { ventilateur, general: (v) => panneauGeneral(v, { ecran }), apparence: panneauApparence, musique: reglagesMusique, perso: blocPerso, iphone: panneauIphone, photos: panneauPhotos, "mises-a-jour": misesAJour, donnees: panneauDonnees, sauvegarde: blocSauvegarde, notifications: blocNotifications, "raccourcis-siri": panneauRaccourcisSiri, agents: blocAgents, acces: blocAcces, visiteurs: blocVisiteurs, journal: blocJournal, alimentation: blocAlimentation, "code-pin": codePin, badges, terminal, diagnostic, "a-propos": aPropos };
     return `${entete(section ? `<span class="large-seul">Réglages</span><span class="etroit-seul">${courante[1]}</span>` : "Réglages", { retour: section ? "#/reglages" : null, retourEtroit: true })}
     <div class="reglages ${section ? "avec-section" : "sans-section"}">
       <nav class="sections" aria-label="Sections des réglages">${SECTIONS.map(([id, nom, icone]) => `<a class="section-lien${courante[0] === id ? " actif" : ""}" href="#/reglages/${id}">${ic(icone)}<span>${nom}</span>${ic("chevron-right", "pale")}</a>`).join("")}</nav>
@@ -1011,6 +1014,7 @@ const vue = {
     ...actionsDonnees,
     ...actionsApparence,
     ...actionsPhotos,
+    ...actionsRaccourcisSiri,
     async mode({ id }) {
       const r = await agir("/api/ventilo", { mode: id });
       S.etat.ventilo = r.ventilo;

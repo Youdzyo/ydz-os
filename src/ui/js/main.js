@@ -29,6 +29,7 @@ import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : mus
 import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   // 1.0.57 : minuteur et réveil
 import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
 import { bandeauEco, actionsModes } from "./vues/donnees.js";                   // 1.0.59 : économie de données, modes
+import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport };   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
@@ -108,6 +109,7 @@ const globales = {
     ...actionsMusique,   // 1.0.42 : mini-panneau et commandes de la musique, valables sur toutes les pages
     ...actionsHorloge,   // 1.0.57 : panneau « Minuteur et réveil », Arrêter / Répéter la sonnerie (toutes les pages)
     ...actionsModes,     // 1.0.59 : boutons de mode (accueil, écran de la tour, pastille, palette)
+    ...actionsParler,    // 1.0.61 : « Parler à la tour » (bande de l'accueil)
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },

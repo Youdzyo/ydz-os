@@ -441,6 +441,14 @@
    "taille": 3871465,
    "sha256": "72862cd6cacb44eb145ef26ccdc6908707385de9ed2ce0a4367a1a0eac1b7f10",
    "notes": "notes/1.0.60.md"
+  },
+  {
+   "version": "1.0.61",
+   "titre": "YDZ OS 1.0.61 — Raccourcis Siri et parler à la tour",
+   "fichier": "ydz-1.0.61.zip",
+   "taille": 3908448,
+   "sha256": "1a393476e0836a14b72dd7fe68117be34a8c9be378f030057c3abe82dd4cf983",
+   "notes": "notes/1.0.61.md"
   }
  ]
 }

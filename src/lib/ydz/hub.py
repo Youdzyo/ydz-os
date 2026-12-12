@@ -32,6 +32,7 @@ from .donnees import Donnees
 from .modes import Modes
 from .photos import Photos
 from .rapport import Rapport
+from .raccourcis import Raccourcis
 from . import paquet
 
 from . import auth as authmod
@@ -366,6 +367,7 @@ class Hub:
         self.donnees = Donnees(self)      # 1.0.59 : compteur de données, forfait 4G, mode économie de données
         self.modes = Modes(self)          # 1.0.59 : modes en un bouton (Nuit, Absent, Cinéma, Normal)
         self.photos = Photos(self)        # 1.0.60 : cadre photo de l'écran de la tour
+        self.raccourcis = Raccourcis(self)   # 1.0.61 : raccourcis Siri (jetons par raccourci) et « Parler à la tour »
         self.voisins.mode_absent = self.modes.absent
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
@@ -404,6 +406,10 @@ class Hub:
             pass
         try:
             self.rapport.sauver(force=True)            # 1.0.60 : cumuls du mois
+        except Exception:
+            pass
+        try:
+            self.raccourcis.sauver(force=True)         # 1.0.61 : usages des raccourcis Siri
         except Exception:
             pass
         try:
@@ -496,6 +502,10 @@ class Hub:
             pass
         try:
             self.rapport.tick(nodes)          # 1.0.60 : relevé par minute, écriture au plus une fois par jour
+        except Exception:
+            pass
+        try:
+            self.raccourcis.tick()            # 1.0.61 : usages des raccourcis Siri, écrits au plus une fois par heure
         except Exception:
             pass
 

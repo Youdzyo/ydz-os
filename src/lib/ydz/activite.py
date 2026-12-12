@@ -125,6 +125,16 @@ def libelle(node, path, b, d):
         if isinstance(b.get("eco"), bool):
             return "Économie de données : %s" % ("activée" if b["eco"] else "désactivée")
         return "Données 4G : réglages"
+    if path == "/api/raccourcis":                 # 1.0.61 : raccourcis Siri (jamais le jeton, qui est dans la réponse)
+        r = d.get("raccourci") if b.get("action") == "creer" else d.get("revoque")
+        nom = nettoyer(r.get("nom"), 30) if isinstance(r, dict) and isinstance(r.get("nom"), str) else None
+        if b.get("action") == "creer":
+            return "Raccourci Siri créé%s" % (" : « %s »" % nom if nom else "")
+        if b.get("action") == "revoquer":
+            return "Raccourci Siri révoqué%s" % (" : « %s »" % nom if nom else "")
+        return "Raccourcis Siri"
+    if path == "/api/parler" or path.startswith("/api/raccourci/"):
+        return "Parler à la tour" if path == "/api/parler" else "Raccourci Siri"
     if path == "/api/infos":                      # 1.0.49 : flash info (aucun texte du client n'est repris)
         if b.get("action") == "actualiser":
             return "Flash info : titres actualisés"
@@ -261,8 +271,12 @@ def libelle(node, path, b, d):
 
 
 def origine(ctx):
-    """(origine, qui) : écran du Pi, réseau local (IP), Tailscale (compte ou IP du tailnet)."""
+    """(origine, qui) : écran du Pi, réseau local (IP), Tailscale (compte ou IP du tailnet).
+    1.0.61 : un appel de raccourci Siri est dit comme tel, avec le nom (nettoyé) du raccourci, jamais son jeton."""
     ctx = ctx or {}
+    if isinstance(ctx.get("raccourci_nom"), str):
+        o, qui = origine({k: v for k, v in ctx.items() if k not in ("raccourci_nom", "local")})
+        return o, "Raccourci « %s » · %s" % (nettoyer(ctx["raccourci_nom"], 30), qui)
     if ctx.get("local"):
         return "ecran", "Écran du Pi"
     client = str(ctx.get("client") or "?")[:45]
@@ -389,6 +403,9 @@ class Activite:
             texte = libelle(node, path, body, data)
         except Exception:
             texte = "Action %s" % path
+        # 1.0.61 : libellé fixe posé par la route (raccourci Siri, « Parler à la tour ») : jamais le texte dicté
+        if isinstance((ctx or {}).get("journal_libelle"), str):
+            texte = nettoyer(ctx["journal_libelle"], 120)
         o, qui = origine(ctx)
         return self.ajouter({"t": int(self.sys.now()), "type": "action", "texte": texte, "route": path[:80],
                              "origine": o, "qui": qui, "ok": code < 400, "erreur": err})
