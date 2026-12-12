@@ -4,6 +4,23 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.61] — 2026-12-12 — Raccourcis Siri et parler à la tour
+
+### Ajouté
+- `lib/ydz/raccourcis.py` : jetons de raccourci (256 bits, montrés une fois, seule l'empreinte SHA-256 est gardée, 8 au plus, permissions par jeton, création sous preuve forte). `POST /api/raccourci/<action>` avec `Authorization: Bearer` pour une liste fermée : `etat`, `mode`, `minuteur`, `minuteur_arreter`, `musique`, `reveiller_pc`, `parler`. Verrou des jetons faux séparé de celui du code PIN, alerte de type `raccourci` (budget par canal), journal à libellés fixes.
+- « Parler à la tour » : phrases simples comprises par règles ; `POST /api/parler` en session ; permission `agents` facultative (`agents.lancer_mission(question=…)`, question entre marqueurs de données, jamais publiée).
+- `GET/POST /api/raccourcis` (gestion), `vues/raccourcis-siri.js`, `vues/parler.js`, entrée dans la palette, démonstration.
+
+### Sécurité (audit indépendant, constats A61)
+- A61-01 : questions et refus n'exécutent rien ; une action demande une forme complète et courte.
+- A61-02 : chaque réponse de l'équipe est notifiée. A61-03 : question dictée non publiée, entre marqueurs de données, budgets par jeton et par jour.
+- A61-04 : le jeton est comparé d'abord ; les verrous ne visent que les jetons faux. A61-05 : `etat` ne dit le mode qu'avec la permission `mode`.
+- A61-06 : minuteur d'au moins 60 s, 6 créations par minute ; un jeton n'annule que les minuteurs lancés par raccourci et ne coupe pas un réveil. A61-08 : en-tête `Authorization` au format exact.
+- Limites connues : jeton en clair sur `http://forge.local` ; pas d'expiration automatique (mention après 6 mois).
+
+### Tests
+- Nouveaux : `1.0.61-raccourcis.py`, `1.0.61-raccourcis.cjs`. `1.0.55-bureaux-chat-trophees.mjs` : cas A4 stabilisé.
+
 ## [1.0.60] — 2026-12-06 — Cadre photo, rapport du mois, alerte code PIN
 
 ### Ajouté
