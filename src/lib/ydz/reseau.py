@@ -221,6 +221,7 @@ class Reseau:
         self.repousse = None             # {"raison", "depuis", "t", "limite", "quoi"} tant qu'une mesure attend
         self.derniere_repousse = None    # la dernière mesure repoussée, une fois faite (ou sautée)
         self._nuit_sautee = None         # jour où le test complet de la nuit a été sauté (la nuit suivante, il part)
+        self._en_charge = False          # A62-09 : la prochaine mesure part tour occupée (au bout de 24 h)
 
     def start(self):
         if self.reel:
@@ -430,6 +431,8 @@ class Reseau:
         if rep:
             self.derniere_repousse = dict(rep, faite=int(now), forcee=bool(raison), raison_finale=raison)
         self.repousse = None
+        if quoi == "controle":
+            self._en_charge = bool(raison)   # A62-09 : partie au bout de 24 h, tour occupée : « faite en charge »
         return False
 
     def lancer_controle(self, attendre=False):
@@ -449,6 +452,9 @@ class Reseau:
         except Exception:
             res = {"t": int(self.sys.now()), "down_mbps": None, "up_mbps": None, "ping_ms": None,
                    "gigue_ms": None, "perte_pct": 100.0, "passerelle": None, "dns": False, "internet": False}
+        if self._en_charge:
+            res = dict(res, en_charge=True)  # A62-09 : faite tour occupée : ne compte pas pour « Débit faible »
+            self._en_charge = False
         try:
             self.state.set("controles", elaguer_controles(self.controles() + [res], int(self.sys.now())))
             self._alerter_controle(res)
@@ -470,6 +476,8 @@ class Reseau:
             self._net_coupe_depuis = None
             self.hub.alerte("reseau", "ok", "Internet est rétabli (coupure de %s)." % _duree_fr(duree))
         d = res.get("down_mbps")
+        if res.get("en_charge"):
+            return                                        # A62-09 : mesure faussée par la charge : pas comptée
         if d is not None and d < r["seuil_mbps"]:
             self._sous_seuil += 1
             if self._sous_seuil == 3:                     # 3 contrôles d'affilée sous le seuil : une alerte
@@ -503,6 +511,16 @@ class Reseau:
                     self._nuit_faite = ""
         minutes = t.tm_hour * 60 + t.tm_min
         debut = HEURE_DEBIT[0] * 60 + HEURE_DEBIT[1]
+        rep = self.repousse if (self.repousse or {}).get("quoi") == "nuit" else None
+        if rep and minutes >= debut + 59 and self._nuit_faite != jour:
+            # A62-09 : la fenêtre se finit (ou est passée entre deux tours de boucle) alors que le test attendait : il est
+            # noté « sauté » pour cette nuit-là ; la nuit suivante, il part quoi qu'il arrive
+            nuit = time.strftime("%Y-%m-%d", time.localtime(rep["depuis"]))
+            self._nuit_faite, self._nuit_sautee = nuit, nuit
+            self.derniere_repousse = dict(rep, faite=None, sautee=True)
+            self.repousse = None
+            if minutes >= debut + 60 or nuit != jour:
+                return False
         if debut <= minutes < debut + 60 and self._nuit_faite != jour:
             if not self.test_nuit_permis():           # 1.0.59 : économie de données, ou contrôle peu fréquent
                 self._nuit_faite = jour
@@ -511,10 +529,6 @@ class Reseau:
             # toute l'heure), elle part quoi qu'il arrive la nuit suivante : jamais plus de 24 h de retard.
             force = self._nuit_sautee is not None and self._nuit_sautee != jour
             if not force and self._au_calme_ou_trop_tard("nuit"):
-                if minutes >= debut + 59:
-                    self._nuit_faite, self._nuit_sautee = jour, jour
-                    self.derniere_repousse = dict(self.repousse or {}, faite=None, sautee=True)
-                    self.repousse = None
                 return False
             if force:
                 avant = self.derniere_repousse if (self.derniere_repousse or {}).get("quoi") == "nuit" else {}

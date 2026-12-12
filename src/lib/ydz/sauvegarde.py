@@ -67,13 +67,16 @@ SEUIL_RETARD_DEFAUT = 7
 MOTIFS_PLEIN = ("NT_STATUS_DISK_FULL", "NT_STATUS_QUOTA_EXCEEDED", "NT_STATUS_ALLOTTED_SPACE_EXCEEDED",
                 "No space left on device")
 SONDE_PLEIN_S = 6 * 3600
+ESSAI_REEL_S = 24 * 3600                # A62-05 : sonde illisible 3 fois : un vrai envoi au plus une fois par 24 h
 MARGE_PLEIN = 1.5                       # place à retrouver : 1,5 × la dernière archive envoyée…
 MARGE_PLEIN_MIN = 50 * 10**6            # … et au moins 50 Mo
 RE_DU = re.compile(r"(\d+)\s+blocks of size\s+(\d+)\.\s+(\d+)\s+blocks available")
 CONTROLES_GARDES = 10                   # 1.0.62 : comptes rendus des 10 derniers contrôles de sauvegarde
 
 # 1.0.58 : vérification
-RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}\.tar\.gz\.enc$")    # seul nom relu sur le PC
+# A62-11 : AAAAMMJJ-HHMMSS depuis la 1.0.62 (deux sauvegardes dans la même minute n'ont plus le même nom) ; l'ancien
+# format AAAAMMJJ-HHMM reste reconnu (relecture, ménage)
+RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}(?:\d{2})?\.tar\.gz\.enc$")    # seul nom relu sur le PC
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 FICHIER_VERIF = "verif.tar.gz.enc"      # copie relue (dossier de travail, effacée après)
 DUREE_RELECTURE_MAX = 3600              # relecture sur le PC : 1 h au plus
@@ -326,7 +329,13 @@ def fin_essais(debut):
 
 
 def nom_archive(noeud, t):
-    return "ydz-%s-%s.tar.gz" % (noeud, time.strftime("%Y%m%d-%H%M", time.localtime(t)))
+    return "ydz-%s-%s.tar.gz" % (noeud, time.strftime("%Y%m%d-%H%M%S", time.localtime(t)))
+
+
+def cle_horo(nom):
+    """Clé de tri d'un nom d'archive : AAAAMMJJ-HHMMSS (l'ancien format sans secondes compte pour :00)."""
+    m = re.search(r"(\d{8})-(\d{4})(\d{2})?\.tar", nom)
+    return (m.group(1) + m.group(2) + (m.group(3) or "00")) if m else ""
 
 
 def exclu(chemin, inclure_donnees=False):
@@ -412,9 +421,9 @@ def lire_du(texte):
 def lire_ls(texte, prefixe):
     """Sortie de `smbclient -c ls` -> noms des archives YDZ de ce nœud, triées du plus ancien au plus récent.
     1.0.15 : chiffrées (.tar.gz.enc) comme anciennes (.tar.gz) ; tri sur l'horodatage AAAAMMJJ-HHMM."""
-    rx = re.compile(r"^\s*(%s-\d{8}-\d{4}\.tar\.gz(?:\.enc)?)\s" % re.escape(prefixe))
+    rx = re.compile(r"^\s*(%s-\d{8}-\d{4}(?:\d{2})?\.tar\.gz(?:\.enc)?)\s" % re.escape(prefixe))
     noms = {m.group(1) for m in (rx.match(l) for l in (texte or "").splitlines()) if m}
-    return sorted(noms, key=lambda x: re.search(r"(\d{8}-\d{4})", x).group(1))
+    return sorted(noms, key=cle_horo)
 
 
 def octets_fr(n):
@@ -486,6 +495,7 @@ class Sauvegarde:
         self._smb_chiffre = None      # A58-09 : smbclient connaît --client-protection ? (demandé une fois)
         self._deja_plein = False      # 1.0.62 : le mode « disque du PC plein » était-il déjà là (alerte une seule fois)
         self._verif_info = {}         # 1.0.62 : ce que la vérification en cours a relu (compte rendu)
+        self._menage_demande = False  # A62-05 : « garder » a baissé : ménage sur le PC dès qu'il répond
         self._menage_tmp()
 
     def _menage_tmp(self):
@@ -494,7 +504,7 @@ class Sauvegarde:
         try:
             if os.path.isdir(self.dossier_tmp):
                 for f in os.listdir(self.dossier_tmp):
-                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth"):
+                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth", "smb-auth-sonde", "smb-auth-menage"):
                         try:
                             os.remove(os.path.join(self.dossier_tmp, f))
                         except OSError:
@@ -625,6 +635,8 @@ class Sauvegarde:
     def regler(self, b):
         r = self.reglages()
         avant_actif = r["actif"]
+        avant_conf = self.configuree(r)
+        avant_garder = r["garder"]
         for k in ("actif", "inclure_donnees_apps"):
             if k in b:
                 if not isinstance(b[k], bool):
@@ -661,10 +673,14 @@ class Sauvegarde:
             if not isinstance(b["partage"], str) or not RE_PARTAGE.match(b["partage"]):
                 raise ApiError(400, "Nom de partage invalide : lettres, chiffres et tirets.", "partage")
             r["partage"] = b["partage"]
-        if b.get("actif") is True and not avant_actif:
+        if (b.get("actif") is True and not avant_actif) or (not avant_conf and self.configuree(r)):
             e = dict(self.state.get("sauvegarde_etat") or {})
-            e["suivi_depuis"] = int(self.sys.now())      # le compte des 3 jours repart de l'activation
+            # le compte de l'alerte de retard repart de l'activation, ou du moment où la sauvegarde devient configurée
+            # (adresse du PC saisie après coup : A62-11)
+            e["suivi_depuis"] = int(self.sys.now())
             self.state.set("sauvegarde_etat", e)
+        if r["garder"] < avant_garder:
+            self._menage_demande = True            # A62-05 : ménage sur le PC dès qu'il répond
         self.state.set("sauvegarde", r)
         self._jour = None             # nouvelle heure : la planification repart de zéro
         self._apres = 0
@@ -732,6 +748,17 @@ class Sauvegarde:
         self.surveiller_retard()
         if self.en_cours:
             return
+        if self._menage_demande and not self.verif_en_cours and self.pc_allume(r):
+            self._menage_demande = False
+            auth = os.path.join(self.dossier_tmp, "smb-auth-menage")
+            try:
+                self._dossier()
+                self.sys.write(auth, "username = %s\npassword = %s\n" % (r["utilisateur"], r["mot_de_passe"]), mode=0o600)
+                self._elaguer(r, auth)
+            except Exception:
+                pass
+            finally:
+                self.sys.remove(auth)
         self._verifier_en_attente(r)
         if r["mode"] == "pc_allume":
             return self._planifier_pc(r)
@@ -805,7 +832,7 @@ class Sauvegarde:
         now = self.sys.now()
         if now - (p.get("sonde_le") or 0) < SONDE_PLEIN_S or not self.sys.which("smbclient"):
             return False
-        auth = os.path.join(self.dossier_tmp, "smb-auth")
+        auth = os.path.join(self.dossier_tmp, "smb-auth-sonde")       # A62-11 : jamais celui d'un envoi en cours
         libre = None
         try:
             self._dossier()
@@ -816,10 +843,16 @@ class Sauvegarde:
             libre = None
         finally:
             self.sys.remove(auth)
-        p = dict(p, sonde_le=int(now), libre=libre)
+        illisibles = 0 if libre is not None else int(p.get("illisibles") or 0) + 1
+        p = dict(p, sonde_le=int(now), libre=libre, illisibles=illisibles)
+        # A62-05 : la sonde ne se lit pas (droits, sortie inattendue, délai) 3 fois de suite : un VRAI envoi est tenté, au
+        # plus une fois par 24 h ; le mode dégradé ne reste jamais bloqué pour toujours
+        essai = illisibles >= 3 and now - (p.get("essai_reel_le") or 0) >= ESSAI_REEL_S
+        if essai:
+            p["essai_reel_le"] = int(now)
         e["pc_plein"] = p
         self.state.set("sauvegarde_etat", e)
-        return libre is not None and libre >= (p.get("besoin") or MARGE_PLEIN_MIN)
+        return essai or (libre is not None and libre >= (p.get("besoin") or MARGE_PLEIN_MIN))
 
     def surveiller_retard(self):
         """1.0.62 : alerte « aucune sauvegarde réussie depuis N jours » (N réglable : 3, 7 par défaut, 14, 30, ou jamais),
@@ -965,6 +998,14 @@ class Sauvegarde:
                 sha, taille_envoi = None, None
             self.etape = "Envoi vers le PC"
             self.sys.write(auth, "username = %s\npassword = %s\n" % (r["utilisateur"], r["mot_de_passe"]), mode=0o600)
+            if self.pc_plein():
+                # A62-05 : disque du PC plein : le ménage passe AVANT l'envoi (la dernière vérifiée n'est jamais touchée)
+                self.etape = "Ménage sur le PC"
+                try:
+                    self._elaguer(r, auth, exiger_protegee=True)
+                except Exception:
+                    pass
+                self.etape = "Envoi vers le PC"
             res = self._smb(r, auth, 'put "%s" "%s"' % (chiffree, envoi), timeout=3600)
             sortie = res.out + "\n" + res.err
             if not res.ok or "NT_STATUS_" in sortie:
@@ -972,10 +1013,12 @@ class Sauvegarde:
                     plein = True
                     # 1.0.62 : le morceau de CETTE archive (nom horodaté de cet envoi, jamais une autre) est retiré du PC
                     # pour ne pas laisser un fichier tronqué prendre la place ; les anciennes sauvegardes ne bougent pas
-                    try:
-                        self._smb(r, auth, 'del "%s"' % envoi, timeout=120)
-                    except Exception:
-                        pass
+                    protegee = (self.state.get("sauvegarde_etat") or {}).get("derniere_verifiee") or {}
+                    if envoi != (protegee.get("fichier") if isinstance(protegee, dict) else None):   # A62-11
+                        try:
+                            self._smb(r, auth, 'del "%s"' % envoi, timeout=120)
+                        except Exception:
+                            pass
                 raise ErreurSauvegarde(erreur_smb(sortie))
             self.etape = "Ménage sur le PC"
             try:
@@ -1015,7 +1058,7 @@ class Sauvegarde:
             except ApiError:
                 pass
 
-    def _elaguer(self, r, auth):
+    def _elaguer(self, r, auth, exiger_protegee=False):
         # 1.0.13 : les archives faites sous l'ancien nom du Pi (ydz-forge-…) comptent aussi
         noms = []
         anciens = list(getattr(getattr(self.hub, "noms", None), "anciens", []) or [])
@@ -1023,12 +1066,14 @@ class Sauvegarde:
             prefixe = "ydz-%s" % h
             res = self._smb(r, auth, "ls %s-*.tar.gz*" % prefixe)   # .tar.gz et .tar.gz.enc
             noms += lire_ls(res.out, prefixe)
-        noms.sort(key=lambda x: re.search(r"(\d{8}-\d{4})", x).group(1))  # du plus ancien au plus récent
+        noms.sort(key=cle_horo)  # du plus ancien au plus récent (anciens noms sans secondes compris)
         trop = noms[:-r["garder"]] if len(noms) > r["garder"] else []
         # 1.0.62 : la dernière sauvegarde VÉRIFIÉE n'est jamais effacée tant qu'une plus récente n'a pas été vérifiée à
         # son tour (une archive envoyée mais abîmée ne doit pas pousser dehors la dernière bonne)
         protegee = (self.state.get("sauvegarde_etat") or {}).get("derniere_verifiee")
         protegee = protegee.get("fichier") if isinstance(protegee, dict) else None
+        if exiger_protegee and (not protegee or protegee not in noms):
+            return []                     # B62-04 : sans dernière vérifiée connue ET présente sur le PC, rien n'est effacé
         trop = [n for n in trop if n != protegee]
         if trop:
             self._smb(r, auth, "; ".join('del "%s"' % n for n in trop))
@@ -1054,7 +1099,10 @@ class Sauvegarde:
             ancien = self.pc_plein(e) or {}
             besoin = max(MARGE_PLEIN_MIN, int((taille_envoi or taille or 0) * MARGE_PLEIN))
             e["pc_plein"] = {"depuis": ancien.get("depuis") or int(t or self.sys.now()), "besoin": besoin,
-                             "sonde_le": int(self.sys.now()), "libre": None}
+                             "sonde_le": int(self.sys.now()), "libre": None,
+                             # A62-05 : le compte des sondes illisibles et le dernier vrai essai sont gardés
+                             "illisibles": int(ancien.get("illisibles") or 0),
+                             "essai_reel_le": int(ancien.get("essai_reel_le") or 0)}
         elif ok:
             e.pop("pc_plein", None)                     # une sauvegarde est passée : fin du mode dégradé
         e["derniere"] = {"t": int(t or self.sys.now()), "ok": ok, "taille": taille, "erreur": erreur, "fichier": fichier}

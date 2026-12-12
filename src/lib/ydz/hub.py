@@ -502,6 +502,10 @@ class Hub:
         except Exception:
             pass
         try:
+            self.relayer_dossiers(nodes)      # 1.0.62 (A62-04) : dossiers d'apps des autres nœuds
+        except Exception:
+            pass
+        try:
             self.activite.vider()             # 1.0.49 : refus agrégés d'une minute finie -> disque
         except Exception:
             pass
@@ -572,6 +576,27 @@ class Hub:
             self.alerte("maj_apps", "info", "Mise à jour disponible : %s" % ", ".join(sorted(nouvelles))
                         if len(nouvelles) > 1 else "Mise à jour disponible pour %s" % nouvelles[0])
         return nouvelles
+
+    def relayer_dossiers(self, nodes):
+        """A62-04 : un nœud qui n'est pas le hub n'envoie pas d'alerte lui-même : il publie la raison d'un arrêt (ou d'une
+        alerte) sur les dossiers d'une app dans son état ; le hub la relaie, une fois par texte (gardé dans l'état)."""
+        vus = [x for x in (self.node.state.get("apps_dossiers_relayes") or []) if isinstance(x, str)]
+        nouveaux = []
+        for n in nodes:
+            if n.get("nom") == self.node.name or not n.get("en_ligne"):
+                continue
+            for a in n.get("apps", []):
+                r = a.get("raison_dossiers")
+                if not isinstance(r, dict) or r.get("niveau") not in ("crit", "warn") or not isinstance(r.get("texte"), str):
+                    continue
+                cle = "%s|%s|%s" % (n["nom"], a.get("id"), r["texte"][:200])
+                if cle in vus or cle in nouveaux:
+                    continue
+                nouveaux.append(cle)
+                self.alerte("app", r["niveau"], "%s : %s" % (self.aff(n["nom"]), r["texte"][:300]), app=a.get("id"))
+        if nouveaux:
+            self.node.state.set("apps_dossiers_relayes", (vus + nouveaux)[-100:])
+        return nouveaux
 
     def maj_apps(self, nodes):
         """Résumé pour /api/etat : apps qui ont une nouvelle version."""

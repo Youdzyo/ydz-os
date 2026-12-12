@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.61 — Raccourcis Siri et parler à la tour",
-  "version": "1.0.61",
-  "description": "« Dis Siri, mode cinéma » : l'app Raccourcis de l'iPhone commande la tour avec un jeton propre à chaque raccourci, sans le code PIN, pour une liste fermée d'actions simples (état, modes, minuteur, musique, réveil du PC). « Parler à la tour » : une phrase simple dictée ou tapée, et la tour répond. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.62 — Fiabilité",
+  "version": "1.0.62",
+  "description": "Qui utilise le processeur (touche « Processeur » sur l'accueil), écran et interface plus légers, alerte quand aucune sauvegarde n'a réussi depuis 7 jours, place vérifiée avant chaque mise à jour, disque du PC plein géré proprement, compte rendu de chaque contrôle de sauvegarde, mesure de débit seulement quand la tour est au calme. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

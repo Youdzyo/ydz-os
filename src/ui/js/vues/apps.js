@@ -202,6 +202,13 @@ function blocJoueurs(m) {
     ${m.noms?.length ? `<ul class="noms-mc">${m.noms.map((n) => `<li><i class="voyant ok"></i>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`;
 }
 
+// 1.0.62 (A62-04) : raison d'un arrêt (motif B60-09) ou d'une alerte sur les dossiers montés, publiée par le nœud
+function raisonDossiers(i) {
+  const r = i.raison_dossiers;
+  if (!r || typeof r !== "object" || typeof r.texte !== "string" || !["crit", "warn"].includes(r.niveau)) return "";
+  return `<p class="bandeau ${r.niveau}" data-cle="raison-dossiers">${ic(r.niveau === "crit" ? "shield-alert" : "triangle-alert")}${esc(r.texte.slice(0, 400))}</p>`;
+}
+
 function blocInstallation(a, i) {
   const [ton, nom] = ETATS[i.etat] || ETATS.erreur;
   const t = tachePour(a.id, i.noeud);
@@ -212,6 +219,7 @@ function blocInstallation(a, i) {
       <div><h3>Sur ${NOM(i.noeud)}</h3><p>Installée ${ilYA(i.installe_le)}</p></div>
       ${t ? `<span class="pastille cours">${ic("loader-circle", "tourne")}${esc(t.titre)}</span>` : pastille(ton, nom)}
     </header>
+    ${raisonDossiers(i)}
     ${t && t.journal.length ? `<pre class="journal mini">${t.journal.map(esc).join("\n")}</pre>` : ""}
     ${a.id === "minecraft" && S.etat?.minecraft && S.etat.minecraft.noeud === i.noeud ? blocJoueurs(S.etat.minecraft) : ""}
     ${majDispo(i) && !t ? `<div class="maj-app">${ic("download")}<span><b>Nouvelle version disponible</b><small>Réglages et données sont gardés. Vérifié ${ilYA(i.maj.verifie_le)}.</small></span>${btn("mettre-a-jour", "Mettre à jour", { icone: "download", classe: "plein", d })}</div>` : ""}

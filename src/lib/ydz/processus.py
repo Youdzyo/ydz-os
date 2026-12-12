@@ -197,3 +197,50 @@ def phrase(parts, total):
     if p["genre"] == "ydz":
         return "C'est le service YDZ lui-même qui occupe le processeur (%s)." % pct
     return "C'est le système (Linux et ses services) qui occupe le processeur (%s)." % pct
+
+
+GENRES = ("app", "conteneur", "ecran", "ydz", "systeme")
+RE_APP = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+
+
+def filtrer(d):
+    """A62-10 : la réponse d'un nœud pair, relayée par le hub, est refaite champ par champ : genres de la liste, textes
+    courts et nettoyés, nombres finis et bornés, 8 processus et 16 lignes au plus. Rien d'autre ne passe."""
+    d = d if isinstance(d, dict) else {}
+
+    def nombre(v, maxi=100.0):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+            return None
+        return round(max(0.0, min(maxi, float(v))), 1)
+
+    def texte(v, n=40):
+        return nom_propre(v)[:n] if isinstance(v, str) and v else None
+
+    def app_id(v):
+        return v if isinstance(v, str) and RE_APP.match(v) else None
+
+    def genre(v):
+        return v if v in GENRES else "systeme"
+    procs = []
+    for p in (d.get("processus") if isinstance(d.get("processus"), list) else [])[:TOP]:
+        if isinstance(p, dict) and texte(p.get("nom")) and nombre(p.get("pct")) is not None:
+            procs.append({"nom": texte(p["nom"]), "pct": nombre(p["pct"]), "genre": genre(p.get("genre")),
+                          "app": app_id(p.get("app")), "app_nom": texte(p.get("app_nom")),
+                          "conteneur": texte(p.get("conteneur"), 64)})
+    conts = []
+    for c in (d.get("conteneurs") if isinstance(d.get("conteneurs"), list) else [])[:16]:
+        if isinstance(c, dict) and texte(c.get("conteneur"), 64) and nombre(c.get("pct")) is not None:
+            conts.append({"conteneur": texte(c["conteneur"], 64), "app": app_id(c.get("app")),
+                          "app_nom": texte(c.get("app_nom")), "pct": nombre(c["pct"])})
+    parts = []
+    for p in (d.get("parts") if isinstance(d.get("parts"), list) else [])[:16]:
+        if isinstance(p, dict) and texte(p.get("nom"), 60) and nombre(p.get("pct")) is not None:
+            parts.append({"genre": genre(p.get("genre")), "app": app_id(p.get("app")), "nom": texte(p["nom"], 60),
+                          "pct": nombre(p["pct"])})
+    total = nombre(d.get("total_pct"))
+    coeurs = d.get("coeurs") if isinstance(d.get("coeurs"), int) and not isinstance(d.get("coeurs"), bool) \
+        and 1 <= d.get("coeurs") <= 256 else None
+    t = d.get("t") if isinstance(d.get("t"), int) and not isinstance(d.get("t"), bool) and 0 <= d["t"] < 2**40 else None
+    return {"t": t, "processus": procs, "conteneurs": conts, "parts": parts, "total_pct": total or 0.0,
+            "coeurs": coeurs, "phrase": phrase(parts, total or 0.0), "complet": d.get("complet") is True,
+            "intervalle_s": nombre(d.get("intervalle_s"), 3600.0)}
