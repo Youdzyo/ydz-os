@@ -1484,6 +1484,18 @@ def h_rapport(n, r):
     return n.hub.rapport.status()
 
 
+# --- 1.0.64 : rapport de la semaine et journal des alertes (lecture : session ou écran de la tour) ------------------
+@route("GET", "/api/rapport/semaine", "lecture", hub=True)
+def h_rapport_semaine(n, r):
+    return n.hub.rapport.status_semaine()
+
+
+@route("GET", "/api/alertes", "lecture", hub=True)
+def h_alertes(n, r):
+    """Filtres en liste fermée, limite et décalage bornés, recherche en sous-chaîne (voir journal_alertes.py)."""
+    return n.hub.journal_alertes.liste({k: v for k, v in r.q.items() if isinstance(v, str)})
+
+
 # --- raccourcis Siri et « Parler à la tour » (1.0.61) : voir ydz/raccourcis.py ---------------------------------------
 @route("GET", "/api/raccourcis", "lecture", hub=True)
 def h_raccourcis(n, r):

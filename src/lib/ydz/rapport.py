@@ -26,7 +26,21 @@ un aperçu (bloc du rapport du matin).
 
 État persisté abîmé (fichier modifié à la main) : chaque nombre est revérifié (entier ou décimal fini, borné) ; ce qui
 ne passe pas retombe à zéro, un mois illisible est oublié. Rien n'est jamais exécuté.
+
+1.0.64 (rapports et historique) :
+  - 13 MOIS gardés au lieu de 12 (le même mois de l'an dernier sert de comparaison : « par rapport à décembre 2025 »).
+    Migration douce : un état 1.0.63 (12 mois) est relu tel quel, rien n'est perdu ; le 13e mois s'ajoute au mois
+    suivant. /api/rapport montre toujours les 12 derniers mois finis ; chaque mois porte « an_dernier » (le même mois
+    un an plus tôt) seulement s'il est gardé : jamais de zéro inventé.
+  - RAPPORT DE LA SEMAINE (semaine ISO, du lundi 00:00 au dimanche 23:59, heure locale de la tour) : les mêmes cumuls
+    que le mois, plus les rappels (affichés, faits, manqués : quotidien.py appelle compter), et les données 4G de la
+    semaine (somme des jours gardés par donnees.py). 8 semaines gardées, sous la même clé « rapport » de l'état (donc
+    écrites avec elle, au plus une fois par jour). Mêmes garde-fous d'horloge que le mois (pas de semaine fantôme, une
+    semaine archivée n'est jamais écrasée). Le lundi à partir de 08:00 : « Le rapport de la semaine est prêt » (type
+    « rapport_semaine », cochée par défaut comme celle du mois, même budget de notifications) et un aperçu dans le
+    rapport du matin du lundi (bloc « rapport_semaine » de /api/etat). Lu par GET /api/rapport/semaine (lecture).
 """
+import datetime
 import re
 import threading
 import time
@@ -34,7 +48,10 @@ import time
 from . import config
 
 CLE = "rapport"
-MOIS_GARDES = 12
+MOIS_GARDES = 13                  # 1.0.64 : 13 (le même mois de l'an dernier) ; 12 en 1.0.60 à 1.0.63
+MOIS_AFFICHES = 12                # /api/rapport : les 12 derniers mois finis (le 13e sert à la comparaison)
+SEMAINES_GARDEES = 8              # 1.0.64 : rapport de la semaine
+HEURE_ANNONCE_SEMAINE = 8         # le lundi, à partir de 08:00
 RELEVE_S = 60                     # un relevé par minute
 ECART_MAX_S = 120                 # écart compté au plus entre deux relevés (démon suspendu, horloge qui saute)
 HEURE_ANNONCE = 9
@@ -42,12 +59,15 @@ BOOT = "/proc/sys/kernel/random/boot_id"
 COMPTEURS = ("redemarrages", "sauvegardes_ok", "sauvegardes_ratees", "sauvegardes_verifiees", "maj_ydz",
              "alertes_crit", "alertes_warn", "alertes_info", "apps_installees", "apps_retirees", "missions",
              "taches_agents", "inconnus")
+COMPTEURS_SEMAINE = COMPTEURS + ("rappels_affiches", "rappels_faits", "rappels_manques")   # 1.0.64
 MAX_COMPTEUR = 10 ** 9
+SEMAINE_MIN = "2024-W01"          # même borne que les mois (horloge pas réglée)
 MOIS_MIN = "2024-01"              # A60-08 : avant, l'horloge n'est pas réglée (Pi sans pile) : jamais archivé
 NOMS_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
              "novembre", "décembre")
 RE_MOIS = re.compile(r"(19|20)\d\d-(0[1-9]|1[0-2])")
 RE_JOUR = re.compile(r"(19|20)\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])")
+RE_SEMAINE = re.compile(r"(19|20)\d\d-W(0[1-9]|[1-4]\d|5[0-3])")
 RE_BOOT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 RE_VERSION = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}")
 RE_APP = re.compile(r"[a-z0-9-]{1,40}")
@@ -68,6 +88,11 @@ def mois_precedent(cle):
     return "%04d-%02d" % ((a, m - 1) if m > 1 else (a - 1, 12))
 
 
+def mois_an_dernier(cle):
+    """1.0.64 : le même mois, un an plus tôt (« 2026-12 » -> « 2025-12 »)."""
+    return "%04d-%s" % (int(cle[:4]) - 1, cle[5:7])
+
+
 def debut_mois(cle):
     """Epoch du 1er du mois à 00:00, heure locale de la tour."""
     return int(time.mktime((int(cle[:4]), int(cle[5:7]), 1, 0, 0, 0, 0, 0, -1)))
@@ -76,6 +101,71 @@ def debut_mois(cle):
 def fin_mois(cle):
     a, m = int(cle[:4]), int(cle[5:7])
     return debut_mois("%04d-%02d" % ((a, m + 1) if m < 12 else (a + 1, 1)))
+
+
+# --- 1.0.64 : semaines ISO (lundi -> dimanche, heure locale de la tour) -------------------------------------------
+def _cle_semaine(d):
+    a, w, _ = d.isocalendar()
+    return "%04d-W%02d" % (a, w)
+
+
+def semaine_de(t):
+    """« 2026-W50 » : la semaine ISO de l'instant `t` (heure locale). Le 31 décembre peut être en W01 de l'année
+    suivante, le 1er janvier en W52 ou W53 de l'année d'avant : c'est la règle ISO, suivie telle quelle."""
+    return _cle_semaine(datetime.date.fromtimestamp(t))
+
+
+def semaine_valide(cle):
+    """La clé existe vraiment (W53 seulement les années qui en ont une)."""
+    if not isinstance(cle, str) or not RE_SEMAINE.fullmatch(cle):
+        return False
+    try:
+        datetime.date.fromisocalendar(int(cle[:4]), int(cle[6:8]), 1)
+        return True
+    except ValueError:
+        return False
+
+
+def lundi_de(cle):
+    return datetime.date.fromisocalendar(int(cle[:4]), int(cle[6:8]), 1)
+
+
+def _minuit(d):
+    return int(time.mktime((d.year, d.month, d.day, 0, 0, 0, 0, 0, -1)))
+
+
+def debut_semaine(cle):
+    """Epoch du lundi à 00:00, heure locale (changement d'heure compris : mktime le règle)."""
+    return _minuit(lundi_de(cle))
+
+
+def fin_semaine(cle):
+    return _minuit(lundi_de(cle) + datetime.timedelta(days=7))
+
+
+def semaine_precedente(cle):
+    return _cle_semaine(lundi_de(cle) - datetime.timedelta(days=7))
+
+
+def jours_semaine(cle):
+    """Les 7 dates « AAAA-MM-JJ » de la semaine (clés des jours du compteur de données)."""
+    l0 = lundi_de(cle)
+    return [(l0 + datetime.timedelta(days=i)).isoformat() for i in range(7)]
+
+
+class Periode:
+    """Ce qui distingue un mois d'une semaine : le reste (cumuls, horloge qui ment, rangement) est commun."""
+
+    def __init__(self, champ, cle_de, debut, fin, garde, mini, compteurs, valide, jours, courant, archives):
+        self.champ, self.cle_de, self.debut, self.fin = champ, cle_de, debut, fin
+        self.garde, self.mini, self.compteurs, self.valide = garde, mini, compteurs, valide
+        self.jours, self.courant, self.archives = jours, courant, archives
+
+
+MOIS = Periode("mois", mois_de, debut_mois, fin_mois, MOIS_GARDES, MOIS_MIN, COMPTEURS,
+               lambda c: isinstance(c, str) and bool(RE_MOIS.fullmatch(c)), 32, "courant", "mois")
+SEMAINE = Periode("semaine", semaine_de, debut_semaine, fin_semaine, SEMAINES_GARDEES, SEMAINE_MIN, COMPTEURS_SEMAINE,
+                  semaine_valide, 8, "semaine", "semaines")
 
 
 def _entier(v, lo=0, hi=MAX_COMPTEUR):
@@ -93,40 +183,49 @@ def _version(v):
         return None
 
 
-def nouveau_mois(cle, debut):
-    r = {"mois": cle, "debut": int(debut), "vu_s": 0, "temp_s": 0.0, "temp_n": 0, "temp_max": None}
-    r.update({k: 0 for k in COMPTEURS})
+def nouvelle_periode(p, cle, debut):
+    r = {p.champ: cle, "debut": int(debut), "vu_s": 0, "temp_s": 0.0, "temp_n": 0, "temp_max": None}
+    r.update({k: 0 for k in p.compteurs})
     return r
 
 
-def fusionner(rec, autre):
-    """B60-08 : ajoute les compteurs de `autre` (un mois tenu par erreur) à `rec`, bornés."""
-    for k in COMPTEURS:
-        rec[k] = min(MAX_COMPTEUR, rec[k] + autre.get(k, 0))
-    rec["vu_s"] = min(32 * 86400, rec["vu_s"] + autre.get("vu_s", 0))
+def nouveau_mois(cle, debut):
+    return nouvelle_periode(MOIS, cle, debut)
+
+
+def fusionner(rec, autre, p=MOIS):
+    """B60-08 : ajoute les compteurs de `autre` (une période tenue par erreur) à `rec`, bornés."""
+    for k in p.compteurs:
+        rec[k] = min(MAX_COMPTEUR, rec.get(k, 0) + autre.get(k, 0))
+    rec["vu_s"] = min(p.jours * 86400, rec["vu_s"] + autre.get("vu_s", 0))
     rec["temp_s"] += autre.get("temp_s", 0.0)
-    rec["temp_n"] = min(32 * 1440, rec["temp_n"] + autre.get("temp_n", 0))
+    rec["temp_n"] = min(p.jours * 1440, rec["temp_n"] + autre.get("temp_n", 0))
     if autre.get("temp_max") is not None:
         rec["temp_max"] = autre["temp_max"] if rec["temp_max"] is None else max(rec["temp_max"], autre["temp_max"])
     return rec
 
 
-def propre_mois(cle, v, fini=False):
-    """Un mois relu de l'état : chaque champ revérifié, None s'il est illisible."""
-    if not isinstance(cle, str) or not RE_MOIS.fullmatch(cle) or not isinstance(v, dict):
+def propre_periode(p, cle, v, fini=False):
+    """Une période relue de l'état : chaque champ revérifié, None si elle est illisible."""
+    if not p.valide(cle) or not isinstance(v, dict):
         return None
-    d0 = debut_mois(cle)
-    r = nouveau_mois(cle, v["debut"] if _entier(v.get("debut"), d0, fin_mois(cle)) else d0)
-    r["vu_s"] = v["vu_s"] if _entier(v.get("vu_s"), 0, 32 * 86400) else 0
-    r["temp_n"] = v["temp_n"] if _entier(v.get("temp_n"), 0, 32 * 1440) else 0
-    r["temp_s"] = float(v["temp_s"]) if _decimal(v.get("temp_s"), 0, 150.0 * 32 * 1440) and r["temp_n"] else 0.0
+    d0 = p.debut(cle)
+    r = nouvelle_periode(p, cle, v["debut"] if _entier(v.get("debut"), d0, p.fin(cle)) else d0)
+    r["vu_s"] = v["vu_s"] if _entier(v.get("vu_s"), 0, p.jours * 86400) else 0
+    r["temp_n"] = v["temp_n"] if _entier(v.get("temp_n"), 0, p.jours * 1440) else 0
+    r["temp_s"] = float(v["temp_s"]) if _decimal(v.get("temp_s"), 0, 150.0 * p.jours * 1440) and r["temp_n"] else 0.0
     r["temp_max"] = float(v["temp_max"]) if _decimal(v.get("temp_max"), -50, 150) else None
-    for k in COMPTEURS:
+    for k in p.compteurs:
         r[k] = v[k] if _entier(v.get(k)) else 0
     if fini:
         r["donnees_o"] = v["donnees_o"] if _entier(v.get("donnees_o"), 0, 10 ** 15) else None
-        r["forfait_go"] = v["forfait_go"] if _entier(v.get("forfait_go"), 1, 1000) else None
+        if p is MOIS:
+            r["forfait_go"] = v["forfait_go"] if _entier(v.get("forfait_go"), 1, 1000) else None
     return r
+
+
+def propre_mois(cle, v, fini=False):
+    return propre_periode(MOIS, cle, v, fini)
 
 
 class Rapport:
@@ -142,7 +241,8 @@ class Rapport:
         self.d = self._charger()
         now = self.sys.now()
         with self.lock:
-            self._changer_de_mois(now)
+            self._changer_de_periode(MOIS, now)
+            self._changer_de_periode(SEMAINE, now)
             self._demarrage()
 
     # --- état -------------------------------------------------------------------------------------
@@ -150,28 +250,33 @@ class Rapport:
         brut = self.state.get(CLE)
         brut = brut if isinstance(brut, dict) else {}
         now = self.sys.now()
-        cle = mois_de(now)
-        c = propre_mois((brut.get("courant") or {}).get("mois") if isinstance(brut.get("courant"), dict) else None,
-                        brut.get("courant"))
-        mois = {}
-        vus = brut.get("mois") if isinstance(brut.get("mois"), dict) else {}
-        for k, v in list(vus.items())[:100]:
-            r = propre_mois(k, v, fini=True)
-            if r is not None and k >= MOIS_MIN:
-                mois[k] = r
-        mois = dict(sorted(mois.items())[-MOIS_GARDES:])
+        out = {}
+        for p in (MOIS, SEMAINE):
+            bc = brut.get(p.courant)
+            c = propre_periode(p, bc.get(p.champ) if isinstance(bc, dict) else None, bc)
+            archives = {}
+            vus = brut.get(p.archives) if isinstance(brut.get(p.archives), dict) else {}
+            for k, v in list(vus.items())[:100]:
+                r = propre_periode(p, k, v, fini=True)
+                if r is not None and k >= p.mini:
+                    archives[k] = r
+            # 1.0.64 : migration douce (un état 1.0.63 a 12 mois : tous gardés, rien n'est perdu)
+            out[p.courant] = c or nouvelle_periode(p, p.cle_de(now), now)
+            out[p.archives] = dict(sorted(archives.items())[-p.garde:])
         apps = {}
         va = brut.get("apps") if isinstance(brut.get("apps"), dict) else {}
         for n, l in list(va.items())[:16]:
             if isinstance(n, str) and RE_NOEUD.fullmatch(n) and isinstance(l, list):
                 apps[n] = sorted({x for x in l[:64] if isinstance(x, str) and RE_APP.fullmatch(x)})
         b, v = brut.get("boot"), brut.get("version")
-        a, j = brut.get("annonce"), brut.get("jour_ecrit")
-        return {"courant": c or nouveau_mois(cle, now), "mois": mois, "apps": apps,
-                "boot": b if isinstance(b, str) and RE_BOOT.fullmatch(b) else None,
-                "version": v if isinstance(v, str) and RE_VERSION.fullmatch(v) else None,
-                "annonce": a if isinstance(a, str) and RE_MOIS.fullmatch(a) else None,
-                "jour_ecrit": j if isinstance(j, str) and RE_JOUR.fullmatch(j) else None}
+        a, j, a_s = brut.get("annonce"), brut.get("jour_ecrit"), brut.get("annonce_semaine")
+        out.update({"apps": apps,
+                    "boot": b if isinstance(b, str) and RE_BOOT.fullmatch(b) else None,
+                    "version": v if isinstance(v, str) and RE_VERSION.fullmatch(v) else None,
+                    "annonce": a if isinstance(a, str) and RE_MOIS.fullmatch(a) else None,
+                    "annonce_semaine": a_s if semaine_valide(a_s) else None,
+                    "jour_ecrit": j if isinstance(j, str) and RE_JOUR.fullmatch(j) else None})
+        return out
 
     def _demarrage(self):
         """(sous self.lock) Pi redémarré (boot_id changé) ; YDZ OS mis à jour (version plus récente que la notée)."""
@@ -190,34 +295,42 @@ class Rapport:
                 self.d["version"] = v
 
     def _changer_de_mois(self, now):
-        """(sous self.lock) Le mois a changé : le mois courant est rangé (avec ses données 4G), un nouveau commence.
-        A60-08 / B60-08 : l'horloge peut mentir un moment (Pi sans pile avant NTP, réglage faux, horloge qui recule).
+        return self._changer_de_periode(MOIS, now)
+
+    def _changer_de_periode(self, p, now):
+        """(sous self.lock) La période (mois ou semaine) a changé : la courante est rangée (avec ses données 4G), une
+        nouvelle commence. A60-08 / B60-08 : l'horloge peut mentir un moment (Pi sans pile avant NTP, réglage faux,
+        horloge qui recule).
           - heure d'avant 2024 : rien ne change (l'horloge n'est pas réglée) ;
-          - mois courant enregistré d'avant 2024, ou PLUS RÉCENT que le mois réel (saut dans le futur, retour en
-            arrière) : ses compteurs sont reportés sur le mois réel ; si le mois réel avait été archivé entre-temps (à
-            tort, pendant le saut), cette archive est rouverte et fusionnée (rien n'est perdu ni compté deux fois).
-            Un saut bref ne laisse donc aucun mois fantôme ;
-          - un mois déjà archivé n'est jamais écrasé."""
-        cle = mois_de(now)
-        c = self.d["courant"]
-        if c["mois"] == cle or cle < MOIS_MIN:
+          - période courante enregistrée d'avant 2024, ou PLUS RÉCENTE que la réelle (saut dans le futur, retour en
+            arrière) : ses compteurs sont reportés sur la période réelle ; si la période réelle avait été archivée
+            entre-temps (à tort, pendant le saut), cette archive est rouverte et fusionnée (rien n'est perdu ni compté
+            deux fois). Un saut bref ne laisse donc aucune période fantôme ;
+          - une période déjà archivée n'est jamais écrasée ;
+          - un saut en avant de plusieurs semaines (ou mois) ne crée pas les périodes sautées : seule la période
+            courante est rangée, les autres n'existent pas (aucun zéro inventé)."""
+        cle = p.cle_de(now)
+        c = self.d[p.courant]
+        ancienne = c[p.champ]
+        if ancienne == cle or cle < p.mini:
             return False
-        if c["mois"] < MOIS_MIN or c["mois"] > cle:
-            base = self.d["mois"].pop(cle, None)
-            rec = nouveau_mois(cle, max(debut_mois(cle), min(int(now), fin_mois(cle))))
+        arch = self.d[p.archives]
+        if ancienne < p.mini or ancienne > cle:
+            base = arch.pop(cle, None)
+            rec = nouvelle_periode(p, cle, max(p.debut(cle), min(int(now), p.fin(cle))))
             if base:
                 rec.update({k: v for k, v in base.items() if k in rec})
-                rec["mois"] = cle
-            fusionner(rec, c)
-            self.d["courant"] = rec
+                rec[p.champ] = cle
+            fusionner(rec, c, p)
+            self.d[p.courant] = rec
             self._sale = True
             return True
-        if c["mois"] not in self.d["mois"]:
+        if ancienne not in arch:
             fini = dict(c)
-            fini.update(self._donnees(c["mois"]))
-            self.d["mois"][c["mois"]] = fini
-            self.d["mois"] = dict(sorted(self.d["mois"].items())[-MOIS_GARDES:])
-        self.d["courant"] = nouveau_mois(cle, max(debut_mois(cle), min(int(now), fin_mois(cle))))
+            fini.update(self._donnees(ancienne) if p is MOIS else self._donnees_semaine(ancienne))
+            arch[ancienne] = fini
+            self.d[p.archives] = dict(sorted(arch.items())[-p.garde:])
+        self.d[p.courant] = nouvelle_periode(p, cle, max(p.debut(cle), min(int(now), p.fin(cle))))
         self._sale = True
         return True
 
@@ -238,9 +351,28 @@ class Rapport:
             pass
         return out
 
+    def _donnees_semaine(self, cle):
+        """1.0.64 : octets de la semaine = somme des jours gardés par le compteur de données (30 jours). Aucun jour
+        connu : None (jamais un zéro trompeur)."""
+        out = {"donnees_o": None}
+        d = getattr(self.hub, "donnees", None)
+        if d is None:
+            return out
+        try:
+            with d.lock:
+                vals = [d.c["jours"].get(j) for j in jours_semaine(cle)]
+            vals = [v for v in vals if v]
+            if vals:
+                out["donnees_o"] = min(10 ** 15, sum(int(v[0]) + int(v[1]) for v in vals))
+        except Exception:
+            pass
+        return out
+
     def _ajouter(self, cle, n):
-        c = self.d["courant"]
-        c[cle] = min(MAX_COMPTEUR, c[cle] + n)
+        for p in (MOIS, SEMAINE):
+            if cle in p.compteurs:
+                c = self.d[p.courant]
+                c[cle] = min(MAX_COMPTEUR, c.get(cle, 0) + n)
         self._sale = True
 
     def sauver(self, force=False):
@@ -252,9 +384,12 @@ class Rapport:
             if not force and (self.d["jour_ecrit"] == jour or self.sys.monotonic() - self._demarre < 3600):
                 return False
             self.d["jour_ecrit"] = jour
-            out = {"v": 1, "courant": dict(self.d["courant"]), "mois": {k: dict(v) for k, v in self.d["mois"].items()},
+            out = {"v": 2, "courant": dict(self.d["courant"]), "mois": {k: dict(v) for k, v in self.d["mois"].items()},
+                   "semaine": dict(self.d["semaine"]),
+                   "semaines": {k: dict(v) for k, v in self.d["semaines"].items()},
                    "apps": {k: list(v) for k, v in self.d["apps"].items()}, "boot": self.d["boot"],
-                   "version": self.d["version"], "annonce": self.d["annonce"], "jour_ecrit": jour}
+                   "version": self.d["version"], "annonce": self.d["annonce"],
+                   "annonce_semaine": self.d["annonce_semaine"], "jour_ecrit": jour}
             try:
                 self.state.set(CLE, out)
             except Exception:
@@ -265,32 +400,38 @@ class Rapport:
 
     # --- ce qui arrive ----------------------------------------------------------------------------
     def compter(self, cle, n=1):
-        """Un événement du mois (sauvegarde, mission, appareil inconnu…). Rien n'est écrit tout de suite."""
-        if cle not in COMPTEURS or not _entier(n, 1, 100000):
+        """Un événement (sauvegarde, mission, appareil inconnu, rappel…). Rien n'est écrit tout de suite."""
+        if cle not in COMPTEURS_SEMAINE or not _entier(n, 1, 100000):
             return
         with self.lock:
-            self._changer_de_mois(self.sys.now())
+            now = self.sys.now()
+            self._changer_de_periode(MOIS, now)
+            self._changer_de_periode(SEMAINE, now)
             self._ajouter(cle, n)
 
     def relayer(self, a):
-        """Relais de Hub.alerte : chaque alerte compte, par niveau (pas le test, pas l'annonce du rapport lui-même)."""
-        if a.get("type") in ("test", "rapport"):
+        """Relais de Hub.alerte : chaque alerte compte, par niveau (pas le test, pas l'annonce des rapports eux-mêmes)."""
+        if a.get("type") in ("test", "rapport", "rapport_semaine"):
             return None
         niveau = a.get("niveau")
         self.compter("alertes_crit" if niveau == "crit" else "alertes_warn" if niveau == "warn" else "alertes_info")
         return None
 
     def tick(self, nodes=None):
-        """Boucle du hub (toutes les 2 s) : changement de mois, un relevé par minute, écriture du jour, annonce du 1er."""
+        """Boucle du hub (toutes les 2 s) : changement de mois et de semaine, un relevé par minute, écriture du jour,
+        annonce du 1er (mois) et du lundi (semaine)."""
         now = self.sys.now()
         mono = self.sys.monotonic()
-        annonce = None
+        annonce = annonce_s = None
         with self.lock:
-            self._changer_de_mois(now)
+            self._changer_de_periode(MOIS, now)
+            self._changer_de_periode(SEMAINE, now)
             if self._releve is None or mono - self._releve >= RELEVE_S:
                 if self._releve is not None:
-                    c = self.d["courant"]
-                    c["vu_s"] = min(32 * 86400, c["vu_s"] + int(min(ECART_MAX_S, max(0, mono - self._releve))))
+                    ecart = int(min(ECART_MAX_S, max(0, mono - self._releve)))
+                    for p in (MOIS, SEMAINE):
+                        c = self.d[p.courant]
+                        c["vu_s"] = min(p.jours * 86400, c["vu_s"] + ecart)
                     self._sale = True
                 self._releve = mono
                 self._relever(nodes or [])
@@ -300,24 +441,37 @@ class Rapport:
                     and self.d["annonce"] != prec:
                 self.d["annonce"], self._sale = prec, True
                 annonce = prec
+            cs = self.d["semaine"]["semaine"]
+            prec_s = semaine_precedente(cs) if semaine_valide(cs) else None
+            if lt.tm_wday == 0 and lt.tm_hour >= HEURE_ANNONCE_SEMAINE and cs == semaine_de(now) \
+                    and prec_s in self.d["semaines"] and self.d["annonce_semaine"] != prec_s:
+                self.d["annonce_semaine"], self._sale = prec_s, True
+                annonce_s = prec_s
         if annonce:
             try:
                 self.hub.alerte("rapport", "info", "Le rapport de %s est prêt" % nom_mois(annonce),
                                 cle_limite=("rapport", annonce))
             except Exception:
                 pass
+        if annonce_s:
+            try:
+                self.hub.alerte("rapport_semaine", "info", "Le rapport de la semaine est prêt",
+                                cle_limite=("rapport_semaine", annonce_s))
+            except Exception:
+                pass
         self.sauver()
 
     def _relever(self, nodes):
         """(sous self.lock) Température du Pi le plus chaud ; apps installées ou retirées sur les Pi en ligne."""
-        c = self.d["courant"]
         temps = [n.get("temp") for n in nodes if isinstance(n, dict) and n.get("en_ligne")]
         temps = [float(t) for t in temps if _decimal(t, -50, 150)]
         if temps:
             t = max(temps)
-            c["temp_s"] += t
-            c["temp_n"] += 1
-            c["temp_max"] = t if c["temp_max"] is None else max(c["temp_max"], t)
+            for p in (MOIS, SEMAINE):
+                c = self.d[p.courant]
+                c["temp_s"] += t
+                c["temp_n"] = min(p.jours * 1440, c["temp_n"] + 1)
+                c["temp_max"] = t if c["temp_max"] is None else max(c["temp_max"], t)
             self._sale = True
         for n in nodes[:16]:
             if not isinstance(n, dict) or not n.get("en_ligne") or not n.get("connu", True) \
@@ -339,6 +493,22 @@ class Rapport:
                 self.d["apps"][n["nom"]] = ids
 
     # --- lecture ----------------------------------------------------------------------------------
+    @staticmethod
+    def _commun(r, debut, duree):
+        return {
+            "debut": debut, "secondes": duree, "fonctionnement_s": r["vu_s"],
+            "fonctionnement_pct": round(min(100.0, 100.0 * r["vu_s"] / duree), 1) if duree >= 3600 else None,
+            "redemarrages": r["redemarrages"],
+            "temp_moy": round(r["temp_s"] / r["temp_n"], 1) if r["temp_n"] else None,
+            "temp_max": round(r["temp_max"], 1) if r["temp_max"] is not None else None,
+            "sauvegardes": {"reussies": r["sauvegardes_ok"], "ratees": r["sauvegardes_ratees"],
+                            "verifiees": r["sauvegardes_verifiees"]},
+            "maj_ydz": r["maj_ydz"],
+            "alertes": {"crit": r["alertes_crit"], "warn": r["alertes_warn"], "info": r["alertes_info"]},
+            "apps": {"installees": r["apps_installees"], "retirees": r["apps_retirees"]},
+            "missions": r["missions"], "taches_agents": r["taches_agents"], "inconnus": r["inconnus"],
+        }
+
     def _sortie(self, r, jusqu_ici, now):
         cle = r["mois"]
         debut = max(debut_mois(cle), r["debut"])
@@ -351,31 +521,52 @@ class Rapport:
         part = None
         if don["donnees_o"] is not None and don["forfait_go"]:
             part = round(100.0 * don["donnees_o"] / (don["forfait_go"] * 1e9), 1)
-        return {
-            "mois": cle, "nom": nom_mois(cle, annee=True), "jusqu_ici": jusqu_ici,
-            "debut": debut, "secondes": duree, "fonctionnement_s": r["vu_s"],
-            "fonctionnement_pct": round(min(100.0, 100.0 * r["vu_s"] / duree), 1) if duree >= 3600 else None,
-            "redemarrages": r["redemarrages"],
-            "temp_moy": round(r["temp_s"] / r["temp_n"], 1) if r["temp_n"] else None,
-            "temp_max": round(r["temp_max"], 1) if r["temp_max"] is not None else None,
-            "donnees": {"octets": don["donnees_o"], "forfait_go": don["forfait_go"], "part_pct": part},
-            "sauvegardes": {"reussies": r["sauvegardes_ok"], "ratees": r["sauvegardes_ratees"],
-                            "verifiees": r["sauvegardes_verifiees"]},
-            "maj_ydz": r["maj_ydz"],
-            "alertes": {"crit": r["alertes_crit"], "warn": r["alertes_warn"], "info": r["alertes_info"]},
-            "apps": {"installees": r["apps_installees"], "retirees": r["apps_retirees"]},
-            "missions": r["missions"], "taches_agents": r["taches_agents"], "inconnus": r["inconnus"],
-        }
+        out = {"mois": cle, "nom": nom_mois(cle, annee=True), "jusqu_ici": jusqu_ici}
+        out.update(self._commun(r, debut, duree))
+        out["donnees"] = {"octets": don["donnees_o"], "forfait_go": don["forfait_go"], "part_pct": part}
+        return out
+
+    def _sortie_semaine(self, r, jusqu_ici, now):
+        cle = r["semaine"]
+        debut = max(debut_semaine(cle), r["debut"])
+        fin = min(int(now), fin_semaine(cle)) if jusqu_ici else fin_semaine(cle)
+        duree = max(0, fin - debut)
+        don = self._donnees_semaine(cle) if jusqu_ici else {"donnees_o": r.get("donnees_o")}
+        j = jours_semaine(cle)
+        out = {"semaine": cle, "lundi": j[0], "dimanche": j[6], "jusqu_ici": jusqu_ici}
+        out.update(self._commun(r, debut, duree))
+        out["donnees"] = {"octets": don["donnees_o"]}
+        out["rappels"] = {"affiches": r["rappels_affiches"], "faits": r["rappels_faits"], "manques": r["rappels_manques"]}
+        return out
 
     def status(self):
-        """GET /api/rapport : le mois en cours (jusqu'ici) et les 12 derniers mois finis, du plus récent au plus ancien."""
+        """GET /api/rapport : le mois en cours (jusqu'ici) et les 12 derniers mois finis, du plus récent au plus ancien.
+        1.0.64 : chaque mois porte « an_dernier », le même mois un an plus tôt, seulement s'il est gardé (sinon None)."""
         now = self.sys.now()
         with self.lock:
-            self._changer_de_mois(now)
+            self._changer_de_periode(MOIS, now)
             c = dict(self.d["courant"])
-            mois = [dict(v) for _, v in sorted(self.d["mois"].items(), reverse=True)][:MOIS_GARDES]
-        return {"courant": self._sortie(c, True, now), "mois": [self._sortie(m, False, now) for m in mois],
+            archives = {k: dict(v) for k, v in self.d["mois"].items()}
+        mois = [v for _, v in sorted(archives.items(), reverse=True)][:MOIS_AFFICHES]
+
+        def avec(r, jusqu_ici):
+            out = self._sortie(r, jusqu_ici, now)
+            a = archives.get(mois_an_dernier(r["mois"]))
+            out["an_dernier"] = self._sortie(a, False, now) if a else None
+            return out
+        return {"courant": avec(c, True), "mois": [avec(m, False) for m in mois],
                 "genere": int(now), "garde_mois": MOIS_GARDES}
+
+    def status_semaine(self):
+        """GET /api/rapport/semaine (1.0.64) : la semaine en cours (jusqu'ici) et les 8 dernières semaines finies."""
+        now = self.sys.now()
+        with self.lock:
+            self._changer_de_periode(SEMAINE, now)
+            c = dict(self.d["semaine"])
+            sem = [dict(v) for _, v in sorted(self.d["semaines"].items(), reverse=True)][:SEMAINES_GARDEES]
+        return {"courante": self._sortie_semaine(c, True, now),
+                "semaines": [self._sortie_semaine(s, False, now) for s in sem],
+                "genere": int(now), "garde_semaines": SEMAINES_GARDEES}
 
     def resume(self):
         """Pour /api/etat : le 1er du mois (le rapport du mois d'avant est prêt), un aperçu ; sinon presque rien."""
@@ -388,4 +579,22 @@ class Rapport:
         out = {"pret": pret, "mois": prec if r else None, "nom": nom_mois(prec) if r else None}
         if pret:
             out["apercu"] = self._sortie(r, False, now)
+        return out
+
+    def resume_semaine(self):
+        """1.0.64, pour /api/etat : le lundi à partir de 08:00, un aperçu de la semaine écoulée (et la semaine d'avant,
+        pour comparer) ; sinon presque rien."""
+        now = self.sys.now()
+        lt = time.localtime(now)
+        prec = semaine_precedente(semaine_de(now))
+        with self.lock:
+            r = self.d["semaines"].get(prec)
+            r = dict(r) if r else None
+            av = self.d["semaines"].get(semaine_precedente(prec))
+            av = dict(av) if av else None
+        pret = lt.tm_wday == 0 and lt.tm_hour >= HEURE_ANNONCE_SEMAINE and r is not None
+        out = {"pret": pret, "semaine": prec if r else None}
+        if pret:
+            out["apercu"] = self._sortie_semaine(r, False, now)
+            out["avant"] = self._sortie_semaine(av, False, now) if av else None
         return out

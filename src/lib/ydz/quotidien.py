@@ -326,7 +326,18 @@ class Quotidien:
                         raise ApiError(404, "Cette carte n'est plus affichée.", "inconnu_id")
                     d["cartes"] = [c for c in d["cartes"] if c["id"] != i]
                 self._ecrire(d)
+        if action == "fait":
+            self._compter("rappels_faits", 1)
         return self.status()
+
+    def _compter(self, cle, n):
+        """1.0.64 : rapport de la semaine (rappels affichés, faits, manqués). Des nombres seulement, jamais un nom."""
+        if not n:
+            return
+        try:
+            self.hub.rapport.compter(cle, n)
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _regler(self, d, b, now):
         """Sans « id » : crée (nom, heure et fréquence requis). Avec : modifie les seuls champs donnés."""
@@ -435,7 +446,7 @@ class Quotidien:
         if not force and minute == self._minute:
             return
         self._minute = minute
-        nouvelles, oubliees = [], 0
+        nouvelles, oubliees, remplacees = [], 0, 0
         with self.lock:
             d = self._lire()
             change = d["corrige"]
@@ -466,6 +477,8 @@ class Quotidien:
                     oubliees += 1
                     continue
                 son = r["annonce"] == "son" and son_permis and now - c < SON_S
+                if any(x["id"] == r["id"] for x in d["cartes"]):
+                    remplacees += 1                       # 1.0.64 : la carte d'avant n'a jamais eu « Fait » : manquée
                 d["cartes"] = [x for x in d["cartes"] if x["id"] != r["id"]]
                 d["cartes"].append({"id": r["id"], "depuis": int(now), "son": son, "cle": cle})
                 nouvelles.append((r, son))
@@ -487,6 +500,8 @@ class Quotidien:
                                        "il n'est pas affiché", ok=False, categorie="rappel", niveau="warn")
             except Exception:
                 pass
+        self._compter("rappels_affiches", len(nouvelles))
+        self._compter("rappels_manques", oubliees + remplacees)
         for r, son in nouvelles:
             self._annoncer(r, now, son)
         self._notifier([r for r, _ in nouvelles if r["notifier"]], now)

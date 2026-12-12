@@ -32,6 +32,7 @@ from .donnees import Donnees
 from .modes import Modes
 from .photos import Photos
 from .rapport import Rapport
+from .journal_alertes import JournalAlertes
 from .raccourcis import Raccourcis
 from .quotidien import Quotidien
 from . import paquet
@@ -351,6 +352,11 @@ class Hub:
         self.reseau = Reseau(self)
         self.notifs = Notifications(self)
         self.relais.append(self.notifs.relayer)
+        # 1.0.64 : journal des alertes (500 entrées, 90 jours, fichier à part) ; après les notifications : il note la
+        # vraie heure, et si un mode (Cinéma, Travail) met l'alerte en attente
+        self.journal_alertes = JournalAlertes(s, modes=lambda: getattr(self, "modes", None),
+                                              notifs=lambda: getattr(self, "notifs", None))
+        self.relais.append(self.journal_alertes.relayer)
         self.veilleur = Veilleur(self.alerte, s.now, self.aff)
         self.sauvegarde = Sauvegarde(self)
         self.minecraft = Minecraft(self)
@@ -409,6 +415,10 @@ class Hub:
             pass
         try:
             self.rapport.sauver(force=True)            # 1.0.60 : cumuls du mois
+        except Exception:
+            pass
+        try:
+            self.journal_alertes.sauver()              # 1.0.64 : alertes en attente d'écriture
         except Exception:
             pass
         try:
@@ -539,6 +549,10 @@ class Hub:
             pass
         try:
             self.raccourcis.tick()            # 1.0.61 : usages des raccourcis Siri, écrits au plus une fois par heure
+        except Exception:
+            pass
+        try:
+            self.journal_alertes.tick()       # 1.0.64 : alertes groupées, ajoutées au fichier au plus une fois par minute
         except Exception:
             pass
 
@@ -825,6 +839,7 @@ class Hub:
                 "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)
                 "photos": self._bloc(self.photos.resume),         # 1.0.60 : cadre photo (nombre, version de la liste)
                 "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
+                "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
 
     @staticmethod

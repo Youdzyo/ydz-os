@@ -547,15 +547,23 @@ class Modes:
         t, n = a.get("type"), a.get("niveau")
         return n == "crit" or t in JAMAIS_RETENUS or (t == "sauvegarde" and n in ("warn", "crit"))
 
+    def retiendrait(self, a):
+        """1.0.64 : sans rien changer, le mode actif retiendrait-il l'alerte `a` ? L'état du mode si oui, sinon None
+        (lu aussi par le journal des alertes, qui note « mise en attente par le mode Cinéma »)."""
+        if self.jamais_retenue(a):
+            return None
+        e = self.etat()
+        if e["id"] == "travail" and a.get("type") in PASSENT_TRAVAIL:
+            return None                               # A63-05 : le matériel de la tour passe toujours pendant Travail
+        if not self._retient(e, self.sys.now()):
+            return None
+        return e
+
     def retenir(self, a):
         """Notifs.relayer : vrai si l'alerte `a` doit attendre (Cinéma, ni critique ni de sécurité, dans les 3 h).
         File pleine : une « info » laisse sa place à un avertissement ; le résumé compte ce qui est perdu, par niveau."""
-        if self.jamais_retenue(a):
-            return False
-        e = self.etat()
-        if e["id"] == "travail" and a.get("type") in PASSENT_TRAVAIL:
-            return False                              # A63-05 : le matériel de la tour passe toujours pendant Travail
-        if not self._retient(e, self.sys.now()):
+        e = self.retiendrait(a)
+        if e is None:
             return False
         x = self._propre_alerte(a)
         if x is None:
