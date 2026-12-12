@@ -383,6 +383,24 @@ const quand = (t) => {
   return `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${hm}`;
 };
 const GARDES = [3, 7, 14, 30];
+// 1.0.62 : seuil de l'alerte « aucune sauvegarde réussie depuis N jours » (0 = jamais)
+const SEUILS_RETARD = [[3, "3 jours"], [7, "7 jours"], [14, "14 jours"], [30, "30 jours"], [0, "Jamais"]];
+const fini = (v) => typeof v === "number" && Number.isFinite(v);
+const dureeCourte = (s) => (!fini(s) ? "–" : s < 60 ? `${Math.max(0, Math.round(s))} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`);
+const RESULTATS = { oui: ["badge-check", "ok", "Vérifiée"], non: ["triangle-alert", "non", "Ratée"], impossible: ["clock", "attente", "Pas pu se faire"], annulee: ["x", "attente", "Annulée"] };
+const ETAPES_CR = ["Fichier relu sur le PC", "Taille comparée", "Empreinte SHA-256 comparée", "Archive déchiffrée", "Contenu listé (sans rien extraire)"];
+/** 1.0.62 : compte rendu d'un contrôle de sauvegarde (les 10 derniers, du plus récent au plus ancien). */
+function compteRendu(c) {
+  const [icone, ton, libelle] = RESULTATS[c.resultat] || RESULTATS.non;
+  const relu = new Set(Array.isArray(c.relu) ? c.relu : []);
+  const quand = fini(c.t) ? new Date(c.t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+  return `<li class="sv-cr ${ton}">
+    <div class="sv-cr-tete">${ic(icone)}<b>${libelle}</b>${c.manuel ? `<span class="pastille">à la main</span>` : ""}<time>${esc(quand)}</time></div>
+    <div class="sv-cr-chiffres"><span>Durée : ${esc(dureeCourte(c.duree_s))}</span><span>Taille : ${esc(octetsFr(fini(c.taille) ? c.taille : null))}</span><span>Fichiers : ${fini(c.fichiers) ? esc(c.fichiers.toLocaleString("fr-FR")) : "–"}</span></div>
+    <div class="sv-cr-etapes">${ETAPES_CR.map((e) => `<span class="${relu.has(e) ? "fait" : ""}">${ic(relu.has(e) ? "check" : "minus")}${esc(e)}</span>`).join("")}</div>
+    ${c.raison ? `<p class="sv-cr-raison">${esc(c.raison)}</p>` : ""}
+  </li>`;
+}
 // 1.0.12 : « dès que le PC s'allume » (par défaut) ou « à heure fixe »
 const INTERVALLES = [[12, "2 fois par jour"], [20, "1 fois par jour"], [44, "Tous les 2 jours"]];
 const libelleIntervalle = (h) => (INTERVALLES.find((x) => x[0] === h)?.[1] || `toutes les ${h} h`).toLowerCase();
@@ -409,7 +427,17 @@ function blocSauvegarde(vue) {
   }
   else tete = [ic("triangle-alert"), "crit", "La dernière sauvegarde a échoué", `${esc(d.erreur || "Raison inconnue")} · ${ilYA(d.t)}`];
   const heure = vue.donnees.svHeure ?? s.heure;
+  // 1.0.62 : état dégradé « disque du PC plein », retard, comptes rendus (GET /api/sauvegarde)
+  const dg = s.degrade;
+  const quoiFaire = Array.isArray(dg?.quoi_faire) ? dg.quoi_faire.filter((x) => typeof x === "string").slice(0, 5) : [];
+  const ret = s.retard;
+  const controles = Array.isArray(vue.sauv?.controles) ? vue.sauv.controles.filter((c) => c && typeof c === "object").slice(0, 10) : null;
+  const seuil = Number.isInteger(s.alerte_jours) ? s.alerte_jours : 7;
   return `
+    ${dg ? `<div class="bandeau warn sv-degrade" data-cle="sv-degrade">${ic("hard-drive")}<b>Mode dégradé : ${esc(dg.texte || "le disque du PC est plein.")}</b>
+      ${fini(dg.besoin) ? `<br>Il faut au moins ${esc(octetsFr(dg.besoin))} libres sur le PC${fini(dg.libre_pc) ? ` (il y en avait ${esc(octetsFr(dg.libre_pc))} au dernier coup d'œil${fini(dg.sonde_le) ? `, ${esc(ilYA(dg.sonde_le))}` : ""})` : ""}. Tes anciennes sauvegardes sont gardées.` : ""}
+      ${quoiFaire.length ? `<ul>${quoiFaire.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+    ${ret && !dg ? `<p class="bandeau warn" data-cle="sv-retard">${ic("clock")}Aucune sauvegarde réussie depuis ${Number(ret.jours) || "?"} jours : allume ton PC pour que la sauvegarde parte (elle part toute seule dans les minutes qui suivent).</p>` : ""}
     ${s.smbclient === false ? `<p class="bandeau warn">${ic("triangle-alert")}L'outil smbclient manque sur ${esc(NOM(S.etat.hub))} : réinstalle le paquet 1.0.11, ou lance <code>sudo apt install smbclient</code>.</p>` : ""}
     <div class="carte bloc sauvegarde-etat" data-cle="sv-etat">
       <div class="sv-tete"><span class="grand-icone ${tete[1]}">${tete[0]}</span>
@@ -431,13 +459,22 @@ function blocSauvegarde(vue) {
     <div class="carte bloc" data-cle="sv-reglages"><h2 class="bloc-titre">${ic("clock")}Quand et combien</h2>
       <div class="segments">${[["pc_allume", "Dès que le PC s'allume"], ["heure", "À heure fixe"]].map(([m, nom]) => `<button type="button" class="${(pcAllume ? "pc_allume" : "heure") === m ? "actif" : ""}" data-action="sv-mode" data-mode="${m}">${nom}</button>`).join("")}</div>
       ${pcAllume ? `<div class="segments">${INTERVALLES.map(([h, nom]) => `<button type="button" class="${s.intervalle_h === h ? "actif" : ""}" data-action="sv-intervalle" data-h="${h}">${nom}</button>`).join("")}</div>
-      <p class="note-fine">Quand le PC répond depuis 2 minutes et que la dernière sauvegarde réussie a plus de ${s.intervalle_h || 20} h, ${esc(NOM(S.etat.hub))} l'envoie tout seul. PC éteint : rien ne t'est signalé, sauf après 3 jours sans sauvegarde.</p>`
+      <p class="note-fine">Quand le PC répond depuis 2 minutes et que la dernière sauvegarde réussie a plus de ${s.intervalle_h || 20} h, ${esc(NOM(S.etat.hub))} l'envoie tout seul. PC éteint : c'est normal, rien ne t'est signalé${seuil ? `, sauf après ${seuil} jours sans sauvegarde (réglable plus bas)` : " (alerte de retard coupée, plus bas)"}.</p>`
       : `<div class="ligne-champ"><span class="libelle-champ">Heure</span><input type="time" class="champ court" value="${esc(heure)}" data-fin="sv-heure" aria-label="Heure de la sauvegarde"></div>
       <p class="note-fine">Si le PC est éteint à cette heure, ${esc(NOM(S.etat.hub))} réessaie toutes les heures jusqu'à 09:00, puis te prévient.</p>`}
       <h3 class="intertitre">Garder sur le PC</h3>
       <div class="segments">${GARDES.map((g) => `<button type="button" class="${s.garder === g ? "actif" : ""}" data-action="sv-garder" data-n="${g}">${g} dernières</button>`).join("")}</div>
+      <h3 class="intertitre">Prévenir si aucune sauvegarde depuis</h3>
+      <div class="segments" data-cle="sv-seuils">${SEUILS_RETARD.map(([j, nom]) => `<button type="button" class="${seuil === j ? "actif" : ""}" data-action="sv-seuil" data-j="${j}">${nom}</button>`).join("")}</div>
+      <p class="note-fine">Une alerte quand le seuil est passé, puis au plus une tous les 3 jours. Le PC éteint est le cas normal : l'alerte te dit simplement de l'allumer.</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Inclure les données des apps</span>${interrupteur("sv-donnees", s.inclure_donnees_apps, {}, "Inclure les données des apps")}
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
+    </div>
+    <div class="carte bloc" data-cle="sv-controles"><h2 class="bloc-titre">${ic("badge-check")}Derniers contrôles</h2>
+      ${controles === null ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
+        : controles.length ? `<ul class="sv-controles">${controles.map(compteRendu).join("")}</ul>`
+        : `<p class="note-fine">Aucun contrôle pour l'instant : le premier se fait juste après la prochaine sauvegarde.</p>`}
+      <p class="note-fine">${ic("info")}Les 10 derniers contrôles : ce qui a été relu sur le PC, et pourquoi ça a raté, en clair. La plus récente sauvegarde vérifiée n'est jamais effacée du PC tant qu'une plus récente n'a pas été vérifiée à son tour.</p>
     </div>
     <p class="note-fine">${ic("info")}Chaque sauvegarde est un fichier <b>ydz-${esc(S.etat.hub)}-AAAAMMJJ-HHMM.tar.gz</b> dans <b>C:\\YDZ-Sauvegardes</b> : /etc/ydz et /var/lib/ydz (réglages, apps, clés). Il contient des mots de passe : garde ce dossier pour toi.</p>`;
 }
@@ -988,6 +1025,10 @@ const vue = {
     if (section === "iphone") await chargerIphone(this);
     if (section === "perso") this.perso = await lire("/api/agenda").catch(() => this.perso);
     if (section === "donnees") await chargerDonnees(this);
+    if (section === "sauvegarde") {               // 1.0.62 : comptes rendus des derniers contrôles
+      const sv = await lire("/api/sauvegarde").catch(() => null);
+      if (sv) { this.sauv = sv; if (S.etat) S.etat.sauvegarde = { ...S.etat.sauvegarde, ...sv }; }
+    }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
     if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
@@ -1189,6 +1230,12 @@ const vue = {
       toast(voulu ? "Curseur affiché : l'écran HDMI se recharge." : "Curseur caché : l'écran HDMI se recharge.", "ok");
     },
     async "sv-garder"({ n }) { S.etat.sauvegarde = await agir("/api/sauvegarde", { garder: Number(n) }); },
+    async "sv-seuil"({ j }) {                      // 1.0.62 : seuil de l'alerte de retard
+      const v = Number(j);
+      if (![0, 3, 7, 14, 30].includes(v)) return;
+      S.etat.sauvegarde = await agir("/api/sauvegarde", { alerte_jours: v });
+      toast(v ? `Alerte après ${v} jours sans sauvegarde réussie.` : "Alerte de retard coupée.", v ? "ok" : undefined);
+    },
     async "sv-donnees"() { S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_donnees_apps: !S.etat.sauvegarde.inclure_donnees_apps }); },
     async "sv-maintenant"() {
       S.etat.sauvegarde = await agir("/api/sauvegarde/lancer");

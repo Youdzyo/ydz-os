@@ -14,6 +14,7 @@ import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 :
 import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
 import { bandeParler } from "./parler.js";                                         // 1.0.61 : « Parler à la tour »
 import { pagePhotos } from "./photos.js";                                     // 1.0.60 : cadre photo
+import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
 const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
@@ -28,8 +29,21 @@ function phrase(e) {
   return ["Tout va bien", `${actifs} nœud${actifs > 1 ? "s" : ""} en ligne · ${jour()}`, "ok"];
 }
 
-function mesure(icone, nom, valeur, p) {
+function mesure(icone, nom, valeur, p, action = null) {
+  // 1.0.62 : « Processeur » se touche : il ouvre « Qui utilise le processeur » (bouton dans la carte du Pi)
+  if (action) return `<button type="button" class="mesure mesure-btn" data-action="${action.nom}" data-nom="${esc(action.noeud)}" aria-label="${nom} ${valeur} : qui l'utilise ?"><span class="mesure-nom">${ic(icone)}${nom}${ic("chevron-right", "pale mesure-plus")}</span><b>${valeur}</b>${jauge(p)}</button>`;
   return `<div class="mesure"><span class="mesure-nom">${ic(icone)}${nom}</span><b>${valeur}</b>${jauge(p)}</div>`;
+}
+
+// 1.0.62 : bandeau « aucune sauvegarde réussie depuis N jours » (sauvegarde configurée seulement ; seuil réglable)
+export function bandeauRetardSauvegarde(e) {
+  const r = e?.sauvegarde?.retard;
+  if (!r || !Number.isInteger(r.jours) || r.jours < 1) return "";
+  const j = `${r.jours} jour${r.jours > 1 ? "s" : ""}`;
+  const quoi = r.pc_plein
+    ? "le disque du PC est plein : libère de la place sur le PC pour que la sauvegarde reparte."
+    : "allume ton PC pour que la sauvegarde parte (elle part toute seule dans les minutes qui suivent).";
+  return `<a class="bandeau warn bandeau-lien" href="#/reglages/sauvegarde" data-cle="bandeau-retard-sauvegarde">${ic("hard-drive-upload")}<span><b>Aucune sauvegarde réussie depuis ${j}</b> : ${quoi}</span>${ic("chevron-right", "pale")}</a>`;
 }
 
 // Température des dernières minutes : échelle d'au moins 12 °C pour ne pas grossir le bruit du capteur.
@@ -90,7 +104,7 @@ function carteNoeud(n) {
       ${courbeTemp(n.nom, h)}
     </div>
     <div class="mesures">
-      ${mesure("cpu", "Processeur", pct(n.cpu), n.cpu)}
+      ${mesure("cpu", "Processeur", pct(n.cpu), n.cpu, n.en_ligne ? { nom: "processeur", noeud: n.nom } : null)}
       ${mesure("memory-stick", "Mémoire", pct(n.ram?.pct), n.ram?.pct)}
       ${mesure("hard-drive", "Disque", pct(n.disk), n.disk)}
     </div>
@@ -615,6 +629,9 @@ function majBureaux() {
     });
     sceneCanvas = canvas;
   }
+  // 1.0.62 : page cachée ou écran de la tour en veille : la scène s'arrête et n'est plus du tout recalculée (avant, son
+  // état était remis à jour 2,5 fois par seconde même quand personne ne la voyait)
+  if (document.hidden || S.veille) { scene.arreter(); return; }
   scene.honneur(lesTrophees().masque());
   sons.volume(volumeMusique());
   if (demoTrophee === 1) { demoTrophee = Date.now() + 6000; } else if (demoTrophee > 1 && Date.now() > demoTrophee) { demoTrophee = -1; annoncerTrophees(lesTrophees().accorder("dix-taches")); }
@@ -700,7 +717,7 @@ function ouvrirNoeud(nom) {
           ${ligne("État", n.en_ligne ? "En ligne" : `Hors ligne (vu ${ilYA(Date.now() / 1000 - (n.vu_il_y_a || 0))})`)}
           ${ligne("Allumé depuis", duree(n.uptime))}
           ${ligne("Température", n.temp == null ? "–" : `${n.temp.toFixed(1)} °C`)}
-          ${ligne("Processeur", `${pct(n.cpu)} · charge ${(n.charge || []).map((c) => c.toFixed(2)).join(" ")}`)}
+          ${ligne("Processeur", `${pct(n.cpu)} · charge ${(n.charge || []).map((c) => c.toFixed(2)).join(" ")}${n.en_ligne ? ` <button type="button" class="lien-texte" data-action="n-processeur">Qui l'utilise ?</button>` : ""}`)}
           ${ligne("Mémoire", `${memoire(n.ram?.utilise)} sur ${memoire(n.ram?.total)}`)}
           ${ligne("Adresse", esc(n.ip || "–"))}
           ${ligne("Adresse MAC", esc(n.mac || "–"))}
@@ -721,6 +738,7 @@ function ouvrirNoeud(nom) {
       </footer>`;
     },
     actions: {
+      "n-processeur"() { ouvrirProcesseur(nom); },
       async "n-redemarrer"() { if (await alimentation(nom, "redemarrer")) this.fermer(); },
       async "n-eteindre"() { if (await alimentation(nom, "eteindre")) this.fermer(); },
     },
@@ -759,6 +777,7 @@ export default {
     </header>`;
     if (S.affichage) return rendreAffichage(e, tete);
     return `${tete}
+    ${bandeauRetardSauvegarde(e)}
     ${bandeHorloge(e)}
     ${bandeModes(e)}
     ${bandeParler()}
@@ -768,5 +787,6 @@ export default {
   },
   actions: {
     noeud({ nom }) { ouvrirNoeud(nom); },
+    processeur({ nom }) { if (noeud(nom)) ouvrirProcesseur(nom); },     // 1.0.62
   },
 };

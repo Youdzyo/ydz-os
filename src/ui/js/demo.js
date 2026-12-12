@@ -4,6 +4,7 @@ import DONNEES from "./demo-donnees.js";
 import CATALOGUE_COMPLET from "./demo-catalogue.js";
 import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
+import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -565,7 +566,7 @@ function cadenceDemo() {
   const eco = DN.eco;
   const eff = eco ? (DN.debit === "jamais" ? 0 : 1440) : CTRL_REG.intervalle_min;
   const nuit = !eco && CTRL_REG.intervalle_min > 0 && CTRL_REG.intervalle_min <= 180;
-  return { intervalle_min: CTRL_REG.intervalle_min, effectif_min: eff, eco, test_nuit: nuit,
+  return { intervalle_min: CTRL_REG.intervalle_min, effectif_min: eff, eco, test_nuit: nuit, ...calmeDemo(DEMO_DEBUT),
            choix: [60, 360, 1440, 0].map((i) => ({ intervalle_min: i, mo_jour: estimationMo(i) })),
            mo_jour: Math.round((eff ? 24 * 60 / eff : 0) * 15 + (nuit ? 60 : 0)) };
 }
@@ -769,11 +770,17 @@ function histoDemo() {
 const SAUV = {
   actif: true, mode: "pc_allume", intervalle_h: 20, heure: "04:00", garder: 7, inclure_donnees_apps: false, hote: "192.168.1.23", partage: "YDZ-Sauvegardes",
   utilisateur: "ydz-sauvegarde", mot_de_passe: "k3QzR8mWv2LpX7nTa9Ye",
-  derniere: DEMO_Q.get("sauvegarde") === "echec"
+  derniere: DEMO_Q.get("sauvegarde") === "plein"      // 1.0.62 : disque du PC plein (mode dégradé)
+    ? { t: DEMO_DEBUT - 6 * 24 * H, ok: false, taille: 3_480_000, erreur: "Le disque du PC est plein.", fichier: null }
+    : DEMO_Q.get("sauvegarde") === "retard"
+    ? { t: DEMO_DEBUT - 8 * 24 * H - 5 * H, ok: true, taille: 3_480_000, erreur: null, fichier: "ydz-forge-" + new Date((DEMO_DEBUT - 8 * 24 * H - 5 * H) * 1000).toISOString().slice(0, 10).replace(/-/g, "") + "-0400.tar.gz.enc",
+      verifiee: "oui", verifiee_le: DEMO_DEBUT - 8 * 24 * H - 5 * H + 95, verif_raison: null, verifiable: true }
+    : DEMO_Q.get("sauvegarde") === "echec"
     ? { t: DEMO_DEBUT - 5 * H, ok: false, taille: null, erreur: "Le PC refuse le mot de passe : relance « Préparer le PC ».", fichier: null }
     : { t: DEMO_DEBUT - 5 * H, ok: true, taille: 3_480_000, erreur: null, fichier: "ydz-forge-" + new Date((DEMO_DEBUT - 5 * H) * 1000).toISOString().slice(0, 10).replace(/-/g, "") + "-0400.tar.gz.enc",
       verifiee: "oui", verifiee_le: DEMO_DEBUT - 5 * H + 95, verif_raison: null, verifiable: true },
-  dernier_ok: DEMO_DEBUT - (DEMO_Q.get("sauvegarde") === "echec" ? 29 : 5) * H, en_cours: false, etape: null,
+  dernier_ok: DEMO_DEBUT - (["plein", "retard"].includes(DEMO_Q.get("sauvegarde")) ? 8 * 24 + 5 : DEMO_Q.get("sauvegarde") === "echec" ? 29 : 5) * H, en_cours: false, etape: null,
+  alerte_jours: 7,
 };
 function prochaineSauvegarde() {
   const [h, m] = SAUV.heure.split(":").map(Number);
@@ -785,7 +792,8 @@ function sauvegardeDemo() {
   const { mot_de_passe, dernier_ok, ...r } = SAUV;
   const auj = new Date(dernier_ok * 1000).toDateString() === new Date().toDateString();
   const prochaine = !SAUV.actif ? null : SAUV.mode === "pc_allume" ? Math.max(maintenant(), dernier_ok + SAUV.intervalle_h * H) : prochaineSauvegarde();
-  return { ...r, mot_de_passe_defini: true, dernier_succes: dernier_ok, prochaine, fait_aujourdhui: auj, smbclient: true };
+  return { ...r, mot_de_passe_defini: true, dernier_succes: dernier_ok, prochaine, fait_aujourdhui: auj, smbclient: true,
+    ...sauvegardeFiabilite(SAUV, DEMO_DEBUT) };       // 1.0.62 : seuil d'alerte, retard, mode dégradé
 }
 function scriptPC(mdp) {
   return [
@@ -848,7 +856,8 @@ function reglerSauvegarde(c) {
   if (c.garder !== undefined && !(c.garder >= 1 && c.garder <= 60)) return err(400, "garder", "Garde de 1 à 60 sauvegardes sur le PC.");
   if (c.mode !== undefined && !["pc_allume", "heure"].includes(c.mode)) return err(400, "mode", "Mode inconnu.");
   if (c.intervalle_h !== undefined && !(c.intervalle_h >= 6 && c.intervalle_h <= 72)) return err(400, "intervalle_h", "Écart entre deux sauvegardes : de 6 à 72 heures.");
-  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "mode", "intervalle_h"]) if (c[k] !== undefined) SAUV[k] = c[k];
+  if (c.alerte_jours !== undefined && ![3, 7, 14, 30, 0].includes(c.alerte_jours)) return err(400, "alerte_jours", "Alerte après 3, 7, 14 ou 30 jours sans sauvegarde, ou jamais (0).");
+  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "mode", "intervalle_h", "alerte_jours"]) if (c[k] !== undefined) SAUV[k] = c[k];
   return ok(sauvegardeDemo());
 }
 const TYPES_NOTIFS = [
@@ -2124,6 +2133,7 @@ function router(methode, chemin, corps) {
       CTRL_REG.intervalle_min = corps.intervalle_min;
     }
     if ("seuil_mbps" in corps) CTRL_REG.seuil_mbps = corps.seuil_mbps;
+    if (typeof corps.calme === "boolean") CALME.actif = corps.calme;        // 1.0.62
     return ok({ controle: controleDemo() });
   }
 
@@ -2137,7 +2147,12 @@ function router(methode, chemin, corps) {
     HISTO.find((y) => y.id === x.id).annulee = maintenant();
     return ok({ sauvegarde: x.id, nom: x.nom, version_avant: x.version_avant, restaures: x.remplaces, effaces: x.nouveaux, refuses: [], complet: x.complet });
   }
-  if (G && voie === "/api/sauvegarde") return lu(sauvegardeDemo());
+  if (G && voie === "/api/sauvegarde") return lu({ ...sauvegardeDemo(), controles: controlesDemo(DEMO_DEBUT) });   // 1.0.62
+  if (G && voie === "/api/processus") {                                                                     // 1.0.62
+    const nom = q.get("noeud") || "forge";
+    if (!N[nom]) return err(404, "noeud", "Nœud inconnu.");
+    return lu(processusDemo(nom));
+  }
   if (P && voie === "/api/sauvegarde") return reglerSauvegarde(corps);
   if (P && voie === "/api/sauvegarde/lancer") return lancerSauvegarde();
   if (P && voie === "/api/sauvegarde/verifier") {

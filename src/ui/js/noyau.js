@@ -58,12 +58,29 @@ export function toast(texte, niveau = "info", ms) {
 }
 export function erreur(e) {
   if (e instanceof ErreurApi) {
+    if (e.code === "place") { refusPlace(e); return; }       // 1.0.62 : mise à jour refusée faute de place
     if (e.code !== "annule") toast(e.message, "erreur");
   } else {
     console.error(e);
     toast("Une erreur inattendue s'est produite dans l'interface.", "erreur");
   }
 }
+// 1.0.62 : une mise à jour (YDZ OS ou app) refusée AVANT de commencer faute de place : le message du démon (ce qu'il
+// faut, ce qu'il y a, ce qu'il manque) dans un dialogue, avec un raccourci vers « Libérer de l'espace ».
+const octetsLisibles = (n) => (typeof n === "number" && Number.isFinite(n) ? (n >= 1e9 ? `${(n / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : `${Math.max(1, Math.round(n / 1e6)).toLocaleString("fr-FR")} Mo`) : "–");
+export function refusPlace(e) {
+  const d = e?.donnees || {};
+  ouvrir({
+    classe: "etroit dlg-place",
+    rendu: () => `${enteteDialogue("Pas assez de place", { icone: "hard-drive", ton: "danger", sous: "La mise à jour n'a pas commencé : rien n'a été touché." })}
+      <div class="dlg-corps">
+        <p class="texte" data-cle="place-message">${esc(e?.message || "")}</p>
+        ${typeof d.manque === "number" ? `<dl class="fiche" data-cle="place-chiffres"><div><dt>Il faut</dt><dd>${esc(octetsLisibles(d.besoin))}</dd></div><div><dt>Il y a</dt><dd>${esc(octetsLisibles(d.libre))}</dd></div><div><dt>À libérer</dt><dd><b>${esc(octetsLisibles(d.manque))}</b></dd></div></dl>` : ""}
+      </div>
+      <footer class="dlg-pied">${btn("fermer", "Fermer", { classe: "discret" })}<a class="btn plein" href="#/stockage" data-action="fermer">${ic("hard-drive")}<span>Libérer de l'espace</span></a></footer>`,
+  });
+}
+
 // Lance une action ; en cas d'échec, affiche l'erreur et renvoie undefined.
 export async function tenter(fn) {
   try { return await fn(); } catch (e) { erreur(e); return undefined; }

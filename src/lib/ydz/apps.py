@@ -369,7 +369,10 @@ class Apps:
                 except ApiError as ex:
                     refus("le réglage « %s » %s" % (s["nom"], "mène à un dossier interdit (état de YDZ, photos du cadre "
                                                     "ou hors des disques de données)." if ex.status == 400 else "est refusé."))
-        # dossier de données de l'app : …/donnees/<id> (ou /srv/ydz/<disque>/apps/<id>), jamais un lien
+        # dossier de données de l'app : …/donnees/<id> (ou /srv/ydz/<disque>/apps/<id>), choisi par le démon lui-même à
+        # l'installation. Jamais un lien ; et si un lien se trouve sur son chemin, il doit mener au même endroit (sous
+        # l'emplacement des données des apps, ou sur un disque de données). Sans aucun lien, il reste tel qu'installé
+        # (une installation d'une version plus ancienne n'est pas cassée).
         if data:
             norm = _os.path.normpath(data)
             parent = _os.path.dirname(norm)
@@ -380,7 +383,7 @@ class Apps:
             if _sous(norm, DATA_DIR):
                 if not _sous(reel, _os.path.realpath(DATA_DIR)):
                     refus("son dossier de données mène hors de l'emplacement des données des apps.")
-            elif (not any(_sous(reel, r) for r in racines_reelles() if r != "/") or _touche_interdit(reel)):
+            elif reel != norm and (not any(_sous(reel, r) for r in racines_reelles() if r != "/") or _touche_interdit(reel)):
                 refus("son dossier de données mène hors des disques de données.")
             reels["YDZ_DATA"] = reel
         # sous-dossiers montés par le compose (${YDZ_DATA}/config, ${MEDIAS}/films…) : restent dans leur dossier

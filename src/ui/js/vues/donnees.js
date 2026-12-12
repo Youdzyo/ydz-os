@@ -232,6 +232,26 @@ function noteHonnete(d) {
 
 const CADENCES = [[60, "1 h"], [360, "6 h"], [1440, "1 jour"], [0, "Jamais"]];
 
+// 1.0.62 : « seulement quand la tour est au calme » et pourquoi la dernière mesure a été repoussée
+const heureJour = (t) => (Number.isFinite(t) ? new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+function blocCalme(c) {
+  const rp = c.repousse && typeof c.repousse === "object" ? c.repousse : null;
+  const dr = c.derniere_repousse && typeof c.derniere_repousse === "object" ? c.derniere_repousse : null;
+  const quoi = (x) => (x?.quoi === "nuit" ? "Le test complet de la nuit" : "La mesure");
+  let etat = "";
+  if (rp && typeof rp.raison === "string") {
+    etat = `<p class="bandeau" data-cle="dn-repousse">${ic("clock")}${quoi(rp)} attend : ${esc(rp.raison)}. Nouvel essai toutes les 5 minutes${Number.isFinite(rp.limite) && rp.quoi !== "nuit" ? ` ; au plus tard ${esc(heureJour(rp.limite))}, elle partira quand même` : ""}.</p>`;
+  } else if (dr && typeof dr.raison === "string") {
+    const fin = dr.sautee ? "sauté cette nuit-là (il partira la nuit suivante quoi qu'il arrive)"
+      : dr.forcee ? `faite quand même ${esc(heureJour(dr.faite))}, au bout de 24 h d'attente`
+      : `faite ${esc(heureJour(dr.faite))}, une fois la tour au calme`;
+    etat = `<p class="note-fine" data-cle="dn-derniere-repousse">${ic("clock")}Dernière mesure repoussée ${esc(heureJour(dr.depuis))} parce que ${esc(dr.raison)} : ${fin}.</p>`;
+  }
+  return `<label class="reglage en-ligne cadre dn-calme" data-cle="dn-calme"><span class="reglage-nom">Seulement quand la tour est au calme</span>${interrupteur("dn-calme", c.calme !== false, {}, "Seulement quand la tour est au calme")}
+      <small>La mesure attend que le processeur se repose, qu'aucune sauvegarde, mise à jour ou téléchargement d'app ne tourne et que le réseau soit tranquille : sinon elle fausserait le résultat et chargerait la 4G deux fois. Jamais plus de 24 h de retard ; la cadence choisie ne change pas.</small></label>
+    ${etat}`;
+}
+
 export function panneauDonnees(vue) {
   const d = vue.dn || S.etat?.donnees;
   if (!d) return `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
@@ -276,6 +296,7 @@ export function panneauDonnees(vue) {
     }).join("")}</div>
     ${c ? `<p class="note-fine">${ic("info")}${c.eco ? `Économie de données : ${c.effectif_min ? "une fois par jour" : "jamais"} en ce moment, soit <b>≈ ${nf(c.mo_jour)} Mo par jour</b>. Ta cadence revient quand l'économie s'éteint.`
       : `En ce moment : <b>≈ ${nf(c.mo_jour)} Mo par jour</b>${c.test_nuit ? ", test complet de la nuit compris" : ", sans test complet la nuit"}. « Lancer un test » (page Réseau) reste toujours possible.`}</p>` : ""}
+    ${c ? blocCalme(c) : ""}
   </div>
 
   ${inv.length ? `<div class="carte bloc donnees-inventaire" data-cle="dn-inventaire">
@@ -351,6 +372,14 @@ export const actionsDonnees = {
     await enregistrer(this, { eco_debit: v });
     await chargerDonnees(this);
     rendre();
+  },
+  async "dn-calme"() {                            // 1.0.62
+    const c = this.dn?.controle;
+    const calme = !(c?.calme !== false);
+    await agir("/api/reseau/controle", { calme });
+    await chargerDonnees(this);
+    rendre();
+    toast(calme ? "La mesure du débit attendra que la tour soit au calme." : "La mesure du débit part à l'heure, même si la tour est occupée.", "ok");
   },
   async "dn-cadence"({ v }) {
     const n = Number(v);

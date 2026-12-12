@@ -5,6 +5,7 @@ Tout est lu dans /proc et /sys (aucun processus lancé), sauf `vcgencmd`
 1 % de CPU au repos.
 """
 import json
+import re
 
 from . import config
 
@@ -98,6 +99,33 @@ def parse_docker_ps(text):
     return sorted(out, key=lambda c: c["nom"])
 
 
+def ids_docker(text):
+    """1.0.62 : sortie de `docker ps -a --no-trunc --format '{{json .}}'` -> {identifiant complet: {"nom", "app"}}.
+    Sert seulement à « Qui utilise le processeur » (relier un processus à son app) : jamais publié tel quel."""
+    out = {}
+    for c in parse_docker_ps_bruts(text):
+        ident = c.get("ID") or ""
+        if re.fullmatch(r"[0-9a-f]{64}", ident):
+            proj = ""
+            for kv in (c.get("Labels") or "").split(","):
+                if kv.startswith("com.docker.compose.project="):
+                    proj = kv.split("=", 1)[1]
+            out[ident] = {"nom": c.get("Names", ""), "app": proj[4:] if proj.startswith("ydz-") else None}
+    return out
+
+
+def parse_docker_ps_bruts(text):
+    out = []
+    for line in (text or "").splitlines():
+        try:
+            c = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(c, dict):
+            out.append(c)
+    return out
+
+
 def health(st):
     """Retourne (état badge ok|warn|crit, liste d'alertes en français)."""
     crit, warn = [], []
@@ -131,6 +159,7 @@ class Collector:
         self._net = None
         self._slow = {"throttle": None, "docker": {"dispo": False, "conteneurs": []}}
         self._t_thr = self._t_dock = -1e9
+        self.ids = {}                       # 1.0.62 : identifiant de conteneur -> {nom, app} (jamais publié)
         self.model = (sys.read("/proc/device-tree/model", "") or "").strip("\x00\n ") or "inconnu"
         self.cores = max(1, (sys.read("/proc/cpuinfo", "") or "").count("processor\t:")) \
             if sys.read("/proc/cpuinfo") else 4
@@ -218,6 +247,8 @@ class Collector:
             if s.which("docker"):
                 r = s.run(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=10)
                 self._slow["docker"] = {"dispo": r.ok, "conteneurs": parse_docker_ps(r.out) if r.ok else []}
+                if r.ok:
+                    self.ids = ids_docker(r.out)
             else:
                 self._slow["docker"] = {"dispo": False, "conteneurs": []}
         st["throttle"] = self._slow["throttle"]
