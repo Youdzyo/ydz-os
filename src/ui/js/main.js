@@ -102,6 +102,8 @@ function coque() {
 definirRendu(() => {
   morph(racine, coque());
   document.documentElement.classList.toggle("dialogue-ouvert", dialogues.length > 0);
+  // 1.0.62 : écran de la tour en veille : toutes les animations sont mises en pause (voir ydz.css, « fiabilité »)
+  document.documentElement.classList.toggle("en-veille", Boolean(S.veille));
 });
 
 const globales = {
@@ -160,20 +162,30 @@ window.addEventListener("hashchange", () => {
 
 // Données hors flux (catalogue, disques, cibles de réveil…) : relues régulièrement et après chaque tâche.
 let chargement = false;
-async function charger() {
+// 1.0.62 : le catalogue des apps (/api/apps, ≈ 220 Ko avec 135 apps) n'est plus relu toutes les 5 s sur toutes les
+// pages : toutes les 5 s sur la page Apps, après chaque fin de tâche, sinon une fois par minute. L'écran de la tour
+// (accueil affiché en permanence) ne fait plus fabriquer, envoyer et relire 220 Ko par le Pi toutes les 5 s.
+let appsLuesA = 0;
+let appsARelire = false;   // A62-07 : relecture forcée demandée pendant un chargement en vol : faite juste après
+const APPS_CALME_MS = 60000;
+async function charger(force = false) {
+  if (force === true) appsARelire = true;
   if (chargement || S.veille || document.hidden) return;
   chargement = true;
   try {
     const v = vueCourante();
+    const apps = appsARelire || !S.apps || S.route.vue === "apps" || Date.now() - appsLuesA > APPS_CALME_MS;
+    if (apps) appsARelire = false;
     await Promise.all([
-      api.lire("/api/apps").then((a) => { S.apps = a; }),
+      apps ? api.lire("/api/apps").then((a) => { S.apps = a; appsLuesA = Date.now(); }) : null,
       v.charger ? v.charger(S.route.args) : null,
     ]);
   } catch { /* le bandeau « Connexion perdue » suffit */ }
   chargement = false;
   rendre();
+  if (appsARelire) charger();          // A62-07 : une fin de tâche est arrivée pendant ce chargement
 }
-definirFinTache(() => setTimeout(charger, 150));
+definirFinTache(() => setTimeout(() => charger(true), 150));
 setInterval(charger, 5000);
 setInterval(() => { if (!S.veille) rendre(); }, 15000); // l'horloge avance même sans événement
 // écran du Pi : change de page à l'heure dite (rotation réglée dans Réglages > Général > Écran).

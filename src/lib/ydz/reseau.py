@@ -37,6 +37,16 @@ OCTETS_TEST_NUIT = 60_000_000                  # test complet : 2 x 25 Mo descen
 # ou « jamais » (forfait 4G), il se tait aussi. Le bouton « Lancer un test » reste toujours permis.
 NUIT_SI_INTERVALLE_MAX = 180
 ECO_INTERVALLES = {"jour": 1440, "jamais": 0}  # 1.0.59 : mode économie de données
+# 1.0.62 : « seulement quand la tour est au calme » (activé par défaut, sans changer la cadence choisie). Une mesure due
+# est repoussée (nouvel essai 5 min plus tard) si le processeur est chargé, si une sauvegarde, une mise à jour ou un
+# téléchargement d'app est en cours, ou si le réseau est déjà chargé (elle fausserait le résultat et chargerait la 4G
+# deux fois) ; jamais plus de 24 h après l'heure prévue : elle part alors quand même. La règle du mode économie
+# (« jamais ») reste la plus forte : rien ne force une mesure qu'elle interdit.
+CALME_CPU_PCT = 70                 # processeur occupé à 70 % ou plus…
+CALME_CHARGE_COEUR = 0.8           # … ou charge sur 1 min de 0,8 par cœur
+CALME_RESEAU_BPS = 3_000_000       # réseau déjà chargé : 3 Mbit/s ou plus (reçus + envoyés)
+CALME_REESSAI_S = 300              # nouvel essai 5 min plus tard
+CALME_MAX_S = 24 * 3600            # jamais repoussée plus de 24 h
 
 
 # --- Wi-Fi ---------------------------------------------------------------------------------
@@ -206,6 +216,12 @@ class Reseau:
         self._prochain_controle = None   # monotonic de la prochaine mesure
         self._net_coupe_depuis = None    # horloge murale du début de la coupure Internet (alerte « rétabli »)
         self._sous_seuil = 0             # nombre de contrôles d'affilée sous le seuil de débit
+        # 1.0.62 : mesure repoussée parce que la tour est occupée (en mémoire : l'échéance d'origine se recalcule d'après
+        # le dernier contrôle gardé, donc un redémarrage du démon ne remet pas le compteur des 24 h à zéro)
+        self.repousse = None             # {"raison", "depuis", "t", "limite", "quoi"} tant qu'une mesure attend
+        self.derniere_repousse = None    # la dernière mesure repoussée, une fois faite (ou sautée)
+        self._nuit_sautee = None         # jour où le test complet de la nuit a été sauté (la nuit suivante, il part)
+        self._en_charge = False          # A62-09 : la prochaine mesure part tour occupée (au bout de 24 h)
 
     def start(self):
         if self.reel:
@@ -218,7 +234,8 @@ class Reseau:
         seuil = r.get("seuil_mbps")
         return {"intervalle_min": inter if inter in CONTROLE_INTERVALLES else CONTROLE_DEFAUT,
                 "seuil_mbps": seuil if isinstance(seuil, int) and not isinstance(seuil, bool)
-                and 1 <= seuil <= 10000 else SEUIL_DEFAUT}
+                and 1 <= seuil <= 10000 else SEUIL_DEFAUT,
+                "calme": r.get("calme") if isinstance(r.get("calme"), bool) else True}
 
     def controles(self):
         return [x for x in (self.state.get("controles") or []) if isinstance(x, dict)]
@@ -235,8 +252,15 @@ class Reseau:
             if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 10000:
                 raise ApiError(400, "Seuil de débit : de 1 à 10000 Mbit/s.", "seuil_mbps")
             r["seuil_mbps"] = v
+        if "calme" in b:                                  # 1.0.62 : seulement quand la tour est au calme
+            if not isinstance(b["calme"], bool):
+                raise ApiError(400, "« calme » doit valoir vrai ou faux.", "calme")
+            r["calme"] = b["calme"]
+            if not b["calme"]:
+                self.repousse = None
         self.state.set("reseau_controle", r)
-        self._prochain_controle = None       # nouvelle fréquence : on replanifie
+        if "intervalle_min" in b:
+            self._prochain_controle = None   # nouvelle fréquence : on replanifie (le réglage « calme » n'y touche pas)
         return self.status_controle()
 
     # --- 1.0.59 : cadence effective (mode économie de données) ---------------------------------------------
@@ -274,7 +298,8 @@ class Reseau:
         r = self.controle_reglages()
         eff = self.intervalle_effectif()
         return {"intervalle_min": r["intervalle_min"], "effectif_min": eff, "eco": self._eco(),
-                "test_nuit": self.test_nuit_permis(),
+                "test_nuit": self.test_nuit_permis(), "calme": r["calme"], "repousse": self.repousse,
+                "derniere_repousse": self.derniere_repousse,
                 "choix": [{"intervalle_min": i, "mo_jour": self.estimation_mo(i)} for i in (60, 360, 1440, 0)],
                 "mo_jour": round(((24 * 60 / eff) if eff else 0) * OCTETS_PAR_CONTROLE / 1e6
                                  + (OCTETS_TEST_NUIT / 1e6 if self.test_nuit_permis() else 0))}
@@ -289,7 +314,8 @@ class Reseau:
                 "dernier": h[-1] if h else None, "historique": h,
                 "internet_coupe": self._net_coupe_depuis is not None,
                 "conso_jour_mo": round(par_jour * OCTETS_PAR_CONTROLE / 1e6),
-                "effectif_min": eff, "eco": self._eco(), "test_nuit": self.test_nuit_permis()}
+                "effectif_min": eff, "eco": self._eco(), "test_nuit": self.test_nuit_permis(),
+                "calme": r["calme"], "repousse": self.repousse, "derniere_repousse": self.derniere_repousse}
 
     # --- état ----------------------------------------------------------------------------------
     def debits(self):
@@ -341,9 +367,73 @@ class Reseau:
             return False
         if mono < self._prochain_controle or self.debit_en_cours or self.controle_en_cours:
             return False
+        if self._au_calme_ou_trop_tard("controle", inter):
+            return False
         self._prochain_controle = mono + inter * 60
         self.lancer_controle()
         return True
+
+    # --- 1.0.62 : la mesure attend que la tour soit au calme ------------------------------------------------
+    def raison_occupee(self):
+        """None si la tour est au calme, sinon la raison en français (« une sauvegarde est en cours »…). Rien que des
+        valeurs déjà en mémoire (dernier relevé du nœud, état des tâches) : aucune commande, aucune lecture de disque."""
+        hub, node = self.hub, self.hub.node
+        sv = getattr(hub, "sauvegarde", None)
+        if sv is not None and (sv.en_cours or sv.verif_en_cours):
+            return "une sauvegarde est en cours"
+        mj = getattr(hub, "majydz", None)
+        try:
+            if mj is not None and (mj.telechargement or mj.chaine_active()):
+                return "une mise à jour de YDZ OS est en cours"
+        except Exception:
+            pass
+        for t in node.tasks.list():
+            if t.get("etat") == "en_cours" and t.get("type") in ("app", "maj_apps", "maj_ydz", "maj"):
+                return ("un téléchargement ou une mise à jour d'app est en cours" if t.get("type") in ("app", "maj_apps")
+                        else "une mise à jour est en cours")
+        if getattr(getattr(node.apps, "maj", None), "en_cours", False):
+            return "la recherche de mises à jour des apps est en cours"
+        raw = getattr(node, "_raw", None) or {}
+        cpu = raw.get("cpu") if isinstance(raw.get("cpu"), (int, float)) else 0
+        charge = (raw.get("charge") or [0])[0] if isinstance(raw.get("charge"), list) else 0
+        coeurs = raw.get("coeurs") if isinstance(raw.get("coeurs"), int) and raw.get("coeurs") > 0 else 4
+        if cpu >= CALME_CPU_PCT or charge / coeurs >= CALME_CHARGE_COEUR:
+            return "le processeur est occupé (%d %%)" % round(max(cpu, min(100, 100 * charge / coeurs)))
+        rs = raw.get("reseau") if isinstance(raw.get("reseau"), dict) else {}
+        bps = (rs.get("rx_bps") or 0) + (rs.get("tx_bps") or 0)
+        if bps >= CALME_RESEAU_BPS:
+            return "le réseau est déjà chargé (%s Mbit/s)" % _fr(round(bps / 1e6, 1))
+        return None
+
+    def _au_calme_ou_trop_tard(self, quoi, inter=None):
+        """Vrai si la mesure `quoi` (« controle » ou « nuit ») doit attendre : la tour est occupée et l'heure prévue
+        date de moins de 24 h. Note la raison (affichée dans l'interface) ; quand la mesure part enfin, la garde dans
+        `derniere_repousse` (avec « forcee » si elle part au bout des 24 h malgré tout)."""
+        now = self.sys.now()
+        if not self.controle_reglages()["calme"]:
+            self.repousse = None
+            return False
+        rep = self.repousse if self.repousse and self.repousse.get("quoi") == quoi else None
+        if rep:
+            depuis = rep["depuis"]
+        elif quoi == "controle" and inter:
+            h = self.controles()                       # heure prévue : d'après le dernier contrôle gardé
+            depuis = min(now, h[-1]["t"] + inter * 60) if h and isinstance(h[-1].get("t"), (int, float)) else now
+        else:
+            depuis = now
+        raison = self.raison_occupee()
+        if raison and now - depuis < CALME_MAX_S:
+            self.repousse = {"quoi": quoi, "raison": raison, "depuis": int(depuis), "t": int(now),
+                             "limite": int(depuis + CALME_MAX_S)}
+            if quoi == "controle":
+                self._prochain_controle = self.sys.monotonic() + CALME_REESSAI_S
+            return True
+        if rep:
+            self.derniere_repousse = dict(rep, faite=int(now), forcee=bool(raison), raison_finale=raison)
+        self.repousse = None
+        if quoi == "controle":
+            self._en_charge = bool(raison)   # A62-09 : partie au bout de 24 h, tour occupée : « faite en charge »
+        return False
 
     def lancer_controle(self, attendre=False):
         with self._controle_lock:
@@ -362,6 +452,9 @@ class Reseau:
         except Exception:
             res = {"t": int(self.sys.now()), "down_mbps": None, "up_mbps": None, "ping_ms": None,
                    "gigue_ms": None, "perte_pct": 100.0, "passerelle": None, "dns": False, "internet": False}
+        if self._en_charge:
+            res = dict(res, en_charge=True)  # A62-09 : faite tour occupée : ne compte pas pour « Débit faible »
+            self._en_charge = False
         try:
             self.state.set("controles", elaguer_controles(self.controles() + [res], int(self.sys.now())))
             self._alerter_controle(res)
@@ -383,6 +476,8 @@ class Reseau:
             self._net_coupe_depuis = None
             self.hub.alerte("reseau", "ok", "Internet est rétabli (coupure de %s)." % _duree_fr(duree))
         d = res.get("down_mbps")
+        if res.get("en_charge"):
+            return                                        # A62-09 : mesure faussée par la charge : pas comptée
         if d is not None and d < r["seuil_mbps"]:
             self._sous_seuil += 1
             if self._sous_seuil == 3:                     # 3 contrôles d'affilée sous le seuil : une alerte
@@ -416,10 +511,30 @@ class Reseau:
                     self._nuit_faite = ""
         minutes = t.tm_hour * 60 + t.tm_min
         debut = HEURE_DEBIT[0] * 60 + HEURE_DEBIT[1]
-        if debut <= minutes < debut + 60 and self._nuit_faite != jour:
-            self._nuit_faite = jour
-            if not self.test_nuit_permis():           # 1.0.59 : économie de données, ou contrôle peu fréquent
+        rep = self.repousse if (self.repousse or {}).get("quoi") == "nuit" else None
+        if rep and minutes >= debut + 59 and self._nuit_faite != jour:
+            # A62-09 : la fenêtre se finit (ou est passée entre deux tours de boucle) alors que le test attendait : il est
+            # noté « sauté » pour cette nuit-là ; la nuit suivante, il part quoi qu'il arrive
+            nuit = time.strftime("%Y-%m-%d", time.localtime(rep["depuis"]))
+            self._nuit_faite, self._nuit_sautee = nuit, nuit
+            self.derniere_repousse = dict(rep, faite=None, sautee=True)
+            self.repousse = None
+            if minutes >= debut + 60 or nuit != jour:
                 return False
+        if debut <= minutes < debut + 60 and self._nuit_faite != jour:
+            if not self.test_nuit_permis():           # 1.0.59 : économie de données, ou contrôle peu fréquent
+                self._nuit_faite = jour
+                return False
+            # 1.0.62 : au calme seulement ; sinon nouvel essai chaque minute jusqu'à 04:30. Sautée une nuit (tour occupée
+            # toute l'heure), elle part quoi qu'il arrive la nuit suivante : jamais plus de 24 h de retard.
+            force = self._nuit_sautee is not None and self._nuit_sautee != jour
+            if not force and self._au_calme_ou_trop_tard("nuit"):
+                return False
+            if force:
+                avant = self.derniere_repousse if (self.derniere_repousse or {}).get("quoi") == "nuit" else {}
+                self.derniere_repousse = dict(avant, quoi="nuit", faite=int(self.sys.now()), forcee=True, sautee=False)
+                self.repousse = None
+            self._nuit_faite, self._nuit_sautee = jour, None
             try:
                 self.lancer_debit(auto=True)
             except ApiError:

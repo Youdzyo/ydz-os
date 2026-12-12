@@ -60,6 +60,13 @@ HASARD = 900                      # jusqu'à 15 min de décalage (tous les Pi du
 PAUSE_MANUELLE = 20               # deux « Rechercher » coup sur coup : une seule requête
 HEURE_NUIT = 4                    # installation automatique à 04:00
 MAX_REDIRECTIONS = 5
+# 1.0.62 : place vérifiée AVANT de télécharger ou d'installer. Installer un paquet écrit ses fichiers à côté des anciens
+# (fichier temporaire puis renommage), garde une copie de chaque fichier remplacé (sauvegarde du paquet) et le zip reste
+# sur le disque jusqu'au bout : 5 × la taille du paquet, plus 150 Mo pour que le système respire. Télécharger : 2 × la
+# taille (le .part, puis le fichier) plus les mêmes 150 Mo.
+MARGE_INSTALLATION = 5
+MARGE_TELECHARGEMENT = 2
+PLANCHER_MAJ = 150 * 10**6
 MAX_LISTE = 2 * 1024 * 1024
 NOTES_MAX = 2000
 NOTES_BRUT_MAX = 8 * 1024
@@ -72,6 +79,10 @@ RE_SCRIPT = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 
 class ErreurMaj(Exception):
     pass
+
+
+class ErreurPlace(ErreurMaj):
+    """A62-06 : téléchargement refusé faute de place (alerte espacée)."""
 
 
 # =============================================================================================
@@ -451,6 +462,55 @@ class MajYdz:
     def installee(self):
         return self.version_fn()
 
+    # --- 1.0.62 : place sur le disque ---------------------------------------------------------------------------
+    def libre(self):
+        """Octets libres là où YDZ s'installe (/opt/ydz) et garde ses sauvegardes de paquets (/var/lib/ydz) : le plus
+        petit des deux (souvent le même disque). None si illisible."""
+        vals = [v[1] for v in (self.sys.statvfs(c) for c in (self.node.base, os.path.dirname(DOSSIER))) if v]
+        return min(vals) if vals else None
+
+    def _alerte_place(self, quoi, texte):
+        """A62-06 : alertes « pas assez de place » espacées. Nuit : les 3 premières, puis une par semaine ; téléchargement :
+        une, puis au plus une tous les 3 jours. Compteur gardé dans l'état (remis à zéro quand la place revient)."""
+        e = self._etat()
+        p = dict(e.get("place_alertes") or {}).get(quoi) or {}
+        n, der = int(p.get("n") or 0), int(p.get("t") or 0)
+        now = int(self.sys.now())
+        ecart = (7 * 86400 if n >= 3 else 0) if quoi == "nuit" else (3 * 86400 if n >= 1 else 0)
+        if now - der < ecart:
+            return False
+        pa = dict(e.get("place_alertes") or {})
+        pa[quoi] = {"n": n + 1, "t": now}
+        self._regler(place_alertes=pa)
+        self.hub.alerte("maj_ydz", "warn", texte, versions=self.pretes())
+        return True
+
+    def _place_revenue(self, quoi):
+        pa = dict(self._etat().get("place_alertes") or {})
+        if quoi in pa:
+            pa.pop(quoi)
+            self._regler(place_alertes=pa)
+
+    def place(self, versions, marge=MARGE_INSTALLATION, quoi="installer"):
+        """Lève ApiError(507, « place ») s'il n'y a pas la place pour `quoi` ces versions. Rien n'est touché avant."""
+        from .disque import octets_fr
+        tailles = {}
+        for r in self.en_attente():
+            t = (fiche(r["version"]) or {}).get("taille") or r.get("taille")
+            tailles[r["version"]] = t if type(t) is int and t > 0 else paquet.TAILLE_MAX
+        # A62-06 : les versions s'installent l'une après l'autre (chacune revérifiée par la chaîne) : la place de LA plus
+        # grosse, pas la somme
+        besoin = max([tailles.get(v, paquet.TAILLE_MAX) for v in versions] or [0]) * marge + PLANCHER_MAJ
+        libre = self.libre()
+        if libre is None or libre >= besoin:
+            return besoin, libre
+        manque = besoin - libre
+        raise ApiError(507, "Pas assez de place pour %s YDZ OS %s : il faut environ %s libres sur la tour, il y en a %s. "
+                            "Libère au moins %s (Stockage > Libérer de l'espace : images Docker inutilisées, vieilles "
+                            "sauvegardes de paquets), puis relance. Rien n'a été touché."
+                       % (quoi, ", ".join(versions), octets_fr(besoin), octets_fr(libre), octets_fr(manque)), "place",
+                       besoin=besoin, libre=libre, manque=manque)
+
     # --- 1.0.59 : mode économie de données ---------------------------------------------------------------------
     def _eco(self):
         try:
@@ -677,12 +737,18 @@ class MajYdz:
                 effacer_version(r["version"])
                 msg = "YDZ OS %s : %s" % (r["version"], ex)
                 paquet._journal("mises à jour : téléchargement refusé, " + msg)
+                if isinstance(ex, ErreurPlace):
+                    try:
+                        self._alerte_place("telechargement", "Mise à jour de YDZ OS pas téléchargée : %s" % msg)
+                    except Exception:
+                        pass
                 return msg
             except OSError as ex:
                 effacer_version(r["version"])
                 return "YDZ OS %s : écriture impossible dans %s (%s)." % (r["version"], DOSSIER, ex.strerror or ex)
             finally:
                 self.telechargement = None
+            self._place_revenue("telechargement")
             if task:
                 task.log("  %s vérifiée, prête à installer." % r["version"])
             self.annoncer(r)
@@ -692,6 +758,10 @@ class MajYdz:
         """Télécharge le zip du dépôt, vérifie taille + SHA-256 (de l'index) + version (paquet.lire)."""
         v = r["version"]
         nom = "ydz-%s.zip" % v
+        try:                                 # 1.0.62 : la place pour le paquet AVANT de le télécharger
+            self.place([v], MARGE_TELECHARGEMENT, "télécharger")
+        except ApiError as ex:
+            raise ErreurPlace(ex.message[0].lower() + ex.message[1:])
         brut = self._telecharger(url_fichier(self.depot, r["fichier"]), paquet.TAILLE_MAX)
         if len(brut) != r["taille"]:
             raise ErreurMaj("taille différente de celle annoncée par l'index (téléchargement coupé ?).")
@@ -779,6 +849,8 @@ class MajYdz:
         versions = self.pretes()
         if not versions:
             raise ApiError(409, "Aucune mise à jour prête à installer.", "rien")
+        self.place(versions)                 # 1.0.62 : jamais une installation commencée sans la place pour la finir
+        self._place_revenue("nuit")
         horo = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.sys.now()))
         ch = {"id": horo, "origine": origine, "versions": versions, "index": 0, "etat": "en_cours",
               "debut": int(self.sys.now()), "maj": int(self.sys.now()), "version_depart": self.installee(),
@@ -856,7 +928,10 @@ class MajYdz:
         self._regler(nuit_jour=jour)
         try:
             self.installer("nuit")
-        except ApiError:
+        except ApiError as ex:
+            if ex.code == "place":           # 1.0.62 : même règle la nuit, et Justin est prévenu (une fois par nuit)
+                paquet._journal("mises à jour : installation de nuit refusée, " + ex.message)
+                self._alerte_place("nuit", "Mise à jour de cette nuit pas installée : %s" % ex.message)
             return False
         return True
 

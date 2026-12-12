@@ -42,7 +42,6 @@ b { font-weight: 600; }
 @keyframes entree { from { opacity: 0; transform: translateY(8px); } }
 @keyframes descente { from { opacity: 0; transform: translateY(-12px); } }
 @keyframes fondu { from { opacity: 0; } }
-@keyframes souffle { 50% { box-shadow: 0 0 0 7px transparent; } }
 @keyframes secoue { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
 
 /* ------------------------------------------------------------------------------------- coque */
@@ -200,7 +199,7 @@ input[type="range"]::-moz-range-thumb { width: 34px; height: 34px; border-radius
 .pastille.demo { min-height: 34px; }
 
 .voyant { width: 12px; height: 12px; border-radius: 50%; background: var(--texte-3); flex: none; }
-.voyant.ok { background: var(--ok); box-shadow: 0 0 0 0 rgba(134, 199, 154, 0.45); animation: souffle 3.2s ease-out infinite; }
+.voyant.ok { background: var(--ok); position: relative; }   /* 1.0.62 : halo en ::after (voir « fiabilité ») */
 .voyant.warn { background: var(--warn); }
 .voyant.crit { background: var(--crit); }
 .voyant.grand { width: 16px; height: 16px; }
@@ -2475,3 +2474,70 @@ button.pastille-mode:active { transform: scale(0.97); }
 }
 .rs-actions button { min-height: 40px; padding: 0 12px; font-size: 14.5px; }
 .rs-vieux { margin-left: 54px; } @media (max-width: 760px) { .rs-vieux { margin-left: 0; } }
+
+/* ------------------------------------------------------------------ 1.0.62 : fiabilité */
+/* « Processeur » sur la carte d'un Pi : un bouton qui ressemble à la mesure (il ouvre « Qui utilise le processeur ») */
+.mesure-btn { all: unset; box-sizing: border-box; display: grid; gap: 5px; min-width: 0; cursor: pointer; border-radius: 10px;
+  margin: -6px; padding: 6px; min-height: 44px; transition: background 0.15s; }
+.mesure-btn:hover, .mesure-btn:focus-visible { background: var(--surface-3); }
+.mesure-btn:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.mesure-btn b { font: 500 19px var(--titre); letter-spacing: -0.02em; }
+.mesure-btn .mesure-plus { width: 13px; height: 13px; margin-left: auto; flex: none; }
+.lien-texte { all: unset; cursor: pointer; color: var(--accent-clair); font-weight: 600; margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
+.bandeau-lien { display: flex; align-items: center; gap: 10px; color: #f1cc84; text-decoration: none; }
+.bandeau-lien > span { flex: 1; min-width: 0; }
+.bandeau-lien > .ic:last-child { flex: none; width: 18px; height: 18px; }
+.vue-accueil > .bandeau-lien { margin-bottom: 4px; }
+
+/* panneau « Qui utilise le processeur » */
+.dialogue.dlg-processeur-boite { width: min(640px, 100%); }
+.dlg-processeur { display: flex; flex-direction: column; gap: 4px; }
+.pr-resume { display: grid; gap: 10px; }
+.pr-total { display: flex; align-items: baseline; gap: 12px; }
+.pr-chiffre { font: 400 44px/1 var(--titre); letter-spacing: -0.04em; color: var(--texte); white-space: nowrap; }
+.pr-sur { display: flex; flex-direction: column; color: var(--texte-2); font-size: 15px; }
+.pr-sur small { color: var(--texte-3); font-size: 13px; }
+.pr-phrase { font-size: 17px; line-height: 1.4; color: var(--texte); }
+.pr-parts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-parts li { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 12px; background: var(--surface-2); font-size: 14.5px; max-width: 100%; }
+.pr-parts li span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-parts li .ic { width: 15px; height: 15px; color: var(--texte-3); flex: none; }
+.pr-liste { display: grid; gap: 0; }
+.pr-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--trait); }
+.pr-ligne .jauge { grid-column: 1 / -1; }
+.pr-nom { display: flex; flex-direction: column; min-width: 0; }
+.pr-nom b { font-weight: 600; font-size: 16.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-nom small { display: flex; align-items: center; gap: 6px; color: var(--texte-3); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-nom small .ic { width: 14px; height: 14px; flex: none; }
+.pr-val { font: 500 18px var(--titre); white-space: nowrap; }
+.pr-ligne[data-genre="ecran"] .pr-nom small, .pr-ligne[data-genre="app"] .pr-nom small { color: var(--accent-clair); }
+
+/* panneau Sauvegarde : état dégradé, seuil d'alerte, comptes rendus des contrôles */
+.sv-degrade ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.sv-degrade li { list-style: disc; }
+.sv-controles { display: grid; gap: 10px; }
+.sv-cr { padding: 14px 16px; border-radius: var(--rayon-2); background: var(--surface-2); display: grid; gap: 8px; }
+.sv-cr-tete { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sv-cr-tete b { font-weight: 600; }
+.sv-cr-tete time { color: var(--texte-3); font-size: 14.5px; margin-left: auto; }
+.sv-cr-chiffres { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--texte-2); font-size: 14.5px; }
+.sv-cr-etapes { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--texte-3); }
+.sv-cr-etapes span { display: inline-flex; align-items: center; gap: 5px; }
+.sv-cr-etapes .ic { width: 14px; height: 14px; }
+.sv-cr-etapes .fait { color: var(--ok); }
+.sv-cr-raison { font-size: 15px; color: #f1cc84; }
+.dlg-place .fiche { margin-top: 14px; }
+.sv-cr.non .sv-cr-raison { color: #ff9d95; }
+
+/* données : mesure du débit seulement au calme */
+.dn-calme small { display: block; }
+
+/* point 8 : économies de processeur sur l'écran de la tour.
+   - pendant la veille (écran éteint, voile noir), toutes les animations infinies sont mises en pause ;
+   - le voyant « tout va bien » respire avec un halo dessiné par transform/opacity (composité, sans repeindre la page)
+     au lieu d'une ombre animée (box-shadow : repeinte à chaque image, sans fin). */
+html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-play-state: paused !important; }
+.voyant.ok::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(134, 199, 154, 0.45);
+  animation: souffle-halo 3.2s ease-out infinite; will-change: transform, opacity; pointer-events: none; }
+@keyframes souffle-halo { 0% { transform: scale(1); opacity: 1; } 50%, 100% { transform: scale(2.15); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .voyant.ok::after { animation: none; opacity: 0; } }

@@ -26,6 +26,7 @@ from .disque import DisqueSysteme
 from .fan import MODES
 from .hub import Hub
 from .metrics import Collector
+from .processus import Processeur
 from .services import Updates
 from .storage import Storage
 
@@ -131,9 +132,15 @@ class Node:
         self.storage = Storage(sys, self.state, self.tasks)
         self.disque = DisqueSysteme(sys, self.state, self.tasks, self.apps)   # 1.0.21 : disque système
         self.updates = Updates(sys, conf, self.state, self.tasks, base)
+        # 1.0.62 : « Qui utilise le processeur » (calculé seulement à la demande : GET /api/processus)
+        self.processeur = Processeur(sys, lambda: self.collector.ids,
+                                     lambda app: (self.apps.catalog.get(app) or {}).get("nom", app),
+                                     self.collector.cores)
         self.halting = None
         self.lock = threading.Lock()
         self.hub = Hub(self) if self.role == "forge" else None
+        if self.hub:
+            self.apps.alerter = self.hub.alerte   # 1.0.62 : dossier d'app refusé au démarrage -> alerte
         self._raw = self.collector.collect()
         self.stop = threading.Event()
 
@@ -151,6 +158,10 @@ class Node:
 
     def tick(self):
         self._raw = self.collector.collect()
+        try:                              # 1.0.62 : dossiers des apps revérifiés (démarrage du démon, puis toutes les 15 min)
+            self.apps.tick_controle(bool((self._raw.get("docker") or {}).get("dispo")))
+        except Exception:
+            pass
         st = self.status()
         self.badge.tick(st, "halt" if self.halting else None)
         if self.hub:
@@ -428,6 +439,13 @@ def a_app_logs(n, r):
     # 1.0.49 (G4-07, G4-13) : plusieurs apps écrivent leur mot de passe de départ dans leur journal.
     exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.apps.logs(r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000))
+
+
+# 1.0.62 : « Qui utilise le processeur » : les 8 processus les plus gourmands (nom court, jamais la ligne de commande),
+# la part de chaque conteneur et une phrase. Calculé seulement à la demande.
+@route("GET", "/api/agent/processus", "agent")
+def a_processus(n, r):
+    return dict(n.processeur.mesurer(), noeud=n.name)
 
 
 @route("GET", "/api/agent/stockage", "agent")
@@ -1068,10 +1086,23 @@ def h_reseau_controle(n, r):
     return dict(controle=n.hub.reseau.regler_controle(r.b), ok=True)
 
 
+# --- qui utilise le processeur (1.0.62) : niveau « lecture » (écran de la tour, session PIN, hub signé), jamais anonyme
+@route("GET", "/api/processus", "lecture", hub=True)
+def h_processus(n, r):
+    noeud = r.q.get("noeud") or n.name
+    if not isinstance(noeud, str) or not re.match(r"^[a-z0-9-]{1,32}$", noeud):
+        raise ApiError(400, "Nœud invalide.", "noeud")
+    if noeud == n.name:
+        return dict(n.processeur.mesurer(), noeud=n.name)
+    from .processus import filtrer
+    # A62-10 : la réponse d'un autre Pi est refaite champ par champ (genres de la liste, textes et nombres bornés)
+    return dict(filtrer(n.hub.agent(noeud, "GET", "/api/agent/processus", timeout=10)), noeud=noeud)
+
+
 # --- sauvegarde vers le PC (1.0.11) ------------------------------------------------------------------
 @route("GET", "/api/sauvegarde", "lecture", hub=True)
 def h_sauvegarde(n, r):
-    return n.hub.sauvegarde.status()                     # jamais le mot de passe
+    return n.hub.sauvegarde.status(complet=True)         # jamais le mot de passe ; 1.0.62 : comptes rendus des contrôles
 
 
 @route("POST", "/api/sauvegarde", "action", hub=True)

@@ -62,7 +62,7 @@ function preparerOrdre(c) {
   cadre.ordreVu = c.ordre;
 }
 async function relireListe() {
-  if (cadre.lecture) return;
+  if (cadre.lecture || Date.now() < (cadre.erreurA || 0)) return;
   cadre.lecture = true;
   try {
     const r = await lire("/api/photos");
@@ -71,7 +71,12 @@ async function relireListe() {
     cadre.rate.clear();
     cadre.i = -1;
     cadre.ordre = [];
-  } catch { /* on réessaiera au tour suivant */ }
+    cadre.erreurA = 0;
+  } catch {
+    // 1.0.62 : liste illisible (dossier des photos refusé, tour qui redémarre) : nouvel essai dans 30 s, pas à chaque tour
+    // de 500 ms (avant : deux requêtes par seconde au démon, sans fin, tant que l'erreur durait)
+    cadre.erreurA = Date.now() + 30000;
+  }
   cadre.lecture = false;
 }
 function charger(url) {
