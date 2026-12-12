@@ -2474,3 +2474,4 @@ button.pastille-mode:active { transform: scale(0.97); }
   .rs-adresse .segments { width: 100%; }
 }
 .rs-actions button { min-height: 40px; padding: 0 12px; font-size: 14.5px; }
+.rs-vieux { margin-left: 54px; } @media (max-width: 760px) { .rs-vieux { margin-left: 0; } }
