@@ -137,6 +137,7 @@ class Horloge:
         self._debits = {}                # A57-05 : client -> instants (monotones) de ses actions qui écrivent
         self.aube = None                 # 1.0.63 : lever de soleil en cours {id, debut, fin} (volatil)
         self._aube_stop = None           # (id, fin) du lever de soleil arrêté d'un appui : il ne reprend pas
+        self._aubes_comptees = set()     # A63-02 : (id, fin) des levers de soleil déjà comptés dans les rallumages
 
     # --- état persistant ------------------------------------------------------------------------------
     def _lire(self):
@@ -177,6 +178,13 @@ class Horloge:
         ids = {r["id"] for r in revs}
         faits = {k: v for k, v in (d.get("faits") if isinstance(d.get("faits"), dict) else {}).items()
                  if k in ids and isinstance(v, str) and len(v) <= 16}
+        # A63-04 : une clé « faits » dans le futur (horloge un instant en avance) rendrait le réveil muet jusqu'à cette
+        # fausse date : ramenée au présent (réécrite une fois, par la boucle)
+        present = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+        for k, v in list(faits.items()):
+            if v > present:
+                faits[k] = present
+                corrige = True
         return {"minuteurs": mins, "reveils": revs, "repetition": rep, "faits": faits,
                 "notifier": d.get("notifier") is True, "corrige": corrige}
 
@@ -417,14 +425,16 @@ class Horloge:
         except Exception:
             return False
 
-    def _rallumer(self):
+    def _rallumer(self, compter=True):
         """L'écran doit se voir : rétroéclairage (écran tactile DSI, sysfs, comme un appui) et sortie HDMI (le hub écrit
         « jour » dans /run/ydz/ecran-nuit, que le guetteur du kiosque lit déjà). Aucune commande nouvelle.
         A57-04 : la nuit, 4 rallumages par heure au plus ; au-delà, la sonnerie existe (pages ouvertes, son) mais
-        l'écran éteint le reste."""
+        l'écran éteint le reste.
+        A63-02 : `compter` faux (la sonnerie d'un RÉVEIL — 5 au plus, voulus par Justin —, ou le lever de soleil d'un
+        réveil déjà compté) : rallumé toujours, hors limite et sans consommer de rallumage."""
         t = self.sys.monotonic()
         self._rallumages = [x for x in self._rallumages if t - x < 3600]
-        if self._de_nuit():
+        if self._de_nuit() and compter:
             if len(self._rallumages) >= RALLUMAGES_NUIT:
                 self._rallume = False
                 return
@@ -526,7 +536,10 @@ class Horloge:
         now = self.sys.now()
         mono = self.sys.monotonic()
         nouvelle, manques, reveils_manques, muets = None, 0, 0, 0
-        vacances = self._mode() == "vacances"           # 1.0.63 : les réveils se taisent (un minuteur sonne toujours)
+        try:                                             # 1.0.63 : Vacances (et l'Absent qui la suit, A63-03) : les
+            vacances = bool(self.hub.modes.reveils_muets())   # réveils se taisent (un minuteur sonne toujours)
+        except Exception:
+            vacances = False
         with self.lock:
             d = self._lire()
             change = d["corrige"]          # A57-06 : un « modifie » du futur (horloge corrigée depuis) est réécrit au présent
@@ -593,7 +606,8 @@ class Horloge:
             en_cours = (self.sonnerie is not None or self.aube is not None) and self._rallume
         for n, texte in ((manques, "Minuteur échu pendant l'arrêt de la tour : il n'a pas sonné"),
                          (reveils_manques, "Réveil manqué (tour arrêtée ou occupée à son heure) : il n'a pas sonné"),
-                         (muets, "Réveil muet : mode Vacances")):
+                         (muets, "Réveil muet : mode Vacances" if self._mode() == "vacances"
+                          else "Réveil muet : mode Absent, à la suite des vacances")):
             if n:
                 try:
                     self.hub.activite.auto(texte, ok=False, categorie="horloge", niveau="warn")
@@ -601,9 +615,13 @@ class Horloge:
                     pass
         if nouvelle:
             self._annoncer(d, nouvelle)
-            self._rallumer()
+            self._rallumer(compter=nouvelle["type"] != "reveil")      # A63-02 : un réveil rallume toujours l'écran
         elif aube_debut:
-            self._rallumer()                                 # 1.0.63 : le lever de soleil rallume l'écran (même la nuit)
+            # 1.0.63 : le lever de soleil rallume l'écran (même la nuit) ; compté une fois par réveil et par heure
+            cle_aube = (self.aube["id"], self.aube["fin"])
+            self._aubes_comptees = {x for x in self._aubes_comptees if x[1] > now - 3600}
+            self._rallumer(compter=cle_aube not in self._aubes_comptees)
+            self._aubes_comptees.add(cle_aube)
         elif en_cours:
             self._garder_allume()                            # la veille de l'écran ne coupe pas une sonnerie
         elif fini or aube_fin:

@@ -1354,7 +1354,8 @@ def h_musique(n, r):
 def h_musique_set(n, r):
     """Niveau « action » ordinaire (session PIN ou écran local), sans preuve forte : rien n'est exécuté ici.
     « rapport » n'est accepté que de l'écran de la tour (jeton ou cookie de l'écran, voir server._ctx)."""
-    etat, pour_ecran = n.hub.musique.agir(r.b, ecran=bool(r.ctx.get("ecran")))
+    etat, pour_ecran = n.hub.musique.agir(r.b, ecran=bool(r.ctx.get("ecran")),
+                                          client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
     if pour_ecran and n.events.listeners:
         # l'écran (et les autres appareils) voient la commande tout de suite, sans attendre le prochain tour de boucle
         try:

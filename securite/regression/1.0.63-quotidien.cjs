@@ -331,6 +331,28 @@ const petitesCibles = (sel) => [...document.querySelectorAll(`${sel} button, ${s
     verifier('M5', /Mode Vacances/.test(r) && /retour le/.test(r), 'Vacances activé : « retour le … » sur la pastille', r);
     await ctx.close();
 
+    // A63-05 / A63-06 : libellé de Travail ; « jusqu'à » une heure à plus de 12 h : confirmation demandée
+    ctx = await contexte(TEL);
+    p = await ctx.newPage();
+    p.on('pageerror', (x) => errs.push('travail : ' + x.message));
+    await p.goto(`${B}/?demo=1&mode=normal#/accueil`);
+    await pret(p);
+    await p.waitForSelector('.bande-modes', { timeout: 8000 });
+    r = await p.evaluate(() => document.querySelector('.bm-btn[data-mode="travail"] small')?.textContent);
+    verifier('A63-06', r === 'Notifications en silence, sauf les critiques', 'libellé du mode Travail', r);
+    await p.tap('.bm-btn[data-mode="travail"]');
+    await p.waitForSelector('.dlg-mode', { timeout: 5000 });
+    await p.tap('[data-action="mode-duree"][data-v="heure"]');
+    await p.waitForSelector('.dlg-mode input[type="time"]', { timeout: 5000 });
+    const loin = await p.evaluate(() => { const d = new Date(Date.now() + 13 * 3600 * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; });
+    await p.fill('.dlg-mode input[type="time"]', loin);
+    await p.tap('[data-action="mode-activer"]');
+    await pause(600);
+    r = await p.evaluate(() => ({ texte: [...document.querySelectorAll('.dialogue')].map((d) => d.innerText).join(' | '), mode: document.querySelector('.bande-modes .pastille-mode')?.innerText || '' }));
+    const confirme = /soit 1[23] h/.test(r.texte) && /Jusqu'à (demain|aujourd'hui)/.test(r.texte);
+    verifier('A63-05', confirme && !/Mode Travail/.test(r.mode), '« jusqu\'à » dans 13 h : confirmation demandée avant d\'activer', r.texte.slice(-120));
+    await ctx.close();
+
     // vrai démon : la route refuse Vacances sans date, et Travail sans durée
     const v1 = await fetch(B + '/api/mode', { method: 'POST', headers: ECRAN, body: JSON.stringify({ mode: 'vacances' }) });
     const v2 = await fetch(B + '/api/mode', { method: 'POST', headers: ECRAN, body: JSON.stringify({ mode: 'travail' }) });

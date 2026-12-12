@@ -897,9 +897,13 @@ class Raccourcis:
             return self._rep(self.phrase_etat(perms), "état de la tour")
         if action == "mode":
             mode, duree = b.get("mode"), b.get("duree")
-            if mode == "vacances":
+            if mode == "vacances" and az is not None:
                 # 1.0.63 : Vacances éteint l'écran et change les alertes pour des jours : seulement depuis l'interface
                 raise erreur(403, "Le mode Vacances se lance seulement depuis l'interface de la tour : rien n'a été fait.",
+                             "vacances_interface")
+            if az is not None and hub.modes.actif() == "vacances":
+                # A63-01 : un jeton ne défait jamais le mode Vacances (« bonne nuit », « mode normal »…)
+                raise erreur(403, "Le mode Vacances se quitte depuis l'interface de la tour : rien n'a été fait.",
                              "vacances_interface")
             try:
                 r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client)

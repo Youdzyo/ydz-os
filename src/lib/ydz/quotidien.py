@@ -122,6 +122,8 @@ class Quotidien:
         self.lock = threading.RLock()
         self._debits = {}
         self._minute = None               # dernière minute (heure murale // 60) examinée par la boucle
+        self._refus = 0                   # A63-11 : notifications de rappel refusées par le budget, pas encore au journal
+        self._refus_journal = None        # horloge monotone de la dernière ligne au journal à ce sujet
 
     # =========================================================================================== état persisté
     def _propre(self, r, now):
@@ -165,6 +167,13 @@ class Quotidien:
         ids = {r["id"] for r in rappels}
         faits = {k: v for k, v in (d.get("faits") if isinstance(d.get("faits"), dict) else {}).items()
                  if k in ids and isinstance(v, str) and len(v) <= 16}
+        # A63-04 : une échéance « déjà vue » dans le futur (horloge un instant en avance) rendrait le rappel muet jusqu'à
+        # cette fausse date : ramenée au présent (réécrite une fois par la boucle)
+        present = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+        for k, v in list(faits.items()):
+            if v > present:
+                faits[k] = present
+                corrige = True
         cartes = []
         for c in d.get("cartes") if isinstance(d.get("cartes"), list) else []:
             if isinstance(c, dict) and c.get("id") in ids and entier(c.get("depuis"), 0, 2 ** 40) \
@@ -480,6 +489,7 @@ class Quotidien:
                 pass
         for r, son in nouvelles:
             self._annoncer(r, now, son)
+        self._notifier([r for r, _ in nouvelles if r["notifier"]], now)
         if nouvelles:
             try:
                 n = self.hub.node
@@ -497,14 +507,36 @@ class Quotidien:
                 self.hub.screen.activity()
             except Exception:
                 pass
-        try:
-            if r["notifier"]:
-                from .agents import texte_alerte
-                nom = texte_alerte(r["nom"], 60) if r["nom"] else ""
-                self.hub.alerte("rappel", "info", "Rappel", ui=False,
-                                texte_envoi="Rappel : %s" % nom if nom else "Rappel",
-                                cle_limite=("rappel", r["id"], int(now) // 60))
-            else:
+        if not r["notifier"]:
+            try:
                 self.hub.activite.auto("Rappel affiché", categorie="rappel")
+            except Exception:
+                pass
+
+    def _notifier(self, l, now):
+        """A63-11 : UNE notification pour tous les rappels de la même minute (« 3 rappels : … », noms nettoyés par
+        agents.texte_alerte, bornée). Refusée par le budget (10 par heure) : comptée, et une ligne au journal par heure
+        au plus avec le compte (une notification retenue par Cinéma ou Travail n'est pas un refus)."""
+        if not l:
+            return
+        try:
+            from .agents import texte_alerte
+            noms = [texte_alerte(r["nom"], 40) or "Rappel" for r in l]
+            texte = "Rappel : %s" % noms[0] if len(noms) == 1 else "%d rappels : %s" % (len(noms), ", ".join(noms))
+            if len(texte) > 300:
+                texte = texte[:299].rstrip() + "…"
+            ok = self.hub.alerte("rappel", "info", "Rappel" if len(l) == 1 else "Rappels", ui=False, texte_envoi=texte,
+                                 cle_limite=("rappel", int(now) // 60))
         except Exception:
-            pass
+            return
+        if ok or self._mode() in ("cinema", "travail"):
+            return
+        self._refus += len(l)
+        t = self.sys.monotonic()
+        if self._refus_journal is None or t - self._refus_journal >= 3600:
+            try:
+                self.hub.activite.auto("Notifications de rappel refusées (plus de 10 en une heure) : %d" % self._refus,
+                                       ok=False, categorie="rappel", niveau="warn")
+            except Exception:
+                pass
+            self._refus_journal, self._refus = t, 0

@@ -157,7 +157,7 @@ function noeudsApps() {
 // rapporte qu'il joue, et il suit les commandes (suivant, choisir). Même contrat que ydz/musique.py.
 const MUS = { allumee: false, volume: 30, id: "demo0001", seq: 0, commande: null, joue: false, numero: null };
 // 1.0.63 : réglages automatiques (volume de nuit, pause sur alerte critique) ; ?morceau=1 : un morceau joue
-const MUS_AUTO = { nuit_actif: true, nuit_volume: 30, pause_critique: true };
+const MUS_AUTO = { nuit_actif: false, nuit_volume: 30, pause_critique: true };   // A63-14 : volume de nuit coupé par défaut
 if (new URLSearchParams(location.search).get("morceau") === "1") Object.assign(MUS, { allumee: true, joue: true, numero: 3 });
 function musiqueDemo() {
   return { ...MUS, commande: MUS.commande ? { ...MUS.commande } : null, rapport_il_y_a_s: MUS.allumee ? 1 : null, morceaux: 30,
@@ -684,8 +684,8 @@ const MODES_TEXTES = {
   absent: ["Écran éteint.", "Musique de la tour coupée.", "Économie de données allumée.", "Alerte à chaque arrivée d'un appareil inconnu."],
   cinema: ["Écran éteint.", "Musique de la tour coupée.", "Notifications non critiques en attente 3 h au plus (les critiques passent).", "Ventilateur en « Silence » tant que la tour reste sous 70 °C."],
   // 1.0.63
-  vacances: ["Écran éteint : ni cadre photo, ni scène.", "Musique de la tour coupée.", "Économie de données allumée.", "Réveils et rappels muets sur la tour (la notification d'un rappel part si tu l'as cochée).", "Alertes renforcées : appareil inconnu, code PIN verrouillé, sauvegarde ratée et température haute passent en priorité haute, jamais retenues.", "Fin automatique le jour du retour, à midi."],
-  travail: ["Notifications silencieuses : les critiques passent, les autres partent en résumé à la fin.", "Écran et musique inchangés.", "Rappels sans sonnerie (la carte s'affiche quand même)."],
+  vacances: ["Écran éteint : ni cadre photo, ni scène.", "Musique de la tour coupée.", "Économie de données allumée.", "Réveils et rappels muets sur la tour (la notification d'un rappel part si tu l'as cochée).", "Alertes renforcées : appareil inconnu, code PIN verrouillé, jetons Siri faux, sauvegarde ratée, chaleur, disque plein et Pi qui ne répond plus passent en priorité haute, jamais retenues.", "Le jour du retour à midi, la tour passe d'elle-même en mode Absent (écran éteint, musique coupée, réveils muets) jusqu'à ce que tu reviennes au mode Normal."],
+  travail: ["Notifications silencieuses : les critiques, la chaleur, les disques et les Pi qui ne répondent plus passent ; les autres partent en résumé à la fin.", "Écran et musique inchangés.", "Rappels sans sonnerie (la carte s'affiche quand même)."],
 };
 const MODES_NOMS = { normal: ["Normal", "sun"], nuit: ["Nuit", "moon"], absent: ["Absent", "door-open"], cinema: ["Cinéma", "clapperboard"], vacances: ["Vacances", "umbrella"], travail: ["Travail", "laptop"] };
 const MODES_DUREES = { nuit: ["1h", "3h", "7h"], absent: ["1h", "3h", "7h"], cinema: ["1h", "3h", "7h"], travail: ["1h", "2h", "4h", "heure"], vacances: ["retour"], normal: [] };

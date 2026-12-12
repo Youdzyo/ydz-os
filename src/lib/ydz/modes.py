@@ -13,7 +13,10 @@ client ne choisit qu'un nom de mode et une durée dans une liste fermée).
            sonneries de rappel muets sur la tour (les notifications téléphone des rappels partent si elles sont cochées),
            alerte « appareil inconnu » à chaque arrivée et ALERTES RENFORCÉES : appareil inconnu, code PIN verrouillé,
            sauvegarde ratée et température haute passent en priorité haute (« crit ») et ne sont jamais retenues.
-           Durée OBLIGATOIRE : une date de retour (de demain à 30 jours) ; fin automatique ce jour-là à midi.
+           Durée OBLIGATOIRE : une date de retour (de demain à 30 jours). A63-03 : à la fin AUTOMATIQUE (ce jour-là à
+           midi, maison peut-être encore vide), la tour passe en mode ABSENT sans durée, sans rien rallumer : écran
+           éteint, musique coupée, économie gardée, réveils toujours muets (« apres_vacances »), alertes renforcées
+           terminées ; une notification le dit (jamais retenue). Une sortie MANUELLE de Vacances remet tout.
            Jamais depuis un raccourci Siri (raccourcis.py) : il éteint l'écran et change les alertes pour des jours.
   Travail  (1.0.63) notifications silencieuses sauf les critiques et les alertes de sécurité : retenues, puis envoyées
            avec un résumé à la fin (comme Cinéma) ; écran et musique inchangés. Durée OBLIGATOIRE : 1 h, 2 h, 4 h ou
@@ -61,7 +64,10 @@ TRAVAIL_MAX_S = 24 * 3600
 RE_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 RE_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # 1.0.63 : mode Vacances : alertes renforcées (liste FERMÉE) -> priorité haute
-RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature")
+RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature", "raccourci", "disque", "noeud")   # A63-14
+# A63-05 : mode Travail : passent toujours, même en avertissement (matériel de la tour)
+PASSENT_TRAVAIL = ("noeud", "temperature", "disque")
+FIN_VACANCES = "Le mode Vacances est terminé : la tour reste en mode Absent jusqu'à ton retour."
 NOTIFS_S = 3 * 3600                      # Cinéma : notifications en attente 3 h au plus
 TEMP_SURE = 70.0                         # Cinéma : au-delà, le ventilateur reprend son mode habituel
 RETENUES_MAX = 20
@@ -103,10 +109,12 @@ TEXTES = {
     "vacances": ["Écran éteint : ni cadre photo, ni scène.", "Musique de la tour coupée.",
                  "Économie de données allumée.",
                  "Réveils et rappels muets sur la tour (la notification d'un rappel part si tu l'as cochée).",
-                 "Alertes renforcées : appareil inconnu, code PIN verrouillé, sauvegarde ratée et température haute "
-                 "passent en priorité haute, jamais retenues.",
-                 "Fin automatique le jour du retour, à midi."],
-    "travail": ["Notifications silencieuses : les critiques passent, les autres partent en résumé à la fin.",
+                 "Alertes renforcées : appareil inconnu, code PIN verrouillé, jetons Siri faux, sauvegarde ratée, "
+                 "chaleur, disque plein et Pi qui ne répond plus passent en priorité haute, jamais retenues.",
+                 "Le jour du retour à midi, la tour passe d'elle-même en mode Absent (écran éteint, musique coupée, "
+                 "réveils muets) jusqu'à ce que tu reviennes au mode Normal."],
+    "travail": ["Notifications silencieuses : les critiques, la chaleur, les disques et les Pi qui ne répondent plus "
+                "passent ; les autres partent en résumé à la fin.",
                 "Écran et musique inchangés.", "Rappels sans sonnerie (la carte s'affiche quand même)."],
 }
 
@@ -141,7 +149,7 @@ class Modes:
         mid = e.get("id") if e.get("id") in MODES else "normal"
         if mid == "normal":
             return {"id": "normal", "debut": None, "fin": None, "duree": None, "avant": {}, "pose": {}, "chaleur": False,
-                    "touches": [], "debut_futur": False}
+                    "touches": [], "debut_futur": False, "apres_vacances": False}
         avant, pose = {}, {}
         a = e.get("avant") if isinstance(e.get("avant"), dict) else {}
         p = e.get("pose") if isinstance(e.get("pose"), dict) else {}
@@ -158,7 +166,8 @@ class Modes:
                 "duree": e.get("duree") if e.get("duree") in DUREES_TOUTES else None,
                 "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True,
                 "touches": sorted({k for k in t if k in pose}),
-                "debut_futur": entier(e.get("debut"), 0, 2 ** 40) and e["debut"] > now}
+                "debut_futur": entier(e.get("debut"), 0, 2 ** 40) and e["debut"] > now,
+                "apres_vacances": mid == "absent" and e.get("apres_vacances") is True}
 
     @staticmethod
     def _valeur_ok(k, v):
@@ -370,6 +379,9 @@ class Modes:
                 self.state.set(CLE, n)
             e = self.etat()
         self.sauver_retenues()
+        if e["id"] == "vacances" and e["fin"] is not None and now >= e["fin"]:
+            self._fin_vacances(e)
+            return "fin"
         if e["id"] != "normal" and e["fin"] is not None and now >= e["fin"]:
             self.changer("normal", origine="auto")
             return "fin"
@@ -382,6 +394,32 @@ class Modes:
             self.liberer()
             return "liberees"
         return None
+
+    def _fin_vacances(self, e):
+        """A63-03 : fin AUTOMATIQUE de Vacances : mode Absent sans durée, rien n'est rallumé ni restauré (les réglages
+        d'avant les vacances restent notés : « Normal » les remettra). Une écriture, puis une notification."""
+        with self.lock:
+            n = {"id": "absent", "debut": int(self.sys.now()), "fin": None, "duree": None,
+                 "avant": {k: v for k, v in e["avant"].items() if k in REGLAGES["absent"]},
+                 "pose": {k: v for k, v in e["pose"].items() if k in REGLAGES["absent"]},
+                 "touches": [k for k in e["touches"] if k in REGLAGES["absent"]], "chaleur": False,
+                 "apres_vacances": True}
+            self.state.set(CLE, n)
+        self._appliquer_ecran()
+        try:
+            self.hub.alerte("mode", "warn", FIN_VACANCES)          # journal, interface
+        except Exception:
+            pass
+        try:                                                       # le téléphone : jamais retenu (le mode est Absent)
+            self.hub.notifs.pousser({"type": "mode", "niveau": "warn", "texte": FIN_VACANCES,
+                                     "heure": int(self.sys.now()), "cle_limite": ("fin_vacances", e["fin"])})
+        except Exception:
+            pass
+
+    def reveils_muets(self):
+        """horloge.py : réveils muets en Vacances, et dans l'Absent qui suit une fin automatique de Vacances."""
+        e = self.etat()
+        return e["id"] == "vacances" or e["apres_vacances"]
 
     def _rendre_ventilo(self, e):
         """La tour chauffe : le ventilateur reprend son mode d'avant (s'il a gardé « Silence »), une écriture."""
@@ -493,12 +531,10 @@ class Modes:
         return False
 
     def renforcer(self, type_, niveau):
-        """1.0.63 : Hub.alerte : pendant le mode Vacances, les alertes de la liste FERMÉE RENFORCEES (pour la sauvegarde
-        et la température : seulement un échec ou une chaleur, warn ou crit) passent en « crit » : priorité haute, et
+        """1.0.63 : Hub.alerte : pendant le mode Vacances, les avertissements de la liste FERMÉE RENFORCEES (A63-14 :
+        raccourci, disque et nœud compris) passent en « crit » : priorité haute, et
         jamais retenues (jamais_retenue). Rien ne baisse jamais."""
-        if type_ not in RENFORCEES or niveau == "crit":
-            return niveau
-        if type_ in ("sauvegarde", "temperature") and niveau != "warn":
+        if type_ not in RENFORCEES or niveau != "warn":     # seulement un avertissement (jamais « ok », « info »)
             return niveau
         try:
             return "crit" if self.actif() == "vacances" else niveau
@@ -517,6 +553,8 @@ class Modes:
         if self.jamais_retenue(a):
             return False
         e = self.etat()
+        if e["id"] == "travail" and a.get("type") in PASSENT_TRAVAIL:
+            return False                              # A63-05 : le matériel de la tour passe toujours pendant Travail
         if not self._retient(e, self.sys.now()):
             return False
         x = self._propre_alerte(a)
@@ -585,7 +623,7 @@ class Modes:
                 "touche": sorted(e["pose"]) + list(SURCOUCHES[e["id"]]),
                 "notifs_en_attente": len(self.retenues) if retient else 0,
                 "notifs_jusqua": (e["debut"] + NOTIFS_S if e["id"] == "cinema" else e["fin"]) if retient else None,
-                "ventilo_rendu": e["chaleur"], "touches": list(e["touches"])}
+                "ventilo_rendu": e["chaleur"], "touches": list(e["touches"]), "apres_vacances": e["apres_vacances"]}
         if complet:
             out.update(modes=[{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m]),
                                "durees": list(DUREES_MODE.get(m, ())), "obligatoire": m in OBLIGATOIRE} for m in MODES],

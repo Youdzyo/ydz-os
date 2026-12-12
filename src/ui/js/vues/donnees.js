@@ -6,7 +6,7 @@
 // Contrat : ydz/donnees.py et ydz/modes.py. Les textes venus du démon passent par esc() ; les noms de mode, durées et
 // réglages envoyés sont pris dans des listes fermées (le démon revérifie tout).
 import { esc, ic, octets } from "../outils.js";
-import { S, btn, interrupteur, ouvrir, enteteDialogue, choisir, toast, rendre, champ } from "../noyau.js";
+import { S, btn, interrupteur, ouvrir, enteteDialogue, choisir, toast, rendre, champ, confirmer } from "../noyau.js";
 import { lire, agir } from "../api.js";
 
 // ------------------------------------------------------------------------------------------------ formats
@@ -30,7 +30,7 @@ export const MODES_UI = [
   ["nuit", "Nuit", "moon", "Écran en nuit, musique coupée"],
   ["absent", "Absent", "door-open", "Écran éteint, économie, alerte aux inconnus"],
   ["cinema", "Cinéma", "clapperboard", "Ne pas déranger 3 h, ventilateur discret"],
-  ["travail", "Travail", "laptop", "Notifications en silence, critiques comprises"],     // 1.0.63
+  ["travail", "Travail", "laptop", "Notifications en silence, sauf les critiques"],      // 1.0.63 (A63-06)
   ["vacances", "Vacances", "umbrella", "Écran éteint, alertes renforcées"],               // 1.0.63
   ["normal", "Normal", "sun", "Tout revient comme avant"],
 ];
@@ -135,7 +135,7 @@ export async function ouvrirMode(id) {
         <ul class="mode-change dans-dialogue">${(change.length ? change : [d.court]).map((t) => `<li>${ic("check")}<span>${esc(t)}</span></li>`).join("")}</ul>
         <p class="note-fine">${ic("rotate-ccw")}« Normal » remet chaque réglage comme avant, sauf ceux que tu changes à la main entre-temps.</p>
         ${id === "vacances" ? `<h3 class="intertitre">Retour le</h3>
-        <label class="mode-retour"><input class="champ" type="date" value="${esc(dlg.donnees.retour)}" min="${esc(dansJours(1))}" max="${esc(dansJours(30))}" data-champ="retour" aria-label="Date de retour"><small>Fin automatique ce jour-là à midi (30 jours au plus). Seulement depuis l'interface : pas depuis un raccourci Siri.</small></label>`
+        <label class="mode-retour"><input class="champ" type="date" value="${esc(dlg.donnees.retour)}" min="${esc(dansJours(1))}" max="${esc(dansJours(30))}" data-champ="retour" aria-label="Date de retour"><small>Ce jour-là à midi, la tour passe en mode Absent (rien ne se rallume) jusqu'à ce que tu reviennes au mode Normal ; 30 jours au plus. Seulement depuis l'interface : un raccourci Siri ne peut ni le lancer ni le quitter.</small></label>`
         : `<h3 class="intertitre">Pendant</h3>
         <div class="segments durees" role="radiogroup" aria-label="Durée">${dureesDe(id).map(([v, nom]) => `<button type="button" class="${dlg.donnees.duree === v ? "actif" : ""}" role="radio" aria-checked="${dlg.donnees.duree === v}" data-action="mode-duree" data-v="${v}">${nom}</button>`).join("")}</div>
         ${id === "travail" && dlg.donnees.duree === "heure" ? `<label class="mode-retour"><input class="champ" type="time" value="${esc(dlg.donnees.jusqua)}" data-champ="jusqua" aria-label="Jusqu'à quelle heure"><small>La prochaine fois qu'il sera cette heure-là (24 h au plus).</small></label>` : ""}`}
@@ -158,6 +158,21 @@ export async function ouvrirMode(id) {
           return;
         }
         if (id === "travail" && dd.duree === "heure" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dd.jusqua || "")) { toast("Indique l'heure de fin.", "erreur"); return; }
+        if (id === "travail" && dd.duree === "heure") {
+          // A63-05 : une heure tout juste passée (moins de 2 min) ou une fin à plus de 12 h : on demande confirmation
+          const maintenant = new Date();
+          const fin = new Date(maintenant); fin.setHours(Number(dd.jusqua.slice(0, 2)), Number(dd.jusqua.slice(3)), 0, 0);
+          const juste = maintenant - fin >= 0 && maintenant - fin < 120000;
+          if (fin <= maintenant) fin.setDate(fin.getDate() + 1);
+          const s = (fin - maintenant) / 1000;
+          if (juste || s > 12 * 3600) {
+            const h = Math.floor(s / 3600), mn = Math.floor((s % 3600) / 60);
+            const jour = fin.toDateString() === maintenant.toDateString() ? "aujourd'hui" : "demain";
+            const oui = await confirmer({ titre: "Mode Travail aussi longtemps ?", icone: "laptop", libelle: "Oui, activer",
+              texte: `Jusqu'à ${jour} ${dd.jusqua}, soit ${h} h ${String(mn).padStart(2, "0")} ?` });
+            if (!oui) return;
+          }
+        }
         await changerMode(id, dd.duree || undefined, id === "travail" && dd.duree === "heure" ? { jusqua: dd.jusqua } : {});
         this.fermer();
         toast(`Mode ${d.nom} activé${dd.duree ? ` (${dd.duree === "heure" ? `jusqu'à ${dd.jusqua}` : dureesDe(id).find((x) => x[0] === dd.duree)[1].toLowerCase()})` : ""}.`, "ok");

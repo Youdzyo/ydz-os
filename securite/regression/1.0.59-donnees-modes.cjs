@@ -173,7 +173,7 @@ const DEBORDE = (largeur) => ({
     await ctx.close();
     const etatBrut = await etat();
     const modeBrut = await (await fetch(B + '/api/mode', { headers: ECRAN })).json();
-    verifier('A59-09', !('modes' in etatBrut.mode) && !('durees' in etatBrut.mode) && modeBrut.modes?.length >= 4 /* 1.0.63 : 6 modes */,
+    verifier('A59-09', !('modes' in etatBrut.mode) && !('durees' in etatBrut.mode) && modeBrut.modes?.length === 6 /* 1.0.63 : 6 modes */,
       '/api/etat sans les listes fixes des modes ; l\'interface les lit sur GET /api/mode (dialogue M2 et X1)');
 
     // ============================================================== 3. Réglages › Données 4G
@@ -247,7 +247,7 @@ const DEBORDE = (largeur) => ({
     r = await p.evaluate(() => ({ h: [...document.querySelectorAll('.bm-btn')].map((b) => Math.round(b.getBoundingClientRect().height)),
       pastille: document.querySelector('.bande-modes .pastille-mode')?.innerText || '' }));
     let o = await p.evaluate(DEBORDE, 390);
-    verifier('T1', o.large <= 390 && !o.deborde.length && r.h.length >= 4 /* 1.0.63 : 6 modes */ && r.h.every((x) => x >= 44) && /Mode Cinéma/.test(r.pastille),
+    verifier('T1', o.large <= 390 && !o.deborde.length && r.h.length === 6 /* 1.0.63 : 6 modes */ && r.h.every((x) => x >= 44) && /Mode Cinéma/.test(r.pastille),
       'accueil à 390 px (démonstration, mode Cinéma actif) : rien ne déborde, boutons ≥ 44 px, pastille', JSON.stringify({ o, r }));
     await p.goto(`${B}/?demo=1#/reglages/donnees`);
     await p.waitForSelector('[data-cle="dn-forfait"]', { timeout: 15000 }).catch(() => {});

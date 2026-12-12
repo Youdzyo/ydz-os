@@ -411,11 +411,30 @@ tic(q)
 verifier("V7", q.status()["cartes"][0]["son"] is False and any(a["type"] == "rappel" for a in pousses),
          "Vacances : rappel muet sur la tour, sa notification téléphone part (cochée)", [a["type"] for a in pousses])
 aller(s, heure(2027, 3, 15, 12, 0, 5))
+del pousses[:]
 M.tick()
-verifier("V8", M.actif() == "normal" and not node.hub.donnees.eco_actif() and M.ecran_force() is None
-         and node.hub.musique.reglages()["allumee"] is True, "fin automatique le jour du retour : tout revient")
+verifier("V8", M.actif() == "absent" and node.hub.donnees.eco_actif() and M.ecran_force() == "eteint"
+         and node.hub.musique.reglages()["allumee"] is False and M.status()["fin"] is None,
+         "A63-03 : fin AUTOMATIQUE : mode Absent sans durée, rien ne se rallume (écran, musique), économie gardée")
+verifier("A63-03", any(a["type"] == "mode" and "reste en mode Absent" in a["texte"] for a in pousses)
+         and M.reveils_muets() and M.renforcer("pin", "warn") == "warn",
+         "A63-03 : notification « Le mode Vacances est terminé… », réveils toujours muets, alertes renforcées terminées",
+         [a.get("texte") for a in pousses])
+node.hub.horloge.agir({"action": "reveil_regler", "heure": "13:00", "jours": []})
+aller(s, heure(2027, 3, 15, 13, 0, 2))
+node.hub.horloge.tick()
+verifier("A63-03b", node.hub.horloge.status()["sonnerie"] is None, "Absent après les vacances : un réveil reste muet")
+M.changer("normal")
+verifier("A63-03c", M.actif() == "normal" and not node.hub.donnees.eco_actif() and node.hub.musique.reglages()["allumee"]
+         and not M.reveils_muets(), "retour manuel au mode Normal : tout revient (musique, économie)")
 node.hub.alerte("pin", "warn", "x")
 verifier("V9", recus[-1] == ("pin", "warn"), "hors Vacances : l'alerte garde son niveau")
+s10, node10, _ = nouveau(t=heure(2027, 3, 1, 9, 0))
+node10.hub.musique.agir({"action": "regler", "allumee": True})
+node10.hub.modes.agir({"mode": "vacances", "retour": "2027-03-05"})
+node10.hub.modes.changer("normal")
+verifier("A63-03d", node10.hub.modes.actif() == "normal" and node10.hub.musique.reglages()["allumee"]
+         and not node10.hub.donnees.eco_actif(), "sortie MANUELLE de Vacances : tout est remis comme avant")
 
 # ======================================================================================= 9. raccourcis Siri
 s, node, q = nouveau(t=heure(2027, 3, 1, 9, 0))
@@ -453,8 +472,10 @@ s, node, q = nouveau(t=heure(2027, 3, 1, 20, 0), nuit=True)
 node.state.set("affichage", dict(node.state.get("affichage"), nuit_plage="heures", nuit_debut="22:00", nuit_fin="07:00"))
 MU = node.hub.musique
 MU.agir({"action": "regler", "allumee": True, "volume": 70})
-verifier("U1", MU.status()["auto"] == {"nuit_actif": True, "nuit_volume": 30, "pause_critique": True, "nuit_baisse": False,
-                                       "volume_avant": None}, "défauts : volume de nuit actif à 30 %, pause sur alerte critique")
+verifier("U1", MU.status()["auto"] == {"nuit_actif": False, "nuit_volume": 30, "pause_critique": True, "nuit_baisse": False,
+                                       "volume_avant": None},
+         "A63-14 : défauts : volume de nuit DÉSACTIVÉ (30 % une fois activé), pause sur alerte critique activée")
+MU.agir({"action": "regler_auto", "nuit_actif": True})
 ecrits = compter(s, node)
 for _ in range(30):
     avancer(s, 2)
@@ -492,6 +513,7 @@ MU.tick()
 verifier("U7", MU.reglages()["volume"] == 20, "volume déjà plus bas que le niveau de nuit : jamais monté")
 s8, node8, q8 = nouveau(t=heure(2027, 3, 1, 20, 0))
 MU8 = node8.hub.musique
+MU8.agir({"action": "regler_auto", "nuit_actif": True})
 MU8.agir({"action": "regler", "allumee": True, "volume": 70})
 node8.hub.modes.changer("nuit")
 MU8.agir({"action": "regler", "allumee": True})        # musique relancée à la main pendant le mode Nuit
@@ -563,6 +585,202 @@ node.hub.modes.agir({"mode": "absent"})
 aller(s, heure(2027, 3, 1, 7, 55))
 H.tick()
 verifier("L8", H.status()["aube"] is None, "mode Absent : pas de lever de soleil")
+
+# ======================================================================================= 13. constats d'audit A63
+# A63-01 : en Vacances, un jeton ne change AUCUN mode (route et « parler »), l'interface oui
+s, node, q = nouveau(t=heure(2027, 3, 1, 9, 0))
+RC = node.hub.raccourcis
+az = Autorisation("a1b2c3d4", "iPhone", ["mode", "parler"])
+node.hub.modes.agir({"mode": "vacances", "retour": "2027-03-05"})
+essais = [refus(RC.route, "mode", {"mode": m}, {"raccourci": az}) for m in ("normal", "nuit", "travail", "cinema")]
+o = [RC.route("parler", {"texte": t}, {"raccourci": az}) for t in ("bonne nuit", "fin du mode", "mode normal",
+                                                                    "mode travail pendant 1 heure")]
+verifier("A63-01", all(x == (403, "vacances_interface") for x in essais) and not any(x["ok"] for x in o)
+         and all("se quitte depuis l'interface" in x["texte"] for x in o) and node.hub.modes.actif() == "vacances",
+         "Vacances : un jeton ne change aucun mode (route : 403 ; « bonne nuit », « fin du mode »… : refusés)",
+         (essais, [x["texte"] for x in o][:1]))
+node.hub.modes.agir({"mode": "normal"})
+verifier("A63-01b", node.hub.modes.actif() == "normal", "depuis l'interface, Vacances se quitte")
+
+# A63-02 : le lever de soleil ne prive plus un réveil de son écran ; un réveil rallume toujours
+s, node, q = nouveau(t=heure(2027, 3, 1, 5, 0))
+node.state.set("affichage", dict(node.state.get("affichage"), nuit_actif=True, nuit_plage="heures",
+                                 nuit_debut="22:00", nuit_fin="07:30"))
+H = node.hub.horloge
+for hh in ("06:30", "06:40", "06:50"):
+    H.agir({"action": "reveil_regler", "heure": hh, "jours": [], "aube": 10})
+res = []
+aller(s, heure(2027, 3, 1, 6, 19, 0))
+while s.t < heure(2027, 3, 1, 6, 55):
+    avancer(s, 2)
+    H.tick()
+    if H.sonnerie is not None and (not res or res[-1][0] != H.sonnerie["id"]):
+        res.append((H.sonnerie["id"], H.sonne()))
+        H.agir({"action": "arreter"})
+verifier("A63-02", len(res) == 3 and all(x[1] for x in res), "trois réveils avec lever de soleil, la nuit : "
+         "chacun rallume l'écran (les aubes ne consomment plus les rallumages des réveils)", res)
+s, node, q = nouveau(t=heure(2027, 3, 1, 5, 0))
+node.state.set("affichage", dict(node.state.get("affichage"), nuit_actif=True, nuit_plage="heures",
+                                 nuit_debut="22:00", nuit_fin="07:30"))
+H = node.hub.horloge
+for i in range(5):
+    H.agir({"action": "minuteur", "duree_s": 60})
+    avancer(s, 61)
+    H.tick()
+    H.agir({"action": "arreter"})
+H.agir({"action": "reveil_regler", "heure": "05:10", "jours": []})
+aller(s, heure(2027, 3, 1, 5, 10, 1))
+H.tick()
+verifier("A63-02b", H.sonne() and len(H._rallumages) == 4, "5 minuteurs la nuit (limite 4) puis un réveil : le réveil "
+         "rallume quand même l'écran", len(H._rallumages))
+
+# A63-04 : horloge un instant en avance : ni réveils ni rappels muets jusqu'à la fausse date
+s, node, q = nouveau(t=heure(2027, 3, 1, 8, 0))
+H = node.hub.horloge
+H.agir({"action": "reveil_regler", "heure": "08:30", "jours": ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]})
+q.agir({"action": "regler", "nom": "Plantes", "heure": "08:30", "icone": "plante", "frequence": "jour"})
+aller(s, heure(2027, 9, 1, 8, 30, 5))          # horloge en avance de six mois…
+H.tick()
+tic(q)
+H.agir({"action": "arreter"})
+for c_ in q.status()["cartes"]:
+    q.agir({"action": "fait", "id": c_["id"]})
+s.t = heure(2027, 3, 1, 9, 0)                  # … puis corrigée
+H.tick()
+tic(q)
+faits_h = node.state.get("horloge")["faits"]
+faits_q = node.state.get("quotidien")["faits"]
+aller(s, heure(2027, 3, 2, 8, 30, 3))
+H.tick()
+tic(q)
+verifier("A63-04", (H.status()["sonnerie"] or {}).get("type") == "reveil" and cartes(q) == ["Plantes"]
+         and all(v <= "2027-03-01 09:00" for v in list(faits_h.values()) + list(faits_q.values())),
+         "« faits » dans le futur ramenés au présent : le lendemain, réveil et rappel repartent", (faits_h, faits_q))
+
+# A63-05 : Travail laisse passer noeud, temperature, disque (warn)
+s, node, q = nouveau(t=heure(2027, 3, 1, 9, 0))
+node.state.set("notifications", dict(node.hub.notifs.reglages(), ntfy_actif=True))
+pousses = []
+vraie_pousser = node.hub.notifs.pousser
+node.hub.notifs.pousser = lambda a, canaux=None: (pousses.append(a["type"]), vraie_pousser(a, canaux))[1]
+node.hub.modes.agir({"mode": "travail", "duree": "2h"})
+for t_ in ("noeud", "temperature", "disque", "app", "debit"):
+    node.hub.alerte(t_, "warn", "x %s" % t_)
+verifier("A63-05", pousses == ["noeud", "temperature", "disque"] and len(node.hub.modes.retenues) == 2,
+         "Travail : « Pi ne répond plus », chaleur et disque passent en avertissement ; le reste attend", pousses)
+
+# A63-07 : un rendez-vous saisi sur la tour ne part jamais vers un modèle
+from ydz import agents as AG                                                      # noqa: E402
+s, node, q = nouveau(t=heure(2027, 3, 1, 9, 0))
+q.agir({"action": "regler", "nom": "Banque : prêt immobilier", "heure": "15:00", "icone": "rendez-vous",
+        "frequence": "date", "date": "2027-03-01"})
+txt = AG._cap_agenda(node.hub)
+verifier("A63-07", "Banque" not in txt and txt == "Aucun calendrier relié.", "capacité « agenda » des agents : les "
+         "rendez-vous locaux sont écartés", txt)
+
+# A63-08 : volume de nuit : marqueur persisté, même valeur, couper en pleine nuit
+s, node, q = nouveau(t=heure(2027, 3, 1, 20, 0), nuit=True)
+node.state.set("affichage", dict(node.state.get("affichage"), nuit_plage="heures", nuit_debut="22:00", nuit_fin="07:00"))
+MU = node.hub.musique
+MU.agir({"action": "regler_auto", "nuit_actif": True})
+MU.agir({"action": "regler", "allumee": True, "volume": 20})
+aller(s, heure(2027, 3, 1, 22, 30))
+MU._nuit_vue = None
+MU.tick()
+MU.agir({"action": "regler", "volume": 55})       # monté à la main la nuit (volume d'abord déjà bas)
+_, node_b, _ = nouveau(s, nuit=True)              # redémarrage du démon (mise à jour de nuit)
+node_b.state.set("affichage", dict(node_b.state.get("affichage"), nuit_plage="heures", nuit_debut="22:00",
+                                   nuit_fin="07:00"))
+MUb = node_b.hub.musique
+MUb.tick()
+v_redem = MUb.reglages()["volume"]
+aller(s, heure(2027, 3, 2, 7, 0, 30))
+MUb._nuit_vue = None
+MUb.tick()
+verifier("A63-08", v_redem == 55 and MUb.reglages()["volume"] == 55 and MUb.auto()["baisse"] is None,
+         "redémarrage de nuit : un volume monté à la main n'est pas rabaissé", v_redem)
+MUb.agir({"action": "regler", "volume": 70})
+aller(s, heure(2027, 3, 2, 22, 30))
+MUb._nuit_vue = None
+MUb.tick()
+MUb.agir({"action": "regler", "volume": 30})       # la même valeur que la baisse
+MUb.agir({"action": "regler_auto", "nuit_actif": False})   # coupé en pleine nuit
+MUb._nuit_vue = None
+MUb.tick()
+v_coupe = MUb.reglages()["volume"]
+aller(s, heure(2027, 3, 3, 7, 0, 30))
+MUb._nuit_vue = None
+MUb.tick()
+verifier("A63-08b", v_coupe == 30 and MUb.reglages()["volume"] == 70, "re-régler la même valeur ne compte pas ; couper le "
+         "réglage en pleine nuit ne remonte rien avant le matin, puis le volume revient", (v_coupe, MUb.reglages()))
+
+# A63-09 : pause sur alerte critique : seulement le matériel de la tour, coché
+s, node, q = nouveau()
+MU = node.hub.musique
+MU.agir({"action": "regler", "allumee": True})
+node.hub.alerte("pin", "crit", "x")
+node.hub.alerte("raccourci", "crit", "x")
+a_ = MU.reglages()["allumee"]
+node.state.set("notifications", dict(node.hub.notifs.reglages(), types=dict(node.hub.notifs.reglages()["types"],
+                                                                              temperature=False)))
+node.hub.alerte("temperature", "crit", "x")
+b_ = MU.reglages()["allumee"]
+node.hub.alerte("tour", "crit", "x")
+verifier("A63-09", a_ and b_ and MU.reglages()["allumee"] is False, "pin et raccourci critiques : pas de pause ; "
+         "température décochée : pas de pause ; tour en alerte : pause", (a_, b_))
+
+# A63-11 : rappels de la même minute : une notification groupée ; refus du budget : journal, une ligne par heure
+s, node, q = nouveau(t=heure(2027, 3, 1, 7, 0))
+node.state.set("notifications", dict(node.hub.notifs.reglages(), ntfy_actif=True))
+envois = []
+vraie_pousser = node.hub.notifs.pousser
+node.hub.notifs.pousser = lambda a, canaux=None: (envois.append(a.get("texte_envoi")), vraie_pousser(a, canaux))[1]
+for n_ in ("Poubelle jaune", "Arroser <b>", "Courses"):
+    q.agir({"action": "regler", "nom": n_, "heure": "08:00", "icone": "autre", "frequence": "jour", "notifier": True})
+aller(s, heure(2027, 3, 1, 8, 0, 3))
+tic(q)
+verifier("A63-11", len(envois) == 1 and envois[0].startswith("3 rappels : ") and "Poubelle jaune" in envois[0]
+         and "<" not in envois[0], "trois rappels à la même minute : une seule notification groupée", envois)
+journal = []
+vraie_auto = node.hub.activite.auto
+node.hub.activite.auto = lambda texte, **k: (journal.append(texte), vraie_auto(texte, **k))[1]
+vrai_autoriser = node.hub.notifs.limiteur.autoriser
+node.hub.notifs.limiteur.autoriser = lambda cle, t, budget="warn": False if budget == "rappel" \
+    else vrai_autoriser(cle, t, budget)              # budget « rappel » épuisé
+for k_ in range(3):
+    avancer(s, 600)                                  # trois échéances dans la même heure (rappels toutes les 10 min ?)
+    q.agir({"action": "regler", "nom": "R%d" % k_, "heure": time.strftime("%H:%M", time.localtime(s.t + 60)),
+            "icone": "autre", "frequence": "jour", "notifier": True})
+    avancer(s, 61)
+    tic(q)
+refus_l = [t for t in journal if "refusées" in t]
+verifier("A63-11b", len(refus_l) == 1 and refus_l[0].endswith(": 1") and q._refus == 2,
+         "budget épuisé : une ligne au journal par heure au plus (le compte des suivants attend la ligne suivante)",
+         (refus_l, q._refus))
+avancer(s, 3600)
+q.agir({"action": "regler", "nom": "R9", "heure": time.strftime("%H:%M", time.localtime(s.t + 60)), "icone": "autre",
+        "frequence": "jour", "notifier": True})
+avancer(s, 61)
+tic(q)
+refus_l = [t for t in journal if "refusées" in t]
+verifier("A63-11c", len(refus_l) == 2 and refus_l[1].endswith(": 3"), "une heure après : la ligne suivante dit 3", refus_l)
+
+# A63-12 : débit sur regler et regler_auto
+s, node, q = nouveau()
+MU = node.hub.musique
+for i in range(30):
+    MU.agir({"action": "regler_auto", "nuit_volume": 30 + (i % 2) * 5}, client="1.2.3.4")
+verifier("A63-12", refus(MU.agir, {"action": "regler_auto", "nuit_volume": 40}, client="1.2.3.4") == (429, "trop_vite")
+         and refus(MU.agir, {"action": "regler", "volume": 40}, client="1.2.3.4") == (429, "trop_vite")
+         and refus(MU.agir, {"action": "regler", "volume": 40}, client="5.6.7.8") is None,
+         "musique : 30 réglages par minute et par client, 429 au-delà")
+
+# A63-14 : Vacances renforce aussi raccourci, disque, noeud
+s, node, q = nouveau()
+node.hub.modes.agir({"mode": "vacances", "retour": "2027-03-05"})
+M = node.hub.modes
+verifier("A63-14", [M.renforcer(t_, "warn") for t_ in ("raccourci", "disque", "noeud")] == ["crit"] * 3
+         and M.renforcer("noeud", "ok") == "ok", "Vacances : raccourci, disque et nœud renforcés (« ok » jamais)")
 
 # ======================================================================================= 12. HTTP : niveaux d'accès, visiteurs
 def port_libre():

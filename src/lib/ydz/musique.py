@@ -17,11 +17,15 @@ depuis le téléphone). Comme « suivant », elle rallume la musique : le flash 
 
 1.0.63 : réglages automatiques (clé « musique_auto », à part de « musique_tour » que les modes réécrivent) :
   nuit_actif, nuit_volume   la nuit (plage de nuit de l'écran, ou mode Nuit), le volume descend tout seul à `nuit_volume`
-                            (30 % par défaut, activé par défaut) s'il était plus fort ; à la fin de la nuit, il revient au
-                            niveau d'avant, SAUF si on l'a changé à la main entre-temps (« touche »). Deux écritures par
-                            nuit au plus (l'entrée, la sortie) ;
-  pause_critique            une alerte CRITIQUE (Hub.alerte) met la musique en pause (activé par défaut). La reprise est
-                            manuelle seulement.
+                            (30 %) s'il était plus fort ; au matin, il revient au niveau d'avant, SAUF si on l'a changé à
+                            la main entre-temps (« touche », persisté : un redémarrage du démon la nuit ne rabaisse pas un
+                            volume monté à la main ; re-régler la même valeur ne compte pas). Couper le réglage en pleine
+                            nuit ne remonte rien avant le matin. A63-14 : DÉSACTIVÉ par défaut (une mise à jour ne change
+                            pas le volume de quelqu'un sans le lui dire). Deux écritures par nuit au plus ;
+  pause_critique            une alerte CRITIQUE matérielle de la tour (A63-09 : temperature, tour, disque, noeud ; jamais
+                            pin ni raccourci, qu'un tiers sans session peut provoquer), cochée dans les notifications et
+                            acceptée par leur limiteur, met la musique en pause (activé par défaut). Reprise manuelle.
+  A63-12 : « regler » et « regler_auto » : 30 par minute et par client (comme le minuteur), 429 au-delà.
 
 Aucune chaîne libre venue d'un client n'est gardée : le titre d'un morceau se déduit de son numéro côté interface.
 Chaque champ est vérifié strictement (type exact, bornes ; un booléen n'est jamais pris pour un entier).
@@ -38,6 +42,8 @@ CLE = "musique_tour"
 CLE_AUTO = "musique_auto"        # 1.0.63
 NUIT_VOLUME_DEFAUT = 30
 NUIT_VERIF_S = 10                # la boucle regarde la nuit au plus toutes les 10 s
+PAUSE_TYPES = ("temperature", "tour", "disque", "noeud")   # A63-09 : seules ces alertes critiques mettent en pause
+DEBIT_MAX, DEBIT_FENETRE = 30, 60                         # A63-12
 ACTIONS = {                      # action -> champs permis (en plus de « action »)
     "regler": {"allumee", "volume"},
     "suivant": set(),
@@ -69,6 +75,8 @@ class MusiqueTour:
         self.pause_alerte = None         # 1.0.63 : heure (epoch) de la dernière pause sur alerte critique (volatil)
         self._nuit_vue = None            # horloge monotone du dernier coup d'œil à la nuit
         self._nuit_sans_baisse = False   # cette nuit, le volume était déjà assez bas (rien d'écrit)
+        self._nuit_courante = False      # dernière nuit vue par la boucle
+        self._debits = {}                # A63-12 : client -> instants (monotones) de ses réglages
 
     # --- réglages persistés ---------------------------------------------------------------------------
     def reglages(self):
@@ -90,7 +98,7 @@ class MusiqueTour:
         if not (isinstance(b, dict) and entier(b.get("avant"), 0, 100)
                 and (b.get("pose") is None or entier(b.get("pose"), 0, 100)) and isinstance(b.get("touche"), bool)):
             b = None
-        return {"nuit_actif": a.get("nuit_actif") if isinstance(a.get("nuit_actif"), bool) else True,
+        return {"nuit_actif": a.get("nuit_actif") if isinstance(a.get("nuit_actif"), bool) else False,   # A63-14
                 "nuit_volume": a.get("nuit_volume") if entier(a.get("nuit_volume"), 0, 100) else NUIT_VOLUME_DEFAUT,
                 "pause_critique": a.get("pause_critique") if isinstance(a.get("pause_critique"), bool) else True,
                 "baisse": dict(b) if b else None}
@@ -124,6 +132,7 @@ class MusiqueTour:
 
     def _tick_nuit(self, nuit):
         with self.lock:
+            self._nuit_courante = nuit
             a, r = self.auto(), self.reglages()
             b = a["baisse"]
             if not nuit:
@@ -140,7 +149,7 @@ class MusiqueTour:
                 r["volume"] = pose
                 self.state.set_plusieurs({CLE: {"allumee": r["allumee"], "volume": r["volume"]},
                                           CLE_AUTO: self._forme_auto(a)})
-            elif b is not None and (not nuit or not a["nuit_actif"]):
+            elif b is not None and not nuit:         # A63-08 : seulement au matin (couper le réglage ne remonte rien)
                 # sortie : le volume d'avant revient, seulement s'il n'a pas été changé à la main pendant la nuit
                 if b["pose"] is not None and not b["touche"] and r["volume"] == b["pose"]:
                     r["volume"] = b["avant"]
@@ -148,9 +157,15 @@ class MusiqueTour:
                 self.state.set_plusieurs({CLE: {"allumee": r["allumee"], "volume": r["volume"]},
                                           CLE_AUTO: self._forme_auto(a)})
 
-    def sur_alerte(self, niveau):
-        """Hub.alerte : une alerte CRITIQUE met la musique en pause (si le réglage le veut). Reprise manuelle."""
-        if niveau != "crit":
+    def sur_alerte(self, type_, niveau, acceptee=True):
+        """Hub.alerte : une alerte CRITIQUE matérielle (PAUSE_TYPES), cochée et acceptée par le limiteur des notifications
+        (`acceptee`), met la musique en pause (si le réglage le veut). Reprise manuelle."""
+        if niveau != "crit" or type_ not in PAUSE_TYPES or not acceptee:
+            return False
+        try:
+            if not self.hub.notifs.reglages()["types"].get(type_):
+                return False                         # type décoché par Justin : la musique n'est pas touchée
+        except Exception:
             return False
         with self.lock:
             if not self.auto()["pause_critique"]:
@@ -187,7 +202,22 @@ class MusiqueTour:
                 "volume_avant": b["avant"] if b and b["pose"] is not None and not b["touche"] else None}
 
     # --- la route ----------------------------------------------------------------------------------------
-    def agir(self, b, ecran=False):
+    def _debit(self, client):
+        """(sous self.lock) A63-12 : 30 réglages par minute et par client ; au-delà, 429."""
+        if client is None:
+            return
+        t = self.sys.monotonic()
+        for k in [k for k, v in self._debits.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
+            del self._debits[k]
+        l = self._debits.setdefault(str(client)[:64], [])
+        l[:] = [x for x in l if t - x < DEBIT_FENETRE]
+        if len(l) >= DEBIT_MAX:
+            raise ApiError(429, "Trop de réglages d'un coup sur la musique : attends une minute.", "trop_vite")
+        if len(self._debits) > 64:
+            del self._debits[min(self._debits, key=lambda k: self._debits[k][-1] if self._debits[k] else 0)]
+        l.append(t)
+
+    def agir(self, b, ecran=False, client=None):
         """Corps déjà décodé (dict). Lève ApiError(400/403). Renvoie (état, changé_pour_l_ecran)."""
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
@@ -196,6 +226,8 @@ class MusiqueTour:
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
         with self.lock:
+            if action in ("regler", "regler_auto"):
+                self._debit(client)
             r = self.reglages()
             if action == "regler":
                 if "allumee" not in b and "volume" not in b:
@@ -204,11 +236,18 @@ class MusiqueTour:
                     raise ApiError(400, "« allumee » doit valoir vrai ou faux.", "allumee")
                 if "volume" in b and not entier(b["volume"], 0, 100):
                     raise ApiError(400, "« volume » : un entier de 0 à 100.", "volume")
+                change_volume = "volume" in b and b["volume"] != r["volume"]   # la même valeur ne compte pas
                 r.update({k: b[k] for k in ("allumee", "volume") if k in b})
                 a = self.auto()
-                if "volume" in b and a["baisse"] is not None and not a["baisse"]["touche"]:
+                if change_volume and a["baisse"] is not None and not a["baisse"]["touche"]:
                     # 1.0.63 : volume changé à la main pendant la nuit : il ne sera pas « remis » le matin
                     a["baisse"]["touche"] = True
+                    self.state.set_plusieurs({CLE: {"allumee": r["allumee"], "volume": r["volume"]},
+                                              CLE_AUTO: self._forme_auto(a)})
+                elif change_volume and a["baisse"] is None and self._nuit_courante:
+                    # A63-08 : la nuit, sans baisse (volume déjà bas, ou réglage coupé) : un marqueur persisté dit
+                    # « nuit traitée, volume touché à la main » ; un redémarrage du démon ne le rabaissera pas
+                    a["baisse"] = {"avant": r["volume"], "pose": None, "touche": True}
                     self.state.set_plusieurs({CLE: {"allumee": r["allumee"], "volume": r["volume"]},
                                               CLE_AUTO: self._forme_auto(a)})
                 else:

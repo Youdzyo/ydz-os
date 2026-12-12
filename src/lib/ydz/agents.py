@@ -306,7 +306,10 @@ def _cap_agenda(hub):
         ag = None
     if not ag or not ag.get("actif"):
         return "Aucun calendrier relié."
-    auj = ag.get("aujourdhui") or []
+    # 1.0.63 (A63-07) : un rendez-vous saisi sur la tour (« local ») ne part jamais vers un modèle
+    auj = [e for e in ag.get("aujourdhui") or [] if isinstance(e, dict) and not e.get("local")]
+    if not auj and not hub.agenda._calendriers():
+        return "Aucun calendrier relié."
     if not auj:
         return "Rien de prévu aujourd'hui."
     return "Rendez-vous d'aujourd'hui :\n" + "\n".join(

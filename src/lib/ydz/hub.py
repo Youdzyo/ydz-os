@@ -444,15 +444,11 @@ class Hub:
                 niveau = modes.renforcer(type_, niveau)
             except Exception:
                 pass
-        if niveau == "crit" and getattr(self, "musique", None) is not None:
-            try:
-                self.musique.sur_alerte(niveau)
-            except Exception:
-                pass
         if ui:
             self.node.events.publish("notification", {"niveau": niveau, "texte": texte})
         a = dict(details, type=type_, niveau=niveau, texte=texte, heure=int(self.sys.now()))
         envoye = False
+        r_notifs = None
         for relais in list(self.relais):
             try:
                 r = relais(a)
@@ -460,8 +456,17 @@ class Hub:
                 r = False
             # 1.0.59 (A59-01) : vrai si le relais des notifications a accepté l'envoi, ou si Justin n'en veut pas (aucun
             # canal, type décoché) : l'appelant sait alors s'il doit retenter plus tard (limiteur plein, mise en attente)
-            if getattr(relais, "__self__", None) is getattr(self, "notifs", None) and r in (True, "non_voulu"):
-                envoye = True
+            if getattr(relais, "__self__", None) is getattr(self, "notifs", None):
+                r_notifs = r
+                if r in (True, "non_voulu"):
+                    envoye = True
+        # A63-09 : pause de la musique seulement pour une alerte critique matérielle, cochée, acceptée par le limiteur
+        # (« non_voulu » sans canal configuré compte comme acceptée : le type coché est revérifié par sur_alerte)
+        if niveau == "crit" and getattr(self, "musique", None) is not None:
+            try:
+                self.musique.sur_alerte(type_, niveau, acceptee=r_notifs is not False)
+            except Exception:
+                pass
         return envoye
 
     def aff(self, hote):
