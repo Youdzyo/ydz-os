@@ -57,6 +57,20 @@ MODES = ("pc_allume", "heure")
 PC_STABLE_S = 120            # le PC doit répondre 2 minutes de suite avant qu'on lui envoie quoi que ce soit
 REESSAI_ECHEC_S = 3 * 3600   # après un échec, mode « PC allumé » : nouvel essai 3 h plus tard
 RETARD_ALERTE_S = 3 * 86400  # alerte après 3 jours sans sauvegarde réussie, puis tous les 3 jours
+# 1.0.62 : le seuil de l'alerte « aucune sauvegarde réussie depuis N jours » se règle (3, 7, 14, 30 jours, ou jamais :
+# 0) ; 7 par défaut. Une alerte au passage du seuil, puis au plus une tous les 3 jours (RETARD_ALERTE_S).
+SEUILS_RETARD = (3, 7, 14, 30, 0)
+SEUIL_RETARD_DEFAUT = 7
+# 1.0.62 : disque du PC plein. Reconnu dans la réponse de smbclient pendant l'envoi ; plus aucun envoi automatique tant
+# que la place libre du partage (lue par « du », sans rien envoyer, au plus une fois toutes les 6 h quand le PC est
+# allumé) n'a pas de quoi recevoir la dernière archive avec une marge. « Sauvegarder maintenant » reste permis.
+MOTIFS_PLEIN = ("NT_STATUS_DISK_FULL", "NT_STATUS_QUOTA_EXCEEDED", "NT_STATUS_ALLOTTED_SPACE_EXCEEDED",
+                "No space left on device")
+SONDE_PLEIN_S = 6 * 3600
+MARGE_PLEIN = 1.5                       # place à retrouver : 1,5 × la dernière archive envoyée…
+MARGE_PLEIN_MIN = 50 * 10**6            # … et au moins 50 Mo
+RE_DU = re.compile(r"(\d+)\s+blocks of size\s+(\d+)\.\s+(\d+)\s+blocks available")
+CONTROLES_GARDES = 10                   # 1.0.62 : comptes rendus des 10 derniers contrôles de sauvegarde
 
 # 1.0.58 : vérification
 RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}\.tar\.gz\.enc$")    # seul nom relu sur le PC
@@ -90,6 +104,9 @@ RAISONS = {                             # phrases fixes : jamais un texte venu d
     "taille": "Le fichier sur le PC n'a pas la bonne taille.",
     "inattendue": "La vérification s'est arrêtée sur une erreur inattendue.",
 }
+# 1.0.62 : ce qui a été relu, étape par étape (compte rendu d'un contrôle) : phrases fixes, dans l'ordre
+ETAPES_CONTROLE = ("Fichier relu sur le PC", "Taille comparée", "Empreinte SHA-256 comparée",
+                   "Archive déchiffrée", "Contenu listé (sans rien extraire)")
 ETATS_VERIF = ("oui", "non", "impossible", "annulee")   # A58-02 : « annulée » attend un geste de Justin
 
 
@@ -281,7 +298,7 @@ def lister_tar(lecteur):
 
 DEFAUTS = {"actif": False, "hote": None, "partage": "YDZ-Sauvegardes", "utilisateur": "ydz-sauvegarde",
            "mot_de_passe": None, "heure": "04:00", "garder": 7, "inclure_donnees_apps": False,
-           "mode": "pc_allume", "intervalle_h": 20}
+           "mode": "pc_allume", "intervalle_h": 20, "alerte_jours": SEUIL_RETARD_DEFAUT}
 
 
 class ErreurSauvegarde(Exception):
@@ -362,6 +379,9 @@ def erreur_smb(texte):
             ("NT_STATUS_BAD_NETWORK_NAME", "Le partage n'existe pas sur le PC : lance « Préparer le PC »."),
             ("NT_STATUS_ACCESS_DENIED", "Le PC refuse l'écriture dans le partage : relance « Préparer le PC »."),
             ("NT_STATUS_DISK_FULL", "Le disque du PC est plein."),
+            ("NT_STATUS_QUOTA_EXCEEDED", "Le disque du PC est plein (quota du compte ydz-sauvegarde atteint)."),
+            ("NT_STATUS_ALLOTTED_SPACE_EXCEEDED", "Le disque du PC est plein (espace alloué dépassé)."),
+            ("No space left on device", "Le disque du PC est plein."),
             ("NT_STATUS_IO_TIMEOUT", "Le PC ne répond pas sur le port 445 (pare-feu ?) : relance « Préparer le PC »."),
             ("NT_STATUS_CONNECTION_REFUSED", "Le partage de fichiers du PC ne répond pas (port 445 fermé)."),
             ("NT_STATUS_HOST_UNREACHABLE", "Le PC est injoignable."),
@@ -374,6 +394,19 @@ def erreur_smb(texte):
         return "Le PC a répondu %s." % m.group(0)
     lignes = [x for x in t.strip().splitlines() if x.strip()]
     return "smbclient : %s" % lignes[-1][:160] if lignes else "Envoi impossible (raison inconnue)."
+
+
+def disque_plein(texte):
+    """1.0.62 : la réponse de smbclient dit-elle que le disque du PC (ou le quota du compte) est plein ?"""
+    return any(m in (texte or "") for m in MOTIFS_PLEIN)
+
+
+def lire_du(texte):
+    """Sortie de `smbclient -c du` -> octets libres sur le partage, ou None."""
+    m = RE_DU.search(texte or "")
+    if not m:
+        return None
+    return int(m.group(2)) * int(m.group(3))
 
 
 def lire_ls(texte, prefixe):
@@ -451,6 +484,8 @@ class Sauvegarde:
         self._verif_apres = 0         # pas de nouvel essai automatique avant (heure), après « impossible »
         self._impossibles = 0         # A58-06 : essais « impossible » d'affilée (espacement 3 h puis 12 h)
         self._smb_chiffre = None      # A58-09 : smbclient connaît --client-protection ? (demandé une fois)
+        self._deja_plein = False      # 1.0.62 : le mode « disque du PC plein » était-il déjà là (alerte une seule fois)
+        self._verif_info = {}         # 1.0.62 : ce que la vérification en cours a relu (compte rendu)
         self._menage_tmp()
 
     def _menage_tmp(self):
@@ -481,6 +516,8 @@ class Sauvegarde:
         r.update(self.state.get("sauvegarde") or {})
         if r.get("mode") not in MODES:          # réglages d'avant 1.0.12 : le nouveau mode par défaut
             r["mode"] = DEFAUTS["mode"]
+        if r.get("alerte_jours") not in SEUILS_RETARD or isinstance(r.get("alerte_jours"), bool):
+            r["alerte_jours"] = SEUIL_RETARD_DEFAUT  # 1.0.62 : seuil de l'alerte « aucune sauvegarde depuis N jours »
         if not r.get("hote"):
             r["hote"] = self.conf.get("wol_ip")
         if not r.get("mot_de_passe"):
@@ -507,11 +544,73 @@ class Sauvegarde:
         out["verifiable"] = self._verifiable(d)
         return out
 
-    def status(self):
-        """Pour /api/etat et GET /api/sauvegarde : jamais le mot de passe."""
+    def configuree(self, r=None):
+        """1.0.62 : la sauvegarde automatique est-elle en place (activée, avec l'adresse du PC) ?"""
+        r = r or self.reglages()
+        return bool(r["actif"] and r.get("hote"))
+
+    def retard(self, r=None, e=None):
+        """1.0.62 : {"jours", "depuis", "seuil"} quand aucune sauvegarde n'a réussi depuis le seuil choisi (sauvegarde
+        configurée seulement), sinon None. Sert au bandeau de l'accueil et à l'alerte."""
+        r = r or self.reglages()
+        e = e if e is not None else (self.state.get("sauvegarde_etat") or {})
+        seuil = r["alerte_jours"]
+        if not seuil or not self.configuree(r):
+            return None
+        ok = e.get("dernier_ok") if isinstance(e.get("dernier_ok"), int) else 0
+        suivi = e.get("suivi_depuis") if isinstance(e.get("suivi_depuis"), int) else 0
+        ref = max(ok, suivi)
+        if not ref:
+            return None
+        jours = int((self.sys.now() - ref) // 86400)
+        if jours < seuil:
+            return None
+        return {"jours": jours, "depuis": ok or None, "seuil": seuil, "pc_plein": bool(self.pc_plein(e))}
+
+    def pc_plein(self, e=None):
+        """1.0.62 : l'état « disque du PC plein » (mode dégradé), ou None."""
+        e = e if e is not None else (self.state.get("sauvegarde_etat") or {})
+        p = e.get("pc_plein")
+        return p if isinstance(p, dict) and isinstance(p.get("depuis"), int) else None
+
+    def degrade_public(self, e=None):
+        p = self.pc_plein(e)
+        if not p:
+            return None
+        return {"raison": "pc_plein", "depuis": p["depuis"], "besoin": p.get("besoin") if isinstance(p.get("besoin"), int) else None,
+                "libre_pc": p.get("libre") if isinstance(p.get("libre"), int) else None,
+                "sonde_le": p.get("sonde_le") if isinstance(p.get("sonde_le"), int) else None,
+                "texte": "Le disque du PC est plein : les sauvegardes automatiques sont en pause.",
+                "quoi_faire": ["Libère de la place sur le disque du PC (Corbeille, Téléchargements, vieux fichiers).",
+                               "Ou garde moins de sauvegardes sur le PC (« Garder sur le PC », plus bas).",
+                               "La tour regarde toute seule la place libre quand le PC est allumé (toutes les 6 h au plus) "
+                               "et reprend dès qu'il y a de quoi ; « Sauvegarder maintenant » essaie tout de suite."]}
+
+    def controles(self):
+        """1.0.62 : comptes rendus des 10 derniers contrôles (du plus récent au plus ancien), champs vérifiés."""
+        out = []
+        for c in (self.state.get("sauvegarde_etat") or {}).get("controles") or []:
+            if not isinstance(c, dict) or not isinstance(c.get("t"), int) or c.get("resultat") not in ETATS_VERIF:
+                continue
+            entier = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+            out.append({"t": c["t"], "duree_s": entier(c.get("duree_s")), "taille": entier(c.get("taille")),
+                        "fichiers": entier(c.get("fichiers")), "resultat": c["resultat"],
+                        "relu": [x for x in c.get("relu") or [] if x in ETAPES_CONTROLE],
+                        "raison": c.get("raison") if c.get("raison") in RAISONS.values() else None,
+                        "sauvegarde_t": entier(c.get("sauvegarde_t")), "manuel": c.get("manuel") is True})
+        return list(reversed(out[-CONTROLES_GARDES:]))
+
+    def status(self, complet=False):
+        """Pour /api/etat et GET /api/sauvegarde : jamais le mot de passe. 1.0.62 : `complet` (GET /api/sauvegarde)
+        ajoute les comptes rendus des derniers contrôles."""
         r = self.reglages()
-        ok = (self.state.get("sauvegarde_etat") or {}).get("dernier_ok")
-        return {"actif": r["actif"], "heure": r["heure"], "garder": r["garder"], "mode": r["mode"],
+        e = self.state.get("sauvegarde_etat") or {}
+        ok = e.get("dernier_ok")
+        extra = {"alerte_jours": r["alerte_jours"], "seuils_alerte": list(SEUILS_RETARD), "configuree": self.configuree(r),
+                 "retard": self.retard(r, e), "degrade": self.degrade_public(e)}
+        if complet:
+            extra["controles"] = self.controles()
+        return dict(extra, **{"actif": r["actif"], "heure": r["heure"], "garder": r["garder"], "mode": r["mode"],
                 "intervalle_h": r["intervalle_h"], "fait_aujourdhui": bool(ok) and time.strftime(
                     "%Y-%m-%d", time.localtime(ok)) == time.strftime("%Y-%m-%d", time.localtime(self.sys.now())),
                 "pc_en_ligne_depuis": self._pc_depuis,
@@ -521,7 +620,7 @@ class Sauvegarde:
                 "dernier_succes": (self.state.get("sauvegarde_etat") or {}).get("dernier_ok"),
                 "prochaine": self.prochaine(r), "en_cours": self.en_cours, "etape": self.etape,
                 "phrase_definie": bool(r.get("phrase")), "chiffree": True,
-                "smbclient": bool(self.sys.which("smbclient")), "openssl": bool(self.sys.which("openssl"))}
+                "smbclient": bool(self.sys.which("smbclient")), "openssl": bool(self.sys.which("openssl"))})
 
     def regler(self, b):
         r = self.reglages()
@@ -540,6 +639,11 @@ class Sauvegarde:
             if isinstance(v, bool) or not isinstance(v, int) or not 6 <= v <= 72:
                 raise ApiError(400, "Écart entre deux sauvegardes : de 6 à 72 heures.", "intervalle_h")
             r["intervalle_h"] = v
+        if "alerte_jours" in b:                  # 1.0.62 : 3, 7, 14, 30 jours, ou 0 (jamais)
+            v = b["alerte_jours"]
+            if isinstance(v, bool) or v not in SEUILS_RETARD:
+                raise ApiError(400, "Alerte après 3, 7, 14 ou 30 jours sans sauvegarde, ou jamais (0).", "alerte_jours")
+            r["alerte_jours"] = v
         if "heure" in b:
             if not isinstance(b["heure"], str) or not RE_HEURE.match(b["heure"]):
                 raise ApiError(400, "Heure invalide (forme attendue : 04:00).", "heure")
@@ -653,6 +757,9 @@ class Sauvegarde:
             if not self.pc_allume(r):
                 self._essai = m + 60
                 return
+            if not self._place_retrouvee(r):     # 1.0.62 : disque du PC plein : pas d'envoi, pas d'alerte quotidienne
+                self._jour = jour
+                return
             self._jour = jour
             self._essai = None
             try:
@@ -679,28 +786,74 @@ class Sauvegarde:
         ok = (self.state.get("sauvegarde_etat") or {}).get("dernier_ok")
         if ok and now - ok < r["intervalle_h"] * 3600:
             return
+        if not self._place_retrouvee(r):         # 1.0.62 : disque du PC plein : aucun envoi tant que la place manque
+            return
         self._apres = now + REESSAI_ECHEC_S      # en cas d'échec, on ne réessaie pas avant 3 h
         try:
             self.lancer(manuel=False)
         except ApiError:
             pass
 
-    def surveiller_retard(self):
-        """Alerte une fois après 3 jours sans sauvegarde réussie, puis tous les 3 jours (horodatage gardé)."""
+    def _place_retrouvee(self, r):
+        """1.0.62 : mode « disque du PC plein » : vrai si un envoi automatique peut partir. Au plus une fois toutes les
+        6 h (PC allumé), la tour lit la place libre du partage (« du » : quelques octets, rien n'est envoyé). Assez de
+        place pour la dernière archive avec une marge : l'envoi repart. Sinon : rien, ni essai, ni alerte."""
+        e = dict(self.state.get("sauvegarde_etat") or {})
+        p = self.pc_plein(e)
+        if not p:
+            return True
         now = self.sys.now()
+        if now - (p.get("sonde_le") or 0) < SONDE_PLEIN_S or not self.sys.which("smbclient"):
+            return False
+        auth = os.path.join(self.dossier_tmp, "smb-auth")
+        libre = None
+        try:
+            self._dossier()
+            self.sys.write(auth, "username = %s\npassword = %s\n" % (r["utilisateur"], r["mot_de_passe"]), mode=0o600)
+            res = self._smb(r, auth, "du", timeout=60)
+            libre = lire_du(res.out + "\n" + res.err) if res.ok else None
+        except Exception:
+            libre = None
+        finally:
+            self.sys.remove(auth)
+        p = dict(p, sonde_le=int(now), libre=libre)
+        e["pc_plein"] = p
+        self.state.set("sauvegarde_etat", e)
+        return libre is not None and libre >= (p.get("besoin") or MARGE_PLEIN_MIN)
+
+    def surveiller_retard(self):
+        """1.0.62 : alerte « aucune sauvegarde réussie depuis N jours » (N réglable : 3, 7 par défaut, 14, 30, ou jamais),
+        seulement si la sauvegarde est configurée ; une alerte au passage du seuil, puis au plus une tous les 3 jours
+        (horodatage gardé : un redémarrage du démon ne la répète pas). Le PC éteint est le cas normal : le message dit
+        quoi faire. Une écriture par alerte, aucune sinon (sauf le tout premier point de départ)."""
+        now = self.sys.now()
+        r = self.reglages()
         e = dict(self.state.get("sauvegarde_etat") or {})
         ref = max(e.get("dernier_ok") or 0, e.get("suivi_depuis") or 0)
         if not ref:
             e["suivi_depuis"] = int(now)          # sauvegarde activée sans réussite connue : on compte d'ici
             self.state.set("sauvegarde_etat", e)
-            return
+            return None
+        ret = self.retard(r, e)
+        if not ret:
+            return None
         derniere_alerte = e.get("alerte_retard") or 0
-        if now - ref >= RETARD_ALERTE_S and now - max(derniere_alerte, ref) >= RETARD_ALERTE_S:
-            e["alerte_retard"] = int(now)
-            self.state.set("sauvegarde_etat", e)
-            jours = int((now - ref) // 86400)
-            self.hub.alerte("sauvegarde", "warn", "Aucune sauvegarde réussie depuis %d jours : allume le PC ou "
-                                                  "regarde Réglages > Sauvegarde." % jours)
+        if derniere_alerte > ref and now - derniere_alerte < RETARD_ALERTE_S:
+            return None
+        e["alerte_retard"] = int(now)
+        self.state.set("sauvegarde_etat", e)
+        jours = ret["jours"]
+        if ret["pc_plein"]:
+            texte = ("Aucune sauvegarde réussie depuis %d jours : le disque du PC est plein. Libère de la place sur le PC "
+                     "(ou garde moins de sauvegardes) : Réglages > Sauvegarde." % jours)
+        elif not self.pc_allume(r):
+            texte = ("Aucune sauvegarde réussie depuis %d jours : allume ton PC pour que la sauvegarde parte (elle part "
+                     "toute seule dans les minutes qui suivent)." % jours)
+        else:
+            texte = ("Aucune sauvegarde réussie depuis %d jours, alors que le PC répond : regarde Réglages > Sauvegarde."
+                     % jours)
+        self.hub.alerte("sauvegarde", "warn", texte)
+        return texte
 
     # --- exécution ------------------------------------------------------------------------------------
     def lancer(self, manuel=True):
@@ -787,6 +940,7 @@ class Sauvegarde:
         chiffree = archive + ".enc"
         auth = os.path.join(self.dossier_tmp, "smb-auth")
         taille, err, sha, taille_envoi = None, None, None, None
+        plein = False
         try:
             if not self._mac_pc_ok(r):
                 raise ErreurSauvegarde("L'adresse du PC répond avec une autre carte réseau que prévu : "
@@ -814,6 +968,14 @@ class Sauvegarde:
             res = self._smb(r, auth, 'put "%s" "%s"' % (chiffree, envoi), timeout=3600)
             sortie = res.out + "\n" + res.err
             if not res.ok or "NT_STATUS_" in sortie:
+                if disque_plein(sortie):
+                    plein = True
+                    # 1.0.62 : le morceau de CETTE archive (nom horodaté de cet envoi, jamais une autre) est retiré du PC
+                    # pour ne pas laisser un fichier tronqué prendre la place ; les anciennes sauvegardes ne bougent pas
+                    try:
+                        self._smb(r, auth, 'del "%s"' % envoi, timeout=120)
+                    except Exception:
+                        pass
                 raise ErreurSauvegarde(erreur_smb(sortie))
             self.etape = "Ménage sur le PC"
             try:
@@ -834,8 +996,13 @@ class Sauvegarde:
                     pass
             self.en_cours, self.etape = False, None
         self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0), sha256=sha,
-                          taille_envoi=taille_envoi)
-        if err:
+                          taille_envoi=taille_envoi, plein=plein)
+        if plein:
+            if not self._deja_plein:
+                self.hub.alerte("sauvegarde", "warn", "Sauvegarde impossible : le disque du PC est plein. Les sauvegardes "
+                                "automatiques sont en pause (aucun nouvel essai en boucle) ; les anciennes sont gardées. "
+                                "Libère de la place sur le PC, ou garde moins de sauvegardes : Réglages > Sauvegarde.")
+        elif err:
             self.hub.alerte("sauvegarde", "warn", "Sauvegarde ratée : %s" % err)
         elif manuel:
             self.hub.alerte("sauvegarde", "ok", "Sauvegarde envoyée sur le PC (%s)" % octets_fr(taille or 0))
@@ -858,6 +1025,11 @@ class Sauvegarde:
             noms += lire_ls(res.out, prefixe)
         noms.sort(key=lambda x: re.search(r"(\d{8}-\d{4})", x).group(1))  # du plus ancien au plus récent
         trop = noms[:-r["garder"]] if len(noms) > r["garder"] else []
+        # 1.0.62 : la dernière sauvegarde VÉRIFIÉE n'est jamais effacée tant qu'une plus récente n'a pas été vérifiée à
+        # son tour (une archive envoyée mais abîmée ne doit pas pousser dehors la dernière bonne)
+        protegee = (self.state.get("sauvegarde_etat") or {}).get("derniere_verifiee")
+        protegee = protegee.get("fichier") if isinstance(protegee, dict) else None
+        trop = [n for n in trop if n != protegee]
         if trop:
             self._smb(r, auth, "; ".join('del "%s"' % n for n in trop))
         return trop
@@ -874,8 +1046,17 @@ class Sauvegarde:
                              "-pass pass:<phrase>  2) sudo systemctl stop ydzd  3) sudo tar -xzf ydz.tar.gz -C /"
                              % nom_archive(self.hub.node.name, t)}
 
-    def _enregistrer(self, ok, taille=None, erreur=None, fichier=None, t=None, sha256=None, taille_envoi=None):
+    def _enregistrer(self, ok, taille=None, erreur=None, fichier=None, t=None, sha256=None, taille_envoi=None,
+                     plein=False):
         e = dict(self.state.get("sauvegarde_etat") or {})
+        self._deja_plein = bool(self.pc_plein(e))
+        if plein:                                       # 1.0.62 : mode dégradé « disque du PC plein »
+            ancien = self.pc_plein(e) or {}
+            besoin = max(MARGE_PLEIN_MIN, int((taille_envoi or taille or 0) * MARGE_PLEIN))
+            e["pc_plein"] = {"depuis": ancien.get("depuis") or int(t or self.sys.now()), "besoin": besoin,
+                             "sonde_le": int(self.sys.now()), "libre": None}
+        elif ok:
+            e.pop("pc_plein", None)                     # une sauvegarde est passée : fin du mode dégradé
         e["derniere"] = {"t": int(t or self.sys.now()), "ok": ok, "taille": taille, "erreur": erreur, "fichier": fichier}
         if ok and sha256:
             e["derniere"].update(sha256=sha256, taille_envoi=taille_envoi)
@@ -991,6 +1172,8 @@ class Sauvegarde:
         local = os.path.join(self.dossier_tmp, FICHIER_VERIF)
         auth = os.path.join(self.dossier_tmp, "smb-auth-verif")
         etat, raison = None, None
+        t0, m0 = self.sys.now(), time.monotonic()
+        self._verif_info = {"relu": [], "fichiers": None}      # 1.0.62 : rempli étape par étape
         try:
             etat, raison = self._verifier_etapes(r, d, local, auth)
         except Annulee:
@@ -1007,16 +1190,21 @@ class Sauvegarde:
             except OSError:
                 pass
             self.verif_en_cours, self.verif_etape = False, None
+        # 1.0.62 : compte rendu lisible de ce contrôle (gardé avec les 9 précédents)
+        cr = {"t": int(t0), "duree_s": max(0, int(round(time.monotonic() - m0))), "taille": d.get("taille_envoi"),
+              "fichiers": self._verif_info.get("fichiers"), "relu": list(self._verif_info.get("relu") or []),
+              "resultat": etat if etat in ETATS_VERIF else "non", "raison": raison if raison in RAISONS.values() else None,
+              "sauvegarde_t": d.get("t"), "manuel": bool(manuel)}
         act = getattr(self.hub, "activite", None)
         if etat == "annulee":
-            self._noter_verif(d["t"], "annulee", None)       # A58-02 : pas de relance automatique
+            self._noter_verif(d["t"], "annulee", None, controle=cr)       # A58-02 : pas de relance automatique
             if act:
                 act.auto("Vérification de la sauvegarde annulée", categorie="sauvegarde")
             return
         if etat == "impossible":
-            self._noter_impossible(d["t"], raison)
+            self._noter_impossible(d["t"], raison, controle=cr)
             return
-        self._noter_verif(d["t"], etat, raison)
+        self._noter_verif(d["t"], etat, raison, controle=cr)
         if etat == "non":
             self.hub.alerte("sauvegarde", "warn", "Vérification de la sauvegarde ratée : %s" % raison)
         elif etat == "oui" and manuel:
@@ -1052,13 +1240,17 @@ class Sauvegarde:
             if "NT_STATUS_OBJECT_NAME_NOT_FOUND" in sortie or "NT_STATUS_NO_SUCH_FILE" in sortie:
                 return "non", RAISONS["introuvable"]
             return "non", RAISONS["relecture"]
+        relu = self._verif_info.setdefault("relu", [])
+        relu.append(ETAPES_CONTROLE[0])
         # 2. taille, puis empreinte
         self.verif_etape = "Comparaison de l'empreinte"
         if os.path.getsize(local) != taille:
             return "non", RAISONS["taille"]
+        relu.append(ETAPES_CONTROLE[1])
         fin = time.monotonic() + DUREE_VERIF_MAX
         if empreinte(local, self._annuler, fin) != d["sha256"]:
             return "non", RAISONS["empreinte"]
+        relu.append(ETAPES_CONTROLE[2])
         # 3. déchiffrement et liste en flux (rien n'est extrait, aucun nom d'entrée n'est gardé)
         self.verif_etape = "Déchiffrement et lecture de l'archive"
         p = self.sys.processus(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000",
@@ -1087,8 +1279,11 @@ class Sauvegarde:
             raise Annulee()
         if rc != 0:
             return "non", RAISONS["dechiffrement"]
+        relu.append(ETAPES_CONTROLE[3])
+        self._verif_info["fichiers"] = lu
         if not lu or not resume:
             return "non", RAISONS["incomplete"]
+        relu.append(ETAPES_CONTROLE[4])
         return "oui", None
 
     def _relire(self, r, auth, commande, local, maxi, fin):
@@ -1151,24 +1346,39 @@ class Sauvegarde:
         except Exception:
             pass
 
-    def _noter_impossible(self, t, raison):
+    def _noter_impossible(self, t, raison, controle=None):
         self._espacer()
-        self._noter_verif(t, "impossible", raison)
+        self._noter_verif(t, "impossible", raison, controle=controle)
 
-    def _noter_verif(self, t, etat, raison):
+    def _noter_verif(self, t, etat, raison, controle=None):
         """Résultat gardé AVEC la sauvegarde (une écriture, et aucune si rien ne change : A58-06). Rien si une autre
         sauvegarde a pris sa place."""
         e = dict(self.state.get("sauvegarde_etat") or {})
+        if controle is not None:                      # 1.0.62 : le compte rendu, même si une autre sauvegarde a suivi
+            avant = [c for c in e.get("controles") or [] if isinstance(c, dict)]
+            # « impossible » ou « annulée » répétés pour la même sauvegarde et la même raison : un seul compte rendu (la
+            # carte SD n'est pas réécrite à chaque essai espacé, A58-06)
+            if avant and controle["resultat"] in ("impossible", "annulee") and all(
+                    avant[-1].get(k) == controle[k] for k in ("resultat", "raison", "sauvegarde_t")):
+                controle = None
+            else:
+                e["controles"] = (avant + [controle])[-CONTROLES_GARDES:]
         d = dict(e.get("derniere") or {})
         if d.get("t") != t:
+            if controle is not None:
+                self.state.set("sauvegarde_etat", e)
             return
         raison = raison if raison in RAISONS.values() else None
         if d.get("verifiee") == etat and d.get("verif_raison") == raison and etat in ("impossible", "annulee"):
+            if controle is not None:
+                self.state.set("sauvegarde_etat", e)
             return
         if etat == "oui" and d.get("verifiee") != "oui":
             self._compter("sauvegardes_verifiees")
         d.update(verifiee=etat, verifiee_le=int(self.sys.now()), verif_raison=raison)
         e["derniere"] = d
+        if etat == "oui" and RE_FICHIER.match(str(d.get("fichier") or "")):
+            e["derniere_verifiee"] = {"fichier": d["fichier"], "t": d.get("t")}   # 1.0.62 : protégée au ménage
         if etat in ("oui", "non"):                    # une vérification a abouti : le compte des 3 jours repart
             e.pop("non_verifiee_depuis", None)
             self._impossibles, self._verif_apres = 0, 0

@@ -134,6 +134,8 @@ class Node:
         self.halting = None
         self.lock = threading.Lock()
         self.hub = Hub(self) if self.role == "forge" else None
+        if self.hub:
+            self.apps.alerter = self.hub.alerte   # 1.0.62 : dossier d'app refusé au démarrage -> alerte
         self._raw = self.collector.collect()
         self.stop = threading.Event()
 
@@ -151,6 +153,10 @@ class Node:
 
     def tick(self):
         self._raw = self.collector.collect()
+        try:                              # 1.0.62 : dossiers des apps revérifiés (démarrage du démon, puis toutes les 15 min)
+            self.apps.tick_controle(bool((self._raw.get("docker") or {}).get("dispo")))
+        except Exception:
+            pass
         st = self.status()
         self.badge.tick(st, "halt" if self.halting else None)
         if self.hub:
