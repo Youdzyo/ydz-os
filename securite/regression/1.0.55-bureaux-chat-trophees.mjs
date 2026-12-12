@@ -195,8 +195,8 @@ const surLeChat = () => { const c = chat(); return c.dodo && !c.vol ? [PANIER.x,
   s.maj(EQ, [], { theme: "jour" }, { tour: "ok", meteo: { texte: "Orage" } });
   images(1500);
   s.toucher(...surLeChat()); images(40);
-  const voulus = ["frappe", "pluie", "tonnerre", "ronron"];
-  verif("A4", voulus.every((n) => bruits.has(n)), "la scène signale ses bruitages (clavier, pluie, tonnerre, chat…)", [...bruits].join(","));
+  const voulus = ["frappe", "pluie", "tonnerre"];   // le chat ronronne s'il dort, miaule s'il se promène (au hasard)
+  verif("A4", voulus.every((n) => bruits.has(n)) && (bruits.has("ronron") || bruits.has("miaou")), "la scène signale ses bruitages (clavier, pluie, tonnerre, chat…)", [...bruits].join(","));
   s.detruire();
 }
 
