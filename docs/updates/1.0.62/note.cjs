@@ -63,7 +63,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication puis contre-vérification des corrections, en simulation, sans toucher à ta tour : aucune faille exploitable à distance. Quinze constats corrigés avant publication. Le principal : le nouveau contrôle des dossiers aurait arrêté de force une app dont tu avais rangé le dossier ailleurs que dans /srv/ydz ; désormais une app déjà installée n'est arrêtée que si son dossier mène dans l'espace réservé au système (vérifié sur les 135 apps du catalogue : aucune n'est arrêtée). Aussi : « Tout mettre à jour » n'est plus refusé à tort faute de place ; le mode « disque du PC plein » ne peut plus rester bloqué ; un lien posé à la place du dossier de données d'une app est maintenant vu. Limite connue : le contrôle regarde le chemin des dossiers, pas ce que Docker a réellement monté ; une app malveillante garde une courte fenêtre pour tricher. Rien n'a été essayé sur un vrai Docker ni un vrai PC Windows.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.62 · 2026-12-12</span></footer>
 </body></html>`;
 

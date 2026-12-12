@@ -20,7 +20,8 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 ### Sécurité (audit indépendant et contre-vérification, constats A62)
 - A62-01 : une app déjà installée n'est arrêtée que si un montage mène dans l'état du démon. A62-02, A62-06 : besoin de place calculé pour la plus grosse mise à jour, pas la somme. A62-05 : le mode dégradé ne peut plus rester bloqué. A62-04, A62-07 à A62-11 : raison publiée par les nœuds, relecture forcée, un seul contrôle de fond, réponse d'un pair filtrée.
 - Limite connue (A62-03) : le contrôle regarde le chemin, pas ce que Docker a réellement monté ; un conteneur root qui écrit dans `/srv/ydz` garde une fenêtre de course.
-AUDIT_CHANGELOG
+- B62-01 à B62-04 (contre-vérification) : dossier de données devenu un lien jugé sans exemption ; attente de 45 s dans une tâche (disque qui se réveille) ; un même chemin réel signalé une seule fois ; ménage avant envoi seulement si la dernière sauvegarde vérifiée est encore sur le PC.
+
 ### Tests
 - Nouveaux : `1.0.62-fiabilite.py`, `1.0.62-fiabilite.cjs`.
 

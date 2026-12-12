@@ -449,6 +449,14 @@
    "taille": 3908448,
    "sha256": "1a393476e0836a14b72dd7fe68117be34a8c9be378f030057c3abe82dd4cf983",
    "notes": "notes/1.0.61.md"
+  },
+  {
+   "version": "1.0.62",
+   "titre": "YDZ OS 1.0.62 — Fiabilité",
+   "fichier": "ydz-1.0.62.zip",
+   "taille": 3946617,
+   "sha256": "62ff7e0fe391350b7c88b66a00528ec7790e0237a2efc1ae6d26700088eb128e",
+   "notes": "notes/1.0.62.md"
   }
  ]
 }
