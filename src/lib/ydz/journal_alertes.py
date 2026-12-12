@@ -175,7 +175,7 @@ class JournalAlertes:
             if self.menage_a is None or mono - self.menage_a >= MENAGE_S:
                 self.menage_a = mono
                 limite = int(self.sys.now()) - AGE_MAX_S
-                if self.lignes and self.lignes[0]["t"] < limite:
+                if self.lignes and min(e["t"] for e in self.lignes) < limite:
                     garde = [e for e in self.lignes if e["t"] >= limite]
                     self.lignes.clear()
                     self.lignes.extend(garde)
@@ -230,7 +230,7 @@ class JournalAlertes:
         elif PERIODES[per]:
             depuis = max(depuis, now - PERIODES[per])
         with self.lock:
-            l = list(self.lignes)
+            l = sorted(self.lignes, key=lambda e: e["t"])      # stable : l'ordre d'arrivée départage (horloge qui recule)
         out = []
         for e in reversed(l):
             if e["t"] < depuis:
