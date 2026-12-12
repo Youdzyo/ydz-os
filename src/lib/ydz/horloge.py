@@ -243,6 +243,7 @@ class Horloge:
                     "r:%s:%d" % (d["repetition"]["id"], d["repetition"]["fin"]), d["repetition"]["fin"], now)))}
                 if d["repetition"] else None,
                 "sonnerie": s, "notifier": d["notifier"], "heure": int(now),
+                "rappel_son": self._rappel_son(),       # 1.0.63 : l'écran en veille relit cette route : il se réveille
                 "bornes": {"minuteurs": MAX_MINUTEURS, "reveils": MAX_REVEILS, "duree_max_s": DUREE_MAX,
                            "nom": NOM_MAX, "repetition_s": REPETITION_S, "sonnerie_s": SONNERIE_MAX,
                            "aubes": list(AUBES)}}
@@ -464,6 +465,12 @@ class Horloge:
     def sonne(self):
         """Pour maison._ecrire_nuit : vrai tant qu'une sonnerie qui a rallumé l'écran est en cours (même la nuit)."""
         return self.sonnerie is not None and self._rallume
+
+    def _rappel_son(self):
+        try:
+            return bool(self.hub.quotidien.son_en_cours())
+        except Exception:
+            return False
 
     def aube_ecran(self):
         """1.0.63 : pour maison._ecrire_nuit : vrai tant qu'un lever de soleil qui a rallumé l'écran est en cours."""

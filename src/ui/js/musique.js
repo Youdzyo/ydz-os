@@ -36,7 +36,7 @@
 // morceaux (STATION_CHILL) branchée sur le contrôleur ; le moteur, lui, ne connaît que des partitions.
 
 import { esc, ic } from "./outils.js";
-import { rendre, S, toast } from "./noyau.js";
+import { rendre, S, toast, interrupteur } from "./noyau.js";
 import { agir, lire, session } from "./api.js";
 import { NOMS, NB_MORCEAUX, partition, creerFile, gainVolume } from "./musique-partitions.js";
 
@@ -1068,12 +1068,32 @@ export function reglagesMusique() {
       ${glissiereVolume(v)}
     </div>
     ${blocFlash(v)}
+    ${blocAuto()}
     <h2 class="rubrique">Les morceaux</h2>
     <div class="musique-liste">${NOMS.map((nom, i) => `<button type="button" class="musique-morceau${i === v.numero ? " actif" : ""}" data-action="musique-choisir" data-i="${i}" data-musique-commande>
       <em>${String(i + 1).padStart(2, "0")}</em><span>${esc(nom)}</span>${i === v.numero && ph === "lecture" ? ic("volume-2") : ""}</button>`).join("")}</div>
     <p class="panneau-note">${note} Rien n'est téléchargé : chaque morceau est composé et joué sur place.
       Sur la tour, le son sort par la sortie choisie dans Réglages › Général › Son.</p>`;
 }
+// 1.0.63 : Réglages › Musique › réglages automatiques de la musique de la tour (ydz/musique.py, « regler_auto »)
+function blocAuto() {
+  const a = S.etat?.musique?.auto;
+  if (!a || typeof a !== "object") return "";
+  const nv = Number.isInteger(a.nuit_volume) ? Math.max(5, Math.min(100, a.nuit_volume)) : 30;
+  return `<h2 class="rubrique">Automatique (musique de la tour)</h2>
+    <div class="carte bloc musique-auto" data-cle="musique-auto">
+      <label class="reglage en-ligne"><span class="reglage-nom">${ic("moon")} Volume plus bas la nuit</span>${interrupteur("musique-auto-nuit", a.nuit_actif === true, {}, "Volume plus bas la nuit")}
+        <small>Pendant la nuit de l'écran (ou le mode Nuit), le volume descend tout seul s'il est plus fort, puis revient au matin — sauf si tu l'as changé à la main entre-temps.${a.nuit_baisse === true ? ` En ce moment : baissé${Number.isInteger(a.volume_avant) ? ` (il reviendra à ${a.volume_avant} %)` : ""}.` : ""}</small></label>
+      ${a.nuit_actif === true ? pas("musique-auto-volume", nv, 5, 100, "Volume de nuit", "%") : ""}
+      <label class="reglage en-ligne"><span class="reglage-nom">${ic("octagon-alert")} Pause sur alerte critique</span>${interrupteur("musique-auto-pause", a.pause_critique === true, {}, "Pause sur alerte critique")}
+        <small>Une alerte critique (surchauffe, tour en alerte…) met la musique en pause. Elle ne reprend que si tu la relances.</small></label>
+      ${Number.isInteger(S.etat?.musique?.pause_alerte) && !S.etat.musique.allumee ? `<p class="note-fine">${ic("pause")}Musique mise en pause par une alerte critique à ${esc(heureTexte(S.etat.musique.pause_alerte))}.</p>` : ""}
+    </div>`;
+}
+function envoyerAuto(corps) {
+  return agir("/api/musique", { action: "regler_auto", ...corps }).then((r) => { if (S.etat && r) S.etat.musique = r; recevoirTour(r); rendre(); return r; });
+}
+
 // 1.0.49 : Réglages › Musique › Flash info
 const heureTexte = (t) => new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 function etatRecuperation(inf) {
@@ -1141,6 +1161,13 @@ function interrupteurMusique(v = vue()) {
 }
 
 export const actionsMusique = {
+  // 1.0.63 : réglages automatiques (musique de la tour)
+  "musique-auto-nuit"() { return envoyerAuto({ nuit_actif: !(S.etat?.musique?.auto?.nuit_actif === true) }); },
+  "musique-auto-pause"() { return envoyerAuto({ pause_critique: !(S.etat?.musique?.auto?.pause_critique === true) }); },
+  "musique-auto-volume"({ d }) {
+    const v = (S.etat?.musique?.auto?.nuit_volume ?? 30) + (d === "1" ? 5 : -5);
+    return v >= 5 && v <= 100 ? envoyerAuto({ nuit_volume: v }) : undefined;
+  },
   // 1.0.49 : flash info
   "flash-actif"() {
     if (!FLASH.infos) return undefined;

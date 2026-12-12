@@ -10,6 +10,7 @@ import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bout
 import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
 import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
+import { bandeRappels } from "../quotidien.js";                        // 1.0.63 : cartes de rappel
 import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
 import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
 import { bandeParler } from "./parler.js";                                         // 1.0.61 : « Parler à la tour »
@@ -453,7 +454,7 @@ function lancerSecondes() {
 function vueNuit(e, a) {
   // 1.0.59 : nuit posée par un mode (Nuit, Absent, Cinéma) : l'écran le dit, discrètement (on revient depuis le téléphone)
   const parMode = a.nuit.force_par_mode === true && e.mode?.actif && e.mode.actif !== "normal";
-  const retour = parMode ? `<p class="nuit-mode" data-cle="nuit-mode">${ic({ nuit: "moon", absent: "door-open", cinema: "clapperboard" }[e.mode.actif] || "moon")}<span>Mode ${esc({ nuit: "Nuit", absent: "Absent", cinema: "Cinéma" }[e.mode.actif] || "")} · ${esc(resteMode(e.mode))}</span></p>` : "";
+  const retour = parMode ? `<p class="nuit-mode" data-cle="nuit-mode">${ic({ nuit: "moon", absent: "door-open", cinema: "clapperboard", vacances: "umbrella" }[e.mode.actif] || "moon")}<span>Mode ${esc({ nuit: "Nuit", absent: "Absent", cinema: "Cinéma", vacances: "Vacances" }[e.mode.actif] || "")} · ${esc(resteMode(e.mode))}</span></p>` : "";
   if (a.nuit.mode === "eteint") return `<div class="nuit noire" data-cle="nuit"></div>`;
   const m = a.meteo;
   const [hm, s] = partiesHeure();
@@ -779,6 +780,7 @@ export default {
     return `${tete}
     ${bandeauRetardSauvegarde(e)}
     ${bandeHorloge(e)}
+    ${bandeRappels(e)}
     ${bandeModes(e)}
     ${bandeParler()}
     ${bandeSuivi(e)}

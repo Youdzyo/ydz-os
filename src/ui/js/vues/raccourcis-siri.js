@@ -148,7 +148,7 @@ function modeEmploi(dlg, st) {
         <li>Ajoute <b>Énoncer le texte</b> (avec la valeur du dictionnaire) : Siri lira la réponse de la tour.</li>
         <li>Dis <b>« Dis Siri, ${esc((PHRASE_SIRI[action] || "Tour").toLowerCase())} »</b>${parler ? ", puis ta phrase : « mode cinéma pendant 3 heures »." : "."}</li>
       </ol>
-      ${!parler && champs.length ? `<p class="note-fine">${ic("info")}Exemple de corps : <code class="mono">${esc(JSON.stringify(Object.fromEntries(champs)))}</code>${action === "mode" ? " — modes : normal, nuit, absent, cinema ; durée : 1h, 3h ou 7h (jusqu'à 7 h)." : action === "musique" ? " — commandes : lecture, pause, suivant." : ""}</p>` : ""}
+      ${!parler && champs.length ? `<p class="note-fine">${ic("info")}Exemple de corps : <code class="mono">${esc(JSON.stringify(Object.fromEntries(champs)))}</code>${action === "mode" ? " — modes : normal, nuit, absent, cinema (durée : 1h, 3h ou 7h, jusqu'à 7 h), travail (durée obligatoire : 1h, 2h ou 4h) ; jamais vacances (seulement depuis l'interface)." : action === "musique" ? " — commandes : lecture, pause, suivant." : ""}</p>` : ""}
       <p class="note-fine">${ic("shield-check")}Ne mets jamais le jeton dans l'URL : la tour refuse. Il va seulement dans l'en-tête Authorization.</p>
     </div>
     <footer class="dlg-pied">${btn("rs-fini", "J'ai copié le jeton", { icone: "check", classe: "plein" })}</footer>`;

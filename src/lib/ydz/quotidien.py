@@ -242,6 +242,12 @@ class Quotidien:
             return "nuit"
         return None
 
+    def son_en_cours(self):
+        """Une carte qui sonne en ce moment (horloge.status : l'écran de la tour en veille se réveille pour elle)."""
+        now = self.sys.now()
+        with self.lock:
+            return any(c["son"] and 0 <= now - c["depuis"] < SON_S for c in self._lire()["cartes"])
+
     # =========================================================================================== état publié
     def status(self):
         now = self.sys.now()
@@ -453,7 +459,7 @@ class Quotidien:
                 son = r["annonce"] == "son" and son_permis and now - c < SON_S
                 d["cartes"] = [x for x in d["cartes"] if x["id"] != r["id"]]
                 d["cartes"].append({"id": r["id"], "depuis": int(now), "son": son, "cle": cle})
-                nouvelles.append(r)
+                nouvelles.append((r, son))
             # ménage : un rendez-vous passé depuis 7 jours, sans carte, disparaît
             garde = []
             for r in d["rappels"]:
@@ -472,8 +478,8 @@ class Quotidien:
                                        "il n'est pas affiché", ok=False, categorie="rappel", niveau="warn")
             except Exception:
                 pass
-        for r in nouvelles:
-            self._annoncer(r, now)
+        for r, son in nouvelles:
+            self._annoncer(r, now, son)
         if nouvelles:
             try:
                 n = self.hub.node
@@ -482,9 +488,15 @@ class Quotidien:
             except Exception:
                 pass
 
-    def _annoncer(self, r, now):
+    def _annoncer(self, r, now, son=False):
         """Journal à libellé fixe (le nom n'y entre pas) ; notification seulement si cochée, le nom dans le texte ENVOYÉ
-        seulement, passé par agents.texte_alerte (ni lien, ni balisage, ni mention)."""
+        seulement, passé par agents.texte_alerte (ni lien, ni balisage, ni mention). Une carte qui sonne (jamais la nuit)
+        rallume le rétroéclairage, comme un appui."""
+        if son:
+            try:
+                self.hub.screen.activity()
+            except Exception:
+                pass
         try:
             if r["notifier"]:
                 from .agents import texte_alerte
