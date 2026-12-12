@@ -4,6 +4,26 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.62] — 2026-12-12 — Fiabilité
+
+### Ajouté
+- `lib/ydz/processus.py` : les 8 processus les plus gourmands (deux lectures de `/proc/<pid>/stat`, nom court seulement, jamais la ligne de commande), part par app ; `GET /api/processus` (lecture), calcul à la demande.
+- `lib/ydz/montages.py` et `apps.py` : chemin réel des dossiers d'apps vérifié avant chaque démarrage et toutes les 15 min (ferme B60-09). Trois gravités : mène dans l'état du démon (arrêt, refus, alerte critique) ; contient l'état (alerte) ; autre écart (alerte douce une fois si le chemin réel a changé).
+- `sauvegarde.py` : alerte sans sauvegarde depuis N jours (`alerte_jours`, 7), comptes rendus des 10 derniers contrôles, mode dégradé « disque du PC plein », archives nommées à la seconde.
+- `majydz.py`, `apps.py` : place vérifiée avant mise à jour (refus 507 avant de commencer).
+- `reseau.py` : mesure de débit repoussée quand la tour n'est pas au calme (`reseau_controle.calme`, au plus 24 h).
+
+### Modifié
+- Interface : `/api/apps` relu toutes les 5 s seulement sur la page Apps (sinon une fois par minute et à chaque fin de tâche) ; animations en pause pendant la veille ; scène arrêtée quand elle est cachée.
+- Ménage des sauvegardes : la dernière vérifiée n'est jamais effacée avant qu'une plus récente soit vérifiée.
+
+### Sécurité (audit indépendant et contre-vérification, constats A62)
+- A62-01 : une app déjà installée n'est arrêtée que si un montage mène dans l'état du démon. A62-02, A62-06 : besoin de place calculé pour la plus grosse mise à jour, pas la somme. A62-05 : le mode dégradé ne peut plus rester bloqué. A62-04, A62-07 à A62-11 : raison publiée par les nœuds, relecture forcée, un seul contrôle de fond, réponse d'un pair filtrée.
+- Limite connue (A62-03) : le contrôle regarde le chemin, pas ce que Docker a réellement monté ; un conteneur root qui écrit dans `/srv/ydz` garde une fenêtre de course.
+AUDIT_CHANGELOG
+### Tests
+- Nouveaux : `1.0.62-fiabilite.py`, `1.0.62-fiabilite.cjs`.
+
 ## [1.0.61] — 2026-12-12 — Raccourcis Siri et parler à la tour
 
 ### Ajouté
