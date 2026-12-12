@@ -5,6 +5,7 @@ import CATALOGUE_COMPLET from "./demo-catalogue.js";
 import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
+import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -155,14 +156,24 @@ function noeudsApps() {
 // 1.0.45 : musique de la tour (démonstration). Une tour fictive « répond » : dès qu'elle est allumée, son écran
 // rapporte qu'il joue, et il suit les commandes (suivant, choisir). Même contrat que ydz/musique.py.
 const MUS = { allumee: false, volume: 30, id: "demo0001", seq: 0, commande: null, joue: false, numero: null };
+// 1.0.63 : réglages automatiques (volume de nuit, pause sur alerte critique) ; ?morceau=1 : un morceau joue
+const MUS_AUTO = { nuit_actif: false, nuit_volume: 30, pause_critique: true };   // A63-14 : volume de nuit coupé par défaut
+if (new URLSearchParams(location.search).get("morceau") === "1") Object.assign(MUS, { allumee: true, joue: true, numero: 3 });
 function musiqueDemo() {
-  return { ...MUS, commande: MUS.commande ? { ...MUS.commande } : null, rapport_il_y_a_s: MUS.allumee ? 1 : null, morceaux: 30 };
+  return { ...MUS, commande: MUS.commande ? { ...MUS.commande } : null, rapport_il_y_a_s: MUS.allumee ? 1 : null, morceaux: 30,
+    auto: { ...MUS_AUTO, nuit_baisse: false, volume_avant: null }, pause_alerte: null };
 }
 function musiqueAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"], flash: [] }[b.action];
+  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"], flash: [], regler_auto: ["nuit_actif", "nuit_volume", "pause_critique"] }[b.action];
   if (!permis) return err(400, "action", "Action inconnue (regler, suivant, choisir, flash, rapport).");
   if (Object.keys(b).some((k) => k !== "action" && !permis.includes(k))) return err(400, "champ", "Champ non permis.");
+  if (b.action === "regler_auto") {
+    for (const k of ["nuit_actif", "pause_critique"]) if (k in b && typeof b[k] !== "boolean") return err(400, k, `« ${k} » doit valoir vrai ou faux.`);
+    if ("nuit_volume" in b && !ent(b.nuit_volume, 5, 100)) return err(400, "nuit_volume", "« nuit_volume » : un entier de 5 à 100.");
+    for (const k of ["nuit_actif", "nuit_volume", "pause_critique"]) if (k in b) MUS_AUTO[k] = b[k];
+    return ok(musiqueDemo());
+  }
   if (b.action === "regler") {
     if (!("allumee" in b) && !("volume" in b)) return err(400, "champ", "Indique « allumee » ou « volume ».");
     if ("allumee" in b && typeof b.allumee !== "boolean") return err(400, "allumee", "« allumee » doit valoir vrai ou faux.");
@@ -257,6 +268,7 @@ function etat() {
     iphone: iphoneDemo(),
     musique: musiqueDemo(),
     horloge: horlogeDemo(),
+    quotidien: quotidienDemo(),   // 1.0.63 : rappels
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -375,11 +387,17 @@ const HZ_JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 const HZ = {
   minuteurs: [{ id: "a0c1e2f3", nom: "Pâtes", fin: maintenant() + 9 * 60 + 23, duree_s: 12 * 60 }],
   reveils: [
-    { id: "b4d5e6f7", heure: "07:00", jours: ["lun", "mar", "mer", "jeu", "ven"], nom: "Debout !", actif: true, modifie: 0 },
-    { id: "c8d9eaf0", heure: "09:30", jours: ["sam", "dim"], nom: "Grasse mat'", actif: false, modifie: 0 },
+    { id: "b4d5e6f7", heure: "07:00", jours: ["lun", "mar", "mer", "jeu", "ven"], nom: "Debout !", actif: true, aube: 20, modifie: 0 },
+    { id: "c8d9eaf0", heure: "09:30", jours: ["sam", "dim"], nom: "Grasse mat'", actif: false, aube: 0, modifie: 0 },
   ],
   repetition: null, notifier: false, sonnerie: null, faits: {},
 };
+// 1.0.63 : ?aube=1 : le lever de soleil du réveil « Debout ! » est à mi-course (20 min) ; ?aube=debut / ?aube=fin
+HZ.aube = null;
+if (DEMO_Q.get("aube")) {
+  const ecoule = { debut: 5, fin: 1195 }[DEMO_Q.get("aube")] ?? 600;
+  HZ.aube = { id: "b4d5e6f7", debut: maintenant() - ecoule, fin: maintenant() - ecoule + 1200, nom: "Debout !" };
+}
 if (DEMO_Q.get("sonnerie") === "1") HZ.sonnerie = { id: "b4d5e6f7", type: "reveil", nom: "Debout !", depuis: maintenant() };
 if (DEMO_Q.get("sonnerie") === "minuteur") { HZ.sonnerie = { id: "a0c1e2f3", type: "minuteur", nom: "Pâtes", depuis: maintenant() }; HZ.minuteurs = []; }
 const hzCible = (jours, hhmm) => { const d = new Date(); d.setDate(d.getDate() + jours); d.setHours(Number(hhmm.slice(0, 2)), Number(hhmm.slice(3)), 0, 0); return Math.floor(d.getTime() / 1000); };
@@ -413,14 +431,15 @@ function horlogeDemo() {
   hzTic();
   const t = maintenant();
   return { minuteurs: HZ.minuteurs.map((m) => ({ ...m, reste_s: Math.max(0, m.fin - t) })),
-    reveils: HZ.reveils.map((r) => ({ id: r.id, heure: r.heure, jours: [...r.jours], nom: r.nom, actif: r.actif, prochain: hzProchain(r) })),
+    reveils: HZ.reveils.map((r) => ({ id: r.id, heure: r.heure, jours: [...r.jours], nom: r.nom, actif: r.actif, aube: r.aube || 0, prochain: hzProchain(r) })),
+    aube: HZ.aube && HZ.aube.fin > t ? { ...HZ.aube } : null, rappel_son: false,
     repetition: HZ.repetition ? { nom: HZ.repetition.nom, fin: HZ.repetition.fin } : null,
     sonnerie: HZ.sonnerie ? { ...HZ.sonnerie, fin_auto: HZ.sonnerie.depuis + 180 } : null, notifier: HZ.notifier, heure: t,
     bornes: { minuteurs: 3, reveils: 5, duree_max_s: 86400, nom: 30, repetition_s: 540, sonnerie_s: 180 } };
 }
 function horlogeAgir(b) {
-  const permis = { minuteur: ["duree_s", "nom"], minuteur_annuler: ["id"], reveil_regler: ["id", "heure", "jours", "nom", "actif"],
-    reveil_supprimer: ["id"], arreter: ["id"], repeter: ["id"], regler: ["notifier"] }[b.action];
+  const permis = { minuteur: ["duree_s", "nom"], minuteur_annuler: ["id"], reveil_regler: ["id", "heure", "jours", "nom", "actif", "aube"],
+    reveil_supprimer: ["id"], arreter: ["id"], repeter: ["id"], regler: ["notifier"], aube_arreter: ["id"] }[b.action];
   if (!permis) return err(400, "action", "Action inconnue (minuteur, minuteur_annuler, reveil_regler, reveil_supprimer, arreter, repeter, regler).");
   if (Object.keys(b).some((k) => k !== "action" && !permis.includes(k))) return err(400, "champ", "Champ non permis.");
   const id8ok = (v) => typeof v === "string" && /^[0-9a-f]{8}$/.test(v);
@@ -440,6 +459,7 @@ function horlogeAgir(b) {
     if ("heure" in b && !(typeof b.heure === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.heure))) return err(400, "heure", "« heure » : de la forme 07:30.");
     if ("jours" in b && (!Array.isArray(b.jours) || b.jours.length > 7 || new Set(b.jours).size !== b.jours.length || b.jours.some((j) => !HZ_JOURS.includes(j)))) return err(400, "jours", "« jours » : une liste parmi lun, mar, mer, jeu, ven, sam, dim (vide : une fois).");
     if ("actif" in b && typeof b.actif !== "boolean") return err(400, "actif", "« actif » doit valoir vrai ou faux.");
+    if ("aube" in b && ![0, 10, 20, 30].includes(b.aube)) return err(400, "aube", "« aube » : 0 (sans), 10, 20 ou 30 minutes.");
     let r = b.id ? HZ.reveils.find((x) => x.id === b.id) : null;
     if (b.id && !r) return err(404, "inconnu_id", "Ce réveil n'existe pas.");
     if (!r) {
@@ -452,10 +472,14 @@ function horlogeAgir(b) {
     if ("jours" in b) r.jours = HZ_JOURS.filter((j) => b.jours.includes(j));
     if ("nom" in b) r.nom = nom(b.nom);
     if ("actif" in b) r.actif = b.actif;
+    if ("aube" in b) r.aube = b.aube;
     r.modifie = t;
   } else if (b.action === "reveil_supprimer") {
     if (!HZ.reveils.some((r) => r.id === b.id)) return err(404, "inconnu_id", "Ce réveil n'existe pas.");
     HZ.reveils = HZ.reveils.filter((r) => r.id !== b.id);
+  } else if (b.action === "aube_arreter") {
+    if (!HZ.aube) return err(409, "pas_d_aube", "Aucun lever de soleil en cours.");
+    HZ.aube = null;
   } else if (b.action === "arreter" || b.action === "repeter") {
     if (!HZ.sonnerie) return err(409, "silence", "Rien ne sonne.");
     if (b.id && b.id !== HZ.sonnerie.id) return err(409, "autre_sonnerie", "Une autre sonnerie a pris sa place : regarde l'écran.");
@@ -659,8 +683,12 @@ const MODES_TEXTES = {
   nuit: ["Écran en nuit tout de suite (éteint ou horloge, comme ton réglage de nuit).", "Musique de la tour coupée.", "Minuteurs et réveils sonnent quand même."],
   absent: ["Écran éteint.", "Musique de la tour coupée.", "Économie de données allumée.", "Alerte à chaque arrivée d'un appareil inconnu."],
   cinema: ["Écran éteint.", "Musique de la tour coupée.", "Notifications non critiques en attente 3 h au plus (les critiques passent).", "Ventilateur en « Silence » tant que la tour reste sous 70 °C."],
+  // 1.0.63
+  vacances: ["Écran éteint : ni cadre photo, ni scène.", "Musique de la tour coupée.", "Économie de données allumée.", "Réveils et rappels muets sur la tour (la notification d'un rappel part si tu l'as cochée).", "Alertes renforcées : appareil inconnu, code PIN verrouillé, jetons Siri faux, sauvegarde ratée, chaleur, disque plein et Pi qui ne répond plus passent en priorité haute, jamais retenues.", "Le jour du retour à midi, la tour passe d'elle-même en mode Absent (écran éteint, musique coupée, réveils muets) jusqu'à ce que tu reviennes au mode Normal."],
+  travail: ["Notifications silencieuses : les critiques, la chaleur, les disques et les Pi qui ne répondent plus passent ; les autres partent en résumé à la fin.", "Écran et musique inchangés.", "Rappels sans sonnerie (la carte s'affiche quand même)."],
 };
-const MODES_NOMS = { normal: ["Normal", "sun"], nuit: ["Nuit", "moon"], absent: ["Absent", "door-open"], cinema: ["Cinéma", "clapperboard"] };
+const MODES_NOMS = { normal: ["Normal", "sun"], nuit: ["Nuit", "moon"], absent: ["Absent", "door-open"], cinema: ["Cinéma", "clapperboard"], vacances: ["Vacances", "umbrella"], travail: ["Travail", "laptop"] };
+const MODES_DUREES = { nuit: ["1h", "3h", "7h"], absent: ["1h", "3h", "7h"], cinema: ["1h", "3h", "7h"], travail: ["1h", "2h", "4h", "heure"], vacances: ["retour"], normal: [] };
 const MODE_D = (() => {
   const v = DEMO_Q.get("mode");
   const id = v === null ? "cinema" : MODES_NOMS[v] ? v : "normal";
@@ -670,24 +698,34 @@ const MODE_D = (() => {
 function modeDemo() {
   const m = MODE_D, t = maintenant();
   if (m.id !== "normal" && m.fin && t >= m.fin) Object.assign(m, { id: "normal", debut: null, fin: null, duree: null });
-  const retient = m.id === "cinema" && m.debut && t < m.debut + 3 * 3600;
+  const retient = (m.id === "cinema" && m.debut && t < m.debut + 3 * 3600) || (m.id === "travail" && m.fin && t < m.fin);
   return { actif: m.id, nom: MODES_NOMS[m.id][0], icone: MODES_NOMS[m.id][1], debut: m.debut, fin: m.fin, duree: m.duree,
     reste_s: m.fin ? Math.max(0, m.fin - t) : null, change: m.id === "normal" ? [] : [...MODES_TEXTES[m.id]],
-    touche: { normal: [], nuit: ["musique", "ecran"], absent: ["eco", "musique", "ecran", "inconnus"], cinema: ["musique", "ventilo", "ecran", "notifs"] }[m.id],
-    notifs_en_attente: retient ? 2 : 0, notifs_jusqua: retient ? m.debut + 3 * 3600 : null, ventilo_rendu: false,
-    modes: ["normal", "nuit", "absent", "cinema"].map((id) => ({ id, nom: MODES_NOMS[id][0], icone: MODES_NOMS[id][1], change: [...MODES_TEXTES[id]] })),
-    durees: ["1h", "3h", "7h"] };
+    touche: { normal: [], nuit: ["musique", "ecran"], absent: ["eco", "musique", "ecran", "inconnus"], cinema: ["musique", "ventilo", "ecran", "notifs"], vacances: ["eco", "musique", "ecran", "inconnus", "alertes", "sonneries"], travail: ["notifs"] }[m.id],
+    notifs_en_attente: retient ? 2 : 0, notifs_jusqua: retient ? (m.id === "travail" ? m.fin : m.debut + 3 * 3600) : null, ventilo_rendu: false,
+    modes: ["normal", "nuit", "absent", "cinema", "vacances", "travail"].map((id) => ({ id, nom: MODES_NOMS[id][0], icone: MODES_NOMS[id][1], change: [...MODES_TEXTES[id]], durees: MODES_DUREES[id], obligatoire: id === "travail" || id === "vacances" })),
+    durees: ["1h", "3h", "7h"], vacances_max_jours: 30 };
 }
 function modeAgir(b) {
-  if (!b || typeof b !== "object" || Object.keys(b).some((k) => k !== "mode" && k !== "duree")) return err(400, "champ", "Champ non permis.");
-  if (typeof b.mode !== "string" || !MODES_NOMS[b.mode]) return err(400, "mode", "Mode inconnu (normal, nuit, absent, cinema).");
-  if (b.duree !== undefined && b.duree !== null && !["1h", "3h", "7h"].includes(b.duree)) return err(400, "duree", "Durée : « 1h », « 3h », « 7h » ou rien.");
+  if (!b || typeof b !== "object" || Object.keys(b).some((k) => !["mode", "duree", "jusqua", "retour"].includes(k))) return err(400, "champ", "Champ non permis.");
+  if (typeof b.mode !== "string" || !MODES_NOMS[b.mode]) return err(400, "mode", "Mode inconnu (normal, nuit, absent, cinema, vacances, travail).");
+  if (b.mode === "vacances") {
+    const auj = new Date(); auj.setHours(12, 0, 0, 0);
+    const j = /^\d{4}-\d{2}-\d{2}$/.test(b.retour || "") ? new Date(`${b.retour}T12:00:00`) : null;
+    if (!j || j <= auj || j - auj > 30 * 86400000 + 3600000) return err(400, "retour", "Date de retour : de demain à dans 30 jours.");
+    b = { mode: "vacances", duree: "retour", fin: Math.floor(j.getTime() / 1000) };
+  } else if (b.duree !== undefined && b.duree !== null && !(MODES_DUREES[b.mode] || []).includes(b.duree)) return err(400, "duree", "Durée impossible pour ce mode.");
+  if (b.mode === "travail" && !b.duree) return err(400, "duree", "Le mode Travail a toujours une fin : choisis une durée.");
   if (b.mode === "normal" && b.duree) return err(400, "duree", "Le mode Normal n'a pas de durée.");
   const t = maintenant();
-  if (MODE_D.id === "absent" && DN.par === "mode") { DN.eco = false; DN.par = null; DN.depuis = null; }
-  if (b.mode === "absent" && !DN.eco) { DN.eco = true; DN.par = "mode"; DN.depuis = t; }
-  let fin = null;
-  if (b.duree === "1h") fin = t + 3600;
+  if ((MODE_D.id === "absent" || MODE_D.id === "vacances") && DN.par === "mode") { DN.eco = false; DN.par = null; DN.depuis = null; }
+  if ((b.mode === "absent" || b.mode === "vacances") && !DN.eco) { DN.eco = true; DN.par = "mode"; DN.depuis = t; }
+  let fin = b.fin || null;
+  if (b.duree === "1h" || b.duree === "2h" || b.duree === "4h") fin = t + Number(b.duree[0]) * 3600;
+  else if (b.duree === "heure") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.jusqua || "")) return err(400, "jusqua", "« jusqua » : l'heure de fin, de la forme 17:30.");
+    const d = new Date(); d.setHours(Number(b.jusqua.slice(0, 2)), Number(b.jusqua.slice(3)), 0, 0); if (d.getTime() / 1000 <= t) d.setDate(d.getDate() + 1); fin = Math.floor(d.getTime() / 1000);
+  }
   else if (b.duree === "3h") fin = t + 3 * 3600;
   else if (b.duree === "7h") { const d = new Date(); d.setHours(7, 0, 0, 0); if (d.getTime() / 1000 <= t) d.setDate(d.getDate() + 1); fin = Math.floor(d.getTime() / 1000); }
   Object.assign(MODE_D, b.mode === "normal" ? { id: "normal", debut: null, fin: null, duree: null } : { id: b.mode, debut: t, fin, duree: b.duree || null });
@@ -978,15 +1016,17 @@ function agendaVue() {
   const minuit = Math.floor(new Date(lt.getFullYear(), lt.getMonth(), lt.getDate()).getTime() / 1000);
   const dans40 = now + 40 * 60;
   const soir = minuit + 19 * 3600 + 30 * 60;
-  if (!AGENDA_CALS.length) return { actif: false, prochain: null, aujourdhui: [], jours_suivants_n: 0, erreur: null };
+  const locaux = rendezVousDuJour();          // 1.0.63 : les rendez-vous saisis sur la tour s'ajoutent à l'agenda
+  if (!AGENDA_CALS.length) return { actif: locaux.length > 0, prochain: null, aujourdhui: locaux, jours_suivants_n: 0, erreur: null };
   const auj = [
     { debut: minuit, heure: "", titre: "Anniversaire de Léa", lieu: null, journee_entiere: true },
-    { debut: dans40, heure: hhmmDemo(dans40), titre: "Rendez-vous dentiste", lieu: "Cabinet, 2e étage", journee_entiere: false },
+    { debut: dans40, heure: hhmmDemo(dans40), titre: "Rendez-vous chez le kiné", lieu: "Cabinet, 2e étage", journee_entiere: false },
     { debut: soir, heure: hhmmDemo(soir), titre: "Cours de guitare", lieu: "Maison", journee_entiere: false },
-  ].filter((e) => e.journee_entiere || e.debut >= now - 3600);
+    ...locaux,
+  ].filter((e) => e.journee_entiere || e.debut >= now - 3600).sort((a, b) => a.debut - b.debut);
   return {
     actif: true, erreur: null,
-    prochain: { titre: "Rendez-vous dentiste", debut: dans40, lieu: "Cabinet, 2e étage", journee_entiere: false, bientot_min: 40 },
+    prochain: { titre: "Rendez-vous chez le kiné", debut: dans40, lieu: "Cabinet, 2e étage", journee_entiere: false, bientot_min: 40 },
     aujourdhui: auj, jours_suivants_n: 4,
   };
 }
@@ -1882,6 +1922,8 @@ function router(methode, chemin, corps) {
       },
     });
   }
+  if (G && voie === "/api/quotidien") return lu(quotidienDemo());     // 1.0.63 : rappels
+  if (P && voie === "/api/quotidien") { const r = quotidienAgir(corps, noterAction); setTimeout(() => diffuser("surEtat", etat()), 0); return r; }
   if (G && voie === "/api/horloge") return lu(horlogeDemo());
   if (P && voie === "/api/horloge") return horlogeAgir(corps);
   // Flash info (1.0.49)

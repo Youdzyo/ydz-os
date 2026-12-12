@@ -33,6 +33,7 @@ from .modes import Modes
 from .photos import Photos
 from .rapport import Rapport
 from .raccourcis import Raccourcis
+from .quotidien import Quotidien
 from . import paquet
 
 from . import auth as authmod
@@ -368,6 +369,8 @@ class Hub:
         self.modes = Modes(self)          # 1.0.59 : modes en un bouton (Nuit, Absent, Cinéma, Normal)
         self.photos = Photos(self)        # 1.0.60 : cadre photo de l'écran de la tour
         self.raccourcis = Raccourcis(self)   # 1.0.61 : raccourcis Siri (jetons par raccourci) et « Parler à la tour »
+        self.quotidien = Quotidien(self)  # 1.0.63 : rappels récurrents et datés (cartes sur l'écran de la tour)
+        self.agenda.locaux = self.quotidien.rendez_vous   # 1.0.63 : les rendez-vous s'ajoutent à l'agenda du jour
         self.voisins.mode_absent = self.modes.absent
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
@@ -433,10 +436,19 @@ class Hub:
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------
     def alerte(self, type_, niveau, texte, ui=True, **details):
+        # 1.0.63 : mode Vacances : alertes renforcées (liste fermée, modes.renforcer) ; une alerte critique met la musique
+        # de la tour en pause (réglage « pause_critique », reprise manuelle)
+        modes = getattr(self, "modes", None)
+        if modes is not None:
+            try:
+                niveau = modes.renforcer(type_, niveau)
+            except Exception:
+                pass
         if ui:
             self.node.events.publish("notification", {"niveau": niveau, "texte": texte})
         a = dict(details, type=type_, niveau=niveau, texte=texte, heure=int(self.sys.now()))
         envoye = False
+        r_notifs = None
         for relais in list(self.relais):
             try:
                 r = relais(a)
@@ -444,8 +456,17 @@ class Hub:
                 r = False
             # 1.0.59 (A59-01) : vrai si le relais des notifications a accepté l'envoi, ou si Justin n'en veut pas (aucun
             # canal, type décoché) : l'appelant sait alors s'il doit retenter plus tard (limiteur plein, mise en attente)
-            if getattr(relais, "__self__", None) is getattr(self, "notifs", None) and r in (True, "non_voulu"):
-                envoye = True
+            if getattr(relais, "__self__", None) is getattr(self, "notifs", None):
+                r_notifs = r
+                if r in (True, "non_voulu"):
+                    envoye = True
+        # A63-09 : pause de la musique seulement pour une alerte critique matérielle, cochée, acceptée par le limiteur
+        # (« non_voulu » sans canal configuré compte comme acceptée : le type coché est revérifié par sur_alerte)
+        if niveau == "crit" and getattr(self, "musique", None) is not None:
+            try:
+                self.musique.sur_alerte(type_, niveau, acceptee=r_notifs is not False)
+            except Exception:
+                pass
         return envoye
 
     def aff(self, hote):
@@ -490,6 +511,14 @@ class Hub:
             pass
         try:
             self.horloge.tick()               # 1.0.57 : minuteurs et réveils (écrit seulement au déclenchement)
+        except Exception:
+            pass
+        try:
+            self.quotidien.tick()             # 1.0.63 : rappels (calcul une fois par minute, écrit au déclenchement)
+        except Exception:
+            pass
+        try:
+            self.musique.tick()               # 1.0.63 : volume de nuit (deux écritures par nuit au plus)
         except Exception:
             pass
         try:
@@ -790,6 +819,7 @@ class Hub:
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
                 "horloge": self._bloc(self.horloge.status),        # 1.0.57 : minuteurs, réveils, sonnerie en cours
+                "quotidien": self._bloc(self.quotidien.status),    # 1.0.63 : rappels, cartes à l'écran
                 "terminal": self._bloc(self.terminal.snapshot),
                 "donnees": self._bloc(self.donnees.resume),       # 1.0.59 : données 4G (résumé)
                 "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)

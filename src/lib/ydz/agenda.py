@@ -305,6 +305,10 @@ class Agenda:
         self._alertes_envoyees = set()
         self._version = 0              # 1.0.49 (G3-03) : change avec les calendriers (vue mise en cache 60 s)
         self._vue_cache = None
+        # 1.0.63 : rendez-vous saisis sur la tour (quotidien.py) : fonction(debut, fin) -> [(epoch, titre)], posée par
+        # le hub. Ils s'ajoutent aux événements des calendriers (écran « Aujourd'hui », rapport du matin) ; jamais
+        # envoyés nulle part, jamais d'alerte « bientôt » (le rappel a déjà sa carte).
+        self.locaux = None
 
     # --- réglages persistants ---------------------------------------------------------------------
     def _calendriers(self):
@@ -425,13 +429,21 @@ class Agenda:
             for ev in evs:
                 for e in occurrences(ev, debut_jour, fin_fenetre):
                     occ.append((e, ev))
+        if self.locaux is not None:
+            try:
+                for e, titre in self.locaux(debut_jour, fin_fenetre)[:MAX_EVENEMENTS]:
+                    occ.append((e, {"titre": _propre(titre, 120), "lieu": "", "debut": {"journee": False},
+                                    "local": True}))
+            except Exception:
+                pass
         occ.sort(key=lambda x: x[0])
         aujourdhui, prochain, suivants = [], None, 0
         for e, ev in occ:
             jd = ev["debut"].get("journee")
             if debut_jour <= e < fin_jour:
                 aujourdhui.append({"debut": e, "heure": "" if jd else _hhmm(e), "titre": ev["titre"] or "(sans titre)",
-                                   "lieu": ev["lieu"] or None, "journee_entiere": bool(jd)})
+                                   "lieu": ev["lieu"] or None, "journee_entiere": bool(jd),
+                                   "local": bool(ev.get("local"))})
             elif e >= now:
                 suivants += 1
             # prochain = première occurrence encore à venir (y compris aujourd'hui), non journée entière passée
@@ -439,7 +451,7 @@ class Agenda:
                 fin_ev = e + 86400 if jd else e + 3600
                 if fin_ev >= now:
                     prochain = {"titre": ev["titre"] or "(sans titre)", "debut": e, "lieu": ev["lieu"] or None,
-                                "journee_entiere": bool(jd),
+                                "journee_entiere": bool(jd), "local": bool(ev.get("local")),
                                 "bientot_min": max(0, (e - now) // 60) if not jd else None}
         return {"prochain": prochain, "aujourdhui": aujourdhui[:8], "jours_suivants_n": suivants}
 
@@ -450,7 +462,7 @@ class Agenda:
             return
         v = self.vue()
         p = v.get("prochain")
-        if not p or p.get("journee_entiere") or p.get("bientot_min") is None:
+        if not p or p.get("journee_entiere") or p.get("bientot_min") is None or p.get("local"):
             return
         if 0 < p["bientot_min"] <= seuil:
             cle = (p["titre"], p["debut"])
@@ -465,7 +477,7 @@ class Agenda:
         v = self.vue()
         with self.lock:
             erreurs = [c.get("erreur") for c in self.caches.values() if c.get("erreur")]
-        v.update(actif=bool(self._calendriers()), erreur=erreurs[0] if erreurs else None)
+        v.update(actif=bool(self._calendriers()) or bool(v.get("aujourdhui")), erreur=erreurs[0] if erreurs else None)
         return v
 
     def status_complet(self, avec_url=False):

@@ -105,7 +105,8 @@ def libelle(node, path, b, d):
             return "Musique de la tour : %s" % ("lecture" if b["allumee"] else "pause")
         return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
                 "choisir": "Musique de la tour : morceau choisi",
-                "flash": "Musique de la tour : flash info"}.get(a, "Musique de la tour")
+                "flash": "Musique de la tour : flash info",
+                "regler_auto": "Musique de la tour : réglages automatiques"}.get(a, "Musique de la tour")
     if path == "/api/horloge":                    # 1.0.57 : minuteur et réveil (le nom choisi n'est jamais repris)
         a = b.get("action") if isinstance(b.get("action"), str) else None
         if a == "minuteur" and type(b.get("duree_s")) is int and 0 < b["duree_s"] <= 86400:
@@ -116,11 +117,18 @@ def libelle(node, path, b, d):
             return "Réveil réglé à %s" % b["heure"]
         return {"minuteur": "Minuteur lancé", "minuteur_annuler": "Minuteur annulé", "reveil_regler": "Réveil modifié",
                 "reveil_supprimer": "Réveil supprimé", "arreter": "Sonnerie arrêtée",
-                "repeter": "Réveil répété dans 9 minutes", "regler": "Minuteur et réveil : réglage"}.get(a, "Minuteur et réveil")
+                "repeter": "Réveil répété dans 9 minutes", "regler": "Minuteur et réveil : réglage",
+                "aube_arreter": "Lever de soleil arrêté"}.get(a, "Minuteur et réveil")
+    if path == "/api/quotidien":                  # 1.0.63 : rappels (le nom choisi n'est jamais repris)
+        a = b.get("action") if isinstance(b.get("action"), str) else None
+        if a == "regler":
+            return "Rappel modifié" if "id" in b else "Rappel ajouté"
+        return {"supprimer": "Rappel supprimé", "fait": "Rappel fait"}.get(a, "Rappels")
     if path == "/api/mode":                       # 1.0.59 : modes en un bouton (liste fermée, rien du client n'est repris)
-        m = b.get("mode") if b.get("mode") in ("normal", "nuit", "absent", "cinema") else None
+        m = b.get("mode") if b.get("mode") in ("normal", "nuit", "absent", "cinema", "vacances", "travail") else None
         return {"normal": "Mode normal", "nuit": "Mode Nuit", "absent": "Mode Absent",
-                "cinema": "Mode Cinéma"}.get(m, "Changement de mode")
+                "cinema": "Mode Cinéma", "vacances": "Mode Vacances",
+                "travail": "Mode Travail"}.get(m, "Changement de mode")
     if path == "/api/donnees":                    # 1.0.59 : forfait 4G, économie de données
         if isinstance(b.get("eco"), bool):
             return "Économie de données : %s" % ("activée" if b["eco"] else "désactivée")

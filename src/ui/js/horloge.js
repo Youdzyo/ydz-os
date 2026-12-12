@@ -9,7 +9,9 @@
 //     ET qu'un geste y a déjà eu lieu (règle des navigateurs : jamais de son imposé) ;
 //   - le panneau « Minuteur et réveil » (dialogue) : durées rapides, durée libre, nom facultatif ; réveils avec
 //     interrupteur, heure et jours ;
-//   - la pastille d'un minuteur en cours (écran de la tour, accueil), dont seul le texte avance chaque seconde.
+//   - la pastille d'un minuteur en cours (écran de la tour, accueil), dont seul le texte avance chaque seconde ;
+//   - 1.0.63 : option « lever de soleil » d'un réveil (10, 20 ou 30 min de lumière avant la sonnerie ; le voile est
+//     dans quotidien.js) et puce « Rappels » de l'accueil.
 // Tout texte venu du démon (noms) passe par esc().
 import { esc, ic } from "./outils.js";
 import { S, btn, ouvrir, enteteDialogue, toast, rendre, interrupteur, dialogues, champ } from "./noyau.js";
@@ -20,6 +22,7 @@ const JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 const JOURS_LETTRE = { lun: "L", mar: "M", mer: "M", jeu: "J", ven: "V", sam: "S", dim: "D" };
 const JOURS_NOM = { lun: "lundi", mar: "mardi", mer: "mercredi", jeu: "jeudi", ven: "vendredi", sam: "samedi", dim: "dimanche" };
 const RAPIDES = [1, 3, 5, 10, 15, 30];
+const AUBES = [[0, "Sans"], [10, "10 min"], [20, "20 min"], [30, "30 min"]];     // 1.0.63 : lever de soleil
 const RE_ID = /^[0-9a-f]{8}$/;
 const RE_HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -33,7 +36,7 @@ export function horloge(e = S.etat) {
   const mins = (Array.isArray(h.minuteurs) ? h.minuteurs : []).filter((m) => m && RE_ID.test(m.id) && entier(m.fin) && entier(m.duree_s)).slice(0, 3)
     .map((m) => ({ id: m.id, nom: texte(m.nom), fin: m.fin, duree_s: m.duree_s }));
   const revs = (Array.isArray(h.reveils) ? h.reveils : []).filter((r) => r && RE_ID.test(r.id) && RE_HEURE.test(r.heure) && Array.isArray(r.jours)).slice(0, 5)
-    .map((r) => ({ id: r.id, heure: r.heure, jours: JOURS.filter((j) => r.jours.includes(j)), nom: texte(r.nom), actif: r.actif === true, prochain: entier(r.prochain) ? r.prochain : null }));
+    .map((r) => ({ id: r.id, heure: r.heure, jours: JOURS.filter((j) => r.jours.includes(j)), nom: texte(r.nom), actif: r.actif === true, prochain: entier(r.prochain) ? r.prochain : null, aube: [10, 20, 30].includes(r.aube) ? r.aube : 0 }));
   const s = h.sonnerie;
   const sonnerie = s && RE_ID.test(s.id) && (s.type === "minuteur" || s.type === "reveil") && entier(s.depuis)
     ? { id: s.id, type: s.type, nom: texte(s.nom), depuis: s.depuis } : null;
@@ -123,6 +126,7 @@ export function bandeHorloge(e = S.etat) {
   const rev = h ? h.reveils.filter((r) => r.actif && r.prochain).sort((a, b) => a.prochain - b.prochain)[0] : null;
   return `<section class="bande-horloge" data-cle="bande-horloge">
     <button type="button" class="puce-horloge" data-action="horloge-ouvrir">${ic("timer")}<span>Minuteur<span class="large-seul"> et réveil</span></span></button>
+    <button type="button" class="puce-horloge" data-action="rappels-ouvrir" data-cle="bh-rappels">${ic("list-todo")}<span>Rappels</span></button>
     <button type="button" class="puce-horloge" data-action="matin-ouvrir">${ic("sunrise")}<span><span class="large-seul">Rapport du matin</span><span class="etroit-seul">Matin</span></span></button>
     <a class="puce-horloge" href="#/rapport" data-cle="bh-rapport">${ic("chart-column")}<span><span class="large-seul">Rapport du mois</span><span class="etroit-seul">Mois</span></span></a>
     ${mins.map((m) => `<button type="button" class="puce-horloge en-cours" data-action="horloge-ouvrir" data-cle="bh-${m.id}" aria-label="Minuteur ${esc(m.nom)}">
@@ -301,7 +305,7 @@ function ligneMinuteur(m) {
 function ligneReveil(r) {
   return `<li class="hz-reveil${r.actif ? "" : " eteint"}" data-cle="hr-${r.id}">
     <button type="button" class="hz-reveil-corps" data-action="hz-modifier" data-id="${r.id}" aria-label="Modifier le réveil de ${esc(r.heure)}">
-      <b>${esc(r.heure)}</b><span><em>${esc(r.nom || "Réveil")}</em><small>${joursTexte(r.jours)}${r.actif && r.prochain ? ` · ${quandProchain(r.prochain)}` : ""}</small></span>
+      <b>${esc(r.heure)}</b><span><em>${esc(r.nom || "Réveil")}</em><small>${joursTexte(r.jours)}${r.aube ? ` · ${ic("sunrise")}${r.aube} min` : ""}${r.actif && r.prochain ? ` · ${quandProchain(r.prochain)}` : ""}</small></span>
     </button>
     ${interrupteur("hz-basculer", r.actif, { id: r.id }, `Réveil de ${r.heure}`)}
   </li>`;
@@ -317,6 +321,8 @@ function editeur(ed) {
     <p class="hz-aide" aria-live="polite">${deux(h)}:${deux(m)} · ${joursTexte(ed.jours)}</p>
     <div class="hz-jours" role="group" aria-label="Jours">${JOURS.map((j) => `<button type="button" class="${ed.jours.includes(j) ? "actif" : ""}" data-action="hz-jour" data-j="${j}" aria-pressed="${ed.jours.includes(j)}" aria-label="${JOURS_NOM[j]}">${JOURS_LETTRE[j]}</button>`).join("")}</div>
     ${champ("ed_nom", ed.nom, { placeholder: "Nom (facultatif)", max: 30, label: "Nom du réveil" })}
+    <div class="hz-aube"><span>${ic("sunrise")}<b>Lever de soleil</b><small>L'écran de la tour s'éclaire doucement avant la sonnerie (même en mode Nuit ; jamais en Absent ni Vacances).</small></span>
+      <div class="segments" role="radiogroup" aria-label="Lever de soleil">${AUBES.map(([v, nom]) => `<button type="button" class="${(ed.aube || 0) === v ? "actif" : ""}" role="radio" aria-checked="${(ed.aube || 0) === v}" data-action="hz-aube" data-v="${v}">${nom}</button>`).join("")}</div></div>
     <div class="hz-editeur-pied">
       ${ed.id ? btn("hz-supprimer", "Supprimer", { icone: "trash-2", classe: "discret danger-texte", d: { id: ed.id } }) : ""}
       <span class="hz-vide"></span>
@@ -379,16 +385,17 @@ export function ouvrirHorloge() {
       async "hz-notifier"() { await envoyer({ action: "regler", notifier: !horloge()?.notifier }); },
       "hz-nouveau"() {
         const t = new Date((maintenantTour() + 3600) * 1000);
-        this.donnees.ed = { id: null, heure: `${deux(t.getHours())}:00`, jours: [], nom: "" };
+        this.donnees.ed = { id: null, heure: `${deux(t.getHours())}:00`, jours: [], nom: "", aube: 0 };
         this.donnees.ed_heure = this.donnees.ed.heure; this.donnees.ed_nom = "";
       },
       "hz-modifier"({ id }) {
         const r = horloge()?.reveils.find((x) => x.id === id);
         if (!r) return;
-        this.donnees.ed = { id: r.id, heure: r.heure, jours: [...r.jours], nom: r.nom };
+        this.donnees.ed = { id: r.id, heure: r.heure, jours: [...r.jours], nom: r.nom, aube: r.aube };
         this.donnees.ed_heure = r.heure; this.donnees.ed_nom = r.nom;
       },
       "hz-editer-annuler"() { this.donnees.ed = null; },
+      "hz-aube"({ v }) { const n = Number(v); if (this.donnees.ed && AUBES.some(([x]) => x === n)) this.donnees.ed.aube = n; },
       "hz-heure"({ valeur }) { if (this.donnees.ed && RE_HEURE.test(valeur || "")) this.donnees.ed.heure = valeur; },
       "hz-pas"({ u, n }) {
         const ed = this.donnees.ed;
@@ -411,7 +418,7 @@ export function ouvrirHorloge() {
         const ed = this.donnees.ed;
         if (!ed) return;
         const heure = RE_HEURE.test(this.donnees.ed_heure || "") ? this.donnees.ed_heure : ed.heure;
-        const corps = { action: "reveil_regler", heure, jours: ed.jours, nom: (this.donnees.ed_nom ?? ed.nom ?? "").trim() };
+        const corps = { action: "reveil_regler", heure, jours: ed.jours, nom: (this.donnees.ed_nom ?? ed.nom ?? "").trim(), aube: ed.aube || 0 };
         if (ed.id) corps.id = ed.id; else corps.actif = true;
         await envoyer(corps);
         this.donnees.ed = null;

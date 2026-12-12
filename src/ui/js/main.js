@@ -27,6 +27,7 @@ import * as verrou from "./verrou.js";
 import { creerVeilleVersion } from "./veille-version.js";
 import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : musique de fond (interface seule)
 import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   // 1.0.57 : minuteur et réveil
+import { voileQuotidien, actionsQuotidien, ouvrirRappels } from "./quotidien.js";   // 1.0.63 : rappels, lever de soleil
 import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
 import { bandeauEco, actionsModes } from "./vues/donnees.js";                   // 1.0.59 : économie de données, modes
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
@@ -76,7 +77,7 @@ function coque() {
   if (S.affichage) {
     // Écran d'affichage (kiosque sans souris ni tactile) : le tableau de bord seul, sans menu.
     const anim = `${S.sortie ? " page-sortie" : ""}${S.entree ? " page-entree" : ""}`;
-    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}${voileSonnerie()}`;
+    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}${voileQuotidien()}${voileSonnerie()}`;
   }
   return `
   <div class="coque">
@@ -96,6 +97,7 @@ function coque() {
     ${ic(m.niveau === "erreur" ? "circle-x" : m.niveau === "ok" ? "circle-check" : "info")}<span>${esc(m.texte)}</span></div>`).join("")}</div>
   ${panneauMusique()}
   ${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}
+  ${voileQuotidien()}
   ${voileSonnerie()}`;
 }
 
@@ -112,6 +114,7 @@ const globales = {
     ...actionsHorloge,   // 1.0.57 : panneau « Minuteur et réveil », Arrêter / Répéter la sonnerie (toutes les pages)
     ...actionsModes,     // 1.0.59 : boutons de mode (accueil, écran de la tour, pastille, palette)
     ...actionsParler,    // 1.0.61 : « Parler à la tour » (bande de l'accueil)
+    ...actionsQuotidien, // 1.0.63 : rappels (panneau, « Fait »)
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },
@@ -308,8 +311,10 @@ function etatRecu(e) {
   historiser(e);
   suivreTaches(e.taches, premierEtat);
   premierEtat = false;
-  if (S.veille && e.horloge?.sonnerie) sortirVeille();      // 1.0.57 : une sonnerie rallume l'écran
-  if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille && !e.horloge?.sonnerie) {
+  // 1.0.57 : une sonnerie rallume l'écran ; 1.0.63 : un lever de soleil, une carte de rappel qui sonne aussi
+  const reveille = e.horloge?.sonnerie || e.horloge?.aube || e.horloge?.rappel_son;
+  if (S.veille && reveille) sortirVeille();
+  if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille && !reveille) {
     // L'écran dort : on arrête les mises à jour, un voile attend le prochain appui.
     S.veille = true;
     canal.suspendre();
@@ -347,7 +352,7 @@ function sortirVeille() {
 setInterval(() => {
   if (!S.veille || !session.auth.local || session.demo) return;
   api.lire("/api/horloge").then((h) => {
-    if (h?.sonnerie && S.etat) { S.etat = { ...S.etat, horloge: h }; sortirVeille(); }
+    if ((h?.sonnerie || h?.aube || h?.rappel_son) && S.etat) { S.etat = { ...S.etat, horloge: h }; sortirVeille(); }
   }).catch(() => {});
 }, 3000);
 
@@ -485,6 +490,7 @@ async function lancer() {
   // 1.0.57 : démonstration du rapport du matin (?demo=1&matin=1) et de la sonnerie (?demo=1&sonnerie=1 : dans l'état)
   if (session.demo && params.get("matin") === "1" && !S.affichage) ouvrirMatin();
   if (session.demo && params.get("horloge") === "1" && !S.affichage) ouvrirHorloge();
+  if (session.demo && params.get("rappels") === "1" && !S.affichage) ouvrirRappels();     // 1.0.63
 
   if (session.demo && !session.demoForcee) {
     toast("La tour ne répond pas : l'interface montre des données de démonstration.", "info", 8000);

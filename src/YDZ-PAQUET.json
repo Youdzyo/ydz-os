@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.62 — Fiabilité",
-  "version": "1.0.62",
-  "description": "Qui utilise le processeur (touche « Processeur » sur l'accueil), écran et interface plus légers, alerte quand aucune sauvegarde n'a réussi depuis 7 jours, place vérifiée avant chaque mise à jour, disque du PC plein géré proprement, compte rendu de chaque contrôle de sauvegarde, mesure de débit seulement quand la tour est au calme. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.63 — Vie quotidienne",
+  "version": "1.0.63",
+  "description": "Rappels récurrents sur l'écran de la tour (poubelles une semaine sur deux, plantes, rendez-vous), réveil avec lever de soleil, modes Vacances et Travail, musique en pause sur alerte critique, volume de nuit en option, morceau en cours sur l'écran. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

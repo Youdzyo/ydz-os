@@ -457,6 +457,14 @@
    "taille": 3946617,
    "sha256": "62ff7e0fe391350b7c88b66a00528ec7790e0237a2efc1ae6d26700088eb128e",
    "notes": "notes/1.0.62.md"
+  },
+  {
+   "version": "1.0.63",
+   "titre": "YDZ OS 1.0.63 — Vie quotidienne",
+   "fichier": "ydz-1.0.63.zip",
+   "taille": 3980181,
+   "sha256": "53bb3864e2e5b18f4fbc08d688327355f9928310d9889e00d4d23f8495f6cd03",
+   "notes": "notes/1.0.63.md"
   }
  ]
 }

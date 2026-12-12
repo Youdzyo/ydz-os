@@ -169,7 +169,7 @@ try:
         http("POST", "/api/musique", {"action": "regler", "allumee": True, "volume": 55}, TEL)
         http("POST", "/api/musique", {"action": "regler", "volume": 55}, ECRAN)
     verifier("E2", Compteur.ecritures == av, "rien ne change : aucune écriture disque (10 envois identiques)", Compteur.ecritures - av)
-    verifier("E3", set(e) == {"allumee", "volume", "id", "seq", "commande", "joue", "numero", "rapport_il_y_a_s", "morceaux"}
+    verifier("E3", set(e) == {"allumee", "volume", "id", "seq", "commande", "joue", "numero", "rapport_il_y_a_s", "morceaux", "auto", "pause_alerte"}
              and all(not isinstance(v, str) or k == "id" for k, v in e.items()),
              "l'état publié ne contient aucune chaîne venue d'un client (le titre se déduit du numéro)", sorted(e))
 

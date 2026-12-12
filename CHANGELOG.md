@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.63] — 2026-12-12 — Vie quotidienne
+
+### Ajouté
+- `lib/ydz/quotidien.py` : rappels récurrents et datés (20 au plus, carte jusqu'à « Fait », sonnerie et notification de type `rappel` en option) ; `GET/POST /api/quotidien`. Rendez-vous locaux dans `agenda.py`.
+- `horloge.py` : lever de soleil avant un réveil (`aube` 0, 10, 20, 30 min).
+- `modes.py` : modes Vacances (alertes renforcées par `modes.renforcer`, fin automatique vers Absent) et Travail.
+- `musique.py` : pause sur alerte critique, volume de nuit (éteint par défaut), morceau en cours sur l'écran.
+
+### Sécurité et fiabilité (audit indépendant, constats A63)
+- A63-01 : un jeton de raccourci ne change aucun mode pendant Vacances. A63-02 : la sonnerie d'un réveil rallume toujours l'écran. A63-03 : fin de Vacances vers Absent, rien ne se rallume. A63-04 : une échéance « déjà vue » dans le futur est ramenée au présent (rappels et réveils).
+- A63-05 à A63-14 : Travail laisse passer nœud, température et disque ; rendez-vous locaux jamais envoyés aux agents ; pause musique seulement pour les alertes matérielles acceptées ; débit sur les réglages de la musique ; notifications de rappel groupées ; essais 1.0.57 et 1.0.59 rétablis.
+- Limites connues : l'arrêt du lever de soleil ne survit pas à un redémarrage du service ; en mode économie, une mise à jour peut attendre 14 jours pendant des vacances.
+
+### Tests
+- Nouveaux : `1.0.63-quotidien.py`, `1.0.63-quotidien.cjs`.
+
 ## [1.0.62] — 2026-12-12 — Fiabilité
 
 ### Ajouté
