@@ -1094,7 +1094,9 @@ def h_processus(n, r):
         raise ApiError(400, "Nœud invalide.", "noeud")
     if noeud == n.name:
         return dict(n.processeur.mesurer(), noeud=n.name)
-    return n.hub.agent(noeud, "GET", "/api/agent/processus", timeout=10)
+    from .processus import filtrer
+    # A62-10 : la réponse d'un autre Pi est refaite champ par champ (genres de la liste, textes et nombres bornés)
+    return dict(filtrer(n.hub.agent(noeud, "GET", "/api/agent/processus", timeout=10)), noeud=noeud)
 
 
 # --- sauvegarde vers le PC (1.0.11) ------------------------------------------------------------------

@@ -166,13 +166,16 @@ let chargement = false;
 // pages : toutes les 5 s sur la page Apps, après chaque fin de tâche, sinon une fois par minute. L'écran de la tour
 // (accueil affiché en permanence) ne fait plus fabriquer, envoyer et relire 220 Ko par le Pi toutes les 5 s.
 let appsLuesA = 0;
+let appsARelire = false;   // A62-07 : relecture forcée demandée pendant un chargement en vol : faite juste après
 const APPS_CALME_MS = 60000;
 async function charger(force = false) {
+  if (force === true) appsARelire = true;
   if (chargement || S.veille || document.hidden) return;
   chargement = true;
   try {
     const v = vueCourante();
-    const apps = force === true || !S.apps || S.route.vue === "apps" || Date.now() - appsLuesA > APPS_CALME_MS;
+    const apps = appsARelire || !S.apps || S.route.vue === "apps" || Date.now() - appsLuesA > APPS_CALME_MS;
+    if (apps) appsARelire = false;
     await Promise.all([
       apps ? api.lire("/api/apps").then((a) => { S.apps = a; appsLuesA = Date.now(); }) : null,
       v.charger ? v.charger(S.route.args) : null,
@@ -180,6 +183,7 @@ async function charger(force = false) {
   } catch { /* le bandeau « Connexion perdue » suffit */ }
   chargement = false;
   rendre();
+  if (appsARelire) charger();          // A62-07 : une fin de tâche est arrivée pendant ce chargement
 }
 definirFinTache(() => setTimeout(() => charger(true), 150));
 setInterval(charger, 5000);

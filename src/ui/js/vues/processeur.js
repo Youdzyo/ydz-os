@@ -19,7 +19,8 @@ const GENRES = {
   ydz: ["server", "Service YDZ"],
   systeme: ["cpu", "Système"],
 };
-const genre = (g) => GENRES[g] || GENRES.systeme;
+// A62-10 : « genre » vient d'un nœud : jamais une clé héritée d'Object (constructor, __proto__, toString…)
+const genre = (g) => (typeof g === "string" && Object.hasOwn(GENRES, g) ? GENRES[g] : GENRES.systeme);
 
 function barre(v, ton = "") {
   return `<span class="jauge ${ton}"><i style="width:${largeur(v).toFixed(1)}%"></i></span>`;

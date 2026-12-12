@@ -22,7 +22,8 @@ MASK = "••••••"
 # accordées : l'installation échouait en route. Deux heures ; Docker garde les couches déjà reçues d'un essai à l'autre.
 PULL_TIMEOUT = 7200
 CONTROLE_FOND_S = 900                  # 1.0.62 : dossiers montés revérifiés toutes les 15 min (et au démarrage du démon)
-PLACE_IMAGE_MIN = 10**9                # 1.0.62 : place demandée pour la nouvelle image d'une app : au moins 1 Go…
+DELAI_CONTROLE_S = 1.5                 # A62-08 : contrôle avant « Démarrer / Redémarrer » : réponse claire au-delà
+PLACE_IMAGE_MIN = 300 * 10**6         # 1.0.62 (A62-02) : place pour la nouvelle image d'une app : au moins 300 Mo…
 PLACE_IMAGE_MARGE = 1.5                # … ou 1,5 × la taille de ses images actuelles…
 PLACE_IMAGE_INCONNUE = 2 * 10**9       # … ou 2 Go quand on ne la connaît pas
 PLACE_PLANCHER = 300 * 10**6           # et toujours 300 Mo de plus pour que le système respire
@@ -168,12 +169,11 @@ def valeur_env_sure(v, maxlen=256):
             and not any(c in "'\\" or ord(c) < 32 or ord(c) == 127 or c in FINS_DE_LIGNE for c in v))
 
 
-# --- 1.0.62 (B60-09) : dossiers donnés aux apps, vérifiés sur leur chemin RÉEL -------------------------------------
-# Un dossier monté dans un conteneur doit, une fois les liens symboliques résolus, rester sur un disque de données :
-# sous /srv, /mnt ou /media (ou sous le vrai emplacement de /srv/ydz, si /srv/ydz est lui-même un lien vers un disque),
-# et ne jamais mener à l'état du démon ni au dossier du cadre photo. Le contrôle est refait juste avant chaque
-# démarrage, redémarrage ou mise à jour lancé par le démon (un lien posé APRÈS l'installation est ainsi refusé), au
-# démarrage du démon, puis toutes les 15 minutes (conteneurs relancés par Docker lui-même).
+# --- 1.0.62 (B60-09, révisé après l'audit A62) : dossiers donnés aux apps -----------------------------------------
+# Validation STRICTE (nouvelle installation, nouvelle valeur d'un réglage) : sous /srv/ydz, jamais dans l'espace réservé
+# au système, et un chemin réel qui reste sur un disque de données (/srv, /mnt, /media, ou le vrai emplacement de
+# /srv/ydz). Pour une app DÉJÀ installée, le contrôle au démarrage et de fond suit ydz/montages.py : seul un montage qui
+# mène DANS l'état du démon arrête ou refuse ; le reste ne fait qu'alerter, une fois.
 RACINE_APPS = "/srv/ydz"
 RACINES_DISQUES = ("/srv", "/mnt", "/media")
 
@@ -212,30 +212,36 @@ def racines_reelles():
     return tuple(sorted(set(RACINES_DISQUES) | {_os.path.realpath(RACINE_APPS)}))
 
 
+def _min(t):
+    """Première lettre en minuscule (phrase reprise au milieu d'une autre)."""
+    return t[:1].lower() + t[1:] if t else t
+
+
 def verifier_chemin(nom, cle, v):
-    """Contrôle d'un réglage de type chemin (valeur `v`). Lève ApiError(400) avec un message en français."""
+    """Contrôle STRICT d'un réglage de type chemin (nouvelle installation, nouvelle valeur). Lève ApiError(400) avec un
+    message distinct et vrai : hors de /srv/ydz, espace réservé au système (dedans ou qui le contient), lien
+    symbolique vers ailleurs. Une valeur héritée inchangée n'y passe pas (voir check_settings)."""
     import os as _os
     norm = _os.path.normpath(v)
     # 1.0.15 (F-13) / 1.0.17.1 (A-01) : sous /srv/ydz, sans « . » ni « .. » (« /srv/ydz/.. » monterait tout le disque)
     if v != norm or ".." in v.split("/") or not (norm == RACINE_APPS or norm.startswith(RACINE_APPS + "/")):
-        raise ApiError(400, "« %s » doit être un dossier sous /srv/ydz, sans « .. »." % nom, "reglages", cle=cle)
-    # 1.0.60 (A60-01) : jamais l'état du démon (/var/lib/ydz, où sont aussi les photos du cadre), ni un dossier qui le
-    # contient ou qu'il contient (redit ici même si la règle /srv/ydz l'exclut déjà)
-    if _touche_interdit(norm):
-        raise ApiError(400, "« %s » : ce dossier appartient à YDZ (état du démon, photos du cadre)." % nom,
+        raise ApiError(400, "« %s » est hors de /srv/ydz : choisis un dossier sous /srv/ydz, sans « .. »." % nom,
                        "reglages", cle=cle)
     from . import photos as _photos
     ancien = _photos.ANCIEN_DOSSIER     # ancien emplacement de développement : jamais monté non plus
-    if _sous(norm, ancien):
-        raise ApiError(400, "« %s » : ce dossier appartient à YDZ (photos du cadre)." % nom, "reglages", cle=cle)
-    # B60-09 : la même règle sur le chemin RÉEL (liens symboliques résolus sur ce qui existe déjà)
     reel = _os.path.realpath(norm)
-    if _touche_interdit(reel) or _sous(reel, ancien):
-        raise ApiError(400, "« %s » : ce dossier mène à YDZ (état du démon, photos du cadre)." % nom, "reglages", cle=cle)
+    for chemin in (norm, reel):
+        # 1.0.60 (A60-01) / B60-09 : jamais l'état du démon (/var/lib/ydz, photos du cadre), chemin écrit ET chemin réel
+        if _touche_interdit(chemin, contenant=False) or _sous(chemin, ancien):
+            raise ApiError(400, "« %s » mène dans l'espace réservé au système (état de YDZ, photos du cadre)." % nom,
+                           "reglages", cle=cle)
+        if _touche_interdit(chemin):
+            raise ApiError(400, "« %s » contient l'espace réservé au système (état de YDZ, photos du cadre) : choisis un "
+                                "dossier plus précis." % nom, "reglages", cle=cle)
     # 1.0.62 : et ce chemin réel reste sur un disque de données (pas /etc, /root, /var/run, /opt/ydz…)
     if not any(_sous(reel, r) for r in racines_reelles() if r != "/"):
-        raise ApiError(400, "« %s » : ce dossier mène hors des disques de données (lien symbolique vers le système ?)."
-                       % nom, "reglages", cle=cle)
+        raise ApiError(400, "« %s » est un lien symbolique vers %s, hors des disques de données (/srv, /mnt, /media)."
+                       % (nom, reel), "reglages", cle=cle)
     return reel
 
 
@@ -292,14 +298,17 @@ def check_settings(app, given, previous=None):
             if n < s.get("min", -2**31) or n > s.get("max", 2**31):
                 raise ApiError(400, "« %s » doit être entre %s et %s." % (nom, s.get("min"), s.get("max")),
                                "reglages", cle=k)
-        if v and s.get("motif") and not re.match(s["motif"], v):
+        herite = bool(previous) and v == (previous or {}).get(k) and est_chemin(s, v)   # A62-01 : dossier hérité
+        if v and s.get("motif") and not herite and not re.match(s["motif"], v):
             raise ApiError(400, "« %s » : format invalide. %s" % (nom, s.get("aide", "")), "reglages", cle=k)
         # 1.0.15 (F-13) / 1.0.17.1 (A-01) : un réglage qui sert de chemin monté dans un conteneur doit rester
         # sous /srv/ydz, sans « . » ni « .. » (sinon « /srv/ydz/.. » ou « /srv/.. » monterait tout le disque de
         # l'hôte en lecture-écriture). Le contrôle s'applique à TOUT réglage de type chemin : marqué « chemin »,
         # dont le motif vise un point de montage (/srv /mnt /media), OU dont la valeur est un chemin absolu
         # (hors périphérique /dev, qui a son propre motif précis). On ne se fie plus au seul motif de l'app.
-        if v and est_chemin(s, v):
+        # A62-01 : une valeur héritée, inchangée, est acceptée telle quelle (« Enregistrer » sans rien changer passe) ;
+        # le contrôle strict ne vaut que pour une nouvelle installation ou une NOUVELLE valeur
+        if v and est_chemin(s, v) and not (previous and v == (previous or {}).get(k)):
             verifier_chemin(nom, k, v)
         # 1.0.45 : un périphérique (/dev/…) se donne sans détour : pas de « .. » ni de « . » qui en sortirait.
         if v.startswith("/dev/"):
@@ -340,125 +349,229 @@ class Apps:
         self._compose = None
         from .majapps import MajApps
         self.maj = MajApps(self)                 # 1.0.12 : nouvelles versions des images
-        # 1.0.62 : contrôle des dossiers montés (refus : alerte une fois par app et par raison)
+        # 1.0.62 : contrôle des dossiers montés (voir ydz/montages.py)
         self.alerter = None                      # Hub.alerte, posé par le nœud quand il est le hub
-        self.refusees = {}                       # app -> raison du dernier refus (en mémoire)
+        self._statut = dict(self._dossiers()["statut"])     # app -> {niveau, texte}, gardé dans l'état (A62-08)
+        self.refusees = {k: v["texte"] for k, v in self._statut.items() if isinstance(v, dict) and v.get("niveau") == "crit"}
+        self._alertes_a_envoyer = []
+        self._sale = False
         self._controle_a = None                  # horloge monotone du dernier contrôle de fond
+        self._fond = None                        # fil du contrôle de fond en cours (un seul à la fois)
+        self._verifs = {}                        # app -> fil de contrôle avant démarrage (délai)
+        self._docker_racine = None               # A62-02 : racine de Docker (docker info), lue une fois
 
-    # --- 1.0.62 : dossiers montés, revérifiés juste avant chaque démarrage --------------------------------------
-    def controler_montages(self, app_id, app=None, inst=None, settings=None, data=None):
-        """Lève ApiError(409, « dossier_interdit ») si un dossier que le conteneur va monter mène, une fois les liens
-        symboliques résolus, hors de sa place : réglage de type chemin hors des disques de données ou vers YDZ, dossier
-        de données de l'app (ou un de ses sous-dossiers montés) qui sort de lui-même. Aucune écriture, aucune commande."""
-        import os as _os
+    # --- 1.0.62 : dossiers montés (voir ydz/montages.py : gravités, ce qui arrête, ce qui alerte, limites) ---------
+    def _dossiers(self):
+        d = self.state.get("apps_dossiers")
+        d = dict(d) if isinstance(d, dict) else {}
+        for k in ("acceptes", "signales", "statut"):
+            d[k] = dict(d.get(k)) if isinstance(d.get(k), dict) else {}
+        return d
+
+    def _analyser(self, app_id, app=None, inst=None, settings=None, data=None):
+        from . import montages as MT
+        from . import photos as _photos
         app = app or self.catalog.get(app_id) or {}
         inst = inst if inst is not None else (self._installed().get(app_id) or {})
         settings = dict(settings if settings is not None else (inst.get("reglages") or {}))
         data = data or inst.get("donnees") or ""
-        nom = app.get("nom", app_id)
-
-        def refus(texte):
-            raise ApiError(409, "%s ne démarre pas : %s Corrige ce dossier (ou retire le lien symbolique), puis relance "
-                                "l'app." % (nom, texte), "dossier_interdit", app=app_id)
-        reels = {}
-        for s in app.get("reglages", []):
-            v = settings.get(s["cle"])
-            if v and est_chemin(s, v):
-                try:
-                    reels[s["cle"]] = verifier_chemin(s["nom"], s["cle"], v)
-                except ApiError as ex:
-                    refus("le réglage « %s » %s" % (s["nom"], "mène à un dossier interdit (état de YDZ, photos du cadre "
-                                                    "ou hors des disques de données)." if ex.status == 400 else "est refusé."))
-        # dossier de données de l'app : …/donnees/<id> (ou /srv/ydz/<disque>/apps/<id>), choisi par le démon lui-même à
-        # l'installation. Jamais un lien ; et si un lien se trouve sur son chemin, il doit mener au même endroit (sous
-        # l'emplacement des données des apps, ou sur un disque de données). Sans aucun lien, il reste tel qu'installé
-        # (une installation d'une version plus ancienne n'est pas cassée).
-        if data:
-            norm = _os.path.normpath(data)
-            parent = _os.path.dirname(norm)
-            reel_parent = _os.path.realpath(parent)
-            reel = _os.path.realpath(norm)
-            if norm != data or reel != _os.path.join(reel_parent, _os.path.basename(norm)):
-                refus("son dossier de données est un lien symbolique.")
-            if _sous(norm, DATA_DIR):
-                if not _sous(reel, _os.path.realpath(DATA_DIR)):
-                    refus("son dossier de données mène hors de l'emplacement des données des apps.")
-            elif reel != norm and (not any(_sous(reel, r) for r in racines_reelles() if r != "/") or _touche_interdit(reel)):
-                refus("son dossier de données mène hors des disques de données.")
-            reels["YDZ_DATA"] = reel
-        # sous-dossiers montés par le compose (${YDZ_DATA}/config, ${MEDIAS}/films…) : restent dans leur dossier
         compose = self.sys.read("%s/%s/compose.yml" % (APPS_DIR, app_id)) or self.sys.read(
             "%s/%s/compose.yml" % (self.base, app_id)) or ""
-        valeurs = dict(settings, YDZ_DATA=data)
-        for var, sous in montages_compose(compose):
-            base = valeurs.get(var)
-            if not base or not sous.strip("/") or var not in reels:
-                continue
-            reel = _os.path.realpath(_os.path.normpath(base + "/" + sous.lstrip("/")))
-            if not _sous(reel, reels[var]):
-                refus("le dossier « %s » qu'elle monte est un lien qui sort de %s." % (
-                    sous.strip("/")[:60], "ses données" if var == "YDZ_DATA" else "« %s »" % var))
-        return True
+        return MT.analyser(app, settings, data, compose, ETAT_DEMON, _photos.DOSSIER, DATA_DIR)
+
+    def controler_montages(self, app_id, app=None, inst=None, settings=None, data=None, strict=False, analyse=None):
+        """Lève ApiError(409, « dossier_interdit ») si un montage mène DANS l'espace réservé au système (motif B60-09).
+        Avec `strict` (nouvelle installation) : refuse aussi tout autre défaut. Renvoie la liste des montages analysés.
+        Aucune écriture, aucune commande."""
+        nom = (app or self.catalog.get(app_id) or {}).get("nom", app_id)
+        m = analyse if analyse is not None else self._analyser(app_id, app, inst, settings, data)
+        graves = [x for x in m if x["gravite"] == "etat" or (strict and x["gravite"])]
+        if graves:
+            raise ApiError(409, "%s ne démarre pas : %s Retire ce lien (ou corrige le réglage), puis relance l'app."
+                           % (nom, _min(graves[0]["texte"])), "dossier_interdit", app=app_id)
+        return m
+
+    def accepter_montages(self, app_id, analyse=None):
+        """Mémorise le chemin réel de chaque montage comme « valeur acceptée » (installation, réglages validés, premier
+        passage de la 1.0.62). Une écriture seulement si quelque chose change."""
+        m = analyse if analyse is not None else self._analyser(app_id)
+        d = self._dossiers()
+        vu = {x["cle"]: x["reel"] for x in m}
+        if d["acceptes"].get(app_id) != vu:
+            d["acceptes"][app_id] = vu
+            d["signales"].pop(app_id, None)
+            self.state.set("apps_dossiers", d)
+
+    def _avec_delai(self, app_id, fn):
+        """A62-08 : sur la tour, le contrôle avant « Démarrer / Redémarrer » a un délai : un disque réseau figé (realpath
+        qui ne répond plus) donne une réponse claire au lieu d'une requête bloquée."""
+        if type(self.sys).__name__ != "System":
+            return fn()
+        import threading
+        fil = self._verifs.get(app_id)
+        res = {}
+
+        def lancer():
+            try:
+                res["ok"] = fn()
+            except Exception as ex:          # ApiError ou autre : rendue à l'appelant
+                res["err"] = ex
+        lent = fil is not None and fil.is_alive()          # le contrôle précédent n'a toujours pas répondu
+        if not lent:
+            fil = threading.Thread(target=lancer, name="ydz-apps-verif", daemon=True)
+            self._verifs[app_id] = fil
+            fil.start()
+            fil.join(DELAI_CONTROLE_S)
+            lent = fil.is_alive()
+        if lent:
+            raise ApiError(504, "Le contrôle des dossiers de cette app ne répond pas (disque réseau figé, disque en "
+                                "veille ?) : réessaie dans un moment.", "controle_lent")
+        if "err" in res:
+            raise res["err"]
+        return res.get("ok")
 
     def _controler(self, task, app_id, app=None, **k):
-        """Contrôle juste avant un `up`/`restart` : un refus va au journal de la tâche, au journal du démon et en alerte."""
+        """Contrôle juste avant un `up`/`restart` : seul le motif B60-09 (montage DANS l'état du démon) refuse. Un refus
+        va au journal de la tâche, au journal du démon (une ligne par changement) et en alerte critique."""
         try:
-            self.controler_montages(app_id, app, **k)
+            m = self._avec_delai(app_id, lambda: self.controler_montages(app_id, app, **k))
+            if (self._statut.get(app_id) or {}).get("niveau") == "crit":
+                self._noter(app_id, None, None)        # le motif a disparu : le refus est oublié
+                self._ecrire_statut()
+            return m
         except ApiError as ex:
-            if task is not None:
-                task.log(ex.message)
-            self._signaler_refus(app_id, ex.message)
+            if ex.code == "dossier_interdit":
+                if task is not None:
+                    task.log(ex.message)
+                self._noter(app_id, "crit", ex.message, alerte=True)
+                self._ecrire_statut()
             raise
-        self.refusees.pop(app_id, None)
 
-    def _signaler_refus(self, app_id, message):
-        print("ydzd : dossiers d'app refusés (%s) : %s" % (app_id, message), flush=True)
-        if self.refusees.get(app_id) == message:
-            return                                   # même refus déjà signalé : pas de nouvelle alerte
-        self.refusees[app_id] = message
-        if self.alerter:
-            try:
-                self.alerter("app", "crit", message, app=app_id)
-            except Exception:
-                pass
+    def _noter(self, app_id, niveau, texte, alerte=False):
+        """Statut d'une app (gardé dans l'état) ; une ligne au journal seulement s'il change ; l'alerte part une fois."""
+        st = self._statut.get(app_id)
+        nouveau = {"niveau": niveau, "texte": texte} if texte else None
+        if st == nouveau:
+            return False
+        if nouveau:
+            self._statut[app_id] = nouveau
+            print("ydzd : dossiers de l'app %s : %s" % (app_id, texte), flush=True)
+            if niveau == "crit":
+                self.refusees[app_id] = texte
+            if alerte:
+                self._alertes_a_envoyer.append((niveau, app_id, texte))
+        else:
+            self._statut.pop(app_id, None)
+            self.refusees.pop(app_id, None)
+            print("ydzd : dossiers de l'app %s : de nouveau en ordre" % app_id, flush=True)
+        self._sale = True
+        return True
+
+    def _ecrire_statut(self):
+        if self._sale:
+            d = self._dossiers()
+            d["statut"] = dict(self._statut)
+            self.state.set("apps_dossiers", d)
+            self._sale = False
+        envoyer, self._alertes_a_envoyer = self._alertes_a_envoyer, []
+        if not envoyer or not self.alerter:
+            return
+        try:
+            if len(envoyer) > 3:            # A62-08 : beaucoup d'apps d'un coup : UNE alerte groupée
+                pire = "crit" if any(n == "crit" for n, _, _ in envoyer) else "warn"
+                noms = ", ".join(self.catalog.get(a, {}).get("nom", a) for _, a, _ in envoyer[:12])
+                self.alerter("app", pire, "Dossiers des apps : %d apps concernées (%s%s). Détail dans la fiche de chaque "
+                             "app." % (len(envoyer), noms, "…" if len(envoyer) > 12 else ""))
+            else:
+                for niveau, app_id, texte in envoyer:
+                    self.alerter("app", niveau, texte, app=app_id)
+        except Exception:
+            pass
 
     def controler_installees(self, arreter=True):
-        """Démarrage du démon, puis toutes les 15 min : une app installée dont un dossier monté est devenu interdit
-        (lien posé après coup, conteneur relancé par Docker lui-même) est arrêtée, avec une alerte. Renvoie les apps
-        refusées."""
-        refusees = []
+        """Démarrage du démon, puis toutes les 15 min. Seul le motif B60-09 (un montage mène DANS l'état du démon) ARRÊTE
+        l'app (alerte critique). « Contient l'état » : alerte seule. Le reste : alerte douce une fois, seulement si le
+        chemin réel a changé depuis la dernière valeur acceptée. Renvoie les apps arrêtées (ou à arrêter)."""
+        d = self._dossiers()
+        acceptes, signales = d["acceptes"], d["signales"]
+        change = False
+        arretees = []
+        conteneurs = ((self.collector._slow.get("docker") or {}).get("conteneurs") or []) if self.collector else []
         for app_id, inst in sorted(self._installed().items()):
             app = self.catalog.get(app_id)
             if not app:
                 continue
             try:
-                self.controler_montages(app_id, app, inst)
-                self.refusees.pop(app_id, None)
-            except ApiError as ex:
-                refusees.append(app_id)
-                deja = self.refusees.get(app_id) == ex.message
+                m = self._analyser(app_id, app, inst)
+            except Exception:
+                continue
+            nom = app.get("nom", app_id)
+            if app_id not in acceptes:                 # premier passage de la 1.0.62 : l'existant est la référence
+                acceptes[app_id] = {x["cle"]: x["reel"] for x in m}
+                change = True
+            base = acceptes[app_id]
+            deja = dict(signales.get(app_id) or {})
+            graves = [x for x in m if x["gravite"] == "etat"]
+            if graves:
+                arretees.append(app_id)
+                texte = "%s ne démarre pas : %s Retire ce lien (ou corrige le réglage), puis relance l'app." % (
+                    nom, _min(graves[0]["texte"]))
+                tourne = any(c.get("app") == app_id and c.get("etat") in ("running", "restarting") for c in conteneurs)
                 arretee = False
-                if arreter:
-                    conteneurs = ((self.collector._slow.get("docker") or {}).get("conteneurs") or []) \
-                        if self.collector else []
-                    tourne = any(c.get("app") == app_id and c.get("etat") in ("running", "restarting")
-                                 for c in conteneurs)
-                    if tourne or not deja:
-                        try:
-                            arretee = self._dc(app_id, "stop", timeout=120).ok
-                        except ApiError:
-                            arretee = False
-                        self._refresh()
-                self._signaler_refus(app_id, ex.message + (" Elle a été arrêtée." if arretee and not deja else ""))
-        return refusees
+                if arreter and (tourne or self._statut.get(app_id, {}).get("niveau") != "crit"):
+                    try:
+                        arretee = self._dc(app_id, "stop", timeout=120).ok
+                    except ApiError:
+                        arretee = False
+                    self._refresh()
+                cle = "etat|" + graves[0]["reel"]
+                nouveau = cle not in deja.values()
+                avant = self._statut.get(app_id) or {}
+                if arretee:
+                    texte += " Elle a été arrêtée."
+                elif avant.get("niveau") == "crit" and not nouveau:
+                    texte = avant.get("texte") or texte          # même cause : statut inchangé, aucune ligne de plus
+                self._noter(app_id, "crit", texte, alerte=nouveau)
+                if nouveau:
+                    deja[graves[0]["cle"]] = cle
+                signales[app_id] = deja
+                change = True
+                continue
+            avis = []
+            for x in m:
+                if x["gravite"] == "contient" or (x["gravite"] == "doux" and base.get(x["cle"]) != x["reel"]):
+                    avis.append(x)
+            vus = {}
+            for x in avis:
+                cle = "%s|%s" % (x["gravite"], x["reel"])
+                vus[x["cle"]] = cle
+                if deja.get(x["cle"]) != cle:
+                    self._alertes_a_envoyer.append(("warn", app_id, "%s : %s" % (nom, _min(x["texte"]))))
+            if vus != deja:
+                signales[app_id] = vus
+                change = True
+            texte = "%s : %s" % (nom, _min(avis[0]["texte"])) if avis else None
+            self._noter(app_id, "warn", texte) if texte else self._noter(app_id, None, None)
+        for app_id in [a for a in list(acceptes) if a not in self._installed()]:
+            acceptes.pop(app_id, None)
+            signales.pop(app_id, None)
+            change = True
+        if change or self._sale:
+            d["statut"] = dict(self._statut)
+            self.state.set("apps_dossiers", d)
+            self._sale = False
+        self._ecrire_statut()
+        return arretees
 
     def tick_controle(self, docker_dispo):
         """Appelé par la boucle du nœud (toutes les 2 s) : le contrôle de fond, dès que Docker répond, puis toutes les
-        15 min. Coût : quelques appels à realpath par app, aucune commande tant que tout va bien."""
+        15 min. Un seul à la fois (A62-08) : si le précédent n'a pas fini (disque figé), on saute ce tour."""
         if not docker_dispo or not self._installed():
             return False
         mono = self.sys.monotonic()
         if self._controle_a is not None and mono - self._controle_a < CONTROLE_FOND_S:
+            return False
+        if self._fond is not None and self._fond.is_alive():
             return False
         self._controle_a = mono
 
@@ -469,31 +582,37 @@ class Apps:
                 print("ydzd : contrôle des dossiers d'apps : %r" % ex, flush=True)
         if type(self.sys).__name__ == "System":       # un arrêt d'app peut prendre une minute : jamais dans la boucle
             import threading
-            threading.Thread(target=controle, name="ydz-apps-dossiers", daemon=True).start()
+            self._fond = threading.Thread(target=controle, name="ydz-apps-dossiers", daemon=True)
+            self._fond.start()
         else:
             controle()
         return True
 
     # --- 1.0.62 : place sur le disque avant une mise à jour d'app ------------------------------------------------
+    def besoin_image(self, app_id):
+        """Octets à prévoir pour mettre à jour une app : l'image neuve arrive à côté de l'ancienne (retirée seulement
+        après le redémarrage). max(300 Mo, 1,5 × la taille de ses images actuelles) + 300 Mo ; 2 Go + 300 Mo quand la
+        taille est inconnue (A62-02 : proportionné, plus de plancher d'1 Go)."""
+        t = 0
+        try:
+            images = self.maj.images(app_id)
+        except ApiError:
+            images = []
+        for img in images:
+            r = self.sys.run(["docker", "image", "inspect", "--format", "{{.Size}}", img], timeout=20)
+            v = (r.out or "").strip() if r.ok else ""
+            t += int(v) if v.isdigit() else 0
+        return (max(PLACE_IMAGE_MIN, int(t * PLACE_IMAGE_MARGE)) if t > 0 else PLACE_IMAGE_INCONNUE) + PLACE_PLANCHER
+
     def place_mise_a_jour(self, ids):
-        """(besoin, libre, détail) en octets pour mettre à jour ces apps : l'image neuve arrive à côté de l'ancienne
-        (retirée seulement après le redémarrage). Besoin par app : 1,5 × la taille de ses images actuelles, au moins
-        1 Go ; 2 Go quand la taille est inconnue. Lève ApiError(507) avant de commencer s'il en manque."""
+        """(besoin, libre) en octets. Les apps se mettent à jour l'une après l'autre (et chacune est revérifiée juste
+        avant) : il faut la place de la PLUS GROSSE, pas la somme (A62-02). Lève ApiError(507) avant de commencer."""
         from .disque import octets_fr
-        besoin, noms = 0, []
-        for app_id in ids:
-            t = 0
-            try:
-                images = self.maj.images(app_id)
-            except ApiError:
-                images = []
-            for img in images:
-                r = self.sys.run(["docker", "image", "inspect", "--format", "{{.Size}}", img], timeout=20)
-                v = (r.out or "").strip() if r.ok else ""
-                t += int(v) if v.isdigit() else 0
-            besoin += max(PLACE_IMAGE_MIN, int(t * PLACE_IMAGE_MARGE)) if t > 0 else PLACE_IMAGE_INCONNUE
-            noms.append(self.catalog.get(app_id, {}).get("nom", app_id))
-        besoin += PLACE_PLANCHER
+        besoins = {app_id: self.besoin_image(app_id) for app_id in ids}
+        if not besoins:
+            return 0, None
+        pire = max(besoins, key=besoins.get)
+        besoin = besoins[pire]
         libre = None
         for chemin in (self._racine_docker(), "/"):
             v = self.sys.statvfs(chemin)
@@ -502,15 +621,25 @@ class Apps:
                 break
         if libre is not None and libre < besoin:
             manque = besoin - libre
+            nom = self.catalog.get(pire, {}).get("nom", pire)
             raise ApiError(507, "Pas assez de place pour mettre à jour %s : il faut environ %s libres sur le disque de "
                                 "Docker, il y en a %s. Libère au moins %s (Stockage > Libérer de l'espace : images Docker "
                                 "inutilisées, vieilles sauvegardes de paquets), puis relance. Rien n'a été touché."
-                           % (", ".join(noms), octets_fr(besoin), octets_fr(libre), octets_fr(manque)), "place",
+                           % (nom, octets_fr(besoin), octets_fr(libre), octets_fr(manque)), "place",
                            besoin=besoin, libre=libre, manque=manque)
         return besoin, libre
 
     def _racine_docker(self):
-        return "/var/lib/docker" if self.sys.exists("/var/lib/docker") else "/"
+        """A62-02 : la racine de Docker (`docker info --format {{.DockerRootDir}}`, lue une fois), sinon
+        /var/lib/docker s'il existe, sinon « / »."""
+        if self._docker_racine is None:
+            r = self.sys.run(["docker", "info", "--format", "{{.DockerRootDir}}"], timeout=15)
+            v = (r.out or "").strip() if r.ok else ""
+            if v.startswith("/") and "\n" not in v and len(v) < 256:
+                self._docker_racine = v
+            else:
+                return "/var/lib/docker" if self.sys.exists("/var/lib/docker") else "/"
+        return self._docker_racine
 
     # --- Docker ----------------------------------------------------------
     def compose_cmd(self):
@@ -561,7 +690,10 @@ class Apps:
                         "reglages": regl if secrets_ok else mask_settings(app, regl) if app
                         else {k: (MASK if v else v) for k, v in (regl or {}).items()},
                         "donnees": inst.get("donnees"), "installe_le": inst.get("installe_le"),
-                        "au_catalogue": app is not None, "maj": self.maj.info(app_id)})
+                        "au_catalogue": app is not None, "maj": self.maj.info(app_id),
+                        # A62-04 : raison d'un arrêt ou d'une alerte sur ses dossiers (relayée par le hub, montrée dans
+                        # la fiche de l'app), ou None
+                        "raison_dossiers": self._statut.get(app_id)})
         return out
 
     def _data_root(self, emplacement):
@@ -651,8 +783,9 @@ class Apps:
             self._step(task, self._dc(app_id, "pull", timeout=PULL_TIMEOUT), "Le téléchargement")
             task.log("Démarrage…")
             # 1.0.62 : le téléchargement a pu durer des heures : les dossiers sont revérifiés juste avant le montage
-            self._controler(task, app_id, app, inst={}, settings=settings, data=data)
+            m = self._controler(task, app_id, app, inst={}, settings=settings, data=data, strict=True)
             self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le démarrage")
+            self.accepter_montages(app_id, m)          # nouvelle installation validée : chemins réels de référence
             apps = self._installed()
             apps[app_id] = {"reglages": settings, "donnees": data, "installe_le": int(self.sys.now())}
             self.state.set("apps", apps)
@@ -667,8 +800,9 @@ class Apps:
 
         def job(task):
             self._write(app, settings, inst["donnees"])
-            self._controler(task, app_id, app, inst=inst, settings=settings)       # 1.0.62
+            m = self._controler(task, app_id, app, inst=inst, settings=settings)   # 1.0.62 : motif B60-09 seulement
             self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le redémarrage")
+            self.accepter_montages(app_id, m)          # réglages validés : chemins réels de référence
             apps = self._installed()
             apps[app_id] = dict(inst, reglages=settings)
             self.state.set("apps", apps)
@@ -716,7 +850,7 @@ class Apps:
     def update(self, app_id):
         app = self._app(app_id, installed=True)
         self.compose_cmd()
-        self.controler_montages(app_id, app)      # 1.0.62 : refus clair AVANT de télécharger quoi que ce soit
+        self._controler(None, app_id, app)        # 1.0.62 : refus clair AVANT de télécharger (motif B60-09)
         self.place_mise_a_jour([app_id])          # 1.0.62 : et assez de place pour l'image neuve
 
         def job(task):
