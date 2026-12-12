@@ -252,7 +252,7 @@ try:
     c, r, _ = appel("minuteur_arreter", jeton=JA)
     c2, r2, _ = appel("minuteur_arreter", jeton=JA)
     verifier("A8", c == 200 and nb_minuteurs() == n0 and r["texte"].startswith("Minuteur arrêté") and c2 == 200
-             and r2["ok"] is False and r2["texte"] == "Aucun minuteur en cours.", "arrêter le minuteur (permission « minuteur »)", (r["texte"], r2["texte"]))
+             and r2["ok"] is False and r2["texte"] == "Aucun minuteur lancé par un raccourci.", "arrêter le minuteur (permission « minuteur »)", (r["texte"], r2["texte"]))
     c, r, _ = appel("musique", {"commande": "lecture"}, jeton=JB)
     allumee = hub.musique.reglages()["allumee"]
     c2, r2, _ = appel("musique", {"commande": "pause"}, jeton=JB)
@@ -283,9 +283,10 @@ try:
     pin_avant = (dict(hub.auth.limiter.d), {k: list(v) for k, v in hub.auth.limiter.globaux.items()})
     faux = RC.PREFIXE + "A" * 43
     codes = [appel("etat", jeton=faux)[0] for _ in range(5)]
-    c6, r6, _ = appel("etat", jeton=JA)
-    verifier("V1", codes == [401] * 5 and c6 == 429 and r6.get("code") == "trop_essais",
-             "5 jetons faux : ce client est verrouillé (même un vrai jeton attend)", (codes, c6))
+    c6, r6, _ = appel("etat", jeton=faux)
+    w1 = rc.limiteur.wait("reseau:127.0.0.1", "reseau")
+    verifier("V1", codes == [401] * 5 and c6 == 429 and r6.get("code") == "trop_essais" and 25 < w1 <= 30,
+             "5 jetons faux : ce client est verrouillé 30 s pour les jetons faux", (codes, c6, w1))
     verifier("V2", hub.auth.limiter.d == pin_avant[0] and {k: list(v) for k, v in hub.auth.limiter.globaux.items()} == pin_avant[1]
              and hub.auth.attente("127.0.0.1", "reseau") == 0,
              "le limiteur du code PIN n'est pas touché par les jetons faux")
@@ -294,8 +295,7 @@ try:
     avancer(s, 31)
     codes2 = [appel("etat", jeton=faux)[0] for _ in range(5)]
     w = rc.limiteur.wait("reseau:127.0.0.1", "reseau")
-    avancer(s, 61)
-    c, r, _ = appel("etat", jeton=JA)
+    c, r, _ = appel("etat", jeton=JA)                # A61-04 : un vrai jeton passe, même verrouillé
     verifier("V4", c == 200 and codes2 == [401] * 5 and 50 < w <= 60, "verrou progressif : 30 s, puis 60 s à la série suivante", (c, w))
     avancer(s, 61)
     for _ in range(5):
@@ -442,7 +442,7 @@ try:
         ("combien de données", lambda r_: "données" in r_["texte"]),
         ("quel temps fait-il", lambda r_: "météo" in r_["texte"] or "degrés" in r_["texte"]),
         ("Lance un minuteur de dix minutes pour les pâtes " + MARQUE[:0], lambda r_: r_["texte"] == "Minuteur « pâtes » de 10 minutes lancé."),
-        ("minuteur de vingt-cinq secondes", lambda r_: "25 secondes" in r_["texte"]),
+        ("minuteur de vingt-deux minutes", lambda r_: "22 minutes" in r_["texte"]),
         ("minuteur d'une heure et demie", lambda r_: "1 heure et 30 minutes" in r_["texte"]),
         ("arrête le minuteur", lambda r_: r_["texte"].startswith("Minuteur arrêté")),
         ("aide", lambda r_: r_["texte"].startswith("Je comprends")),
@@ -495,9 +495,9 @@ try:
              and MARQUE not in json.dumps(al_ag) and "Tout va bien" in al_ag[-1].get("texte_envoi", ""),
              "« demande à l'équipe » : mission lancée (marqueurs neutralisés), notification au libellé fixe, question absente de l'alerte",
              (r["texte"], m.get("etat"), [a["texte"] for a in al_ag]))
-    rep_q = [dire("demande à l'équipe question %d" % i, JE)[1]["texte"] for i in range(4)]
-    verifier("G3", rep_q[:3] == ["C'est lancé, la réponse arrivera en notification."] * 3 and rep_q[3].startswith("Déjà 4 questions"),
-             "4 questions à l'équipe par heure au plus", rep_q[3])
+    rep_q = [dire("demande à l'équipe question %d" % i, JE)[1]["texte"] for i in range(2)]
+    verifier("G3", rep_q[0] == "C'est lancé, la réponse arrivera en notification." and rep_q[1].startswith("Déjà 2 questions"),
+             "2 questions à l'équipe par heure et par jeton", rep_q)
     c, r, _ = dire("mode cinéma", JE)
     verifier("G4", r["ok"] is False and hub.modes.actif() == "normal", "jeton « équipe » : pas le droit de changer de mode", r["texte"])
 
@@ -559,6 +559,7 @@ try:
     verifier("R1", c1 == 401 and c2 == 400 and c3 == 404 and any(e["id"] == ID_T for e in rc._lire()),
              "révocation : écran seul -> code demandé ; identifiant forgé 400 ; inconnu 404", (c1, c2, c3))
     # adresse HTTPS de l'accès à distance (mode d'emploi)
+    vrai_st = hub.acces.st
     hub.acces.st = {"nom_dns": "forge.tail1234.ts.net."}
     vrai_actif = type(hub.acces).actif
     type(hub.acces).actif = property(lambda self: True)
@@ -566,7 +567,190 @@ try:
         adr = rc.adresses()
     finally:
         type(hub.acces).actif = vrai_actif
+        hub.acces.st = vrai_st
     verifier("R2", adr["https"] == "https://forge.tail1234.ts.net", "adresse HTTPS proposée quand l'accès à distance est en place", adr)
+
+    # =============================================================================================== 8. constats A61
+    avancer(s, 4000)
+    JS = session()
+    rc._debits.clear()
+    c, r, _ = creer("Audit tout", ["etat", "mode", "minuteur", "musique", "reveiller_pc", "parler"], JS)
+    JX = r.get("jeton", "")
+    for m_ in hub.horloge.status()["minuteurs"]:
+        hub.horloge.agir({"action": "minuteur_annuler", "id": m_["id"]})
+    hub.modes.changer("normal")
+    hub.musique.agir({"action": "regler", "allumee": False})
+
+    def photo():
+        return (hub.modes.actif(), nb_minuteurs(), hub.musique.reglages()["allumee"], len(paquets))
+
+    # A61-01 : questions, refus, phrases rapportées, mots en trop : rien n'est fait
+    rien_faire = [
+        # phrases de l'auditeur
+        "évite de réveiller le PC", "inutile d'allumer l'ordi ce soir", "arrête de réveiller le PC",
+        "est-ce que le mode absent est activé ?", "c'est quoi le mode cinéma ?", "sans musique s'il te plaît",
+        "le PC est-il allumé ? sinon tant pis, lance rien", "non merci, garde le mode absent pour demain",
+        "rappelle-moi de quitter le mode nuit",
+        # variantes négatives, interrogatives, rapportées, mots en trop
+        "ne réveille pas le PC", "surtout pas de mode cinéma", "pas de musique", "plus de musique",
+        "ne lance plus de minuteur", "arrête d'allumer l'ordi", "laisse le PC éteint", "garde la musique",
+        "oublie le mode nuit", "annule le mode absent", "rien", "est-ce que tu peux mettre le mode cinéma ?",
+        "pourquoi le mode nuit", "quel mode est actif", "tu mets le mode cinéma ?", "il m'a dit de mettre le mode absent",
+        "Justin veut le mode absent", "je pense mettre le mode cinéma ce soir", "mets le mode cinéma demain",
+        "mode cinéma sauf si quelqu'un est là", "réveille le PC demain", "allume l'ordi de Tibo", "mets un minuteur",
+        "lance le minuteur quand je dis", "minuteur ? dix minutes", "on m'a demandé de réveiller le PC",
+        "faut-il réveiller le PC", "je ne veux pas de musique", "réveille mon PC ?", "comment mettre le mode absent",
+    ]
+    res = []
+    for t in rien_faire:
+        rc._debits.clear()
+        avant = photo()
+        c, r, _ = appel("parler", {"texte": t}, jeton=JX)
+        res.append((t, c, r.get("ok"), r.get("intention"), r.get("texte", ""), photo() != avant))
+    agi = [x for x in res if x[5]]
+    verifier("A61-01a", not agi and all(x[1] == 200 for x in res) and len(rien_faire) >= 39,
+             "%d phrases (auditeur + variantes négatives, interrogatives, rapportées, mots en trop) : rien n'est fait"
+             % len(rien_faire), [(x[0], x[4][:40]) for x in agi][:4])
+    hub.modes.changer("absent", "7h")
+    rc._debits.clear()
+    c, r, _ = appel("parler", {"texte": "est-ce que le mode absent est activé ?"}, jeton=JX)
+    c2, r2, _ = appel("parler", {"texte": "c'est quoi le mode cinéma ?"}, jeton=JA)       # JA : pas la permission « mode »
+    verifier("A61-01b", r["ok"] is True and r["texte"].startswith("Mode Absent") and hub.modes.actif() == "absent"
+             and r2["ok"] is False and "pas le droit" in r2["texte"],
+             "question sur un mode : réponse par le mode actuel (permission « mode »), rien ne change", (r["texte"], r2["texte"]))
+    hub.modes.changer("normal")
+    legit = ["mode cinéma pendant 3 heures", "mets le mode nuit", "passe en mode absent jusqu'à demain matin",
+             "arrête le mode absent", "bonne nuit", "mode normal", "Dis Siri, mets la musique s'il te plaît", "pause",
+             "musique suivante", "réveille mon PC", "allume l'ordi", "minuteur 10 minutes", "lance un minuteur de cinq minutes",
+             "arrête le minuteur", "comment va la tour ?", "combien de données ?", "quelle heure est-il ?", "quel temps fait-il ?"]
+    ok_l = []
+    for t in legit:
+        rc._debits.clear()
+        rc._creations.clear()
+        c, r, _ = appel("parler", {"texte": t}, jeton=JX)
+        ok_l.append((t, r.get("ok"), r.get("texte", "")[:50]))
+    verifier("A61-01c", all(x[1] is True for x in ok_l), "phrases légitimes (formes courtes, verbe en tête, politesse) : comprises",
+             [x for x in ok_l if x[1] is not True])
+    hub.modes.changer("normal")
+
+    # A61-02 : chaque réponse de l'équipe a sa propre clé de limiteur (budget « info » commun)
+    al_q = [a for a in alertes if a["type"] == "agents" and a["texte"].startswith("Question à l'équipe")]
+    lim = Limiteur()
+    acc = [lim.autoriser(a["cle_limite"], 1000.0 + i, Limiteur.budget(a)) for i, a in enumerate(al_q)]
+    verifier("A61-02", len(al_q) >= 2 and len({a["cle_limite"] for a in al_q}) == len(al_q) and all(acc)
+             and all(a["cle_limite"][0] == "agents_question" for a in al_q) and Limiteur.budget(al_q[0]) == "info",
+             "réponses de l'équipe : une clé par mission, toutes envoyées, budget « info » commun", [a["cle_limite"] for a in al_q])
+
+    # A61-03 : question jamais publiée, encadrée comme une donnée, budgets, équipe occupée
+    JS = session()
+    pub = json.dumps(http("GET", "/api/agents", entetes=JS)[1], ensure_ascii=False) + json.dumps(
+        http("GET", "/api/etat", entetes=JS)[1], ensure_ascii=False)
+    tout_msgs = [x["content"] for ms in messages_vus for x in ms]
+    mal_placee = [c_ for c_ in tout_msgs if MARQUE in c_ and (
+        "Demande de Justin : " + "Question" in c_ or c_.find(MARQUE) < c_.find("question dictée, non vérifiée")
+        or c_.find(MARQUE) > c_.find("Fin des données lues"))]
+    verifier("A61-03a", MARQUE not in pub and "Question dictée à Siri" in pub and any(MARQUE in c_ for c_ in tout_msgs)
+             and not mal_placee and MARQUE not in etat_disque(),
+             "question dictée : jamais publiée (/api/agents, /api/etat : « Question dictée à Siri »), au modèle entre les "
+             "marqueurs de données, présentée comme non vérifiée", len(mal_placee))
+    avancer(s, 4000)
+    JS = session()
+    rc._questions.clear()
+    c, r, _ = creer("Équipe 2", ["parler", "agents"], JS)
+    JE2 = r.get("jeton", "")
+    jour = time.strftime("%Y-%m-%d", time.localtime(s.t))
+    node.state.set(RC.CLE_QUESTIONS, {"jour": jour, "n": RC.QUESTIONS_JOUR})
+    q_jour = appel("parler", {"texte": "demande à l'équipe si tout va bien"}, jeton=JE2)[1]["texte"]
+    JS = session()
+    q_ses = http("POST", "/api/parler", {"texte": "demande à l'équipe si tout va bien"}, JS)[1]["texte"]
+    node.state.set(RC.CLE_QUESTIONS, {"jour": jour, "n": 0})
+    vrai_prog = hub.agents.programmes_publics
+    hub.agents.programmes_publics = lambda: [{"id": "abcd1234", "prochain": int(s.t) + 300}]
+    try:
+        n_m = hub.agents.mission_n
+        q_occ = appel("parler", {"texte": "demande à l'équipe si tout va bien"}, jeton=JE2)[1]["texte"]
+        lance = hub.agents.mission_n != n_m
+    finally:
+        hub.agents.programmes_publics = vrai_prog
+    verifier("A61-03b", q_jour.startswith("Assez de questions dictées pour aujourd'hui") and q_ses.startswith("C'est lancé")
+             and q_occ == "L'équipe est occupée, réessaie plus tard." and not lance,
+             "plafond du jour (12, persistant) pour les jetons, la session garde le sien ; mission programmée dans 5 min : "
+             "rien n'est lancé", (q_jour[:40], q_ses[:20], q_occ))
+
+    # A61-04 : un vrai jeton passe quel que soit le verrou ; les verrous ne visent que les jetons faux
+    avancer(s, 4000)
+    rc._debits.clear()
+    fx = [appel("etat", jeton=faux)[0] for _ in range(6)]
+    vrai = appel("etat", jeton=JA)[0]
+    faux2 = appel("etat", jeton=faux)
+    revoque_rep = appel("etat", jeton=JB)
+    verifier("A61-04", fx[-1] == 429 and vrai == 200 and faux2[0] == 401 and revoque_rep[0] == 401
+             and faux2[1] == revoque_rep[1],
+             "client verrouillé : vrai jeton 200 ; après lui, jeton faux et jeton révoqué : même réponse 401", (fx, vrai))
+
+    # A61-05 : le mode n'est dit qu'avec la permission « mode »
+    avancer(s, 120)
+    rc._debits.clear()
+    JS = session()
+    c, r, _ = creer("État parler", ["etat", "parler"], JS)
+    JEP = r.get("jeton", "")
+    hub.modes.changer("absent", "7h")
+    e1 = appel("etat", jeton=JEP)[1]["texte"]
+    e2 = appel("parler", {"texte": "comment va la tour"}, jeton=JEP)[1]["texte"]
+    e3 = appel("etat", jeton=JX)[1]["texte"]
+    hub.modes.changer("normal")
+    verifier("A61-05", "Absent" not in e1 and "Mode" not in e1 and "Absent" not in e2 and "Mode Absent" in e3,
+             "état sans la permission « mode » : le mode actif n'est pas dit (route et « parler »)", (e1, e3))
+
+    # A61-06 : minuteurs par jeton
+    avancer(s, 120)
+    rc._debits.clear()
+    rc._creations.clear()
+    for m_ in hub.horloge.status()["minuteurs"]:
+        hub.horloge.agir({"action": "minuteur_annuler", "id": m_["id"]})
+    JS = session()
+    court = appel("parler", {"texte": "minuteur de 30 secondes"}, jeton=JX)[1]
+    ses_court = http("POST", "/api/parler", {"texte": "minuteur de 30 secondes"}, JS)[1]
+    hub.horloge.agir({"action": "minuteur_annuler", "id": hub.horloge.status()["minuteurs"][-1]["id"]})
+    seq = []
+    for i in range(7):
+        r_ = appel("parler", {"texte": "minuteur de 2 minutes"}, jeton=JX)[1]
+        seq.append(r_["ok"])
+        if r_["ok"]:
+            appel("minuteur_arreter", jeton=JX)
+    hub.horloge.agir({"action": "minuteur", "duree_s": 900, "nom": "Four de Justin"})
+    rc._debits.clear()
+    a_justin = appel("minuteur_arreter", jeton=JX)[1]
+    reste_justin = nb_minuteurs()
+    hub.horloge.sonnerie = {"id": "abcd1234", "type": "reveil", "nom": "Boulot", "depuis": int(s.t)}
+    a_reveil = appel("minuteur_arreter", jeton=JX)[1]
+    sonne_encore = hub.horloge.sonnerie is not None
+    hub.horloge.sonnerie = {"id": "abcd5678", "type": "minuteur", "nom": "", "depuis": int(s.t)}
+    a_min = appel("minuteur_arreter", jeton=JX)[1]
+    coupe_min = hub.horloge.sonnerie is None
+    hub.horloge.sonnerie = {"id": "abcd1234", "type": "reveil", "nom": "Boulot", "depuis": int(s.t)}
+    ses_reveil = http("POST", "/api/parler", {"texte": "arrête la sonnerie"}, JS)[1]
+    verifier("A61-06", court["ok"] is False and ses_court["ok"] is True and seq == [True] * 6 + [False]
+             and a_justin["ok"] is False and reste_justin == 1 and a_reveil["ok"] is False and sonne_encore
+             and a_min["texte"] == "Sonnerie arrêtée." and coupe_min and ses_reveil["texte"] == "Sonnerie arrêtée."
+             and hub.horloge.sonnerie is None,
+             "jeton : minuteur d'une minute au moins, 6 créations par minute, n'annule pas le minuteur de Justin, ne coupe "
+             "jamais un réveil (mais coupe la sonnerie d'un minuteur) ; la session garde tous les droits",
+             (court["texte"][:30], seq, a_justin["texte"][:30], a_reveil["texte"][:30]))
+
+    # A61-08 : en-tête exact
+    avancer(s, 4000)
+    rc._debits.clear()
+    formes = []
+    for v in ("Bearer  " + JA, "Bearer\t" + JA, "Bearer " + JA + " x", "Bearer " + JA + "\x0b", "Bearer " + JA + " ",
+              " Bearer " + JA, "bearer " + JA, "Bearer " + JA + "A"):
+        try:
+            rc.controler(v, "etat", {"client": "10.9.9.%d" % len(formes)})
+            formes.append(200)
+        except Exception as e_:
+            formes.append(e_.status)
+    ok_exact = isinstance(rc.controler("Bearer " + JA, "etat", {"client": "10.9.8.1"}), RC.Autorisation)
+    verifier("A61-08", formes == [401] * 8 and ok_exact, "Authorization : seule la forme exacte « Bearer ydzr_… » passe", formes)
 finally:
     try:
         srv.shutdown()

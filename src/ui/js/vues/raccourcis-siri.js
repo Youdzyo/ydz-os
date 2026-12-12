@@ -42,6 +42,7 @@ function ligne(r, info) {
     <div class="rs-tete"><span class="rs-ic">${ic("key-round")}</span><div class="rs-noms"><b>${esc(r.nom)}</b><small>Créé le ${esc(dateCourte(r.cree))} · ${esc(usage)}</small></div>
       ${btn("rs-revoquer", "Révoquer", { icone: "trash-2", classe: "discret danger-texte", d: { id: r.id } })}</div>
     ${puces(r.permissions, info)}
+    ${(() => { const mois = Math.floor((Date.now() / 1000 - r.cree) / (30.44 * 86400)); return mois >= 6 ? `<p class="note-fine rs-vieux">${ic("history")}Créé il y a ${mois} mois : pense à le renouveler (crée-en un neuf, puis révoque celui-ci).</p>` : ""; })()}
   </li>`;
 }
 

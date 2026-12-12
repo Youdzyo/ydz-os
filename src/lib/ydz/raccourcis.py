@@ -17,12 +17,17 @@ Jetons
     exactement la même réponse ;
   - un jeton n'ouvre AUCUNE session, ne passe sur aucune autre route (Node.check_access ne le connaît pas : ce n'est pas
     une session) et n'est jamais lu dans un cookie : seulement dans l'en-tête Authorization des routes /api/raccourci/… ;
-  - dernière utilisation et nombre d'usages : tenus en mémoire, écrits au plus une fois par heure (carte SD) et à l'arrêt.
+  - dernière utilisation et nombre d'usages : tenus en mémoire, écrits au plus une fois par heure (carte SD) et à l'arrêt ;
+  - A61-05 : l'état ne dit le mode actif (Absent = maison vide) qu'à un jeton qui a aussi la permission « mode » ;
+  - A61-06 : un jeton ne lance pas de minuteur de moins d'une minute (6 par minute au plus), n'annule que les minuteurs
+    lancés par un raccourci et ne coupe jamais la sonnerie d'un réveil.
 
 Défenses (server.py fait les premières AVANT de lire le corps)
   - en-tête Origin présent (navigateur) : refusé ; aucune chaîne de requête (le jeton n'a rien à faire dans l'adresse) ;
   - corps de 2 Ko au plus, lu seulement après le contrôle du jeton ;
   - débit : 30 appels par minute par jeton, et 30 par client ;
+  - A61-04 : le jeton est comparé d'abord ; un jeton valide passe quel que soit le verrou, les verrous ne visent que les
+    jetons faux ; A61-08 : en-tête exactement « Bearer ydzr_<43 caractères> » ;
   - jetons faux : un limiteur À PART (auth.RateLimiter, instance distincte de celle du code PIN : rien n'est partagé ni
     consommé de l'un à l'autre), compté par client et par canal (écran, relais HTTPS, réseau) : 5 ratés verrouillent le
     client (30 s, puis le double à chaque série, 15 min au plus) ; 20 ratés en 15 min sur un canal y font répondre
@@ -35,15 +40,20 @@ possible : pas de « route générique ». Jamais : éteindre, redémarrer, apps
 sauvegarde, photos.
 
 Parler à la tour
-  Un PETIT ensemble de phrases en français, reconnues par règles simples (minuscules, sans accents, mots-clés, nombres
-  en chiffres ou en lettres). Une phrase reconnue exécute l'action SEULEMENT si le jeton a la permission correspondante ;
-  sinon, ou si la phrase n'est pas comprise, ou si elle demande deux choses à la fois, RIEN n'est exécuté. Le texte dicté
-  est une donnée hostile : 200 caractères au plus, jamais exécuté, jamais recopié dans un journal, une notification ou
-  une réponse (seul un nom de minuteur, nettoyé et borné, est gardé, comme s'il était tapé dans l'interface).
+  Un PETIT ensemble de phrases en français, reconnues par règles simples (minuscules, sans accents, nombres en chiffres
+  ou en lettres). Règle : en cas de doute, NE RIEN FAIRE (A61-01). Une action n'est comprise que sous une forme complète
+  et courte (verbe d'action en tête, ou forme courte seule : « mode cinéma pendant 3 heures ») ; une question ou une
+  phrase de refus (non, sans, évite, ne… pas, garde, rappelle…) n'exécute jamais rien qui change la tour (seulement des
+  lectures). Une phrase reconnue n'agit que si le jeton a la permission correspondante. Le texte dicté est une donnée
+  hostile : 200 caractères au plus, jamais exécuté, jamais recopié dans un journal, une notification ou une réponse
+  (seul un nom de minuteur, nettoyé et borné, est gardé, comme s'il était tapé dans l'interface).
   « Demande à l'équipe … » (permission « agents », décochée par défaut) confie la question aux agents par
-  Agents.lancer_mission (mêmes garde-fous que les missions de l'interface, plus 4 questions par heure au plus).
+  Agents.lancer_mission(question=…) : la question n'est JAMAIS publiée (la mission s'affiche « Question dictée à Siri »,
+  ou « Question posée à la tour » depuis l'interface) et n'arrive au modèle qu'entre les marqueurs de données, comme une
+  question non vérifiée. Budgets : 2 par heure et par jeton, 12 par jour pour tous les jetons (persistant), 4 par heure
+  pour la session ; rien n'est lancé si l'équipe travaille ou si une mission programmée part dans les 15 minutes.
+  La réponse part en notification (une clé de limiteur par mission, budget « info » commun).
 """
-import collections
 import hashlib
 import hmac
 import re
@@ -61,13 +71,22 @@ NOM_MAX = 30
 NOM_BRUT_MAX = 200
 PREFIXE = "ydzr_"
 RE_JETON = re.compile(r"ydzr_[A-Za-z0-9_-]{43}")      # secrets.token_urlsafe(32) : 43 caractères, 256 bits
+RE_ENTETE = re.compile(r"Bearer ydzr_[A-Za-z0-9_-]{43}")   # A61-08 : valeur brute EXACTE de l'en-tête (fullmatch, sans strip)
 RE_ID = re.compile(r"[0-9a-f]{8}")
 RE_EMPREINTE = re.compile(r"[0-9a-f]{64}")
 CORPS_MAX = 2048                                       # octets du corps d'un appel de raccourci
 TEXTE_MAX = 200                                        # caractères d'une phrase dictée
 DEBIT_MAX, DEBIT_FENETRE = 30, 60                      # appels par minute, par jeton et par client
 ECRITURE_USAGES_S = 3600                               # dernière utilisation : au plus une écriture par heure
-QUESTIONS_MAX, QUESTIONS_FENETRE = 4, 3600             # « demande à l'équipe » : 4 questions par heure au plus
+QUESTIONS_MAX, QUESTIONS_FENETRE = 4, 3600             # « demande à l'équipe » en session (/api/parler) : 4 par heure
+QUESTIONS_JETON = 2                                    # A61-03 : par jeton, 2 questions par heure
+QUESTIONS_JOUR = 12                                    # A61-03 : toutes questions dictées par jeton, 12 par jour (persistant)
+CLE_QUESTIONS = "raccourcis_questions"                 # {"jour": "AAAA-MM-JJ", "n": entier}
+OCCUPEE_AVANT_S = 900                                  # A61-03 : une mission programmée dans les 15 min : équipe « occupée »
+MINUTEUR_MIN_JETON = 60                                # A61-06 : un jeton ne lance pas de minuteur de moins d'une minute
+MINUTEURS_PAR_MIN = 6                                  # A61-06 : créations de minuteur par minute et par jeton
+MINUTEURS_RACCOURCI = 10                               # A61-06 : minuteurs actifs créés par raccourci, au plus
+MOIS_RENOUVELER = 6                                    # A61-07 : au-delà, le panneau suggère de renouveler le jeton
 QUESTION_MAX = 300
 ALERTE_S = 900                                         # au plus une alerte par canal et par quart d'heure…
 REPETE_N, REPETE_S = 3, 3600                           # … critique au 3e verrou du même canal en une heure
@@ -301,94 +320,245 @@ def contient(mots, *suites):
     return False
 
 
-RE_EQUIPE = re.compile(r"^\s*(?:siri\s*,?\s*)?demande\s+(?:à|a)\s+(?:l\s*['’]?\s*[ée]quipe|mon\s+[ée]quipe|"
+RE_EQUIPE = re.compile(r"^\s*(?:(?:dis\s+)?siri\s*,?\s*)?demande\s+(?:à|a)\s+(?:l\s*['’]?\s*[ée]quipe|mon\s+[ée]quipe|"
                        r"l['’]?\s*[ée]quipe|mes\s+agents|aux\s+agents|les\s+agents)\s*[:,]?\s*(.*)$", re.I | re.S)
 RE_NOM_MINUTEUR = re.compile(r"pour\s+(?:les\s+|la\s+|le\s+|l['’]\s*|des\s+|du\s+|mes\s+|mon\s+|ma\s+)?(.+)$", re.I | re.S)
 
+# A61-01 : « en cas de doute, ne rien faire ».
+#  - une QUESTION (« ? », est-ce que, c'est quoi, qu'est-ce, quel(le)(s), combien, pourquoi, comment — sauf « comment va
+#    la tour ») n'exécute jamais une action qui change quelque chose : seulement les lectures (état, données, heure,
+#    météo, aide, mode actuel) ;
+#  - un REFUS (non, sans, évite, inutile, rien, plus, surtout pas, « arrête de », garde, laisse, rappelle, oublie, annule,
+#    et les négations) : aucune action ;
+#  - une ACTION n'est comprise que sous une forme COMPLÈTE et courte : un verbe à l'impératif ou à l'infinitif en tête
+#    (« mets », « passe en », « active », « lance », « réveille », « allume », « démarre »…) ou la forme courte seule
+#    (« mode cinéma pendant 3 heures », « minuteur 10 minutes », « bonne nuit », « musique », « pause », « suivant »).
+#    Tout mot en trop autour (« il m'a dit de mettre le mode absent ») : pas compris, rien n'est fait.
+REFUS = {"non", "sans", "evite", "eviter", "evitez", "evites", "inutile", "rien", "plus", "garde", "garder", "gardes",
+         "laisse", "laisser", "laisses", "rappelle", "rappeler", "rappelles", "oublie", "oublier", "oublies", "annule",
+         "annuler", "annules", "surtout", "ne", "n", "pas", "jamais", "aucun", "aucune", "personne", "interdit"}
+MOTS_QUESTION = {"quel", "quelle", "quels", "quelles", "combien", "pourquoi", "comment", "quoi", "qui", "ou", "quand"}
+POLITESSE_DEBUT = (("dis", "siri"), ("hey", "siri"), ("ok", "siri"), ("siri",), ("s", "il", "te", "plait"),
+                   ("s", "il", "vous", "plait"), ("stp",), ("svp",), ("la", "tour"), ("tour",))
+POLITESSE_FIN = (("s", "il", "te", "plait"), ("s", "il", "vous", "plait"), ("stp",), ("svp",), ("merci",),
+                 ("la", "tour"))
+# Ce qui ressemble à une action : sans forme complète reconnue, la phrase n'est pas comprise (rien n'est fait).
+MOTS_ACTION = {"mode", "minuteur", "minuterie", "timer", "musique", "chanson", "morceau", "pause", "suivant", "suivante",
+               "pc", "ordi", "ordinateur", "sonnerie", "alarme", "cinema", "absent", "nuit"}
+V_MODE = {"mets", "met", "mettre", "passe", "passer", "active", "activer", "lance", "lancer", "enclenche", "repasse",
+          "reviens", "remets", "declenche"}
+V_STOP_MODE = {"arrete", "arreter", "stoppe", "stopper", "coupe", "couper", "desactive", "desactiver", "quitte",
+               "quitter", "termine", "terminer"}
+NOMS_MODE = {"cinema": "cinema", "cine": "cinema", "nuit": "nuit", "absent": "absent", "absence": "absent",
+             "normal": "normal", "normale": "normal"}
+V_MINUTEUR = {"mets", "met", "mettre", "lance", "lancer", "demarre", "demarrer", "programme", "programmer", "regle",
+              "regler", "ajoute", "ajouter", "cree", "creer"}
+V_STOP_MIN = {"arrete", "arreter", "stoppe", "stopper", "stop", "coupe", "couper", "eteins", "eteindre", "annule",
+              "annuler"}
+NOMS_MINUTEUR = {"minuteur", "minuterie", "timer"}
+V_MUSIQUE = {"mets", "met", "mettre", "lance", "lancer", "joue", "jouer", "allume", "allumer", "reprends", "reprendre",
+             "remets", "demarre", "demarrer"}
+V_PC = {"reveille", "reveiller", "allume", "allumer", "demarre", "demarrer", "lance", "lancer"}
+VOCAB_DUREE = set(UNITES) | set(DIZAINES) | MOTS_SECONDES | MOTS_MINUTES | MOTS_HEURES | {
+    "et", "demie", "demi", "cent", "cents", "mille", "moins"}
 
-def intentions(texte):
-    """Les intentions reconnues dans `texte` (déjà borné) : liste de (id, détails). Rien n'est exécuté ici."""
-    m = RE_EQUIPE.match(texte)
-    if m:
-        return [("agents", {"question": m.group(1)})]
-    mots = normaliser(texte)
-    if not mots:
-        return []
-    if NEGATIONS & set(mots):
-        return [("negation", {})]
+
+def _sans_politesse(mots):
+    """Retire « dis Siri », « s'il te plaît », « merci »… au début et à la fin (seulement là)."""
+    change = True
+    while change and mots:
+        change = False
+        for p in POLITESSE_DEBUT:
+            if tuple(mots[:len(p)]) == p and len(mots) > len(p):
+                mots, change = mots[len(p):], True
+                break
+        for p in POLITESSE_FIN:
+            if tuple(mots[-len(p):]) == p and len(mots) > len(p):
+                mots, change = mots[:-len(p)], True
+                break
+    return mots
+
+
+def est_question(texte, mots):
+    if "?" in texte or "¿" in texte or "？" in texte:
+        return True
+    if contient(mots, "est ce que", "est ce qu", "c est quoi", "qu est ce", "est il", "est elle", "sont ils",
+                "sont elles", "y a t il", "a t il", "a t elle"):
+        return True
+    for i, w in enumerate(mots):
+        if w in MOTS_QUESTION:
+            if w == "comment" and mots[i + 1:i + 2] in (["va"], ["ca"]):
+                continue                                   # « comment va la tour », « comment ça va »
+            return True
+    return False
+
+
+def est_refus(mots):
     s = set(mots)
+    if s & REFUS:
+        return True
+    for i, w in enumerate(mots[:-1]):                      # « arrête de réveiller le PC », « arrête d'allumer… »
+        if w in ("arrete", "arreter", "arretes", "stop", "cesse", "cesser") and mots[i + 1] in ("de", "d"):
+            return True
+    return False
+
+
+def lectures(mots, question):
+    """Intentions de LECTURE (ne changent rien), permises même dans une question."""
     out = []
-    musique = bool(s & {"musique", "chanson", "morceau", "playlist"}) or mots in (["pause"], ["suivant"], ["suivante"],
-                                                                                   ["play"], ["lecture"])
-    minuteur = bool(s & {"minuteur", "minuterie", "timer", "sonnerie", "alarme"}) or contient(mots, "compte a rebours")
-    arret = bool(s & {"arrete", "arreter", "arretes", "stop", "stoppe", "annule", "annuler", "coupe", "eteins",
-                      "supprime", "silence", "tais"})
-    # aide
     if contient(mots, "aide", "que sais tu faire", "tu sais faire quoi", "que peux tu faire", "quoi dire"):
         out.append(("aide", {}))
-    # musique
-    if musique:
-        if s & {"suivant", "suivante", "prochain", "prochaine", "change", "passe", "zappe", "autre"}:
-            out.append(("musique", {"commande": "suivant"}))
-        elif arret or s & {"pause"}:
-            out.append(("musique", {"commande": "pause"}))
-        else:
-            out.append(("musique", {"commande": "lecture"}))
-    # minuteur : arrêter, ou lancer (il faut une durée)
-    elif minuteur and arret:
-        out.append(("minuteur_arreter", {}))
-    elif minuteur and "reveil" not in s:
-        out.append(("minuteur", {"duree_s": lire_duree(mots), "nom": nom_minuteur(texte)}))
-    # mode
-    mode = None
-    if "mode" in s and (arret or s & {"desactive", "desactiver", "quitte", "quitter", "sors", "fin", "termine"}):
-        mode = "normal"                                    # « arrête le mode cinéma » : retour au mode normal
-    else:
-        for i, w in enumerate(mots[:-1]):
-            if w == "mode" and mots[i + 1] in ("cinema", "cine", "nuit", "absent", "absence", "normal", "normale"):
-                mode = {"cine": "cinema", "absence": "absent", "normale": "normal"}.get(mots[i + 1], mots[i + 1])
-        if mode is None and contient(mots, "bonne nuit"):
-            mode = "nuit"
-    if mode:
-        out.append(("mode", {"mode": mode, "duree": duree_mode(mots)}))
-    # PC
-    if s & {"pc", "ordi", "ordinateur"} and s & {"reveille", "reveiller", "allume", "allumer", "demarre", "demarrer",
-                                                  "lance", "reveil"}:
-        out.append(("reveiller_pc", {}))
-    # données, état
-    if s & {"donnees", "forfait", "4g", "data", "giga", "gigas", "go"} and not mode:
+    if set(mots) & {"donnees", "forfait", "4g", "giga", "gigas"}:
         out.append(("donnees", {}))
     elif contient(mots, "comment va", "ca va la tour", "tout va bien", "etat de la tour", "etat", "statut",
-                  "temperature", "comment ca va", "quoi de neuf") and not out:
+                  "temperature", "comment ca va", "quoi de neuf"):
         out.append(("etat", {}))
-    # heure, météo
     if contient(mots, "quelle heure", "l heure", "heure est il"):
         out.append(("heure", {}))
     if contient(mots, "quel temps", "meteo", "fait il froid", "fait il chaud", "il pleut", "va t il pleuvoir",
                 "temps fait il"):
         out.append(("meteo", {}))
-    vus, uniques = set(), []
-    for i in out:
-        if i[0] not in vus:
-            vus.add(i[0])
-            uniques.append(i)
-    return uniques
+    if question and "mode" in mots and not out:
+        out.append(("mode_question", {}))
+    return out
 
 
-def duree_mode(mots):
-    """« pendant une heure » -> 1h ; « pendant 3 heures » -> 3h ; « jusqu'à 7 h », « jusqu'à demain matin » -> 7h ;
-    une autre durée -> « autre » (refusée) ; rien -> None."""
-    if contient(mots, "jusqu a 7", "jusqu a sept", "jusqu a demain", "jusqu au matin", "jusqu a demain matin",
-                "toute la nuit", "jusqu a 7 h"):
-        return "7h"
-    for i, w in enumerate(mots):
-        if w in ("pendant", "pour", "durant"):
-            n = lire_nombre(mots, i + 1)
-            if n is not None and n[1] < len(mots) and mots[n[1]] in MOTS_HEURES:
-                return {1: "1h", 3: "3h"}.get(n[0], "autre")
-            if n is not None and n[1] < len(mots) and mots[n[1]] in MOTS_MINUTES | MOTS_SECONDES:
-                return "autre"
+def _duree_mode(rest):
+    """Suite d'une phrase de mode : [] -> (True, None) ; durée reconnue -> (True, "1h"/"3h"/"7h"/"autre") ;
+    autre chose -> (False, None) : la phrase n'est pas comprise."""
+    if not rest:
+        return True, None
+    if rest in (["jusqu", "a", "7", "h"], ["jusqu", "a", "7", "heures"], ["jusqu", "a", "sept", "heures"],
+                ["jusqu", "a", "7"], ["jusqu", "a", "demain"], ["jusqu", "a", "demain", "matin"],
+                ["jusqu", "au", "matin"], ["toute", "la", "nuit"], ["jusqu", "a", "sept", "h"]):
+        return True, "7h"
+    if rest[0] in ("pendant", "pour", "durant"):
+        n = lire_nombre(rest, 1)
+        if n is not None and n[1] < len(rest) and n[1] + 1 == len(rest):
+            u = rest[n[1]]
+            if u in MOTS_HEURES:
+                return True, {1: "1h", 3: "3h"}.get(n[0], "autre")
+            if u in MOTS_MINUTES | MOTS_SECONDES:
+                return True, "autre"
+    return False, None
+
+
+def _action_mode(m):
+    if m == ["bonne", "nuit"]:
+        return ("mode", {"mode": "nuit", "duree": None})
+    # arrêt : « arrête le mode (cinéma) », « sors du mode nuit », « fin du mode »
+    i = 1 if m and m[0] in V_STOP_MODE else 2 if m[:2] in (["sors", "du"], ["fin", "du"]) else 0
+    if i:
+        rest = m[i:]
+        if rest[:1] in (["le"], ["du"]):
+            rest = rest[1:]
+        if rest[:1] == ["mode"] and (len(rest) == 1 or (len(rest) == 2 and rest[1] in NOMS_MODE)):
+            return ("mode", {"mode": "normal", "duree": None})
+        return None
+    j = 0
+    if m and m[0] in V_MODE:
+        j = 1
+        while j < len(m) and m[j] in ("le", "en", "la"):
+            j += 1
+    if m[j:j + 1] != ["mode"] or j + 1 >= len(m) or m[j + 1] not in NOMS_MODE:
+        return None
+    ok, duree = _duree_mode(m[j + 2:])
+    if not ok:
+        return None
+    mode = NOMS_MODE[m[j + 1]]
+    if mode == "normal" and duree is not None:
+        return None
+    return ("mode", {"mode": mode, "duree": duree})
+
+
+def _action_minuteur_arret(m):
+    if not m or m[0] not in V_STOP_MIN:
+        return None
+    rest = m[1:]
+    if rest[:1] and rest[0] in ("le", "la", "mon", "ma", "ce", "cette", "les"):
+        rest = rest[1:]
+    if len(rest) == 1 and rest[0] in NOMS_MINUTEUR | {"sonnerie", "alarme"}:
+        return ("minuteur_arreter", {})
     return None
+
+
+def _action_minuteur(m, texte):
+    j = 0
+    if m and m[0] in V_MINUTEUR:
+        j = 1
+    if m[j:j + 1] and m[j] in ("un", "une", "le", "mon"):
+        j += 1
+    if not m[j:j + 1] or m[j] not in NOMS_MINUTEUR:
+        return None
+    j += 1
+    if m[j:j + 1] and m[j] in ("de", "d", "pour", "dans"):
+        j += 1
+    reste = m[j:]
+    k = next((i for i, w in enumerate(reste) if w == "pour" and i > 0), None)
+    dur = reste if k is None else reste[:k]
+    if not dur or any(w not in VOCAB_DUREE and not w.isdigit() and "virgule" not in w for w in dur):
+        return None
+    duree = lire_duree(dur)
+    if duree is None:
+        n = lire_nombre(dur, 0)
+        duree = (n[0] * 60 if n[0] >= 0 else -1) if n is not None and n[1] == len(dur) else None
+    if duree is None:
+        return None
+    return ("minuteur", {"duree_s": duree, "nom": nom_minuteur(texte) if k is not None else ""})
+
+
+def _action_musique(m):
+    if m in (["musique"], ["play"], ["lecture"]) or (m and m[0] in V_MUSIQUE and m[1:] in (
+            ["la", "musique"], ["musique"], ["de", "la", "musique"])):
+        return ("musique", {"commande": "lecture"})
+    if m in (["pause"], ["musique", "en", "pause"], ["pause", "musique"], ["pause", "la", "musique"]) or (
+            m and m[0] in ("mets", "met", "fais", "mettre") and m[1:] in (["pause"], ["en", "pause"],
+                                                                          ["la", "musique", "en", "pause"])) or (
+            m and m[0] in ("arrete", "coupe", "stoppe", "eteins") and m[1:] in (["la", "musique"], ["musique"])):
+        return ("musique", {"commande": "pause"})
+    if m in (["suivant"], ["suivante"], ["morceau", "suivant"], ["musique", "suivante"], ["chanson", "suivante"]) or (
+            m and m[0] in ("passe", "change", "mets", "joue", "zappe") and m[1:] in (
+                ["au", "morceau", "suivant"], ["le", "morceau", "suivant"], ["de", "morceau"], ["de", "musique"],
+                ["de", "chanson"], ["la", "suivante"], ["a", "la", "suivante"], ["au", "suivant"], ["le", "suivant"],
+                ["la", "chanson", "suivante"], ["la", "musique", "suivante"], ["la", "musique"], ["le", "morceau"])):
+        return ("musique", {"commande": "suivant"})
+    return None
+
+
+def _action_pc(m):
+    pc = ("pc", "ordi", "ordinateur")
+    if m and m[0] in V_PC and ((len(m) == 2 and m[1] in pc) or (len(m) == 3 and m[1] in ("le", "mon", "l") and m[2] in pc)):
+        return ("reveiller_pc", {})
+    return None
+
+
+def intentions(texte):
+    """Les intentions reconnues dans `texte` (déjà borné) : liste de (id, détails). Rien n'est exécuté ici.
+    Identifiants spéciaux : « negation » (refus ou forme non reconnue d'une action : rien n'est fait), « question »
+    (une question qui ne demande aucune lecture connue : rien n'est fait)."""
+    m = RE_EQUIPE.match(texte)
+    if m:
+        return [("agents", {"question": m.group(1)})]
+    mots = _sans_politesse(normaliser(texte))
+    if not mots:
+        return []
+    question = est_question(texte, mots)
+    refus = est_refus(mots)
+    lu = lectures(mots, question)
+    if question or refus:
+        return lu or [("question" if question else "negation", {})]
+    action = None
+    for f in (_action_mode, _action_minuteur_arret, _action_musique, _action_pc):
+        action = f(mots)
+        if action:
+            break
+    if action is None:
+        action = _action_minuteur(mots, texte)
+    if action:
+        return [action]
+    if set(mots) & MOTS_ACTION:
+        return [("negation", {})]                          # ressemble à une action, sans forme reconnue : rien
+    return lu
 
 
 def nom_minuteur(texte):
@@ -419,7 +589,9 @@ class Raccourcis:
         self._debits = {}                    # "j:<id>" ou "c:<client>" -> instants (monotone) des appels de la minute
         self._usages = {}                    # id -> {"n": usages pas encore écrits, "dernier": epoch}
         self._ecrit = None                   # horloge monotone de la dernière écriture des usages
-        self._questions = collections.deque(maxlen=QUESTIONS_MAX)
+        self._questions = {}                 # "j:<id>" ou "session" -> instants (monotone) des questions de l'heure
+        self._creations = {}                 # A61-06 : id du jeton -> instants des minuteurs créés dans la minute
+        self._mes_minuteurs = set()          # A61-06 : minuteurs créés par un raccourci (en mémoire : prudent au redémarrage)
 
     # ------------------------------------------------------------------------------------- état persisté
     def _lire(self):
@@ -626,27 +798,27 @@ class Raccourcis:
 
     def controler(self, entete, action, ctx):
         """Appelé par server.py AVANT de lire le corps. Renvoie une Autorisation, ou lève ApiError (401, 429).
-        Les deux refus de jeton (inconnu, révoqué, mal formé, absent) ont le même texte et le même code."""
+        A61-04 : le jeton est comparé D'ABORD. Un jeton valide passe quel que soit le verrou (client ou canal) : les
+        verrous ne s'appliquent qu'aux jetons faux (un appareil hostile ne coupe pas Siri à Justin). Le débit par jeton
+        et par client reste. Inconnu, révoqué, mal formé ou absent : même texte, même code, même chemin de calcul.
+        A61-08 : l'en-tête doit valoir EXACTEMENT « Bearer ydzr_<43 caractères> » (aucun espace en trop)."""
         client = str(ctx.get("client") or "?")[:64]
         canal = authmod.canal_de(ctx)
         canal = canal if canal in authmod.CANAUX else "reseau"
         cle = "%s:%s" % (canal, client)
-        attente = self.limiteur.wait(cle, canal)
-        if attente:
-            self._journal_refus("429", "Raccourci : trop d'essais, demande refusée", action, ctx, "verrou")
-            raise erreur(429, "Trop d'essais ratés depuis cet appareil : réessaie dans %d s." % attente, "trop_essais",
-                         attente_s=attente)
-        jeton = None
-        if isinstance(entete, str) and entete.startswith("Bearer ") and len(entete) <= 256:
-            jeton = entete[7:].strip()
-        valide = isinstance(jeton, str) and bool(RE_JETON.fullmatch(jeton))
-        h = empreinte(jeton) if valide else "0" * 64
+        valide = isinstance(entete, str) and len(entete) <= 256 and bool(RE_ENTETE.fullmatch(entete))
+        h = empreinte(entete[7:] if valide else PREFIXE + "_" * 43)     # toujours un calcul d'empreinte
         trouve = None
         with self.lock:
             for e in self._lire():                             # toutes les comparaisons sont faites (pas de sortie)
                 if hmac.compare_digest(h, e["empreinte"]) and valide:
                     trouve = e
         if trouve is None:
+            attente = self.limiteur.wait(cle, canal)
+            if attente:
+                self._journal_refus("429", "Raccourci : trop d'essais, demande refusée", action, ctx, "verrou")
+                raise erreur(429, "Trop d'essais ratés depuis cet appareil : réessaie dans %d s." % attente,
+                             "trop_essais", attente_s=attente)
             self.limiteur.fail(cle, canal)
             self._alerter()
             self._journal_refus("raccourci", "Jeton de raccourci refusé", action, ctx, "jeton")
@@ -683,11 +855,10 @@ class Raccourcis:
         en_trop = set(b) - CHAMPS[action]
         if en_trop:
             raise erreur(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
-        client = "raccourci:" + az.id
         if action == "parler":
-            out = self.parler(b.get("texte"), az.permissions, client)
+            out = self.parler(b.get("texte"), az.permissions, "raccourci:" + az.id, az)
         else:
-            out = self.executer(action, b, client)
+            out = self.executer(action, b, "raccourci:" + az.id, az)
         ctx["journal_libelle"] = "Raccourci « %s » : %s" % (az.nom, out.pop("_journal"))
         return out
 
@@ -699,7 +870,7 @@ class Raccourcis:
         client = str(ctx.get("client") or ("local" if ctx.get("local") else "?"))[:64]
         with self.lock:
             self._debit("c:" + client)
-        out = self.parler(b.get("texte"), IDS_PERMISSIONS, "parler:" + client)
+        out = self.parler(b.get("texte"), IDS_PERMISSIONS, "parler:" + client, None)
         ctx["journal_libelle"] = "Parler à la tour : %s" % out.pop("_journal")
         return out
 
@@ -716,11 +887,13 @@ class Raccourcis:
     def _rep(texte, journal, ok=True, **plus):
         return dict(plus, ok=ok, texte=texte, _journal=journal)
 
-    def executer(self, action, b, client):
-        """Une action de la liste fermée, avec un corps JSON déjà vérifié champ par champ. Renvoie {ok, texte, _journal}."""
+    def executer(self, action, b, client, az=None):
+        """Une action de la liste fermée, avec un corps JSON déjà vérifié champ par champ. Renvoie {ok, texte, _journal}.
+        `az` : l'Autorisation du jeton (None : session ou écran, tous les droits)."""
         hub = self.hub
+        perms = az.permissions if az is not None else IDS_PERMISSIONS
         if action == "etat":
-            return self._rep(self.phrase_etat(), "état de la tour")
+            return self._rep(self.phrase_etat(perms), "état de la tour")
         if action == "mode":
             mode, duree = b.get("mode"), b.get("duree")
             try:
@@ -738,9 +911,9 @@ class Raccourcis:
             m = b.get("minutes")
             if not entier(m, 1, 1440):
                 raise erreur(400, "« minutes » : un nombre entier de 1 à 1440 (24 heures).", "minutes")
-            return self._minuteur(m * 60, b.get("nom"), client)
+            return self._minuteur(m * 60, b.get("nom"), client, az)
         if action == "minuteur_arreter":
-            return self._minuteur_arreter(client)
+            return self._minuteur_arreter(client, az)
         if action == "musique":
             c = b.get("commande")
             if not isinstance(c, str) or c not in COMMANDES_MUSIQUE:
@@ -750,36 +923,74 @@ class Raccourcis:
             return self._reveiller_pc()
         raise erreur(404, "Action inconnue.", "inconnu")
 
-    def _minuteur(self, duree_s, nom, client):
+    def _minuteurs_raccourci(self):
+        """(sous self.lock) identifiants des minuteurs créés par un raccourci et toujours en cours."""
+        en_cours = {m["id"] for m in self.hub.horloge.status()["minuteurs"]}
+        self._mes_minuteurs &= en_cours
+        return self._mes_minuteurs
+
+    def _minuteur(self, duree_s, nom, client, az=None):
+        """A61-06 : un jeton : une minute au moins, 6 créations par minute, 10 minuteurs actifs créés par raccourci au
+        plus (horloge.py en borne déjà 3 en tout). Les minuteurs créés par un raccourci sont notés : un jeton n'annule
+        qu'eux. La session (ou l'écran) garde tous les droits."""
         if nom is not None and not isinstance(nom, str):
             raise erreur(400, "« nom » : un texte de %d caractères au plus." % NOM_MAX, "nom")
+        if az is not None:
+            if duree_s < MINUTEUR_MIN_JETON:
+                raise erreur(400, "Un minuteur dure au moins une minute.", "duree")
+            with self.lock:
+                t = self.sys.monotonic()
+                l = self._creations.setdefault(az.id, [])
+                l[:] = [x for x in l if t - x < 60]
+                if len(l) >= MINUTEURS_PAR_MIN:
+                    raise erreur(429, "Trop de minuteurs d'un coup : attends une minute.", "trop_vite")
+                if len(self._minuteurs_raccourci()) >= MINUTEURS_RACCOURCI:
+                    raise erreur(409, "Déjà %d minuteurs lancés par des raccourcis." % MINUTEURS_RACCOURCI, "plein")
+                l.append(t)
         corps = {"action": "minuteur", "duree_s": duree_s}
         if nom:
             corps["nom"] = nom[:NOM_BRUT_MAX]
+        avant = {m["id"] for m in self.hub.horloge.status()["minuteurs"]}
         try:
             etat, _ = self.hub.horloge.agir(corps, client=client)
         except ApiError as ex:
             raise erreur(ex.status, ex.message, ex.code)
+        if az is not None:
+            with self.lock:
+                self._mes_minuteurs |= {m["id"] for m in etat["minuteurs"]} - avant
         self._publier()
         nom_garde = next((m["nom"] for m in reversed(etat["minuteurs"])), "")
         return self._rep("Minuteur%s de %s lancé." % (" « %s »" % nom_garde if nom_garde else "", dire_duree(duree_s)),
                          "minuteur de %s" % dire_duree(duree_s))
 
-    def _minuteur_arreter(self, client):
+    def _minuteur_arreter(self, client, az=None):
+        """Sonnerie d'un MINUTEUR en cours : arrêtée. Jamais celle d'un réveil par un jeton (A61-06). Sinon, le dernier
+        minuteur : pour un jeton, seulement parmi ceux qu'un raccourci a lancés."""
         h = self.hub.horloge
         st = h.status()
+        son = st.get("sonnerie")
         try:
-            if st.get("sonnerie"):
-                h.agir({"action": "arreter"}, client=client)
+            if son and (az is None or son.get("type") == "minuteur"):
+                h.agir({"action": "arreter", "id": son["id"]}, client=client)
                 self._publier()
                 return self._rep("Sonnerie arrêtée.", "sonnerie arrêtée")
             mins = st.get("minuteurs") or []
+            if az is not None:
+                with self.lock:
+                    miens = self._minuteurs_raccourci()
+                mins = [m for m in mins if m["id"] in miens]
             if not mins:
-                return self._rep("Aucun minuteur en cours.", "aucun minuteur", ok=False)
+                if son:
+                    return self._rep("C'est un réveil qui sonne : arrête-le sur la tour ou dans l'app.", "réveil non arrêté",
+                                     ok=False)
+                return self._rep("Aucun minuteur lancé par un raccourci." if az is not None else "Aucun minuteur en cours.",
+                                 "aucun minuteur", ok=False)
             dernier = mins[-1]
             h.agir({"action": "minuteur_annuler", "id": dernier["id"]}, client=client)
         except ApiError as ex:
             raise erreur(ex.status, ex.message, ex.code)
+        with self.lock:
+            self._mes_minuteurs.discard(dernier["id"])
         self._publier()
         reste = len(mins) - 1
         return self._rep("Minuteur arrêté.%s" % (" Il en reste %d." % reste if reste else ""), "minuteur arrêté")
@@ -820,7 +1031,16 @@ class Raccourcis:
                                                                          nombre_fr(p["pourcent"] or 0, 0))
         return "Ce mois-ci, la tour a utilisé %s de données (aucun forfait réglé)." % quantite if seule else ""
 
-    def phrase_etat(self):
+    def phrase_mode(self):
+        m = self.hub.modes.status()
+        if m["actif"] == "normal":
+            return "Mode normal."
+        reste = m.get("reste_s")
+        return "Mode %s%s." % (m["nom"], " encore %s" % dire_duree(max(60, reste // 60 * 60))
+                               if isinstance(reste, int) and reste > 0 else "")
+
+    def phrase_etat(self, permissions=IDS_PERMISSIONS):
+        """A61-05 : le mode actif (Absent = maison vide) n'est dit qu'à un appelant qui a AUSSI la permission « mode »."""
         hub = self.hub
         try:
             snap = hub.snapshot(hub.node.status())
@@ -840,14 +1060,12 @@ class Raccourcis:
         n_al = len(tour.get("alertes") or [])
         details.append("aucune alerte" if not n_al else "%d alerte%s en cours" % (n_al, "s" * (n_al > 1)))
         phrase = "%s : %s." % (debut, ", ".join(details))
-        try:
-            m = hub.modes.status()
-            if m["actif"] != "normal":
-                reste = m.get("reste_s")
-                phrase += " Mode %s%s." % (m["nom"], " encore %s" % dire_duree(max(60, reste // 60 * 60))
-                                           if isinstance(reste, int) and reste > 0 else "")
-        except Exception:
-            pass
+        if "mode" in permissions:
+            try:
+                if hub.modes.actif() != "normal":
+                    phrase += " " + self.phrase_mode()
+            except Exception:
+                pass
         d = self.phrase_donnees(seule=False)
         return phrase + (" " + d if d else "")
 
@@ -867,9 +1085,9 @@ class Raccourcis:
     def pas_compris():
         return "Je n'ai pas compris. Essaie par exemple %s ou %s." % EXEMPLES_PHRASES
 
-    def parler(self, texte, permissions, client):
+    def parler(self, texte, permissions, client, az=None):
         """Comprend une phrase et, si elle est reconnue ET permise, exécute UNE action. Renvoie {ok, texte, compris,
-        intention, _journal} ; jamais le texte reçu."""
+        intention, _journal} ; jamais le texte reçu. En cas de doute, rien n'est fait (A61-01)."""
         if not isinstance(texte, str) or not texte.strip():
             return self._rep("Dis-moi quelque chose, par exemple %s." % EXEMPLES_PHRASES[0], "phrase vide", ok=False,
                              compris=False, intention=None)
@@ -879,19 +1097,23 @@ class Raccourcis:
         texte = RE_SALE.sub(" ", texte)
         li = intentions(texte)
         if not li or li[0][0] == "negation":
-            return self._rep(self.pas_compris(), "phrase non comprise", ok=False, compris=False, intention=None)
+            return self._rep(self.pas_compris() + " Rien n'a été fait.", "phrase non comprise", ok=False, compris=False,
+                             intention=None)
+        if li[0][0] == "question":
+            return self._rep("C'est une question : je n'agis pas sur une question. Pour agir, dis par exemple %s."
+                             % EXEMPLES_PHRASES[0], "question sans réponse", ok=False, compris=False, intention=None)
         if len(li) > 1:
             return self._rep("Une seule chose à la fois, s'il te plaît : rien n'a été fait.", "plusieurs demandes",
                              ok=False, compris=False, intention=None)
         ident, det = li[0]
         besoin = {"aide": "parler", "heure": "parler", "meteo": "parler", "etat": "etat", "donnees": "etat",
-                  "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur", "musique": "musique",
-                  "reveiller_pc": "reveiller_pc", "agents": "agents"}[ident]
+                  "mode": "mode", "mode_question": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
+                  "musique": "musique", "reveiller_pc": "reveiller_pc", "agents": "agents"}[ident]
         if besoin not in permissions:
             return self._rep("Ce raccourci n'a pas le droit de faire ça (%s) : rien n'a été fait." % NOMS_PERMISSIONS[besoin],
                              "%s non permis" % ident.replace("_", " "), ok=False, compris=True, intention=ident)
         try:
-            out = self._agir_phrase(ident, det, client)
+            out = self._agir_phrase(ident, det, client, az, permissions)
         except ApiError as ex:
             msg = ex.extra.get("texte") if isinstance(ex.extra.get("texte"), str) else ex.message
             return self._rep(msg, "%s refusé" % ident.replace("_", " "), ok=False, compris=True, intention=ident)
@@ -899,7 +1121,7 @@ class Raccourcis:
         out.setdefault("intention", ident)
         return out
 
-    def _agir_phrase(self, ident, det, client):
+    def _agir_phrase(self, ident, det, client, az, permissions):
         if ident == "aide":
             return self._rep("Je comprends : un mode (cinéma, nuit, absent, normal), un minuteur, « arrête le minuteur », "
                              "« comment va la tour », « combien de données », la musique, « réveille mon PC », l'heure "
@@ -909,57 +1131,95 @@ class Raccourcis:
         if ident == "meteo":
             return self._rep(self.phrase_meteo(), "météo")
         if ident == "etat":
-            return self._rep(self.phrase_etat(), "état de la tour")
+            return self._rep(self.phrase_etat(permissions), "état de la tour")
         if ident == "donnees":
             return self._rep(self.phrase_donnees(), "données 4G")
+        if ident == "mode_question":
+            return self._rep(self.phrase_mode(), "mode actuel")
         if ident == "mode":
             if det["duree"] == "autre":
                 return self._rep("Pour un mode, je sais : 1 heure, 3 heures, ou jusqu'à 7 heures. Rien n'a été fait.",
                                  "durée de mode impossible", ok=False)
-            if det["mode"] == "normal":
-                det = {"mode": "normal", "duree": None}
-            return self.executer("mode", {k: v for k, v in det.items() if v is not None}, client)
+            return self.executer("mode", {k: v for k, v in det.items() if v is not None}, client, az)
         if ident == "minuteur":
             d = det["duree_s"]
-            if d is None:
-                return self._rep("Combien de temps ? Dis par exemple « minuteur de 10 minutes ». Rien n'a été fait.",
-                                 "minuteur sans durée", ok=False)
-            if d < 1 or d > 24 * 3600:
-                return self._rep("Durée impossible : de 1 seconde à 24 heures. Rien n'a été fait.",
-                                 "durée de minuteur impossible", ok=False)
-            return self._minuteur(d, det["nom"] or None, client)
+            mini = MINUTEUR_MIN_JETON if az is not None else 1
+            if d is None or d < mini or d > 24 * 3600:
+                return self._rep("Durée impossible : de %s à 24 heures. Rien n'a été fait."
+                                 % ("1 minute" if az is not None else "1 seconde"), "durée de minuteur impossible", ok=False)
+            return self._minuteur(d, det["nom"] or None, client, az)
         if ident == "minuteur_arreter":
-            return self._minuteur_arreter(client)
+            return self._minuteur_arreter(client, az)
         if ident == "musique":
             return self._musique(det["commande"])
         if ident == "reveiller_pc":
             return self._reveiller_pc()
         if ident == "agents":
-            return self._demander_equipe(det["question"])
+            return self._demander_equipe(det["question"], az)
         return self._rep(self.pas_compris(), "phrase non comprise", ok=False, compris=False)
 
-    def _demander_equipe(self, question):
-        """« Demande à l'équipe … » : une mission d'équipe (agents en lecture seule), réponse en notification."""
+    def _equipe_occupee(self):
+        """A61-03 : une question dictée ne doit jamais faire sauter une mission programmée : équipe au travail, ou mission
+        programmée dans les 15 minutes -> occupée."""
+        ag = self.hub.agents
+        try:
+            with ag.lock:
+                if ag.mission and ag.mission.get("etat") == "travaille":
+                    return True
+                if any(r.get("etat") == "travaille" for r in ag.runs.values()):
+                    return True
+            now = self.sys.now()
+            for p in ag.programmes_publics():
+                if isinstance(p.get("prochain"), int) and 0 <= p["prochain"] - now <= OCCUPEE_AVANT_S:
+                    return True
+        except Exception:
+            return True
+        return False
+
+    def _budget_jour(self, prendre):
+        """A61-03 : plafond PERSISTANT des questions dictées par jeton (12 par jour, tous jetons confondus)."""
+        jour = time.strftime("%Y-%m-%d", time.localtime(self.sys.now()))
+        d = self.state.get(CLE_QUESTIONS)
+        n = d.get("n") if isinstance(d, dict) and d.get("jour") == jour and entier(d.get("n"), 0, 10 ** 6) else 0
+        if n >= QUESTIONS_JOUR:
+            return False
+        if prendre:
+            self.state.set(CLE_QUESTIONS, {"jour": jour, "n": n + 1})
+        return True
+
+    def _demander_equipe(self, question, az=None):
+        """« Demande à l'équipe … » : une mission d'équipe (agents en lecture seule), réponse en notification.
+        A61-03 : la question n'est jamais publiée (libellé fixe) et n'arrive au modèle qu'entre les marqueurs de données.
+        Budgets : par jeton (2 par heure) et 12 par jour pour tous les jetons (persistant) ; la session a le sien
+        (4 par heure) : un jeton volé ne prive pas Justin."""
         if not self._agents_prets():
             return self._rep("Les agents ne sont pas prêts : donne-leur un cerveau dans Réglages › Agents.",
                              "agents pas prêts", ok=False)
-        from .agents import nettoyer, neutraliser
-        q = " ".join(neutraliser(nettoyer(question or "", QUESTION_MAX)).split())
+        from .agents import nettoyer
+        q = " ".join(nettoyer(question or "", QUESTION_MAX).split())
         if len(q) < 3:
             return self._rep("Dis ta question juste après « demande à l'équipe ».", "question vide", ok=False)
         mono = self.sys.monotonic()
         with self.lock:
-            while self._questions and mono - self._questions[0] >= QUESTIONS_FENETRE:
-                self._questions.popleft()
-            if len(self._questions) >= QUESTIONS_MAX:
-                return self._rep("Déjà %d questions à l'équipe cette heure-ci : réessaie plus tard." % QUESTIONS_MAX,
+            cle = ("j:" + az.id) if az is not None else "session"
+            plafond = QUESTIONS_JETON if az is not None else QUESTIONS_MAX
+            l = self._questions.setdefault(cle, [])
+            l[:] = [x for x in l if mono - x < QUESTIONS_FENETRE]
+            if len(l) >= plafond:
+                return self._rep("Déjà %d questions à l'équipe cette heure-ci : réessaie plus tard." % plafond,
                                  "trop de questions", ok=False)
-            self._questions.append(mono)
-        try:
-            self.hub.agents.lancer_mission("Question de Justin, dictée à Siri : %s" % q, notifier=True)
-        except ApiError as ex:
-            with self.lock:
-                if self._questions:
-                    self._questions.pop()
-            return self._rep(ex.message, "question à l'équipe refusée", ok=False)
+            if az is not None and not self._budget_jour(False):
+                return self._rep("Assez de questions dictées pour aujourd'hui (%d) : réessaie demain." % QUESTIONS_JOUR,
+                                 "trop de questions aujourd'hui", ok=False)
+            if self._equipe_occupee():
+                return self._rep("L'équipe est occupée, réessaie plus tard.", "équipe occupée", ok=False)
+            try:
+                self.hub.agents.lancer_mission("Question dictée à Siri" if az is not None else "Question posée à la tour",
+                                               notifier=True, question=q)
+            except ApiError as ex:
+                return self._rep("L'équipe est occupée, réessaie plus tard." if ex.status == 409 else ex.message,
+                                 "question à l'équipe refusée", ok=False)
+            l.append(mono)
+            if az is not None:
+                self._budget_jour(True)
         return self._rep("C'est lancé, la réponse arrivera en notification.", "question à l'équipe")

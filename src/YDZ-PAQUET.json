@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.60 — Cadre photo, rapport du mois, alerte code PIN",
-  "version": "1.0.60",
-  "description": "Tes photos sur l'écran de la tour comme un cadre numérique (éteint par défaut, position GPS et autres informations cachées retirées à l'ajout), un bilan de chaque mois (fonctionnement, température, données 4G, sauvegardes, alertes), et une alerte sur ton téléphone quand le code PIN est verrouillé après des essais ratés. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.61 — Raccourcis Siri et parler à la tour",
+  "version": "1.0.61",
+  "description": "« Dis Siri, mode cinéma » : l'app Raccourcis de l'iPhone commande la tour avec un jeton propre à chaque raccourci, sans le code PIN, pour une liste fermée d'actions simples (état, modes, minuteur, musique, réveil du PC). « Parler à la tour » : une phrase simple dictée ou tapée, et la tour répond. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

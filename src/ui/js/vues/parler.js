@@ -43,7 +43,7 @@ export function ouvrirParler(texte) {
       return `${enteteDialogue("Parler à la tour", { icone: "message-circle", sous: "Une phrase simple, en français" })}
       <div class="dlg-corps">
         <div class="parler-saisie">
-          ${champ("texte", dlg.donnees.texte, { placeholder: "Ex. : mode cinéma pendant 3 h", max: MAX, entree: "parler-envoyer", label: "Ce que tu dis à la tour" })}
+          ${champ("texte", dlg.donnees.texte, { placeholder: "Ex. : mode cinéma", max: MAX, entree: "parler-envoyer", label: "Ce que tu dis à la tour" })}
           ${btn("parler-envoyer", "", { icone: "send", classe: "plein rond", titre: "Envoyer à la tour", off: dlg.donnees.envoi })}
         </div>
         ${dernier ? `<div class="parler-reponse ${dernier.ok ? "ok" : "rate"}" data-cle="parler-rep" aria-live="polite">${ic(dernier.ok ? "circle-check" : "circle-help")}<div><small>« ${esc(dernier.dit)} »</small><p>${esc(dernier.rep)}</p></div></div>` : ""}

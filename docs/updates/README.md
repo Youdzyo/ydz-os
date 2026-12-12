@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.61 | Raccourcis Siri et parler à la tour | [PDF](1.0.61/YDZ-OS-1.0.61.pdf) |
 | 1.0.60 | Cadre photo, rapport du mois, alerte code PIN | [PDF](1.0.60/YDZ-OS-1.0.60.pdf) |
 | 1.0.59 | Données 4G et modes en un bouton | [PDF](1.0.59/YDZ-OS-1.0.59.pdf) |
 | 1.0.58 | Suivi : appareils, clé Tailscale, sauvegarde vérifiée | [PDF](1.0.58/YDZ-OS-1.0.58.pdf) |

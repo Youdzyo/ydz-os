@@ -119,7 +119,7 @@ const DEBORDE = (largeur) => ({
       creer: document.querySelector('[data-action="rs-valider"]')?.disabled }));
     verifier('T2', r.coches.join() === 'etat,minuteur,parler' && r.indispo.join() === 'agents' && r.creer === true,
       'formulaire : « État, Minuteur, Parler » cochés par défaut, « Demander à l\'équipe » indisponible (pas de cerveau), nom requis', JSON.stringify(r));
-    await p.fill('.dlg-raccourci input[data-champ="nom"]', `iPhone ${XSS}`);
+    await p.fill('.dlg-raccourci input[data-champ="nom"]', 'iPhone de Justin');
     await p.click('.rs-cases [data-id="mode"]');
     await pause(150);
     await p.click('[data-action="rs-valider"]');
@@ -144,8 +144,6 @@ const DEBORDE = (largeur) => ({
       'mode d\'emploi « Parler à la tour » : Dicter du texte → Obtenir le contenu de l\'URL → valeur « texte » → Énoncer le texte', r.url);
     await p.evaluate(() => document.querySelector('.rs-emploi')?.scrollTo(0, 400));
     await capture(p, '2b-mode-emploi-parler-telephone.png');
-    r = await p.evaluate(SONDE);
-    verifier('T5', !r.actifs.length && !r.xss, 'nom hostile : échappé (dialogue)', r.actifs.join(' | '));
     await p.click('[data-action="rs-fini"]');
     await p.waitForSelector('.dialogue.etroit [data-action="valider"]', { timeout: 5000 });
     await p.click('.dialogue.etroit [data-action="valider"]');
@@ -156,18 +154,22 @@ const DEBORDE = (largeur) => ({
     verifier('T6', !r.dans && !r.dlg && r.n === 1 && r.puces.join() === 'État,Modes,Minuteur,Parler' && !disque.includes(tok) && !disque.includes(tok.slice(5)),
       'après « J\'ai copié » : le jeton a quitté la page, la liste montre le raccourci et ses actions ; la tour n\'en garde que l\'empreinte', JSON.stringify(r));
     // un 2e raccourci (par l'API), puis capture de la liste
-    const r2 = await (await fetch(B + '/api/raccourcis', { method: 'POST', headers: J, body: JSON.stringify({ action: 'creer', nom: 'Montre', permissions: ['etat', 'minuteur'] }) })).json();
+    await fetch(B + '/api/raccourcis', { method: 'POST', headers: J, body: JSON.stringify({ action: 'creer', nom: 'Montre', permissions: ['etat', 'minuteur'] }) });
     for (let i = 0; i < 3; i++) await raccourci(tok);
     await p.reload();
     await p.waitForFunction(() => document.querySelectorAll('.rs-ligne').length === 2, null, { timeout: 10000 }).catch(() => {});
     await pause(400);
     r = await p.evaluate(() => ({ n: document.querySelectorAll('.rs-ligne').length, t: document.querySelector('[data-cle="rs-liste"]')?.innerText || '' }));
     o = await p.evaluate(DEBORDE, 390);
-    const sonde = await p.evaluate(SONDE);
-    verifier('T7', r.n === 2 && /utilisé à l'instant · 4 fois/.test(r.t) && /jamais utilisé/.test(r.t) && !sonde.actifs.length && !sonde.xss && !RE_JETON.test(sonde.texte) && o.large <= 390 && !o.deborde.length,
-      'liste à 390 px : deux raccourcis, dernière utilisation et usages, aucun jeton, nom hostile échappé, rien ne déborde', JSON.stringify({ n: r.n, o }));
+    verifier('T7', r.n === 2 && /iPhone de Justin/.test(r.t) && /Montre/.test(r.t) && /utilisé à l'instant · 4 fois/.test(r.t) && /jamais utilisé/.test(r.t) && !RE_JETON.test(r.t) && o.large <= 390 && !o.deborde.length,
+      'liste à 390 px : « iPhone de Justin » et « Montre », dernière utilisation et usages, aucun jeton, rien ne déborde', JSON.stringify({ n: r.n, o }));
     await capture(p, '1-panneau-liste-telephone.png');
-    // révocation
+    // nom hostile (créé par l'API, jamais sur une capture) : échappé, puis révoqué depuis le panneau
+    const r2 = await (await fetch(B + '/api/raccourcis', { method: 'POST', headers: J, body: JSON.stringify({ action: 'creer', nom: `x ${XSS}`, permissions: ['etat'] }) })).json();
+    await p.reload();
+    await p.waitForFunction(() => document.querySelectorAll('.rs-ligne').length === 3, null, { timeout: 10000 }).catch(() => {});
+    r = await p.evaluate(SONDE);
+    verifier('T5', !r.actifs.length && !r.xss && /‹img/.test(r.texte), 'nom hostile : échappé dans la liste', r.actifs.join(' | '));
     const idMontre = r2.raccourci.id;
     await p.click(`[data-action="rs-revoquer"][data-id="${idMontre}"]`);
     await p.waitForSelector('.dialogue.etroit [data-action="valider"]', { timeout: 5000 });
@@ -175,9 +177,10 @@ const DEBORDE = (largeur) => ({
     await pause(800);
     r = await p.evaluate(() => document.querySelectorAll('.rs-ligne').length);
     const apres = await raccourci(r2.jeton);
-    verifier('T8', r === 1 && apres.status === 401, 'révocation depuis le panneau : la ligne disparaît, le jeton est refusé tout de suite', `${r} ligne, ${apres.status}`);
+    verifier('T8', r === 2 && apres.status === 401, 'révocation depuis le panneau : la ligne disparaît, le jeton est refusé tout de suite', `${r} ligne, ${apres.status}`);
     // « Parler à la tour » : bande de l'accueil
     await p.goto(`${B}/#/accueil`);
+    await p.reload();                                   // aucun message de la révocation ne traîne sur la capture
     await p.waitForSelector('[data-cle="bande-parler"]', { timeout: 10000 });
     await p.click('[data-cle="bande-parler"]');
     await p.waitForSelector('.dlg-parler input[data-champ="texte"]', { timeout: 5000 });
@@ -255,6 +258,23 @@ const DEBORDE = (largeur) => ({
     await p.waitForSelector('.rs-ligne', { timeout: 15000 });
     r = await p.evaluate(() => ({ n: document.querySelectorAll('.rs-ligne').length, https: /https:\/\/forge\.tail1234\.ts\.net/.test(document.querySelector('[data-cle="rs-securite"]')?.innerText || '') }));
     verifier('M1', r.n === 2 && r.https, 'démonstration : deux raccourcis d\'exemple, adresse HTTPS recommandée', JSON.stringify(r));
+    await ctx.close();
+
+    // ============================================================== 5. A61-07 : raccourci de plus de 6 mois
+    ctx = await contexte({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, true);
+    await ctx.route('**/api/raccourcis', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const rep = await route.fetch();
+      const j = await rep.json();
+      j.raccourcis = j.raccourcis.map((x, i) => (i === 0 ? { ...x, cree: Math.floor(Date.now() / 1000) - 8 * 31 * 86400 } : x));
+      return route.fulfill({ response: rep, json: j });
+    });
+    p = await ctx.newPage();
+    p.on('pageerror', (x) => errs.push('ancien : ' + x.message));
+    await p.goto(`${B}/#/reglages/raccourcis-siri`);
+    await p.waitForSelector('.rs-ligne', { timeout: 15000 });
+    r = await p.evaluate(() => [...document.querySelectorAll('.rs-vieux')].map((e) => e.innerText));
+    verifier('A61-07', r.length === 1 && /Créé il y a 8 mois : pense à le renouveler/.test(r[0]), 'raccourci de plus de 6 mois : mention « pense à le renouveler » (pas d\'expiration forcée)', JSON.stringify(r));
     await ctx.close();
   } finally {
     await nav.close();
