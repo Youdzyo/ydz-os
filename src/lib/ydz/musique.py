@@ -25,7 +25,7 @@ depuis le téléphone). Comme « suivant », elle rallume la musique : le flash 
   pause_critique            une alerte CRITIQUE matérielle de la tour (A63-09 : temperature, tour, disque, noeud ; jamais
                             pin ni raccourci, qu'un tiers sans session peut provoquer), cochée dans les notifications et
                             acceptée par leur limiteur, met la musique en pause (activé par défaut). Reprise manuelle.
-  A63-12 : « regler » et « regler_auto » : 30 par minute et par client (comme le minuteur), 429 au-delà.
+  A63-12 : « regler » et « regler_auto » : 60 par minute et par client (comme le minuteur), 429 au-delà.
 
 Aucune chaîne libre venue d'un client n'est gardée : le titre d'un morceau se déduit de son numéro côté interface.
 Chaque champ est vérifié strictement (type exact, bornes ; un booléen n'est jamais pris pour un entier).
@@ -43,7 +43,7 @@ CLE_AUTO = "musique_auto"        # 1.0.63
 NUIT_VOLUME_DEFAUT = 30
 NUIT_VERIF_S = 10                # la boucle regarde la nuit au plus toutes les 10 s
 PAUSE_TYPES = ("temperature", "tour", "disque", "noeud")   # A63-09 : seules ces alertes critiques mettent en pause
-DEBIT_MAX, DEBIT_FENETRE = 30, 60                         # A63-12
+DEBIT_MAX, DEBIT_FENETRE = 60, 60                         # A63-12 (60 : un curseur de volume qu'on promène ne doit pas être refusé)
 ACTIONS = {                      # action -> champs permis (en plus de « action »)
     "regler": {"allumee", "volume"},
     "suivant": set(),
@@ -203,7 +203,7 @@ class MusiqueTour:
 
     # --- la route ----------------------------------------------------------------------------------------
     def _debit(self, client):
-        """(sous self.lock) A63-12 : 30 réglages par minute et par client ; au-delà, 429."""
+        """(sous self.lock) A63-12 : 60 réglages par minute et par client ; au-delà, 429."""
         if client is None:
             return
         t = self.sys.monotonic()

@@ -768,12 +768,12 @@ verifier("A63-11c", len(refus_l) == 2 and refus_l[1].endswith(": 3"), "une heure
 # A63-12 : débit sur regler et regler_auto
 s, node, q = nouveau()
 MU = node.hub.musique
-for i in range(30):
+for i in range(60):
     MU.agir({"action": "regler_auto", "nuit_volume": 30 + (i % 2) * 5}, client="1.2.3.4")
 verifier("A63-12", refus(MU.agir, {"action": "regler_auto", "nuit_volume": 40}, client="1.2.3.4") == (429, "trop_vite")
          and refus(MU.agir, {"action": "regler", "volume": 40}, client="1.2.3.4") == (429, "trop_vite")
          and refus(MU.agir, {"action": "regler", "volume": 40}, client="5.6.7.8") is None,
-         "musique : 30 réglages par minute et par client, 429 au-delà")
+         "musique : 60 réglages par minute et par client, 429 au-delà")
 
 # A63-14 : Vacances renforce aussi raccourci, disque, noeud
 s, node, q = nouveau()
