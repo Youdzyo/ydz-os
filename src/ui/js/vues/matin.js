@@ -8,11 +8,11 @@
 import { esc, ic, val } from "../outils.js";
 import { S, NOM, ouvrir, enteteDialogue, dialogues, btn, rendre } from "../noyau.js";
 import { lire, session } from "../api.js";
-import { lignesRapportMatin } from "./rapport.js";                  // 1.0.60 : le 1er du mois
+import { lignesRapportMatin, lignesSemaineMatin } from "./rapport.js";   // 1.0.60 : le 1er du mois ; 1.0.64 : le lundi
 
 const H = 3600;
 const RAYON_MATIN_H = 12;                 // une mission « du matin » : lancée avant midi
-const ECARTEES = new Set(["nouvel_appareil", "sauvegarde", "maj_ydz", "horloge", "agents", "minecraft", "maj_apps", "presence", "cle_tailscale", "rapport"]);
+const ECARTEES = new Set(["nouvel_appareil", "sauvegarde", "maj_ydz", "horloge", "agents", "minecraft", "maj_apps", "presence", "cle_tailscale", "rapport", "rapport_semaine"]);
 const nombre = (v) => typeof v === "number" && Number.isFinite(v);
 const hm = (t) => new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const coupe = (t, n) => { const s = String(t ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
@@ -184,6 +184,12 @@ export function blocsMatin(e, entrees = journal, maintenant = Date.now(), detail
   if (rm) {
     out.push(bloc("matin-rapport", "chart-column", esc(rm.titre), `<ul class="mb-lignes">${rm.lignes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       ${detail ? `<p class="mb-plus"><a href="#/rapport/${esc(rm.mois)}">${ic("arrow-right")}Voir le rapport du mois</a></p>` : `<p class="mb-plus">Le détail : « Rapport du mois », sur l'accueil.</p>`}`));
+  }
+  // 1.0.64 : le lundi (à partir de 8 h), la semaine écoulée comparée à celle d'avant (des nombres seulement)
+  const rs = lignesSemaineMatin(e);
+  if (rs) {
+    out.push(bloc("matin-semaine", "calendar", esc(rs.titre), `<p class="mb-plus">${esc(rs.sous)}</p><ul class="mb-lignes">${rs.lignes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      ${detail ? `<p class="mb-plus"><a href="#/rapport/semaine/${esc(rs.semaine)}">${ic("arrow-right")}Voir le rapport de la semaine</a></p>` : `<p class="mb-plus">Le détail : « Rapports », sur l'accueil.</p>`}`));
   }
   const majs = majsEnAttente(e);
   if (majs.length) out.push(bloc("matin-maj", "download", "Mises à jour en attente", `<ul class="mb-lignes">${majs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`));

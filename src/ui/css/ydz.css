@@ -2656,3 +2656,140 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
   .qr-freq { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .qr-freq button { padding: 0 8px; font-size: 15px; text-align: center; }
 }
+
+/* ===================================================================== 1.0.64 : rapports (semaine, graphiques, impression), journal des alertes */
+.visuel-cache { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.rm-onglets { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rm-onglets .segments a { min-height: 48px; min-width: 96px; padding: 0 18px; border-radius: 13px; color: var(--texte-2); font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.rm-onglets .segments a.actif { background: var(--surface-3); color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.rm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.rm-actions .btn .ic { color: var(--accent-clair); }
+.rm-imprimable { display: flex; flex-direction: column; gap: 14px; }
+.rm-imprimable .rm-tete { margin-bottom: 0; }
+.rm-impr-tete { display: none; }
+.rm-dates { color: var(--texte-2); font-size: 15px; margin-top: 4px; }
+.rm-cmp + .rm-cmp { margin-top: 0; padding-top: 2px; }
+.rm-cmp-an { font-size: 13px; }
+.rm-section { display: flex; align-items: center; gap: 9px; margin-top: 8px; font: 500 20px var(--titre); letter-spacing: -0.01em; }
+.rm-section .ic { width: 20px; height: 20px; color: var(--accent-clair); }
+.rg-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rg-vide { display: flex; align-items: center; gap: 16px; padding: 22px 24px; color: var(--texte-2); }
+.rg-vide > .ic { width: 34px; height: 34px; flex: none; color: var(--texte-3); }
+.rg-vide b { display: block; color: var(--texte); font-size: 17px; margin-bottom: 3px; }
+.rg { margin: 0; padding: 16px 18px 14px; border-radius: var(--rayon); background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rg figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.rg-titre { display: flex; align-items: center; gap: 8px; color: var(--texte); font-size: 15.5px; font-weight: 600; }
+.rg-titre .ic { width: 17px; height: 17px; color: var(--accent-clair); }
+.rg-legende { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--texte-2); font-size: 13px; }
+.rg-legende li { display: flex; align-items: center; gap: 6px; }
+.rg-pastille { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: currentColor; }
+.rg-pastille.trait { width: 16px; height: 0; border-radius: 0; background: none; border-top: 2.5px solid currentColor; }
+.rg-pastille.trait.pointille { border-top-style: dashed; }
+.rg-pastille.s-accent { color: var(--accent); } .rg-pastille.s-neutre { color: var(--texte-3); } .rg-pastille.s-ok { color: var(--ok); }
+.rg-pastille.s-warn { color: var(--warn); } .rg-pastille.s-crit { color: var(--crit); } .rg-pastille.reference { color: var(--texte-2); }
+.rg-corps { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px; }
+.rg-axe { position: relative; height: 120px; color: var(--texte-3); font-size: 11.5px; text-align: right; }
+.rg-axe span { position: absolute; right: 0; transform: translateY(-50%); line-height: 1; }
+.rg-zone { position: relative; height: 120px; }
+.rg-zone svg { display: block; width: 100%; height: 120px; overflow: visible; }
+.rg-grille { stroke: var(--trait); stroke-width: 1; }
+.rg-repere { fill: var(--surface-2); }
+.rg-reference { stroke: var(--texte-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.rg rect.s-accent { fill: var(--accent); } .rg rect.s-ok { fill: var(--ok); } .rg rect.s-crit { fill: var(--crit); }
+.rg rect.s-warn { fill: var(--warn); } .rg rect.s-neutre { fill: var(--texte-3); }
+.rg rect.encours { fill-opacity: 0.45; }
+.rg-ligne { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rg-ligne.pointille { stroke-dasharray: 5 4; }
+.rg-points { fill: none; stroke-width: 7; stroke-linecap: round; }
+.rg-ligne.s-accent, .rg-points.s-accent { stroke: var(--accent); }
+.rg-ligne.s-neutre, .rg-points.s-neutre { stroke: var(--texte-3); }
+.rg-cibles { position: absolute; inset: 0; display: flex; }
+.rg-cible { flex: 1; height: 100%; border-radius: 6px; min-width: 0; }
+.rg-cible:focus-visible { outline-offset: -2px; }
+.rg-mois { display: flex; margin-left: 40px; color: var(--texte-3); font-size: 11.5px; }
+.rg-mois span { flex: 1; text-align: center; min-width: 0; overflow: hidden; }
+.rg-mois span.choisi { color: var(--texte); font-weight: 600; }
+.rg-lecture { min-height: 1.4em; color: var(--texte-2); font-size: 13.5px; }
+.rg-note { color: var(--texte-3); font-size: 12.5px; }
+@media (hover: hover) { .rg-cible:hover { background: color-mix(in srgb, var(--texte) 6%, transparent); } }
+@media (max-width: 900px) { .rg-grille { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .rg { padding: 14px 12px 12px; }
+  .rg-corps { grid-template-columns: 28px minmax(0, 1fr); gap: 4px; }
+  .rg-mois { margin-left: 32px; font-size: 10.5px; }
+  .rg-mois span.impair:not(.choisi) { visibility: hidden; }
+  .rm-actions .btn { flex: 1 1 0; }
+  .rm-onglets { flex-wrap: nowrap; }
+  .rm-onglets .segments a { min-width: 0; }
+}
+
+/* Journal des alertes */
+.al-filtres { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px; align-items: center; }
+.al-recherche { position: relative; flex: 1 1 260px; display: flex; align-items: center; }
+.al-recherche > .ic { position: absolute; left: 16px; width: 19px; height: 19px; color: var(--texte-3); pointer-events: none; }
+.al-recherche .champ { padding-left: 44px; min-height: 50px; font-size: 17px; }
+.al-type { display: flex; align-items: center; gap: 8px; flex: 0 1 260px; color: var(--texte-3); font-size: 13.5px; }
+.al-type .champ { min-height: 50px; font-size: 16px; padding: 0 12px; color-scheme: dark; }
+.al-seg button { min-height: 44px; padding: 0 14px; font-size: 15px; }
+.al-compte { color: var(--texte-2); font-size: 14.5px; padding-left: 4px; }
+.al-liste { padding: 4px 0; }
+.al-ligne { display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--trait); }
+.al-ligne:first-child { border-top: 0; }
+.al-icone .ic { width: 20px; height: 20px; color: var(--texte-3); margin-top: 2px; }
+.al-ligne.crit .al-icone .ic { color: var(--crit); } .al-ligne.warn .al-icone .ic { color: var(--warn); } .al-ligne.ok .al-icone .ic { color: var(--ok); }
+.al-corps { min-width: 0; flex: 1; }
+.al-texte { color: var(--texte); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.al-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; color: var(--texte-3); font-size: 13px; }
+.al-puce { padding: 2px 8px; border-radius: 8px; background: var(--surface-3); color: var(--texte-2); }
+.al-mode { display: inline-flex; align-items: center; gap: 4px; color: var(--texte-2); }
+.al-mode .ic { width: 14px; height: 14px; }
+.al-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--texte-2); font-size: 14.5px; }
+@media (max-width: 520px) {
+  .al-filtres { padding: 10px; }
+  .al-type { flex: 1 1 100%; }
+  .al-seg { width: 100%; }
+  .al-seg button { flex: 1; padding: 0 6px; }
+  .al-pages .btn span { display: none; }
+  .al-pages .btn { min-width: 48px; }
+}
+
+/* Vue d'impression A4 (« Enregistrer en PDF ») : seulement le rapport, fond clair, sans menus ni boutons */
+@media print {
+  @page { size: A4; margin: 14mm 13mm; }
+  /* !important : l'apparence choisie (apparence.js) pose ses couleurs en ligne sur <html> ; l'impression reste claire */
+  html:root {
+    --fond: #ffffff !important; --surface: #ffffff !important; --surface-2: #f3f1ef !important; --surface-3: #e7e3df !important;
+    --trait: #dcd6d0 !important; --trait-fort: #c9c1b9 !important; --texte: #141210 !important; --texte-2: #45403b !important;
+    --texte-3: #6f6861 !important; --accent: #b4531f !important; --accent-clair: #b4531f !important;
+    --ok: #2f7d4a !important; --warn: #9a6400 !important; --crit: #c0352b !important;
+    background: #ffffff !important;
+    color-scheme: light only;          /* <meta name="color-scheme" content="dark"> peindrait les marges de la page en noir */
+  }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: var(--texte) !important; }
+  body { font-size: 11pt; }
+  .coque { display: block !important; height: auto !important; }
+  .coque ~ *, .rail, .calques, .messages, .clavier, .visuel-cache { display: none !important; }
+  .scene { display: block !important; overflow: visible !important; padding: 0 !important; animation: none !important; background: none !important; }
+  .scene.vue-rapport > :not(.rm-imprimable) { display: none !important; }
+  .rm-imprimable { gap: 10px; }
+  .rm-impr-tete { display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 6px; border-bottom: 1.5px solid var(--accent); font-size: 10pt; color: var(--texte-2); }
+  .rm-impr-tete b { color: var(--accent); letter-spacing: 0.04em; }
+  .rm-impr-tete span { flex: 1; color: var(--texte); font-weight: 600; }
+  .carte, .rg, .rg-vide { background: #fff !important; box-shadow: inset 0 0 0 1px var(--trait) !important; break-inside: avoid; }
+  .rm-tete { padding: 12px 16px; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); }
+  .rm-tete h2 { font-size: 26pt; }
+  .rm-phrase { font-size: 11pt; }
+  .rm-grille { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px; }
+  .rm-tuile { padding: 10px 12px; gap: 3px; }
+  .rm-valeur { font-size: 18pt; }
+  .rm-detail, .rm-cmp { font-size: 9pt; }
+  .rm-section { font-size: 13pt; break-before: page; break-after: avoid; margin: 0 0 4px; padding-top: 2px; }
+  /* les graphiques en blocs en ligne : un graphique n'est jamais coupé entre deux pages */
+  .rg-grille { display: block !important; }
+  .rg { display: inline-flex !important; width: calc(50% - 6px); vertical-align: top; margin: 0 8px 10px 0; padding: 10px 12px; break-inside: avoid; }
+  .rg:nth-child(2n) { margin-right: 0; }
+  .rg-repere, .rg-cibles, .rg-lecture { display: none; }
+  .rg-repere { fill: none; }
+  .rm-note { font-size: 8.5pt; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

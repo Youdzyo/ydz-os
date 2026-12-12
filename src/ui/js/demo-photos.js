@@ -166,14 +166,22 @@ function unMois(d, i, jusquIci) {
   };
 }
 export function rapportDemo() {
+  // 1.0.64 : 13 mois gardés (le 13e sert à la comparaison « par rapport à décembre de l'an dernier ») ;
+  // ?rapport_vide=1 : seulement le mois en cours (état vide des graphiques)
   const auj = new Date();
-  const mois = [];
-  for (let i = 1; i <= 12; i++) mois.push(unMois(new Date(auj.getFullYear(), auj.getMonth() - i, 1), i, false));
-  return { courant: unMois(new Date(auj.getFullYear(), auj.getMonth(), 1), 0, true), mois, genere: Math.floor(Date.now() / 1000), garde_mois: 12 };
+  const vide = typeof location !== "undefined" && new URLSearchParams(location.search).get("rapport_vide") === "1";
+  const tous = [];
+  for (let i = 1; i <= (vide ? 0 : 13); i++) tous.push(unMois(new Date(auj.getFullYear(), auj.getMonth() - i, 1), i, false));
+  const parCle = Object.fromEntries(tous.map((m) => [m.mois, m]));
+  const an = (m) => { const c = `${Number(m.mois.slice(0, 4)) - 1}-${m.mois.slice(5)}`; return parCle[c] ? { ...parCle[c] } : null; };
+  const courant = unMois(new Date(auj.getFullYear(), auj.getMonth(), 1), 0, true);
+  return { courant: { ...courant, an_dernier: an(courant) }, mois: tous.slice(0, 12).map((m) => ({ ...m, an_dernier: an(m) })),
+    genere: Math.floor(Date.now() / 1000), garde_mois: 13 };
 }
 export function rapportResumeDemo(force) {
   const r = rapportDemo();
   const p = r.mois[0];
+  if (!p) return { pret: false, mois: null, nom: null };
   const pret = force || new Date().getDate() === 1;
   return { pret, mois: p.mois, nom: NOMS[Number(p.mois.slice(5)) - 1], ...(pret ? { apercu: p } : {}) };
 }

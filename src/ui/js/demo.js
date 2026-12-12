@@ -6,6 +6,7 @@ import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from 
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
+import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -276,6 +277,7 @@ function etat() {
     mode: modeDemo(),           // 1.0.59
     photos: photosResume(),     // 1.0.60 : cadre photo
     rapport: rapportResumeDemo(DEMO_Q.get("rapport") === "1"),   // 1.0.60 : rapport du mois (?rapport=1 : « le 1er »)
+    rapport_semaine: rapportSemaineResumeDemo(),                  // 1.0.64 : rapport de la semaine (?semaine=1 : « le lundi »)
   };
 }
 
@@ -1908,6 +1910,8 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/photos") return photoAjouter(corps);
   if (P && voie === "/api/photos/supprimer") return photoRetirer(corps);
   if (G && voie === "/api/rapport") return lu(rapportDemo());          // 1.0.60 : rapport du mois
+  if (G && voie === "/api/rapport/semaine") return lu(rapportSemaineDemo());   // 1.0.64 : rapport de la semaine
+  if (G && voie === "/api/alertes") return lu(alertesDemo(requete));   // 1.0.64 : journal des alertes
   if (G && voie === "/api/raccourcis") return raccourcisDemo();        // 1.0.61 : raccourcis Siri
   if (P && voie === "/api/raccourcis") return raccourcisAgir(corps, noterAction);
   if (P && voie === "/api/parler") {
