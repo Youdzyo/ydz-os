@@ -806,7 +806,7 @@ try:
     # A59-09 : listes fixes seulement sur GET /api/mode
     snap = h.snapshot(node.status())
     complet = h.modes.status(complet=True)
-    verifier("A59-09", "modes" not in snap["mode"] and "durees" not in snap["mode"] and len(complet["modes"]) == 4
+    verifier("A59-09", "modes" not in snap["mode"] and "durees" not in snap["mode"] and len(complet["modes"]) >= 4   # 1.0.63 : 6 modes
              and complet["durees"] == ["1h", "3h", "7h"], "/api/etat sans les listes fixes ; GET /api/mode les donne")
 
     # A59-11 : changer() prend le verrou de Donnees

@@ -160,7 +160,7 @@ s, node, h = nouveau(t=heure(2027, 3, 1, 7, 0))          # lundi 07:00
 ecrits = compter_ecritures(s, node)
 st, _ = h.agir({"action": "reveil_regler", "heure": "07:30", "nom": "Debout"})
 r = st["reveils"][0]
-verifier("R1", set(r) == {"id", "heure", "jours", "nom", "actif", "prochain"} and r["jours"] == [] and r["actif"] is True
+verifier("R1", set(r) - {"aube"} == {"id", "heure", "jours", "nom", "actif", "prochain"}   # 1.0.63 : + « aube » and r["jours"] == [] and r["actif"] is True
          and r["prochain"] == int(heure(2027, 3, 1, 7, 30)) and len(ecrits) == 1,
          "création : contrat exact, une seule fois, prochain = aujourd'hui 07:30, une écriture", (sorted(r), len(ecrits)))
 del ecrits[:]

@@ -68,6 +68,7 @@ class MusiqueTour:
         self.voix_ecran = None           # 1.0.49 : l'écran a une voix française (True/False), None = jamais dit
         self.pause_alerte = None         # 1.0.63 : heure (epoch) de la dernière pause sur alerte critique (volatil)
         self._nuit_vue = None            # horloge monotone du dernier coup d'œil à la nuit
+        self._nuit_sans_baisse = False   # cette nuit, le volume était déjà assez bas (rien d'écrit)
 
     # --- réglages persistés ---------------------------------------------------------------------------
     def reglages(self):
@@ -125,12 +126,18 @@ class MusiqueTour:
         with self.lock:
             a, r = self.auto(), self.reglages()
             b = a["baisse"]
-            if nuit and a["nuit_actif"] and b is None:
-                # entrée de la nuit : une écriture (le volume baissé, et ce qu'il faudra remettre)
-                pose = a["nuit_volume"] if r["volume"] > a["nuit_volume"] else None
+            if not nuit:
+                self._nuit_sans_baisse = False
+            if nuit and a["nuit_actif"] and b is None and not self._nuit_sans_baisse:
+                # entrée de la nuit : une écriture (le volume baissé, et ce qu'il faudra remettre). Volume déjà assez
+                # bas : rien n'est écrit, on s'en souvient en mémoire pour cette nuit (un volume monté à la main ensuite
+                # n'est pas rabaissé ; seul un redémarrage du démon pendant la nuit le ferait).
+                if r["volume"] <= a["nuit_volume"]:
+                    self._nuit_sans_baisse = True
+                    return
+                pose = a["nuit_volume"]
                 a["baisse"] = {"avant": r["volume"], "pose": pose, "touche": False}
-                if pose is not None:
-                    r["volume"] = pose
+                r["volume"] = pose
                 self.state.set_plusieurs({CLE: {"allumee": r["allumee"], "volume": r["volume"]},
                                           CLE_AUTO: self._forme_auto(a)})
             elif b is not None and (not nuit or not a["nuit_actif"]):
