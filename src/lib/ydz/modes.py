@@ -1,4 +1,4 @@
-"""Modes en un bouton (1.0.59) : Nuit, Absent, Cinéma, Normal.
+"""Modes en un bouton (1.0.59) : Nuit, Absent, Cinéma, Normal ; 1.0.63 : Vacances, Travail.
 
 Un mode change plusieurs réglages d'un coup et se défait proprement. Chaque mode est une liste FERMÉE d'actions sur des
 réglages qui existent déjà ; aucune commande système, aucune requête Internet, aucun réglage libre venu du client (le
@@ -9,6 +9,15 @@ client ne choisit qu'un nom de mode et une durée dans une liste fermée).
   Absent   écran éteint, musique coupée, mode économie de données allumé, alerte « appareil inconnu » à CHAQUE arrivée.
   Cinéma   écran éteint, musique coupée, notifications non critiques mises en attente pendant 3 h (les critiques
            passent ; les autres partent à la fin), ventilateur en « Silence » tant que la tour reste sous 70 °C.
+  Vacances (1.0.63) écran éteint (ni cadre photo ni scène), musique coupée, économie de données allumée, réveils et
+           sonneries de rappel muets sur la tour (les notifications téléphone des rappels partent si elles sont cochées),
+           alerte « appareil inconnu » à chaque arrivée et ALERTES RENFORCÉES : appareil inconnu, code PIN verrouillé,
+           sauvegarde ratée et température haute passent en priorité haute (« crit ») et ne sont jamais retenues.
+           Durée OBLIGATOIRE : une date de retour (de demain à 30 jours) ; fin automatique ce jour-là à midi.
+           Jamais depuis un raccourci Siri (raccourcis.py) : il éteint l'écran et change les alertes pour des jours.
+  Travail  (1.0.63) notifications silencieuses sauf les critiques et les alertes de sécurité : retenues, puis envoyées
+           avec un résumé à la fin (comme Cinéma) ; écran et musique inchangés. Durée OBLIGATOIRE : 1 h, 2 h, 4 h ou
+           « jusqu'à » une heure (HH:MM, dans les 24 h).
   Normal   tout revient comme avant.
 
 Deux sortes d'actions :
@@ -27,6 +36,7 @@ Un seul mode à la fois. Durée facultative (1 h, 3 h, jusqu'à 7 h), retour aut
 survit à un redémarrage du démon. Une écriture par changement de mode : les réglages touchés et le mode partent ensemble
 (State.set_plusieurs). Débit par client sur la route (20 changements par minute). État abîmé : repli sur Normal.
 """
+import datetime as _dt
 import re
 import threading
 import time
@@ -35,10 +45,23 @@ from .core import ApiError
 from .fan import MODES as MODES_VENTILO
 
 CLE = "mode"
-MODES = ("normal", "nuit", "absent", "cinema")
-NOMS = {"normal": "Normal", "nuit": "Nuit", "absent": "Absent", "cinema": "Cinéma"}
-ICONES = {"normal": "sun", "nuit": "moon", "absent": "door-open", "cinema": "clapperboard"}
+MODES = ("normal", "nuit", "absent", "cinema", "vacances", "travail")
+NOMS = {"normal": "Normal", "nuit": "Nuit", "absent": "Absent", "cinema": "Cinéma", "vacances": "Vacances",
+        "travail": "Travail"}
+ICONES = {"normal": "sun", "nuit": "moon", "absent": "door-open", "cinema": "clapperboard", "vacances": "umbrella",
+          "travail": "laptop"}
 DUREES = ("1h", "3h", "7h")              # 7h = « jusqu'à 7 h » (la prochaine fois qu'il est 7 h)
+# 1.0.63 : durées permises par mode (liste FERMÉE). Travail et Vacances n'existent qu'avec une fin explicite.
+DUREES_MODE = {"nuit": DUREES, "absent": DUREES, "cinema": DUREES, "travail": ("1h", "2h", "4h", "heure"),
+               "vacances": ("retour",)}
+DUREES_TOUTES = ("1h", "2h", "3h", "4h", "7h", "heure", "retour")
+OBLIGATOIRE = ("travail", "vacances")
+VACANCES_MAX_J = 30
+TRAVAIL_MAX_S = 24 * 3600
+RE_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+RE_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+# 1.0.63 : mode Vacances : alertes renforcées (liste FERMÉE) -> priorité haute
+RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature")
 NOTIFS_S = 3 * 3600                      # Cinéma : notifications en attente 3 h au plus
 TEMP_SURE = 70.0                         # Cinéma : au-delà, le ventilateur reprend son mode habituel
 RETENUES_MAX = 20
@@ -56,12 +79,16 @@ REGLAGES = {
     "nuit": {"musique": False},
     "absent": {"musique": False, "eco": True},
     "cinema": {"musique": False, "ventilo": "silence"},
+    "vacances": {"musique": False, "eco": True},
+    "travail": {},
 }
 SURCOUCHES = {
     "normal": (),
     "nuit": ("ecran",),
     "absent": ("ecran", "inconnus"),
     "cinema": ("ecran", "notifs"),
+    "vacances": ("ecran", "inconnus", "alertes", "sonneries"),
+    "travail": ("notifs",),
 }
 # Ce que chaque mode change, mot pour mot (affiché par l'interface).
 TEXTES = {
@@ -73,6 +100,14 @@ TEXTES = {
     "cinema": ["Écran éteint.", "Musique de la tour coupée.",
                "Notifications non critiques en attente 3 h au plus (les critiques passent).",
                "Ventilateur en « Silence » tant que la tour reste sous 70 °C."],
+    "vacances": ["Écran éteint : ni cadre photo, ni scène.", "Musique de la tour coupée.",
+                 "Économie de données allumée.",
+                 "Réveils et rappels muets sur la tour (la notification d'un rappel part si tu l'as cochée).",
+                 "Alertes renforcées : appareil inconnu, code PIN verrouillé, sauvegarde ratée et température haute "
+                 "passent en priorité haute, jamais retenues.",
+                 "Fin automatique le jour du retour, à midi."],
+    "travail": ["Notifications silencieuses : les critiques passent, les autres partent en résumé à la fin.",
+                "Écran et musique inchangés.", "Rappels sans sonnerie (la carte s'affiche quand même)."],
 }
 
 
@@ -89,6 +124,7 @@ class Modes:
         self._debits = {}
         self.retenues = []               # Cinéma : alertes non critiques en attente (persistées : CLE_RETENUES)
         self.retenues_perdues = {"warn": 0, "info": 0}
+        self.retenues_mode = "cinema"    # 1.0.63 : mode qui a retenu la file (Cinéma ou Travail), pour le résumé
         self._retenues_sale = False
         self._retenues_ecrit = None      # horloge monotone de la dernière écriture de la file
         self._touches = set()            # A59-07 : réglages touchés à la main pendant le mode (pas encore écrits)
@@ -118,7 +154,8 @@ class Modes:
             debut = now                     # A59-05 : un début dans le futur (état trafiqué, horloge) compte pour maintenant
         fin = e.get("fin") if entier(e.get("fin"), 0, 2 ** 40) else None
         t = e.get("touches") if isinstance(e.get("touches"), list) else []
-        return {"id": mid, "debut": debut, "fin": fin, "duree": e.get("duree") if e.get("duree") in DUREES else None,
+        return {"id": mid, "debut": debut, "fin": fin,
+                "duree": e.get("duree") if e.get("duree") in DUREES_TOUTES else None,
                 "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True,
                 "touches": sorted({k for k in t if k in pose}),
                 "debut_futur": entier(e.get("debut"), 0, 2 ** 40) and e["debut"] > now}
@@ -203,13 +240,20 @@ class Modes:
             del self._debits[min(self._debits, key=lambda k: self._debits[k][-1] if self._debits[k] else 0)]
         l.append(t)
 
-    def fin_pour(self, duree, now):
+    def fin_pour(self, duree, now, jusqua=None, retour=None):
         if duree is None:
             return None
-        if duree == "1h":
-            return int(now) + 3600
-        if duree == "3h":
-            return int(now) + 3 * 3600
+        if duree in ("1h", "2h", "3h", "4h"):
+            return int(now) + int(duree[0]) * 3600
+        if duree == "heure":                         # 1.0.63 : « jusqu'à HH:MM » (la prochaine fois qu'il est HH:MM)
+            lt = time.localtime(now)
+            h, m = int(jusqua[:2]), int(jusqua[3:])
+            t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, m, 0, 0, 0, -1))
+            if t <= now:
+                t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, h, m, 0, 0, 0, -1))
+            return int(min(t, now + TRAVAIL_MAX_S))
+        if duree == "retour":                        # 1.0.63 : le jour du retour, à midi (heure locale)
+            return int(time.mktime((int(retour[:4]), int(retour[5:7]), int(retour[8:10]), 12, 0, 0, 0, 0, -1)))
         lt = time.localtime(now)                     # « jusqu'à 7 h » : la prochaine fois qu'il est 7 h (heure locale)
         t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 7, 0, 0, 0, 0, -1))
         if t <= now:
@@ -220,22 +264,49 @@ class Modes:
         """POST /api/mode : {mode, duree?}. Validation stricte, puis changement (une écriture)."""
         if not isinstance(b, dict):
             raise ApiError(400, "Corps invalide.", "champ")
-        en_trop = set(b) - {"mode", "duree"}
+        en_trop = set(b) - {"mode", "duree", "jusqua", "retour"}
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
         mode = b.get("mode")
         if not isinstance(mode, str) or mode not in MODES:
-            raise ApiError(400, "Mode inconnu (normal, nuit, absent, cinema).", "mode")
-        duree = b.get("duree")
-        if duree is not None and (not isinstance(duree, str) or duree not in DUREES):
-            raise ApiError(400, "Durée : « 1h », « 3h », « 7h » (jusqu'à 7 h) ou rien.", "duree")
-        if mode == "normal" and duree is not None:
+            raise ApiError(400, "Mode inconnu (normal, nuit, absent, cinema, vacances, travail).", "mode")
+        duree, jusqua, retour = b.get("duree"), b.get("jusqua"), b.get("retour")
+        if mode == "normal" and (duree, jusqua, retour) != (None, None, None):
             raise ApiError(400, "Le mode Normal n'a pas de durée.", "duree")
+        if mode == "vacances":
+            # 1.0.63 : une date de retour, de demain à 30 jours (jamais « sans limite »)
+            if duree not in (None, "retour") or jusqua is not None:
+                raise ApiError(400, "Mode Vacances : indique seulement la date de retour (« retour »).", "duree")
+            if not isinstance(retour, str) or not RE_DATE.fullmatch(retour):
+                raise ApiError(400, "Mode Vacances : la date de retour (« retour », de la forme 2027-01-31) est "
+                                    "obligatoire.", "retour")
+            try:
+                j = _dt.date(int(retour[:4]), int(retour[5:7]), int(retour[8:10]))
+            except ValueError:
+                raise ApiError(400, "Date de retour impossible.", "retour")
+            auj = _dt.date(*time.localtime(self.sys.now())[:3])
+            if not auj < j <= auj + _dt.timedelta(days=VACANCES_MAX_J):
+                raise ApiError(400, "Date de retour : de demain à dans %d jours." % VACANCES_MAX_J, "retour")
+            duree = "retour"
+        elif retour is not None:
+            raise ApiError(400, "Seul le mode Vacances a une date de retour.", "retour")
+        elif mode != "normal":
+            permises = DUREES_MODE[mode]
+            if duree is not None and (not isinstance(duree, str) or duree not in permises):
+                raise ApiError(400, "Durée pour le mode %s : %s." % (NOMS[mode], ", ".join(
+                    "« %s »" % x for x in permises)) + ("" if mode in OBLIGATOIRE else " ou rien"), "duree")
+            if duree is None and mode in OBLIGATOIRE:
+                raise ApiError(400, "Le mode %s a toujours une fin : choisis une durée." % NOMS[mode], "duree")
+            if duree == "heure":
+                if not isinstance(jusqua, str) or not RE_HHMM.fullmatch(jusqua):
+                    raise ApiError(400, "« jusqua » : l'heure de fin, de la forme 17:30.", "jusqua")
+            elif jusqua is not None:
+                raise ApiError(400, "« jusqua » va seulement avec la durée « heure ».", "jusqua")
         with self.lock:
             self._debit(client)
-            return self.changer(mode, duree)
+            return self.changer(mode, duree, jusqua=jusqua, retour=retour)
 
-    def changer(self, mode, duree=None, origine="manuel"):
+    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None):
         """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change.
         A59-11 : le verrou de Donnees entoure la lecture et l'écriture de ses réglages (ordre : Modes, puis Donnees,
         puis State ; Donnees ne prend jamais celui de Modes)."""
@@ -255,10 +326,10 @@ class Modes:
                     avant[k] = self._lire(k, en_cours)
                     pose[k] = v
                     self._poser(k, v, en_cours, apres)
-                nouveau.update(debut=now, fin=self.fin_pour(duree, now), duree=duree, avant=avant, pose=pose,
-                               chaleur=False)
+                nouveau.update(debut=now, fin=self.fin_pour(duree, now, jusqua, retour), duree=duree, avant=avant,
+                               pose=pose, chaleur=False)
             en_cours[CLE] = nouveau
-            sortie_cinema = cur["id"] == "cinema"
+            sortie_cinema = cur["id"] in ("cinema", "travail")
             self.state.set_plusieurs(en_cours)
             self._touches = set()
             for f in apres:
@@ -377,6 +448,7 @@ class Modes:
         self.retenues = [x for x in (self._propre_alerte(a) for a in l[:RETENUES_MAX]) if x]
         p = d.get("perdues") if isinstance(d.get("perdues"), dict) else {}
         self.retenues_perdues = {k: p[k] if entier(p.get(k), 0, 10 ** 6) else 0 for k in ("warn", "info")}
+        self.retenues_mode = d.get("mode") if d.get("mode") in ("cinema", "travail") else "cinema"
 
     def sauver_retenues(self, force=False):
         """Au plus une écriture par minute (et tout de suite à la sortie du mode, ou à l'arrêt : force)."""
@@ -386,7 +458,8 @@ class Modes:
             mono = self.sys.monotonic()
             if not force and self._retenues_ecrit is not None and mono - self._retenues_ecrit < ECRITURE_RETENUES_S:
                 return False
-            v = {"liste": [dict(a) for a in self.retenues], "perdues": dict(self.retenues_perdues)}
+            v = {"liste": [dict(a) for a in self.retenues], "perdues": dict(self.retenues_perdues),
+                 "mode": self.retenues_mode}
             try:
                 if not v["liste"] and not any(v["perdues"].values()):
                     self.state.delete(CLE_RETENUES)
@@ -404,15 +477,33 @@ class Modes:
         m = self.actif()
         if m == "nuit":
             return self.hub.maison.reglages()["nuit_mode"]
-        if m in ("absent", "cinema"):
+        if m in ("absent", "cinema", "vacances"):
             return "eteint"
         return None
 
     def absent(self):
-        return self.actif() == "absent"
+        """Alerte « appareil inconnu » à chaque arrivée : Absent et (1.0.63) Vacances."""
+        return self.actif() in ("absent", "vacances")
 
     def _retient(self, e, now):
-        return e["id"] == "cinema" and e["debut"] is not None and now < e["debut"] + NOTIFS_S
+        if e["id"] == "cinema":
+            return e["debut"] is not None and now < e["debut"] + NOTIFS_S
+        if e["id"] == "travail":                     # 1.0.63 : jusqu'à la fin du mode (24 h au plus)
+            return e["debut"] is not None and e["fin"] is not None and now < min(e["fin"], e["debut"] + TRAVAIL_MAX_S)
+        return False
+
+    def renforcer(self, type_, niveau):
+        """1.0.63 : Hub.alerte : pendant le mode Vacances, les alertes de la liste FERMÉE RENFORCEES (pour la sauvegarde
+        et la température : seulement un échec ou une chaleur, warn ou crit) passent en « crit » : priorité haute, et
+        jamais retenues (jamais_retenue). Rien ne baisse jamais."""
+        if type_ not in RENFORCEES or niveau == "crit":
+            return niveau
+        if type_ in ("sauvegarde", "temperature") and niveau != "warn":
+            return niveau
+        try:
+            return "crit" if self.actif() == "vacances" else niveau
+        except Exception:
+            return niveau
 
     @staticmethod
     def jamais_retenue(a):
@@ -433,6 +524,7 @@ class Modes:
             return False
         niveau = "warn" if x["niveau"] == "warn" else "info"
         with self.lock:
+            self.retenues_mode = e["id"]
             if len(self.retenues) >= RETENUES_MAX:
                 infos = [i for i, r in enumerate(self.retenues) if r["niveau"] != "warn"]
                 if niveau == "warn" and infos:
@@ -447,9 +539,10 @@ class Modes:
         return True
 
     def liberer(self):
-        """Fin du mode Cinéma (ou des 3 h) : les alertes retenues partent (limiteur compris), plus un résumé si des
-        alertes n'ont pas pu être gardées."""
+        """Fin du mode Cinéma (ou des 3 h) ou Travail : les alertes retenues partent (limiteur compris), plus un résumé
+        si des alertes n'ont pas pu être gardées."""
         with self.lock:
+            nom_mode = NOMS.get(self.retenues_mode, "Cinéma")
             l, self.retenues = self.retenues, []
             perdues, self.retenues_perdues = self.retenues_perdues, {"warn": 0, "info": 0}
             if l or any(perdues.values()):
@@ -472,9 +565,9 @@ class Modes:
                                            if perdues["info"] else "") if x)
             try:
                 notifs.pousser({"type": "mode", "niveau": "warn" if perdues["warn"] else "info", "heure": int(self.sys.now()),
-                                "texte": "Pendant le mode Cinéma, %d autre%s notification%s n'%s pas été gardée%s : %s "
-                                         "(voir l'interface)." % (n, "s" * (n > 1), "s" * (n > 1), "ont" if n > 1 else "a",
-                                                                  "s" * (n > 1), detail)})
+                                "texte": "Pendant le mode %s, %d autre%s notification%s n'%s pas été gardée%s : %s "
+                                         "(voir l'interface)." % (nom_mode, n, "s" * (n > 1), "s" * (n > 1),
+                                                                  "ont" if n > 1 else "a", "s" * (n > 1), detail)})
             except Exception:
                 pass
         return len(l)
@@ -491,9 +584,10 @@ class Modes:
                 "duree": e["duree"], "reste_s": reste, "change": list(TEXTES[e["id"]]) if e["id"] != "normal" else [],
                 "touche": sorted(e["pose"]) + list(SURCOUCHES[e["id"]]),
                 "notifs_en_attente": len(self.retenues) if retient else 0,
-                "notifs_jusqua": e["debut"] + NOTIFS_S if retient else None,
+                "notifs_jusqua": (e["debut"] + NOTIFS_S if e["id"] == "cinema" else e["fin"]) if retient else None,
                 "ventilo_rendu": e["chaleur"], "touches": list(e["touches"])}
         if complet:
-            out.update(modes=[{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m])} for m in MODES],
-                       durees=list(DUREES))
+            out.update(modes=[{"id": m, "nom": NOMS[m], "icone": ICONES[m], "change": list(TEXTES[m]),
+                               "durees": list(DUREES_MODE.get(m, ())), "obligatoire": m in OBLIGATOIRE} for m in MODES],
+                       durees=list(DUREES), vacances_max_jours=VACANCES_MAX_J)
         return out

@@ -53,6 +53,9 @@ TYPES = [
     # 1.0.61
     ("raccourci", "Raccourcis Siri", "Des jetons de raccourci faux arrivent plusieurs fois (écran de la tour, réseau ou "
                                      "accès à distance). Critique si cela se répète 3 fois en une heure.", True),
+    # 1.0.63
+    ("rappel", "Rappels", "Un rappel (poubelles, plantes, rendez-vous…) arrive, s'il a « notification téléphone » coché.",
+     True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -68,7 +71,7 @@ TITRES = {
     "sauvegarde": "Sauvegarde", "debit": "Débit Internet",
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
-    "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri",
+    "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri", "rappel": "Rappel",
 }
 
 
@@ -109,7 +112,7 @@ class Limiteur:
 
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
-               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6}
+               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -123,6 +126,8 @@ class Limiteur:
         type_, niveau = a.get("type"), a.get("niveau")
         if type_ == "horloge":
             return "horloge"
+        if type_ == "rappel":                   # 1.0.63 : rappels du quotidien, 10 par heure, à part de tout le reste
+            return "rappel"
         # 1.0.58 (A58-07) : appareils inconnus et allées et venues : budget à part (10 par heure). Une inondation
         # d'adresses MAC ne doit jamais priver « Sauvegarde ratée » ou une alerte critique de leur place.
         if type_ in ("nouvel_appareil", "presence"):

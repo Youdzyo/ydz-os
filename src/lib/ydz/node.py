@@ -1385,6 +1385,25 @@ def h_horloge_set(n, r):
     return dict(etat, ok=True)
 
 
+# --- vie quotidienne (1.0.63) : rappels récurrents et datés (voir ydz/quotidien.py) -------------------------------
+@route("GET", "/api/quotidien", "lecture", hub=True)
+def h_quotidien(n, r):
+    return n.hub.quotidien.status()
+
+
+@route("POST", "/api/quotidien", "action", hub=True)
+def h_quotidien_set(n, r):
+    """Niveau « action » ordinaire (écran de la tour ou session PIN), sans preuve forte : un rappel n'est qu'un texte
+    affiché, rien n'est exécuté ; tailles, nombres et listes fermées vérifiés dans ydz/quotidien.py ; débit par client."""
+    etat = n.hub.quotidien.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
+    if n.events.listeners:
+        try:
+            n.events.publish("etat", n.hub.snapshot(n.status()))
+        except Exception:
+            pass
+    return dict(etat, ok=True)
+
+
 # --- données 4G (1.0.59) : compteur, forfait, mode économie (voir ydz/donnees.py) -----------------------------------
 @route("GET", "/api/donnees", "lecture", hub=True)
 def h_donnees(n, r):

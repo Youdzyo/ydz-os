@@ -94,7 +94,7 @@ REPETE_N, REPETE_S = 3, 3600                           # … critique au 3e verr
 # Permissions, dans l'ordre de l'interface : (id, nom, aide, cochée par défaut).
 PERMISSIONS = (
     ("etat", "État de la tour", "Une phrase : température, Pi en ligne, alertes, mode, données 4G du mois.", True),
-    ("mode", "Modes", "Nuit, Absent, Cinéma, Normal (avec une durée).", False),
+    ("mode", "Modes", "Nuit, Absent, Cinéma, Travail, Normal (avec une durée). Jamais Vacances.", False),
     ("minuteur", "Minuteur", "Lancer un minuteur, l'arrêter (ou arrêter la sonnerie).", True),
     ("musique", "Musique de la tour", "Lecture, pause, morceau suivant.", False),
     ("reveiller_pc", "Réveiller le PC", "Le réveil à distance du PC (Wake-on-LAN).", False),
@@ -344,13 +344,14 @@ POLITESSE_FIN = (("s", "il", "te", "plait"), ("s", "il", "vous", "plait"), ("stp
                  ("la", "tour"))
 # Ce qui ressemble à une action : sans forme complète reconnue, la phrase n'est pas comprise (rien n'est fait).
 MOTS_ACTION = {"mode", "minuteur", "minuterie", "timer", "musique", "chanson", "morceau", "pause", "suivant", "suivante",
-               "pc", "ordi", "ordinateur", "sonnerie", "alarme", "cinema", "absent", "nuit"}
+               "pc", "ordi", "ordinateur", "sonnerie", "alarme", "cinema", "absent", "nuit", "travail", "vacances"}
 V_MODE = {"mets", "met", "mettre", "passe", "passer", "active", "activer", "lance", "lancer", "enclenche", "repasse",
           "reviens", "remets", "declenche"}
 V_STOP_MODE = {"arrete", "arreter", "stoppe", "stopper", "coupe", "couper", "desactive", "desactiver", "quitte",
                "quitter", "termine", "terminer"}
 NOMS_MODE = {"cinema": "cinema", "cine": "cinema", "nuit": "nuit", "absent": "absent", "absence": "absent",
-             "normal": "normal", "normale": "normal"}
+             "normal": "normal", "normale": "normal", "travail": "travail"}   # 1.0.63 : Travail (jamais Vacances)
+DUREES_PHRASE = {"travail": ("1h", "2h", "4h")}                                # 1.0.63 ; les autres : 1h, 3h, 7h
 V_MINUTEUR = {"mets", "met", "mettre", "lance", "lancer", "demarre", "demarrer", "programme", "programmer", "regle",
               "regler", "ajoute", "ajouter", "cree", "creer"}
 V_STOP_MIN = {"arrete", "arreter", "stoppe", "stopper", "stop", "coupe", "couper", "eteins", "eteindre", "annule",
@@ -437,7 +438,7 @@ def _duree_mode(rest):
         if n is not None and n[1] < len(rest) and n[1] + 1 == len(rest):
             u = rest[n[1]]
             if u in MOTS_HEURES:
-                return True, {1: "1h", 3: "3h"}.get(n[0], "autre")
+                return True, {1: "1h", 2: "2h", 3: "3h", 4: "4h"}.get(n[0], "autre")
             if u in MOTS_MINUTES | MOTS_SECONDES:
                 return True, "autre"
     return False, None
@@ -896,6 +897,10 @@ class Raccourcis:
             return self._rep(self.phrase_etat(perms), "état de la tour")
         if action == "mode":
             mode, duree = b.get("mode"), b.get("duree")
+            if mode == "vacances":
+                # 1.0.63 : Vacances éteint l'écran et change les alertes pour des jours : seulement depuis l'interface
+                raise erreur(403, "Le mode Vacances se lance seulement depuis l'interface de la tour : rien n'a été fait.",
+                             "vacances_interface")
             try:
                 r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client)
             except ApiError as ex:
@@ -904,7 +909,8 @@ class Raccourcis:
             from .modes import NOMS
             if r["actif"] == "normal":
                 return self._rep("Retour au mode normal.", "mode normal", mode="normal")
-            quand = {"1h": " pour 1 heure", "3h": " pour 3 heures", "7h": " jusqu'à 7 heures"}.get(r.get("duree"), "")
+            quand = {"1h": " pour 1 heure", "2h": " pour 2 heures", "3h": " pour 3 heures", "4h": " pour 4 heures",
+                     "7h": " jusqu'à 7 heures"}.get(r.get("duree"), "")
             return self._rep("Mode %s activé%s." % (NOMS[r["actif"]], quand), "mode %s" % NOMS[r["actif"]],
                              mode=r["actif"])
         if action == "minuteur":
@@ -1123,7 +1129,7 @@ class Raccourcis:
 
     def _agir_phrase(self, ident, det, client, az, permissions):
         if ident == "aide":
-            return self._rep("Je comprends : un mode (cinéma, nuit, absent, normal), un minuteur, « arrête le minuteur », "
+            return self._rep("Je comprends : un mode (cinéma, nuit, absent, travail, normal), un minuteur, « arrête le minuteur », "
                              "« comment va la tour », « combien de données », la musique, « réveille mon PC », l'heure "
                              "et la météo.", "aide")
         if ident == "heure":
@@ -1137,7 +1143,13 @@ class Raccourcis:
         if ident == "mode_question":
             return self._rep(self.phrase_mode(), "mode actuel")
         if ident == "mode":
-            if det["duree"] == "autre":
+            permises = DUREES_PHRASE.get(det["mode"], ("1h", "3h", "7h"))
+            if det["mode"] == "travail" and det["duree"] is None:
+                det = dict(det, duree="2h")          # 1.0.63 : « mode travail » seul : 2 heures (la réponse le dit)
+            if det["duree"] == "autre" or (det["duree"] is not None and det["duree"] not in permises):
+                if det["mode"] == "travail":
+                    return self._rep("Pour le mode Travail, je sais : 1, 2 ou 4 heures. Rien n'a été fait.",
+                                     "durée de mode impossible", ok=False)
                 return self._rep("Pour un mode, je sais : 1 heure, 3 heures, ou jusqu'à 7 heures. Rien n'a été fait.",
                                  "durée de mode impossible", ok=False)
             return self.executer("mode", {k: v for k, v in det.items() if v is not None}, client, az)

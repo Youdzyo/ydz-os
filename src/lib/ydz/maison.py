@@ -383,7 +383,7 @@ class Maison:
                 self.test_veille = None
         # 1.0.57 : un minuteur ou un réveil sonne : l'écran se rallume (même la nuit, même pendant un test de veille)
         horloge = getattr(self.hub, "horloge", None)
-        if horloge is not None and horloge.sonne():
+        if horloge is not None and (horloge.sonne() or horloge.aube_ecran()):     # 1.0.63 : lever de soleil
             v = "jour"
         if v != self._nuit_ecrite and self.reel:
             try:

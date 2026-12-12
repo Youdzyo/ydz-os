@@ -15,6 +15,14 @@ déclenchement (jamais une écriture par seconde pour un minuteur : sa fin est u
 
 Volatile : la sonnerie en cours {id, type, nom, depuis}, qui s'arrête seule après 3 minutes.
 
+1.0.63 — réveil « lever de soleil » : option par réveil (`aube` : 0, 10, 20 ou 30 minutes). Pendant les N minutes qui
+précèdent l'heure, l'écran de la tour se rallume (comme pour une sonnerie : 4 rallumages par heure au plus la nuit) et
+l'interface passe doucement du noir à une lumière chaude puis claire (bloc volatil `aube` : {id, debut, fin}) ; puis la
+sonnerie habituelle. Un appui sur l'écran l'arrête (action « aube_arreter ») : la lumière s'éteint, l'écran retrouve sa
+nuit, le réveil sonne quand même à l'heure. Jamais en mode Absent ni Vacances. Aucune écriture (volatil).
+1.0.63 — mode Vacances : les réveils (et leur répétition) ne sonnent pas sur la tour (une ligne au journal) ; un minuteur,
+lancé par quelqu'un qui est là, sonne toujours.
+
 Règles d'heure : un réveil suit l'heure LOCALE de la tour (time.mktime, changements d'heure compris) ; il sonne une fois
 par jour voulu, dans les 2 minutes qui suivent son heure (jamais de rattrapage au-delà : tour arrêtée à 7 h, rien à
 7 h 05). Un minuteur échu pendant que le démon était arrêté sonne au retour s'il a moins de 10 minutes de retard ;
@@ -45,6 +53,8 @@ JOURS = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")      # dans l'ordre de
 RALLUMAGES_NUIT = 4              # A57-04 : la nuit, la sonnerie rallume l'écran éteint 4 fois par heure au plus
 DEBIT_MAX, DEBIT_FENETRE = 30, 60   # A57-05 : 30 actions qui écrivent par minute et par client, au plus
 ECRIVENT = {"minuteur", "minuteur_annuler", "reveil_regler", "reveil_supprimer", "repeter", "regler"}
+AUBES = (0, 10, 20, 30)          # 1.0.63 : minutes de « lever de soleil » avant un réveil (0 : sans)
+SANS_AUBE = ("absent", "vacances")   # 1.0.63 : modes où le lever de soleil ne se déclenche jamais
 
 RE_ID = re.compile(r"[0-9a-f]{8}")
 RE_HEURE = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
@@ -54,11 +64,12 @@ REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "'": "’", "`": "
 ACTIONS = {                      # action -> champs permis (en plus de « action »)
     "minuteur": {"duree_s", "nom"},
     "minuteur_annuler": {"id"},
-    "reveil_regler": {"id", "heure", "jours", "nom", "actif"},
+    "reveil_regler": {"id", "heure", "jours", "nom", "actif", "aube"},
     "reveil_supprimer": {"id"},
     "arreter": {"id"},
     "repeter": {"id"},
     "regler": {"notifier"},
+    "aube_arreter": {"id"},          # 1.0.63 : un appui sur l'écran arrête le lever de soleil
 }
 
 
@@ -124,6 +135,8 @@ class Horloge:
         self._last_avant = None
         self._last_pose = None
         self._debits = {}                # A57-05 : client -> instants (monotones) de ses actions qui écrivent
+        self.aube = None                 # 1.0.63 : lever de soleil en cours {id, debut, fin} (volatil)
+        self._aube_stop = None           # (id, fin) du lever de soleil arrêté d'un appui : il ne reprend pas
 
     # --- état persistant ------------------------------------------------------------------------------
     def _lire(self):
@@ -151,6 +164,7 @@ class Horloge:
                     and all(x["id"] != r["id"] for x in revs):
                 revs.append({"id": r["id"], "heure": r["heure"], "jours": [j for j in JOURS if j in r["jours"]],
                              "nom": nettoyer_nom(r["nom"]), "actif": r["actif"],
+                             "aube": r["aube"] if r.get("aube") in AUBES and type(r.get("aube")) is int else 0,
                              "modifie": min(r["modifie"], now) if entier(r.get("modifie"), 0, 2 ** 40) else 0})
                 corrige = corrige or (entier(r.get("modifie"), 0, 2 ** 40) and r["modifie"] > now)
         rep = d.get("repetition")
@@ -222,13 +236,16 @@ class Horloge:
             mins.append(dict(m, fin=int(round(now + reste)), reste_s=max(0, int(round(reste)))))
         return {"minuteurs": mins,
                 "reveils": [{"id": r["id"], "heure": r["heure"], "jours": list(r["jours"]), "nom": r["nom"],
-                             "actif": r["actif"], "prochain": self.prochain(r, now)} for r in d["reveils"]],
+                             "actif": r["actif"], "aube": r["aube"], "prochain": self.prochain(r, now)}
+                            for r in d["reveils"]],
+                "aube": dict(self.aube) if self.aube else None,
                 "repetition": {"nom": d["repetition"]["nom"], "fin": int(round(now + self._reste(
                     "r:%s:%d" % (d["repetition"]["id"], d["repetition"]["fin"]), d["repetition"]["fin"], now)))}
                 if d["repetition"] else None,
                 "sonnerie": s, "notifier": d["notifier"], "heure": int(now),
                 "bornes": {"minuteurs": MAX_MINUTEURS, "reveils": MAX_REVEILS, "duree_max_s": DUREE_MAX,
-                           "nom": NOM_MAX, "repetition_s": REPETITION_S, "sonnerie_s": SONNERIE_MAX}}
+                           "nom": NOM_MAX, "repetition_s": REPETITION_S, "sonnerie_s": SONNERIE_MAX,
+                           "aubes": list(AUBES)}}
 
     # --- la route ---------------------------------------------------------------------------------------
     def _debit(self, client):
@@ -252,7 +269,7 @@ class Horloge:
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
             raise ApiError(400, "Action inconnue (minuteur, minuteur_annuler, reveil_regler, reveil_supprimer, "
-                                "arreter, repeter, regler).", "action")
+                                "arreter, repeter, regler, aube_arreter).", "action")
         en_trop = set(b) - {"action"} - ACTIONS[action]
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
@@ -315,12 +332,21 @@ class Horloge:
                 self._ecrire(d)
                 self._taire()
                 ecran = True
+            elif action == "aube_arreter":                   # 1.0.63 : un appui sur l'écran éteint le lever de soleil
+                i = lire_id(b, requis=False)
+                if self.aube is None:
+                    raise ApiError(409, "Aucun lever de soleil en cours.", "pas_d_aube")
+                if i is not None and i != self.aube["id"]:
+                    raise ApiError(409, "Un autre réveil a pris sa place : regarde l'écran.", "autre_aube")
+                self._aube_stop = (self.aube["id"], self.aube["fin"])
+                self.aube = None
+                ecran = True
             else:                                            # regler
                 if not isinstance(b.get("notifier"), bool):
                     raise ApiError(400, "« notifier » doit valoir vrai ou faux.", "notifier")
                 d["notifier"] = b["notifier"]
                 self._ecrire(d)
-        if action in ("arreter", "repeter"):
+        if action in ("arreter", "repeter") or (action == "aube_arreter" and self.sonnerie is None):
             self._apres_sonnerie()
         return self.status(), ecran
 
@@ -336,6 +362,8 @@ class Horloge:
                                "jours")
         if "actif" in b and not isinstance(b["actif"], bool):
             raise ApiError(400, "« actif » doit valoir vrai ou faux.", "actif")
+        if "aube" in b and not (type(b["aube"]) is int and b["aube"] in AUBES):
+            raise ApiError(400, "« aube » : 0 (sans), 10, 20 ou 30 minutes.", "aube")
         nom = lire_nom(b) if "nom" in b else None
         if "id" in b:
             i = lire_id(b)
@@ -348,7 +376,8 @@ class Horloge:
                 raise ApiError(400, "Indique l'« heure » du réveil.", "heure")
             if len(d["reveils"]) >= MAX_REVEILS:
                 raise ApiError(409, "Déjà %d réveils : supprime-en un d'abord." % MAX_REVEILS, "plein")
-            r = {"id": self._nouvel_id(d), "heure": b["heure"], "jours": [], "nom": "", "actif": True, "modifie": 0}
+            r = {"id": self._nouvel_id(d), "heure": b["heure"], "jours": [], "nom": "", "actif": True, "aube": 0,
+                 "modifie": 0}
             d["reveils"].append(r)
             avant = None
         if "heure" in b:
@@ -359,6 +388,8 @@ class Horloge:
             r["nom"] = nom
         if "actif" in b:
             r["actif"] = b["actif"]
+        if "aube" in b:
+            r["aube"] = b["aube"]
         if avant is not None and r == avant:
             return False                                     # rien ne change : aucune écriture
         # une heure ou des jours changés, un réveil rallumé : il ne sonne pas pour une heure déjà passée
@@ -434,6 +465,32 @@ class Horloge:
         """Pour maison._ecrire_nuit : vrai tant qu'une sonnerie qui a rallumé l'écran est en cours (même la nuit)."""
         return self.sonnerie is not None and self._rallume
 
+    def aube_ecran(self):
+        """1.0.63 : pour maison._ecrire_nuit : vrai tant qu'un lever de soleil qui a rallumé l'écran est en cours."""
+        return self.aube is not None and self._rallume
+
+    def _mode(self):
+        try:
+            return self.hub.modes.actif()
+        except Exception:
+            return "normal"
+
+    def _aube_voulue(self, d, now):
+        """(sous self.lock) Le lever de soleil qui devrait être en cours maintenant, ou None : le plus proche réveil actif
+        avec `aube`, dont l'heure arrive dans moins de `aube` minutes ; jamais en mode Absent ni Vacances."""
+        if self._mode() in SANS_AUBE:
+            return None
+        meilleur = None
+        for r in d["reveils"]:
+            if not r["actif"] or not r["aube"]:
+                continue
+            p = self.prochain(r, now)
+            if p is None or not p - r["aube"] * 60 <= now < p or self._aube_stop == (r["id"], p):
+                continue
+            if meilleur is None or p < meilleur["fin"]:
+                meilleur = {"id": r["id"], "debut": p - r["aube"] * 60, "fin": p, "nom": r["nom"]}
+        return meilleur
+
     def _annoncer(self, d, son):
         libelle = "Minuteur terminé" if son["type"] == "minuteur" else "Réveil sonné"
         try:
@@ -461,7 +518,8 @@ class Horloge:
     def _tick(self):
         now = self.sys.now()
         mono = self.sys.monotonic()
-        nouvelle, manques, reveils_manques = None, 0, 0
+        nouvelle, manques, reveils_manques, muets = None, 0, 0, 0
+        vacances = self._mode() == "vacances"           # 1.0.63 : les réveils se taisent (un minuteur sonne toujours)
         with self.lock:
             d = self._lire()
             change = d["corrige"]          # A57-06 : un « modifie » du futur (horloge corrigée depuis) est réécrit au présent
@@ -484,7 +542,9 @@ class Horloge:
                 if fin_r <= mono:
                     d["repetition"] = None
                     change = True
-                    if mono - fin_r <= RETARD_MINUTEUR:
+                    if vacances:
+                        muets += 1
+                    elif mono - fin_r <= RETARD_MINUTEUR:
                         nouvelle = self._sonner(rep["id"], "reveil", rep["nom"], now)
             for k in [k for k in self._echeances if k not in vivantes]:
                 del self._echeances[k]
@@ -505,7 +565,9 @@ class Horloge:
                     if not r["jours"]:
                         r["actif"] = False                   # une seule fois : il s'éteint (qu'il sonne ou qu'il soit manqué)
                     change = True
-                    if now < c + FENETRE_REVEIL:
+                    if now < c + FENETRE_REVEIL and vacances:
+                        muets += 1
+                    elif now < c + FENETRE_REVEIL:
                         nouvelle = self._sonner(r["id"], "reveil", r["nom"], now)
                     else:
                         reveils_manques += 1                 # A57-06 : jamais de rattrapage, mais une trace
@@ -514,9 +576,17 @@ class Horloge:
             fini = self.sonnerie is not None and mono - self._sonne_mono >= SONNERIE_MAX
             if fini:
                 self._taire()
-            en_cours = self.sonnerie is not None and self._rallume
+            # 1.0.63 : lever de soleil (volatil, aucune écriture)
+            aube_avant = self.aube
+            self.aube = None if self.sonnerie is not None else self._aube_voulue(d, now)
+            if self._aube_stop is not None and self._aube_stop[1] < now - 3600:
+                self._aube_stop = None
+            aube_debut = self.aube is not None and (aube_avant is None or aube_avant["id"] != self.aube["id"])
+            aube_fin = aube_avant is not None and self.aube is None and nouvelle is None and self.sonnerie is None
+            en_cours = (self.sonnerie is not None or self.aube is not None) and self._rallume
         for n, texte in ((manques, "Minuteur échu pendant l'arrêt de la tour : il n'a pas sonné"),
-                         (reveils_manques, "Réveil manqué (tour arrêtée ou occupée à son heure) : il n'a pas sonné")):
+                         (reveils_manques, "Réveil manqué (tour arrêtée ou occupée à son heure) : il n'a pas sonné"),
+                         (muets, "Réveil muet : mode Vacances")):
             if n:
                 try:
                     self.hub.activite.auto(texte, ok=False, categorie="horloge", niveau="warn")
@@ -525,7 +595,9 @@ class Horloge:
         if nouvelle:
             self._annoncer(d, nouvelle)
             self._rallumer()
+        elif aube_debut:
+            self._rallumer()                                 # 1.0.63 : le lever de soleil rallume l'écran (même la nuit)
         elif en_cours:
             self._garder_allume()                            # la veille de l'écran ne coupe pas une sonnerie
-        elif fini:
+        elif fini or aube_fin:
             self._apres_sonnerie()
