@@ -19,7 +19,7 @@ import { galerieOuverte } from "../galerie.js";                                 
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
 import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
 import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
-import { bandeJournee, pucesEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
+import { bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
@@ -323,8 +323,8 @@ function carteMeteo(m) {
       <span class="meteo-icone">${ic(m.icone)}</span>
       <div><b class="meteo-temp">${val(m.temp)}<sup>°C</sup></b><p>${esc(m.texte)} · ressenti ${val(m.ressenti)}°</p>
         <p class="meteo-plus">${ic("wind")}${val(m.vent)} km/h${m.humidite != null ? ` · ${ic("droplets")}${val(m.humidite)} %` : ""}</p></div>
-      <ul class="meteo-jours">${(m.jours || []).map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     </div>
+    <ul class="meteo-jours">${(m.jours || []).slice(0, 7).map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     <ul class="meteo-heures">${(m.heures || []).map((h) => `<li><span>${val(h.h)}</span>${ic(h.icone)}<b>${val(h.temp)}°</b><small>${h.pluie ? `${ic("umbrella")}${val(h.pluie)} %` : ""}</small></li>`).join("")}</ul>
   </article>`;
 }
@@ -721,7 +721,7 @@ function rendreAffichage(e, tete) {
     : liste[page] === "pomodoro"
     ? pagePomodoro(e)
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-       ${bandeTableau(e, true, pucesEcran(e))}
+       ${bandeTableau(e, true, bandeEcran(e))}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}

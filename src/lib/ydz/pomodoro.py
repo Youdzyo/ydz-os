@@ -164,12 +164,12 @@ class Pomodoro:
             jour = self.jour if self.jour["date"] == jour_local(now).isoformat() else {"n": 0, "minutes": 0}
             out = {"actif": self.seance is not None, "phase": None, "cycle": None, "cycles": r["cycles"], "fin": None,
                    "duree_s": None, "suivante": None, "num": self.num, "mode_pose": False, "reglages": r,
-                   "choix": {k: list(v) for k, v in CHOIX.items()}, "jour": {"n": jour["n"], "minutes": jour["minutes"]}}
+                   "jour": {"n": jour["n"], "minutes": jour["minutes"]}}
             s = self.seance
             if s is not None:
                 p, n, d = s["phases"][s["i"]]
                 suite = s["phases"][s["i"] + 1] if s["i"] + 1 < len(s["phases"]) else None
-                out.update(phase=p, cycle=n, cycles=s["cycles"], fin=int(round(now + max(0, s["fin"] - t))), duree_s=d,
+                out.update(phase=p, cycle=n, cycles=s["cycles"], fin=int(now + max(0, s["fin"] - t)), duree_s=d,
                            suivante={"phase": suite[0], "minutes": suite[2] // 60} if suite else None,
                            mode_pose=self.pose is not None and self.hub.modes.version == self.pose["version"])
             return out

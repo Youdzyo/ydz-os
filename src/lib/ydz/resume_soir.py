@@ -50,7 +50,7 @@ class ResumeSoir:
             canal = bool(n._canaux(n.reglages()))
         except Exception:                                    # noqa: BLE001
             canal = False
-        return {"actif": r["actif"], "heure": r["heure"], "heures": list(HEURES), "canal": canal}
+        return {"actif": r["actif"], "heure": r["heure"], "canal": canal}
 
     def apercu(self):
         """Ce que le message dirait maintenant (GET /api/resume-soir), ou None si la journée est vide."""

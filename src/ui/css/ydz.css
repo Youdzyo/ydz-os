@@ -3491,6 +3491,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-date-rang em { font-style: normal; font-weight: 500; }
 .jn-mois { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; padding-right: 10px; }
 .jn-mois .ic { width: 18px; height: 18px; }
+.jn-seg.trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .jn-jours { flex: none; font: 600 16px var(--titre); color: var(--texte-2); white-space: nowrap; }
 .jn-jours.jour-j { padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: 14px; }
 
@@ -3538,9 +3539,12 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-tuile.vif small { color: var(--texte-2); }
 
 /* écran de la tour */
-.jn-puces { flex: none !important; max-width: none !important; }
-.jn-puces button.tb-compte { min-height: 56px; pointer-events: auto; text-align: left; }
-.jn-puces button.tb-compte:active { background: var(--surface-3); }
+.tbe-haut .tb-compte.jour-j { flex: none; max-width: 260px; }          /* le prénom du jour ne se tasse pas */
+.jn-bouton { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; padding: 0 14px; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); font-size: 17px; font-weight: 600; white-space: nowrap; pointer-events: auto; }
+.jn-bouton:active { background: var(--surface-3); }
+.jn-bouton .ic { width: 21px; height: 21px; color: var(--accent-clair); }
+.jn-bouton b { color: var(--accent-clair); font: 600 15px var(--titre); }
+@media (max-width: 1100px) { .affichage .vue-accueil .tb-favori { padding: 0 8px; gap: 7px; font-size: 15.5px; } .jn-bouton { flex: 0 0 auto; padding: 0 12px; gap: 7px; font-size: 15.5px; } }
 .jn-pastille { pointer-events: auto; }
 .jn-pastille em { font: 600 17px var(--titre) !important; color: var(--texte) !important; font-variant-numeric: tabular-nums; }
 .jn-pastille.travail { box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -3568,10 +3572,22 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-e-boutons .btn { min-height: 62px; font-size: 19px; }
 @media (max-width: 1000px) { .jn-deux { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
-  .jn-onglets a { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 2px; font-size: 13.5px; }
+  .jn-onglets a { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 0; font-size: 12.8px; letter-spacing: -0.01em; }
   .bande-journee { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .jn-tuile { padding: 10px 12px; gap: 10px; }
   .jn-jours7 li { grid-template-columns: 40px 24px 56px 30px minmax(30px, 1fr) 34px; gap: 6px; }
   .jn-seg { flex-wrap: wrap; }
+  .jn-date-rang { grid-template-columns: 0.55fr 1.35fr 1.1fr; gap: 8px; }
+  .jn-date-rang .champ { padding: 0 10px; font-size: 17px; }
   .jn-seg button { flex: 1 1 0; min-width: 44px; padding: 0 4px; white-space: nowrap; font-size: 15px; }
+}
+/* carte météo de l'écran : les sept jours sur leur propre rangée, sous la température */
+.meteo-jours { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: auto 0 0; }
+.meteo-jours li { min-width: 0; padding: 10px 2px; }
+.meteo-jours b { font-size: 17px; }
+@media (max-width: 1100px) {
+  .meteo-jours, .meteo-heures { gap: 3px; }
+  .meteo-jours li { background: transparent; padding: 4px 0; } .meteo-heures li { padding: 8px 0; box-shadow: none; }
+  .meteo-jours b, .meteo-heures b { font-size: 13px; letter-spacing: -0.03em; }
+  .meteo-heures small { font-size: 11px; } .meteo-heures small .ic { display: none; }
 }

@@ -48,7 +48,7 @@ export function pomodoroDemo() {
   if (P.i >= 0 && t() >= P.fin) { if (phases()[P.i][0] === "travail") P.n += 1; suivante(); }
   const l = phases(), x = l[P.i], s = l[P.i + 1];
   return { actif: Boolean(x), phase: x ? x[0] : null, cycle: x ? x[1] : null, cycles: P.r.cycles, fin: x ? P.fin : null, duree_s: x ? x[2] * 60 : null, suivante: x && s ? { phase: s[0], minutes: s[2] } : null,
-    num: P.num, mode_pose: Boolean(x), reglages: { ...P.r }, choix: CHOIX, jour: { n: P.n, minutes: P.n * 25 } };
+    num: P.num, mode_pose: Boolean(x), reglages: { ...P.r }, jour: { n: P.n, minutes: P.n * 25 } };
 }
 export function pomodoroAgir(b) {
   if (b?.action === "demarrer") { if (P.i >= 0) return err(409, "en_cours", "Une séance est déjà en cours."); suivante(); }
@@ -95,7 +95,6 @@ export const cielDemo = () => ({
   soleil: { lever: a(8, 21), coucher: a(17, 18), lever_h: "08:21", coucher_h: "17:18", duree_s: 32220, ecart_s: 75 },
   lune: { nom: "Lune gibbeuse croissante", forme: "gibbeuse", angle: 128, eclairee: 81, pleine: t() + 4 * 86400, nouvelle: t() + 19 * 86400 },
   alertes: JSON.parse(JSON.stringify(a69)), luminosite: { ...L, possible: true, baissee: false, a_la_main: false },
-  choix: { gel: [3, 2, 1, 0, -2, -5], pluie: [50, 60, 70, 80, 90], canicule: [30, 32, 34, 35, 36, 38, 40], soir: [10, 20, 30, 40, 50, 60], quand: ["heure", "demain"] },
 });
 export function cielAgir(b) {
   if (b?.action === "luminosite") { if ("actif" in b) L.actif = b.actif === true; if (Number.isInteger(b.soir)) L.soir = b.soir; }

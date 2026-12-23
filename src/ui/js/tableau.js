@@ -41,23 +41,23 @@ const faites = new Set();
 const compteHtml = (c) => `<li class="tb-compte${c.jours === 0 ? " jour-j" : ""}" data-cle="tc-${c.id}" title="${esc(dateLisible(c.jour))}">${ic(ICONES_COMPTE[c.icone][1])}<span>${esc(c.nom)}</span><b>${c.jours === 0 ? "Aujourd'hui" : `J-${c.jours}`}</b></li>`;
 const noteHtml = (n) => `<li class="tb-note ${n.couleur}" data-cle="tn-${n.id}"><p>${esc(n.texte)}</p>
   <button type="button" class="tb-fait" data-action="tb-note-faite" data-id="${n.id}" aria-label="Fait : ${esc(n.texte)}">${ic("check")}<span>Fait</span></button></li>`;
-export const comptesHtml = (e = S.etat, n = 3) => { const l = tableau(e).comptes.slice(0, n); return l.length ? `<ul class="tb-comptes">${l.map(compteHtml).join("")}</ul>` : ""; };
+export const comptesHtml = (e = S.etat, n = 3, avant = "") => { const l = tableau(e).comptes.slice(0, n); return l.length || avant ? `<ul class="tb-comptes">${avant}${l.map(compteHtml).join("")}</ul>` : ""; };
 /** Les minuteurs favoris : un appui lance (trois minuteurs en cours au plus, comme partout). */
-export function favorisHtml(e = S.etat) {
+export function favorisHtml(e = S.etat, plus = "") {      // 1.0.69 : `plus` : boutons « Courses » et « Pomodoro » de l'écran
   const l = tableau(e).favoris, plein = (e?.horloge?.minuteurs?.length || 0) >= 3;
-  return l.length ? `<div class="tb-favoris" role="group" aria-label="Minuteurs favoris">${l.map((f) => `<button type="button" class="tb-favori" data-action="tb-lancer" data-id="${f.id}" data-cle="tf-${f.id}"${plein ? " disabled" : ""} aria-label="Lancer ${esc(f.nom)}, ${dureeCourte(f.duree_s)}">${ic(ICONES_FAVORI[f.icone][1])}<span>${esc(f.nom)}</span><b>${dureeCourte(f.duree_s)}</b></button>`).join("")}</div>
+  return l.length || plus ? `<div class="tb-favoris" role="group" aria-label="Minuteurs favoris">${l.map((f) => `<button type="button" class="tb-favori" data-action="tb-lancer" data-id="${f.id}" data-cle="tf-${f.id}"${plein ? " disabled" : ""} aria-label="Lancer ${esc(f.nom)}, ${dureeCourte(f.duree_s)}">${ic(ICONES_FAVORI[f.icone][1])}<span>${esc(f.nom)}</span><b>${dureeCourte(f.duree_s)}</b></button>`).join("")}${plus}</div>
     ${plein && S.affichage ? "" : plein ? `<p class="note-fine">${ic("info")}Trois minuteurs tournent déjà : c'est le maximum.</p>` : ""}` : "";
 }
 
 /** Bande de l'accueil. `ecran` : la version compacte de l'écran d'affichage. */
-export function bandeTableau(e = S.etat, ecran = false, puces = "") {      // 1.0.69 : `puces` : courses, Pomodoro, fêtes du jour (journee.js)
+export function bandeTableau(e = S.etat, ecran = false, { fetes = [], boutons = "" } = {}) {      // 1.0.69 : fêtes du jour, boutons (journee.js)
   const t = tableau(e), notes = t.notes.filter((n) => !faites.has(n.id));
   if (ecran) {
-    const place = puces && t.comptes.length ? 2 : 4 - Math.min(2, Math.ceil(t.comptes.length / 2) + (puces ? 1 : 0));
-    if (!notes.length && !t.comptes.length && !t.favoris.length && !puces) return "";
+    const place = 4 - Math.min(2, Math.ceil((t.comptes.length + fetes.length) / 2));
+    if (!notes.length && !t.comptes.length && !t.favoris.length && !fetes.length && !boutons) return "";
     return `<section class="tableau-ecran" data-cle="tableau-ecran" aria-label="Tableau">
-      ${notes.length || t.comptes.length || puces ? `<div class="tbe-haut">${puces}${comptesHtml(e, puces ? 2 : 3)}${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}${notes.length > place ? `<li class="tb-plus">+ ${notes.length - place}</li>` : ""}</ul>` : ""}</div>` : ""}
-      ${favorisHtml(e)}</section>`;
+      ${notes.length || t.comptes.length || fetes.length ? `<div class="tbe-haut">${comptesHtml(e, fetes.length ? 2 - fetes.length : 3, fetes.join(""))}${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}${notes.length > place ? `<li class="tb-plus">+ ${notes.length - place}</li>` : ""}</ul>` : ""}</div>` : ""}
+      ${favorisHtml(e, boutons)}</section>`;
   }
   return `<section class="bande-tableau" data-cle="bande-tableau" aria-label="Tableau">
     <header><h2>Tableau</h2>${btn("tb-ouvrir", "Post-it", { icone: "plus", classe: "discret", d: { o: "notes", n: 1 } })}${btn("tb-ouvrir", "", { icone: "pencil", classe: "rond discret", d: { o: "notes" }, titre: "Modifier le tableau" })}</header>

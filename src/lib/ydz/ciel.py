@@ -172,8 +172,7 @@ class Ciel:
         l = r["luminosite"]
         return dict(self.astres(), alertes={k: r[k] for k in SEUILS},
                     luminosite={"actif": l["actif"], "soir": l["soir"], "possible": bool(sc.path and sc.max),
-                                "baissee": sc.soleil is not None, "a_la_main": l["actif"] and self._tenu(self.sys.now(), l)},
-                    choix=dict({k: list(v) for k, v in SEUILS.items()}, soir=list(SOIRS), quand=list(QUANDS)))
+                                "baissee": sc.soleil is not None, "a_la_main": l["actif"] and self._tenu(self.sys.now(), l)})
 
     # ------------------------------------------------------------------------------------- luminosité
     def _regle_a_la_main(self, durable):
