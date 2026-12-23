@@ -276,7 +276,7 @@ function blocPhotos(vue, ph, cle) {
       ${btn("rt-q-ou", vue.donnees.rtOu ? "Fermer" : "Où sont-elles, comment les ouvrir ?", { icone: "circle-help", classe: "discret" })}
       ${vue.donnees.rtOu ? `<p class="texte">Sur le PC, dans <code class="ju-chemin">${esc(ph.dossier || "")}</code>, sous un nom qui commence par « ydz-photos ». Elles sont chiffrées avec la même phrase que la sauvegarde. Il n'y a pas de bouton pour les remettre en place.</p><code class="rt-commande">${esc(ph.ouvrir || "")}</code>` : ""}`);
 }
-const OCCUPE = "Occupé, il reste allumé : session Windows ouverte (même verrouillée), mise à jour, sauvegarde, ou un autre appareil connecté à ses fichiers, en SSH ou en bureau à distance. La tour ne voit pas un téléchargement ni un serveur qui tourne sans session : dans ce cas, n'allume pas cette option.";
+const OCCUPE = "Occupé, il reste allumé : session Windows ouverte (même verrouillée), mise à jour, sauvegarde, ou un autre appareil connecté à ses fichiers, en SSH ou en bureau à distance. La tour ne voit ni un téléchargement, ni un serveur qui tourne sans session, ni un appareil connecté en IPv6 : dans ces cas, n'allume pas cette option.";
 function ongletPc(vue) {
   const q = vue.q;
   if (!q) return `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
