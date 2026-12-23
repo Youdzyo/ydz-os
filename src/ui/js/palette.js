@@ -43,6 +43,9 @@ function cibles() {
   // 1.0.72 : la page « Scène et fun »
   for (const [nom, icone, o] of [["Scène et fun", "sparkles", "chat"], ["Le chat : gamelle, accessoires", "heart", "chat"], ["Mini-jeux (2048, paires, morpion)", "joystick", "jeux"], ["Niveau de la tour et séries", "trophy", "niveau"], ["Missions avec une date limite", "clipboard-list", "missions"],
     ["Bulletin des agents", "newspaper", "bulletin"], ["Mémoire des agents", "brain", "memoire"], ["Mon année avec la tour", "calendar", "annee"], ["Décors et événements, ambiance sonore, astuce du jour", "palette", "decor"]]) t.push({ cat: "Scène", nom, icone, aller: () => { location.hash = `#/scene/${o}`; } });
+  // 1.0.73 : la page « Labo »
+  for (const [nom, icone, o] of [["Tous les Pi côte à côte", "server", "pi"], ["Carte de la maison, pièces", "house", "maison"], ["Sondes de disponibilité (box, NAS, site)", "radio-tower", "sondes"], ["Bilan de sécurité, ports ouverts, double confirmation", "shield-check", "securite"],
+    ["Journal des connexions, sessions ouvertes", "key-round", "connexions"], ["Code d'invité temporaire", "users", "invites"], ["Exporter, importer la configuration (changer de Pi)", "archive", "config"]]) t.push({ cat: "Labo", nom, icone, aller: () => { location.hash = `#/labo/${o}`; } });
   // 1.0.71 : la page « Routines »
   for (const [nom, icone, o] of [["Automatisations (si… alors…)", "zap", "autos"], ["Présence de mon téléphone, mode Absent automatique", "smartphone", "presence"], ["Sauvegarde de la nuit", "moon", "pc"], ["Réveiller ou éteindre le PC à heure fixe", "laptop", "pc"], ["Archive des photos du cadre", "images", "pc"]]) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = `#/routines/${o}`; } });
   t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61

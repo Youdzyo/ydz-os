@@ -238,6 +238,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.tap('[data-action="sc-oublier"]'); await q.waitForFunction(() => !document.querySelector('.sc-souvenirs li'));
     e = await dire();
     await q.tap('[data-action="sc-qui"][data-v=""]'); await q.tap('[data-action="sc-tout-oublier"]'); await q.waitForSelector(D + '[data-action="valider"]'); await pause(200); await q.tap(D + '[data-action="valider"]');
+    await q.waitForSelector('[data-tenir]'); await pause(200); { const c = await (await q.$('[data-tenir]')).boundingBox(); await q.mouse.move(c.x + c.width / 2, c.y + c.height / 2); await q.mouse.down(); await pause(2300); await q.mouse.up(); }      // 1.0.73 : second geste
     const videe = await attendre(async () => { const m = (await dire()).memoire; return !m.equipe && !Object.keys(m.agents).length; });
     verifier('F8', n1 === 3 && ordre.join() === [...ordre].sort((a, b) => a.localeCompare(b, 'fr')).join() && e.memoire.equipe === 0 && Object.keys(e.memoire.agents).length === 2 && videe && !(await q.evaluate(() => window.__xss)), 'mémoire : recherche sans accents, tri, filtre ; un souvenir effacé, puis tout', [n1, ordre, e.memoire]);
 
@@ -317,7 +318,9 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     }
     verifier('F21', Object.values(boutons).every((b) => b.haut >= 0 && b.bas <= 600 && b.vu && b.nom), 'sonnerie à 1024 × 600 : « Arrêter » entier et touchable sans défiler, même avec le nom le plus large', boutons);
     await dire(); const sansCode = await req('POST', '/api/scene', { action: 'records_effacer' });
-    verifier('F22', sansCode.s === 401 && (await dire()).scene.records['2048']?.m && jeton && (await req('POST', '/api/scene', { action: 'records_effacer' }, { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton })).s === 200 && !Object.keys((await dire()).scene.records).length, 'effacer les records : refusé à l\'écran sans code, permis avec une session', sansCode);
+    const session = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton };
+    const effacer = async () => { const a = await req('POST', '/api/scene', { action: 'records_effacer' }, session); return a.s === 428 ? req('POST', '/api/scene', { action: 'records_effacer' }, { ...session, 'X-YDZ-Bon': a.j.bon }) : a; };      // 1.0.73 : deux requêtes
+    verifier('F22', sansCode.s === 401 && (await dire()).scene.records['2048']?.m && jeton && (await effacer()).s === 200 && !Object.keys((await dire()).scene.records).length, 'effacer les records : refusé à l\'écran sans code, permis avec une session', sansCode);
     // --- mode Invités
     await req('POST', '/api/invites', { duree: '2h' }); await attendre(async () => (await req('GET', '/api/etat')).j.scene?.invites === true);
     const et = (await req('GET', '/api/etat')).j; luesE.length = 0;

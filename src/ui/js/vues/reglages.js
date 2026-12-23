@@ -16,6 +16,7 @@ import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";  
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
 import { panneauPhotos, chargerPhotos, actionsPhotos } from "./photos.js";             // 1.0.60 : cadre photo
+import { cartePageEtat, actionsPageEtat } from "./labo.js";                               // 1.0.73 : page d'état des visiteurs
 import { panneauRaccourcisSiri, chargerRaccourcisSiri, actionsRaccourcisSiri } from "./raccourcis-siri.js";   // 1.0.61
 
 const SECTIONS = [
@@ -662,6 +663,7 @@ function blocVisiteurs(vue) {
       <p class="texte">L'adresse que tes amis tapent dans Minecraft pour rejoindre le serveur (par exemple <b>mc.ton-domaine.fr</b> ou l'adresse de ton hébergeur). Elle s'affiche telle quelle sur la page des visiteurs ; laisse vide si tu préfères la donner toi-même.</p>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.viAdresse ?? (v.adresses?.minecraft || ""))}" data-champ="viAdresse" data-entree="vi-adresse" placeholder="mc.exemple.fr" aria-label="Adresse publique Minecraft" maxlength="80">${btn("vi-adresse", "Enregistrer", { icone: "check" })}</div>
     </div>` : ""}
+    ${cartePageEtat(vue)}
     <div class="carte bloc" data-cle="vi-stop"><h2 class="bloc-titre">${ic("power")}Arrêt d'urgence</h2>
       <p class="texte">Coupe tout de suite l'espace visiteurs : le lien ne répond plus, le petit serveur s'arrête et le funnel Tailscale est retiré.</p>
       <div class="actions">${btn("vi-couper", "Tout couper", { icone: "octagon-x", classe: "danger", off: !actif && !v.funnel_ok })}</div>
@@ -841,8 +843,9 @@ function codePin() {
 // 1.0.15 : réglage du verrouillage automatique (inactivité + retour d'arrière-plan) et déconnexion partout.
 function blocVerrou(a) {
   const v = S.etat.auth?.verrou || { inactivite_min: 15, fond_min: 5 };
-  const mins = (n) => (n >= 60 ? `${n / 60} h` : `${n} min`);
+  const mins = (n) => (n === 0 ? "jamais" : n >= 60 ? `${n / 60} h` : `${n} min`);
   return `
+    <a class="carte bloc sa-lien" href="#/labo/securite">${ic("shield-check")}<span><b>Bilan de sécurité</b><small>Ce qui est bien réglé, ce qui l'est moins, les ports ouverts, la double confirmation</small></span>${ic("chevron-right", "pale")}</a>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("timer-reset")}Verrouillage automatique</h2>
       <p class="texte">Sur un téléphone ou un ordinateur, la tour se reverrouille toute seule après un moment sans rien faire, et quand l'app reste cachée. L'écran de la tour, lui, n'est jamais verrouillé.</p>
       <button type="button" class="reglage-ligne" data-action="verrou-inactivite"><span>${ic("timer")}Après une inactivité de</span><b>${mins(v.inactivite_min)}${ic("chevron-right")}</b></button>
@@ -1032,6 +1035,7 @@ const vue = {
   },
   actions: {
     ...actionsGeneral,
+    ...actionsPageEtat,      // 1.0.73
     ...actionsIphone,
     ...actionsDonnees,
     ...actionsApparence,
@@ -1377,7 +1381,7 @@ const vue = {
     async "pin-verrouiller"() { await deconnexion(); toast("Appareil verrouillé."); },
     async "verrou-inactivite"() {
       const v = await choisir({ titre: "Verrouiller après une inactivité de", valeur: S.etat.auth?.verrou?.inactivite_min,
-        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }] });
+        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }, { nom: "Jamais", aide: "12 heures au plus, comme toute session", valeur: 0 }] });
       if (v !== undefined) { await agir("/api/auth/verrou", { inactivite_min: v }); await rafraichirAuth(); toast("Enregistré.", "ok"); }
     },
     async "verrou-fond"() {

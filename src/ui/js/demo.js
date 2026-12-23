@@ -12,6 +12,7 @@ import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
 import { sceneDemo, sceneLire, sceneAgir, sceneRappels, bulletinDemo, anneeDemo } from "./demo-scene.js";      // 1.0.72
 import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
+import { laboDemo73, bonDemo, typesLabDemo, pageDemo } from "./demo-lab.js";                             // 1.0.73
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
 import { coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
@@ -999,6 +1000,8 @@ const TYPES_NOTIFS = [
   ["routine", "Routines", "Ce qu'une de tes routines t'envoie, ou une automatisation mise en pause (Routines).", true],
   ["echeance", "Missions à finir", "La veille et le jour même, une mission avec une date limite (Scène et fun › Missions).", false],
   ["bulletin", "Bulletin des agents", "Le soir à 19 h, ce que les agents ont vu dans la journée, si tu l'as allumé (Scène et fun › Bulletin).", true],
+  ["sonde", "Sondes de disponibilité", "Une de tes cibles (box, NAS, site) ne répond plus, puis répond de nouveau (Labo › Sondes).", false],
+  ["wifi_noeud", "Pi qui décroche", "Un Pi perd le contact 4 fois en une heure : son Wi-Fi est peut-être instable. Une par jour et par Pi au plus.", false],
 ];
 const NOTIFS = {
   discord: "", discord_actif: false, ntfy_actif: true, ntfy_sujet: "ydz-kqbtmzrwhpaxvle", ntfy_serveur: "https://ntfy.sh",
@@ -1085,7 +1088,7 @@ function visiteurDemo(avecLien) {
     erreur: null, derniere_activation: VISITEUR.actif ? maintenant() - 3600 : null,
     visites_recentes_n: VISITEUR.actif ? 4 : 0, adresses: { ...VISITEUR.adresses },
   };
-  if (avecLien) base.lien_public = VISITEUR.actif ? lienVisiteur() : null;
+  if (avecLien) { base.lien_public = VISITEUR.actif ? lienVisiteur() : null; base.page = pageDemo(null, base.lien_public); }      // 1.0.73 : page d'état
   return base;
 }
 
@@ -1917,7 +1920,7 @@ function lancerTacheAgent(a, tache) {
   }, 34000);
 }
 
-function router(methode, chemin, corps) {
+function router(methode, chemin, corps, bon) {
   const [voie, requete = ""] = chemin.split("?");
   const q = new URLSearchParams(requete);
   const p = voie.replace(/^\/api\//, "").split("/");
@@ -1925,6 +1928,9 @@ function router(methode, chemin, corps) {
   const noeudStockage = () => corps.noeud || q.get("noeud") || "vault";
 
   if (G && voie === "/api/etat") return lu(etat());
+  const lab = bonDemo(methode, voie, corps, bon, (id) => app(id)?.nom) || laboDemo73(methode, voie, corps, etat);      // 1.0.73 : double confirmation, page « Labo »
+  if (lab) return lab;
+  if (P && voie === "/api/notifications") typesLabDemo(corps?.types);
   if (G && voie === "/api/ping") return lu({ ydz: 1, nom: "forge", role: "forge", hub: true, version: D.etat.version });
   if (G && voie === "/api/noeuds") return lu({ noeuds: etat().noeuds });
   if (G && voie === "/api/systeme") return lu(D.systeme);
@@ -2058,7 +2064,7 @@ function router(methode, chemin, corps) {
     } else if ("app" in corps) {
       const a = String(corps.adresse || "").trim();
       if (a) VISITEUR.adresses[corps.app] = a; else delete VISITEUR.adresses[corps.app];
-    }
+    } else if (corps.page) pageDemo(corps.page);
     return ok(visiteurDemo(true));
   }
   if (P && voie === "/api/visiteur/lien") {
@@ -2597,11 +2603,11 @@ function router(methode, chemin, corps) {
   return err(404, "inconnu", "Route inconnue.");
 }
 
-export function requete(methode, chemin, corps) {
+export function requete(methode, chemin, corps, bon) {
   return new Promise((resoudre) => {
     setTimeout(() => {
       let r;
-      try { r = router(methode, chemin, corps || {}); } catch (e) { r = err(500, "interne", `Erreur de la démonstration : ${e.message}`); }
+      try { r = router(methode, chemin, corps || {}, bon); } catch (e) { r = err(500, "interne", `Erreur de la démonstration : ${e.message}`); }
       resoudre(clone(r));
     }, alea(90, 220));
   });

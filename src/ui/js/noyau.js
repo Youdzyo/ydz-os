@@ -244,6 +244,41 @@ export function demanderPin(refus) {
   return demandeEnCours;
 }
 
+// 1.0.73 : le second geste d'une action lourde (réponse 428 de la tour, voir api.js) : tenir le bouton 2 secondes, ou retaper le nom quand il
+// y en a un. Le bon de la tour vaut une minute : passé ce délai, le dialogue se ferme.
+const TENIR_MS = 2000;
+export function demanderConfirmation(e) {
+  const { quoi, nom, efface, expire_s: expire } = e.donnees || {};
+  return new Promise((resoudre) => {
+    let tenue = null;
+    const lacher = () => { clearTimeout(tenue); tenue = null; if (d.donnees.tenu) { d.donnees.tenu = false; rendre(); } };
+    const tenir = (ev) => {
+      if (!ev.target.closest?.("[data-tenir]") || tenue || (ev.type === "keydown" && (ev.repeat || ![" ", "Enter"].includes(ev.key)))) return;
+      if (ev.type === "keydown") ev.preventDefault();
+      d.donnees.tenu = true;
+      tenue = setTimeout(() => d.fermer(true), TENIR_MS);
+      rendre();
+    };
+    const sansMenu = (ev) => { if (ev.target.closest?.("[data-tenir]")) ev.preventDefault(); };
+    const ecoutes = [["pointerdown", tenir], ["keydown", tenir], ["pointerup", lacher], ["pointercancel", lacher], ["keyup", lacher], ["contextmenu", sansMenu]];
+    const egal = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+    const d = ouvrir({
+      classe: "etroit dlg-confirmation",
+      donnees: { tenu: false, saisi: "" },
+      surFermer: (v) => { clearTimeout(tenue); clearTimeout(fin); ecoutes.forEach(([t, f]) => document.removeEventListener(t, f, true)); resoudre(v === true); },
+      rendu: () => `${enteteDialogue(esc(quoi || "Confirmer"), { icone: efface ? "triangle-alert" : "shield-alert", ton: efface ? "danger" : "", sansCroix: true })}
+        <div class="dlg-corps"><p class="texte">${efface ? "C'est définitif : la tour demande un second geste." : "La tour demande un second geste pour cette action."}</p>
+          ${nom ? `<p class="texte">Retape <b>${esc(nom)}</b> pour confirmer.</p>${champ("saisi", d.donnees.saisi, { label: "Nom à retaper", placeholder: nom, rendre: true, max: 40, entree: "retape" })}` : ""}</div>
+        <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}
+          ${nom ? btn("retape", "Confirmer", { classe: efface ? "danger" : "plein", off: !egal(d.donnees.saisi, nom) })
+            : `<button type="button" class="btn tenir ${efface ? "danger" : "plein"}${d.donnees.tenu ? " tenu" : ""}" data-tenir data-cle="tenir"><i></i><span>${d.donnees.tenu ? "Encore un peu…" : "Tenir pour confirmer"}</span></button>`}</footer>`,
+      actions: { retape() { if (egal(d.donnees.saisi, nom)) d.fermer(true); } },
+    });
+    const fin = setTimeout(() => { d.fermer(false); toast("Trop long : recommence.", "info"); }, Math.max(5, (Number(expire) || 60) - 3) * 1000);
+    ecoutes.forEach(([t, f]) => document.addEventListener(t, f, true));
+  });
+}
+
 // ------------------------------------------------------------------------------------ actions
 // Ordre de recherche : dialogue du dessus, vue courante, actions globales.
 let sources = () => [];

@@ -4,7 +4,7 @@ import * as api from "./api.js";
 import { session } from "./api.js";
 import {
   S, NOM, definirRendu, rendre, definirSources, executer, dialogues, dialogueCourant, rendreDialogues, messages,
-  porteeChamps, toast, demanderPin, confirmer, informer, ouvrir, enteteDialogue, btn,
+  porteeChamps, toast, demanderPin, demanderConfirmation, confirmer, informer, ouvrir, enteteDialogue, btn,
 } from "./noyau.js";
 import { installerClavier } from "./clavier.js";
 import { suivreTaches, tacheRecue, definirFinTache, ouvrirActivite } from "./cadre.js";
@@ -29,6 +29,7 @@ import jeux from "./vues/jeux.js";                                          // 1
 import routines from "./vues/routines.js";                                  // 1.0.71 : page « Routines »
 import { actionsRoutines } from "./routines.js";                            // 1.0.71 : boutons (écran de la tour, accueil)
 import { vueScene, actionsScene } from "./scene-tour.js";                     // 1.0.72 : page « Scène et fun », mini-jeux de l'écran
+import labo from "./vues/labo.js";                                          // 1.0.73 : home lab et sécurité
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
@@ -44,7 +45,7 @@ import { bandeauEco, actionsModes } from "./vues/donnees.js";                   
 import { actionsGalerie } from "./vues/photos.js";                              // 1.0.65 : galerie du cadre photo
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran, quotidien: journee, jeux, routines, scene: vueScene };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran, quotidien: journee, jeux, routines, scene: vueScene, labo };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
 // accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
 const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
@@ -54,6 +55,7 @@ const MENU = [
   ["stockage", "Stockage", "hard-drive"],
   ["reseau", "Réseau", "network"],
   ["historique", "Historique", "activity"],   // 1.0.36 : courbes 24 h / 7 jours, désormais dans le menu
+  ["labo", "Labo", "server"],                 // 1.0.73
   ["agents", "Agents", "bot"],
   ["iphone", "iPhone", "smartphone"],   // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
   ["terminal", "Terminal", "terminal"],
@@ -484,6 +486,7 @@ async function lancer() {
   document.documentElement.classList.toggle("affichage", S.affichage);
   const [premier] = await Promise.all([api.demarrer(), icones()]);
   api.definirDemandePin(demanderPin);
+  api.definirConfirmation(demanderConfirmation);
   if (session.verrouille) {
     // Appareil du réseau non déverrouillé : on montre l'écran de verrouillage, rien d'autre n'est chargé.
     document.documentElement.classList.add("pret");

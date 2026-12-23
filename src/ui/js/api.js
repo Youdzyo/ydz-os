@@ -22,10 +22,12 @@ export const session = {
 
 let simulateur = null; // module demo.js, chargé seulement si besoin
 let surPinRequis = null; // posé par l'interface : () => Promise<bool>
+let surConfirmation = null; // 1.0.73 : posé par l'interface : (erreur 428) => Promise<bool> (le second geste)
 
 try { session.jeton = sessionStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
 
 export function definirDemandePin(fn) { surPinRequis = fn; }
+export function definirConfirmation(fn) { surConfirmation = fn; }
 
 function memoriserJeton(j) {
   session.jeton = j;
@@ -35,14 +37,15 @@ function memoriserJeton(j) {
   } catch { /* sans importance */ }
 }
 
-async function brut(methode, chemin, corps, delai = 20000) {
+async function brut(methode, chemin, corps, delai = 20000, bon = null) {
   if (session.demo) {
-    const r = await simulateur.requete(methode, chemin, corps);
+    const r = await simulateur.requete(methode, chemin, corps, bon);
     if (r.statut >= 400) throw new ErreurApi(r.json.erreur, r.json.code, r.statut, r.json);
     return r.json;
   }
   const entetes = {};
   if (session.jeton) entetes.Authorization = `Bearer ${session.jeton}`;
+  if (bon) entetes["X-YDZ-Bon"] = bon;
   const fichier = typeof Blob !== "undefined" && corps instanceof Blob;
   // 1.0.60 : une photo du cadre part en octets bruts ; la tour reconnaît son type à ses octets (jamais à ce qu'on annonce)
   if (fichier) { entetes["Content-Type"] = chemin.startsWith("/api/photos") ? "application/octet-stream" : "application/zip"; delai = Math.max(delai, 180000); }
@@ -67,6 +70,18 @@ async function brut(methode, chemin, corps, delai = 20000) {
   return json;
 }
 
+// 1.0.73 : une action lourde se demande en deux requêtes (ydz/bons.py). La tour répond 428 avec un bon ; après le second geste de Justin, la
+// MÊME requête repart avec ce bon (une seule fois, une minute).
+async function avecBon(methode, chemin, corps) {
+  try {
+    return await brut(methode, chemin, corps);
+  } catch (e) {
+    if (e.code !== "confirmation" || !surConfirmation || typeof e.donnees?.bon !== "string") throw e;
+    if (!(await surConfirmation(e))) throw new ErreurApi("Action annulée.", "annule", 0);
+    return brut(methode, chemin, corps, 20000, e.donnees.bon);
+  }
+}
+
 // Lecture ou action. Sur 401 « pin_requis », l'interface demande le code puis l'appel est rejoué une fois.
 async function appel(methode, chemin, corps, protege) {
   // Depuis le réseau, on demande le code avant d'envoyer une action : pas d'aller-retour refusé pour rien.
@@ -77,7 +92,7 @@ async function appel(methode, chemin, corps, protege) {
     if (surPinRequis && !(await surPinRequis())) throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
   }
   try {
-    return await brut(methode, chemin, corps);
+    return await avecBon(methode, chemin, corps);
   } catch (e) {
     if (e.code === "pin_requis" && surPinRequis) {
       memoriserJeton(null);
@@ -85,7 +100,7 @@ async function appel(methode, chemin, corps, protege) {
       // CETTE action demande la preuve forte : on ne le marque pas « non connecté » (sinon chaque action suivante
       // redemanderait le code).
       if (!session.auth.local) session.auth.connecte = false;
-      if (await surPinRequis(e)) return finEleve(e, () => brut(methode, chemin, corps));
+      if (await surPinRequis(e)) return finEleve(e, () => avecBon(methode, chemin, corps));
       throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
     }
     if (e.code === "pin_non_defini") {
@@ -277,6 +292,7 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       catch (e) { if (["pin_requis", "pin_non_defini"].includes(e.code) && surVerrou) surVerrou(); else lien(false); }
     };
     secours = setInterval(tour, 3000);
+    if (session.jeton) tour();                                // une session fermée se voit tout de suite
   }
   function finSonde() { clearInterval(secours); secours = null; }
 
@@ -287,6 +303,9 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       lien(true);
       return;
     }
+    // 1.0.73 : EventSource n'envoie pas d'en-tête : la tour ne voyait pas la session d'un téléphone et répondait 401 à chaque essai (il relisait
+    // alors tout l'état toutes les 3 s, sans jamais recevoir une notification). Avec une session, le flux est lu par fetch, qui la présente.
+    if (session.jeton) { ouvrirAvecSession(); return; }
     source = new EventSource("api/events");
     source.addEventListener("etat", (ev) => { finSonde(); lien(true); surEtat(JSON.parse(ev.data)); });
     source.addEventListener("tache", (ev) => surTache && surTache(JSON.parse(ev.data)));
@@ -303,8 +322,41 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       }
     };
   }
+  function ouvrirAvecSession() {
+    const ctl = new AbortController(), jeton = session.jeton;
+    const moi = { close: () => ctl.abort() };
+    source = moi;
+    const recevoir = (bloc) => {
+      let type = "message", donnees = "";
+      for (const l of bloc.split("\n")) { if (l.startsWith("event: ")) type = l.slice(7); else if (l.startsWith("data: ")) donnees += l.slice(6); }
+      if (!donnees) return;                                   // « : ping »
+      const d = JSON.parse(donnees);
+      if (type === "etat") { finSonde(); lien(true); surEtat(d); } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
+    };
+    (async () => {
+      const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}` }, signal: ctl.signal, cache: "no-store" });
+      if (!rep.ok || !rep.body) throw new Error(String(rep.status));
+      const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let reste = ""; ;) {
+        const { value, done } = await lecteur.read();
+        if (done || source !== moi) return;
+        reste += value;
+        const blocs = reste.split("\n\n");
+        reste = blocs.pop();
+        blocs.forEach(recevoir);
+      }
+    })().catch(() => {}).finally(() => {
+      if (source !== moi) return;                             // fermé par nous
+      // coupé : session finie (la relecture le dira et reverrouillera), tour qui redémarre, trop de pages ouvertes
+      source = null;
+      if (!actif) return;
+      sonder();
+      clearTimeout(reprise);
+      reprise = setTimeout(ouvrir, 10000);
+    });
+  }
   function fermer() {
-    if (source) { source.close(); source = null; }
+    if (source) { const s = source; source = null; s.close(); }
     if (arretDemo) { arretDemo(); arretDemo = null; }
     finSonde();
     clearTimeout(reprise);

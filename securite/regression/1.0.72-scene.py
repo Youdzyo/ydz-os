@@ -100,6 +100,12 @@ def code(q, /, **b):
     return post(q, **b)[0]
 
 
+def deux_temps(q, chemin, b):
+    """1.0.73 : ce qui efface tout se demande en deux requêtes (ydz/bons.py) : la première rend un bon, la seconde le présente."""
+    c, r = q.dispatch("POST", chemin, {}, b, dict(LOCAL))
+    return q.dispatch("POST", chemin, {}, b, dict(LOCAL, bon=r["bon"]))[0] if c == 428 else c
+
+
 def lire(n, x="", **q):
     return n.dispatch("GET", "/api/scene" + x, q, None, dict(LOCAL))
 
@@ -267,7 +273,7 @@ def tout():
     verifier("R3", [r1[1]["texte"], r2[1]["texte"], r3[1]["texte"]] == ["Nouveau record !", None, "Nouveau record !"] and disque(n)["records"]["2048"]["m"]["score"] == 14000 and len(scenes(n)) == k,
              "un record n'est écrit que s'il bat l'ancien", (r1[1]["texte"], r2[1]["texte"], r3[1]["texte"]))
     post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=30), post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=25), post(n, action="record", jeu="paires", paires=6, coups=12, duree_s=20)
-    verifier("R4", disque(n)["records"]["paires"]["6"]["duree_s"] == 25 and code(n, action="records_effacer") == 200 and disque(n)["records"] == {}, "paires : le moins d'essais, puis le plus vite ; tout s'efface")
+    verifier("R4", disque(n)["records"]["paires"]["6"]["duree_s"] == 25 and deux_temps(n, "/api/scene", {"action": "records_effacer"}) == 200 and disque(n)["records"] == {}, "paires : le moins d'essais, puis le plus vite ; tout s'efface")
 
     r = [post(n, action="record", jeu="2048", score=16000, tuile=1024, coups=900, duree_s=90000), post(n, action="record", jeu="morpion", niveau="normal", serie=4, duree_s=400000)]
     verifier("R5", [x[0] for x in r] == [200, 200] and disque(n)["records"]["2048"]["m"]["duree_s"] == 86400, "page restée ouverte plus de 24 h : un vrai record est gardé (durée bornée)", [x[0] for x in r])
@@ -459,7 +465,7 @@ def tout():
     pa(id=ids[0], origine=True)
     a0 = ag.roster()[0]
     verifier("G3", a0["nom"] == AG.NOMS_DEFAUT[0] and AG.places_bureaux(ag.roster()) == [0, 1, 2, 3] and a0["id"] == ids[0], "« Remettre d'origine » : nom, couleur et bureau de départ, le même agent", a0)
-    eff = lambda **b: n.dispatch("POST", "/api/agents", {}, dict(b, action="memoire_effacer"), dict(LOCAL))[0]    # noqa: E731
+    eff = lambda **b: deux_temps(n, "/api/agents", dict(b, action="memoire_effacer"))    # noqa: E731
     for k in range(3):
         ag.memoriser(ids[0], "Question %d" % k, "Réponse numéro %d." % k, "termine")
         n.s.t += 60

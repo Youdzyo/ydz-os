@@ -5,6 +5,7 @@
 import { esc, ic } from "./outils.js";
 import { S, rendre, pave, actionsPave } from "./noyau.js";
 import { session, connexion, rafraichirAuth } from "./api.js";
+import * as invite from "./invite.js";      // 1.0.73 : la page d'un invité (elle remplace le pavé, jamais l'interface)
 
 const V = {
   actif: false,          // l'écran de verrouillage est-il montré ?
@@ -34,6 +35,7 @@ export function verrouiller(raison) {
   V.ouverture = false;
   S.etat = null;                       // aucune donnée privée ne reste à l'écran
   document.documentElement.classList.add("verrouille");
+  if (raison === "demarrage") invite.reprendre();
   if (rythme) clearInterval(rythme);
   rythme = setInterval(() => { if (V.attente > 0) { V.attente--; rendre(); } }, 1000);
   rafraichirAuth().then(() => { V.attente = session.auth.attente_s || 0; rendre(); }).catch(() => {});
@@ -57,6 +59,7 @@ function deverrouille() {
 
 // Rendu plein écran : fond flouté + pavé PIN flottant au centre (mobile d'abord).
 export function rendu() {
+  if (invite.actif()) return invite.rendu();
   const pinDefini = session.auth?.pin_defini !== false;
   const titre = pinDefini ? "Tour verrouillée" : "Aucun code PIN";
   const sous = pinDefini
@@ -71,7 +74,7 @@ export function rendu() {
       ${pinDefini ? pave(V.pin, {
         erreur: V.attente ? `Trop d'essais. Réessaie dans ${V.attente} s.` : V.erreur,
         secoue: V.secoue, attente: V.attente, minOk: 4,
-      }) : `<p class="verrou-aide">${ic("info")}L'interface s'ouvrira dès qu'un code existera.</p>`}
+      }) + `<button type="button" class="lien-texte iv-lien" data-action="invite-ouvrir">J'ai un code d'invité</button>` : `<p class="verrou-aide">${ic("info")}L'interface s'ouvrira dès qu'un code existera.</p>`}
     </section>
   </div>`;
 }
@@ -97,11 +100,16 @@ export const actions = {
   "pin-ok"() { return valider(V.pin); },
 };
 
-// Cet objet est fourni au noyau comme « source » d'actions quand l'écran est actif : donnees = V (pour le pavé).
-export const source = { donnees: V, actions, valider };
+// Cet objet est fourni au noyau comme « source » d'actions quand l'écran est actif : donnees = V (pour le pavé), ou celles de la page d'invité.
+export const source = {
+  get donnees() { return invite.actif() ? invite.donnees : V; },
+  get actions() { return invite.actif() ? invite.actions : { ...actions, "invite-ouvrir": invite.ouvrir }; },
+  valider,
+};
 
 // Touches physiques (clavier d'ordinateur) pendant l'écran de verrouillage.
 export function surTouche(ev) {
+  if (invite.actif()) { invite.surTouche(ev); return; }
   if (/^\d$/.test(ev.key) && V.pin.length < 8) { V.pin += ev.key; V.erreur = ""; V.secoue = 0; rendre(); }
   else if (ev.key === "Backspace") { V.pin = V.pin.slice(0, -1); rendre(); }
   else if (ev.key === "Enter" && V.pin.length >= 4) valider(V.pin);
@@ -115,7 +123,7 @@ export function demarrerSurveillance() {
   setInterval(() => {
     if (V.actif || session.auth?.local || (session.demo && !window.YDZ_VERROU_DEMO)) return;
     if (!session.auth?.connecte) return;
-    if (Date.now() - dernierSignal > minutesInactivite() * 60000) verrouiller("inactivite");
+    if (minutesInactivite() && Date.now() - dernierSignal > minutesInactivite() * 60000) verrouiller("inactivite");      // 1.0.73 : 0 = jamais
   }, 15000);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { cacheDepuis = Date.now(); return; }
