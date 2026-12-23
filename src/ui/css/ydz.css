@@ -2944,6 +2944,7 @@ html.page-cachee .ciel i { animation-play-state: paused !important; }
 .sa-details li { display: block !important; padding: 0 0 0 12px !important; border: 0 !important; border-left: 2px solid var(--trait-fort) !important; overflow-wrap: anywhere; }
 .sa-diag .controles small { color: var(--texte-2); font-size: 16px; }
 a.puce-mois { display: inline-flex; align-items: center; }
+.sa-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .sa-plier { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 4px; color: var(--texte-2); font-weight: 600; font-size: 16px; text-align: left; }
 .sa-plier > span { flex: 1; }
 .sa-plier > .ic:first-child { color: var(--ok); }

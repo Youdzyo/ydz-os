@@ -141,9 +141,13 @@ for ligne in sys.stdin:
         n.hub.agenda_tour._rappels = lambda now: [(now + 60, MAL, MAL, MAL, "javascript:alert(1)"), (now + 120, "constructor", "x", "", "__proto__")]
         n.sante.materiel._fixe = dict(n.sante.materiel.fiche(), modele=MAL, systeme=MAL, noyau=MAL, revision=MAL, serie=MAL)
         n.sante.stockage.disques = [dict(n.sante.stockage.disques[0], id=MAL, nom=MAL, modele=MAL, usure_pct=None, usure_note=MAL)]
+        n.sante.paquets._dernier = None
         n.state.set("paquets_attente", {"t": now, "nb": 2, "securite": 1, "noms": [MAL, "curl"], "listes": now - 30 * J})
-        n.sante.integrite.resultat = {"etat": "modifie", "nb": 1, "sig": "x", "t": now, "version": "1.0.66", "fichiers": 5, "modifies": [], "ajoutes": ["ui/" + MAL], "disparus": []}
+        n.sante.integrite.resultat = {"etat": "modifie", "nb": 1, "unites": 0, "sig": "0123456789ab", "t": now, "version": "1.0.66", "fichiers": 5, "modifies": [], "ajoutes": ["ui/" + MAL], "disparus": []}
         n.sante.diagnostic.resultats = [{"id": MAL, "nom": MAL, "etat": "constructor", "phrase": MAL, "conseil": MAL, "faits": {}, "details": [{"nom": MAL, "etat": "err", "detail": MAL}] * 2}]
+    elif c == "change":
+        open(os.path.join(sys.argv[1], "ui", "note-perso.txt"), "w").write("x")
+        n.sante.integrite.verifier()
     elif c == "encore":
         n.sante.diagnostic._lance = None
         n.hub.journal_service._lectures = []
@@ -151,6 +155,7 @@ for ligne in sys.stdin:
         n.sante.diagnostic.resultats, n.sante.diagnostic.fin = [], None
         n.sante.stockage.disques, n.sante.stockage.t = [], None
         n.sante.integrite.resultat = None
+        n.sante.paquets._dernier = None
         n.state.delete("paquets_attente")
         n.collector._slow["throttle"] = None
         n.collector._t_thr = s.monotonic() + 10**6
@@ -217,7 +222,7 @@ const DEBORDE = (largeur) => ({
     o = await p.evaluate(DEBORDE, 390);
     verifier('S1', !avant.fichier && /Tout vérifier/.test(avant.t) && /en cours/.test(pendant.t) && pendant.off, 'avant : pas de fichier à télécharger ; pendant : avancement, bouton éteint', JSON.stringify({ avant, pendant }));
     verifier('S2', /1 problème trouvé/.test(r.t) && r.etats[0][0] === 'sc-apps' && r.etats.filter((e) => e[1] === 'probleme').length === 1 && r.etats.filter((e) => e[1] === 'surveiller').length === 1
-      && /FreshRSS/.test(r.txt) && /27 W/.test(r.txt) && o.large <= 390 && !o.deborde.length, 'diagnostic : le problème d\'abord (FreshRSS en boucle), puis le courant, conseils, rien ne déborde à 390 px', JSON.stringify({ r, o }));
+      && /FreshRSS/.test(r.txt) && /5 V 5 A/.test(r.txt) && o.large <= 390 && !o.deborde.length, 'diagnostic : le problème d\'abord (FreshRSS en boucle), puis le courant, conseils, rien ne déborde à 390 px', JSON.stringify({ r, o }));
     if (CAPTURES) { await p.setViewportSize({ width: 390, height: 1120 }); await enHaut(p); }
     await capture(p, '01-diagnostic-telephone.png');
     await p.setViewportSize({ width: 390, height: 844 });
@@ -240,7 +245,7 @@ const DEBORDE = (largeur) => ({
     await p.click('.dlg-pied [data-action="fermer"]');
     // cartes
     r = await p.evaluate(() => Object.fromEntries(['sa-alim', 'sa-stockage', 'sa-materiel', 'sa-paquets'].map((c) => [c, document.querySelector(`[data-cle="${c}"]`)?.innerText || ''])));
-    verifier('S7', /A manqué de courant/.test(r['sa-alim']) && /4,93 V/.test(r['sa-alim']) && /27 W/.test(r['sa-alim']) && /Disque USB/.test(r['sa-stockage']) && /4 %/.test(r['sa-stockage'])
+    verifier('S7', /A manqué de courant/.test(r['sa-alim']) && /4,93 V/.test(r['sa-alim']) && /5 V 5 A/.test(r['sa-alim']) && /Disque USB/.test(r['sa-stockage']) && /Usure estimée/.test(r['sa-stockage']) && /4 %/.test(r['sa-stockage'])
       && /••••3f7a/.test(r['sa-materiel']) && /trixie/.test(r['sa-materiel']) && /annonce 3 A/.test(r['sa-materiel']) && /12 mises à jour/.test(r['sa-paquets']) && /sudo apt update && sudo apt full-upgrade/.test(r['sa-paquets']),
       'alimentation, disques, fiche du Pi (série masquée), mises à jour en attente avec la commande', JSON.stringify(r));
     await p.click('[data-action="sa-essai"]');
@@ -326,6 +331,63 @@ const DEBORDE = (largeur) => ({
     await p.click('[data-action="sa-lire"]');
     await p.waitForSelector('.dialogue.pin', { timeout: 8000 });
     verifier('T3', await p.locator('.sa-journal').count() === 0, 'journal : code demandé à nouveau, même sur l\'écran');
+    await ctx.close();
+
+    // ============================================================== A66 : « J'ai fait ce changement », oubli, Pi muet
+    await commande('change');
+    [ctx, p] = await contexte(PC);
+    await p.goto(`${B}/#/sante`);
+    await p.waitForSelector('[data-action="sa-integrite"]', { timeout: 15000 });
+    await p.click('[data-action="sa-integrite"]');
+    await p.waitForSelector('[data-action="sa-accepter"]');
+    await pause(400);
+    r = await p.evaluate(() => document.querySelector('.dialogue').innerText);
+    await capture(p, '08-fichiers-changes-pc.png');
+    await p.click('[data-action="sa-accepter"]');
+    await p.click('[data-action="valider"]');
+    await p.waitForSelector('[data-action="sa-integrite"]', { state: 'detached', timeout: 15000 });
+    verifier('A66-03', /ui\/note-perso\.txt/.test(r) && !/change ton code/i.test(r) && /notés/.test(await p.locator('[data-cle="sa-materiel"]').innerText()), 'liste des fichiers changés, « J\'ai fait ce changement » : l\'état redevient normal', r);
+    // le Pi ne répond plus pendant un diagnostic : une tentative, message, « Réessayer »
+    await commande('encore');
+    let appels = 0, coupe = true;
+    await p.route('**/api/sante/diagnostic?**', (route) => { appels += 1; return coupe ? route.abort() : route.continue(); });
+    await p.click('[data-action="sa-lancer"]');
+    await p.waitForSelector('[data-action="sa-reessayer"]', { timeout: 15000 });
+    const n1 = appels;
+    await pause(7000);
+    const n2 = appels;
+    coupe = false;
+    await p.click('[data-action="sa-reessayer"]');
+    await p.waitForSelector('[data-action="sa-fichier"]', { timeout: 60000 });
+    verifier('A66-14', n1 === 1 && n2 === 1 && await p.locator('.sa-rate').count() === 0, 'Pi muet pendant un diagnostic : une seule tentative, « Réessayer » reprend', JSON.stringify({ n1, n2 }));
+    errs.splice(0, errs.length, ...errs.filter((x) => !/ERR_FAILED/.test(x)));
+    await ctx.close();
+    // écran de la tour : le journal et le fichier disparaissent après 2 minutes sans toucher
+    await commande('encore');
+    ctx = await nav.newContext({ ...TOUR, timezoneId: 'Europe/Paris', locale: 'fr-FR', extraHTTPHeaders: { 'X-YDZ-Local': info.ecran } });
+    await ctx.addInitScript(() => localStorage.setItem('ydz_assistant', 'fait'));
+    p = await ctx.newPage();
+    p.on('pageerror', (x) => errs.push(x.message));
+    await p.clock.install();
+    const code = async () => { await p.waitForSelector('.dialogue.pin', { timeout: 8000 }); for (const c of PIN) await p.click(`.dialogue.pin [data-c="${c}"]`); await p.click('.dialogue.pin [data-action="pin-ok"]'); };
+    await p.goto(`${B}/#/sante/journal`);
+    await p.click('[data-action="sa-lire"]');
+    await code();
+    await p.waitForSelector('.sa-journal li', { timeout: 15000 });
+    await p.clock.runFor(100000);
+    const la = await p.locator('.sa-journal').count();
+    await p.mouse.click(700, 60);
+    await p.clock.runFor(100000);
+    const encore = await p.locator('.sa-journal').count();
+    await p.clock.runFor(30000);
+    const parti = await p.locator('.sa-journal').count();
+    await p.goto(`${B}/#/sante`);
+    await p.click('[data-action="sa-fichier"]');
+    await code();
+    await p.waitForSelector('.sa-fichier', { timeout: 15000 });
+    await p.clock.runFor(125000);
+    await pause(300);
+    verifier('A66-14b', la === 1 && encore === 1 && parti === 0 && await p.locator('.sa-fichier').count() === 0, 'écran de la tour : journal et fichier disparaissent après 2 minutes sans toucher (un appui repousse)', JSON.stringify({ la, encore, parti }));
     await ctx.close();
 
     // ============================================================== 4. textes hostiles, états vides

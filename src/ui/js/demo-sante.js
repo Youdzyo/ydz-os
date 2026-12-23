@@ -24,17 +24,17 @@ function resultats(n) {
   const hub = n === "forge", s = souci() && hub;
   const r = [
     ["processeur", "Processeur", "ok", "Le processeur est occupé à 34 %."], ["temperature", "Température", "ok", "Le Pi est à 52 °C."],
-    s ? ["alimentation", "Alimentation", "surveiller", "Le Pi a manqué de courant depuis son démarrage (2 épisodes vus).", "Utilise le bloc d'alimentation officiel Raspberry Pi 27 W (5 V, 5 A) et un câble USB-C court. Débranche les disques USB gourmands pour essayer."]
+    s ? ["alimentation", "Alimentation", "surveiller", "Le Pi a manqué de courant depuis son démarrage (2 épisodes vus).", "Vérifie l'alimentation 5 V 5 A et son câble : court, assez gros, bien serré aux deux bouts. Débranche les disques USB gourmands pour essayer."]
       : ["alimentation", "Alimentation", "ok", "Le courant est suffisant (5,11 V à l'entrée)."],
     ["memoire", "Mémoire", "ok", "La mémoire est utilisée à 38 %."], ["disque", "Place sur les disques", "ok", "Il reste 171 Go sur le disque du système (rempli à 27 %)."],
-    ["stockage", "Santé des disques", "ok", "Les disques vont bien (usure la plus forte : 4 %)."], ["heure", "Heure", "ok", "L'heure est synchronisée avec Internet."],
+    ["stockage", "Santé des disques", "ok", "Les disques vont bien (usure la plus forte : 4 % estimés)."], ["heure", "Heure", "ok", "L'heure est synchronisée avec Internet."],
     ["passerelle", "Routeur", "ok", "Le routeur répond."], ["dns", "Noms de sites (DNS)", "ok", "Les noms de sites sont bien trouvés."], ["internet", "Internet", "ok", "Internet répond."],
     ["docker", "Docker", "ok", "Docker répond : 6 conteneurs en marche sur 7."],
     s ? ["apps", "Apps", "probleme", "Redémarre en boucle : FreshRSS.", "Une app qui redémarre en boucle occupe beaucoup le processeur. Arrête-la (page Apps), puis regarde son journal."] : ["apps", "Apps", "ok", "7 apps installées, tout tourne."],
     ["services", "Services", "ok", "Les services de la tour tournent."],
     ...(hub ? [["acces", "Accès à distance", "ok", "L'accès à distance est connecté."], ["sauvegarde", "Sauvegarde", "ok", "La dernière sauvegarde a réussi."], ["maj_ydz", "Mises à jour de YDZ OS", "ok", "YDZ OS est à jour."]] : []),
     ["paquets", "Mises à jour du système", "info", "12 mises à jour du système en attente (rien d'urgent)."],
-    ["demarrage", "Dernier démarrage", "ok", "Allumé depuis 4 j 2 h. La tour avait été éteinte ou redémarrée normalement."],
+    ["demarrage", "Dernier démarrage", "ok", "Allumé depuis 4 j 2 h. Arrêt normal avant ce démarrage."],
     ["integrite", "Fichiers de YDZ OS", "ok", "Les 540 fichiers de YDZ OS sont intacts."], ["materiel", "Matériel et réglages", "ok", "Écran, ventilateur, badge et réglages de démarrage : rien à signaler."],
   ];
   return r.map(([id, nom, etat, phrase, conseil = null]) => ({ id, nom, etat, phrase, conseil, faits: {} }));
@@ -50,15 +50,15 @@ function diagnostic(n) {
 function etat(n) {
   const p = PI[n], [id, genre, genre_nom, nom, modele, taille, usure_pct, temp] = p.disque;
   const e = essais[n];
-  return { noeud: n, heure: maintenant(), alimentation: alim(n), demarrage: { cause: "propre", texte: "La tour avait été éteinte ou redémarrée normalement." },
+  return { noeud: n, heure: maintenant(), alimentation: alim(n), demarrage: { cause: "propre", texte: "Arrêt normal avant ce démarrage." },
     materiel: { modele: p.modele, memoire: p.memoire, revision: p.revision, serie: p.serie, firmware_version: "a5f3c1d2", firmware_date: DEBUT - 150 * J, systeme: "Debian GNU/Linux 13 (trixie)",
       debian: "13.2", image: "2026-10-02", noyau: "6.12.47+rpt-rpi-2712", alim_annoncee_ma: souci() && n === "forge" ? 3000 : 5000, allume_s: 4 * J + 7000, redemarrage_requis: false },
     stockage: { t: DEBUT - 1200, erreurs_lues: true, prochain: DEBUT + 2400, essai: e ? { t: e, ...(genre === "sd" ? { mo_s: 27.4, niveau: "ok", texte: "correct pour une carte SD" } : { mo_s: 182.6, niveau: "ok", texte: "correct pour un SSD USB" }) } : null,
       essai_attente_s: e ? Math.max(0, 3600 - (maintenant() - e)) : 0,
-      disques: [{ id, genre, genre_nom, systeme: true, nom, modele, taille, usure_pct, usure_note: usure_pct === null ? "non disponible sur ce disque" : null, sain: true, secteurs: 0, temp, erreurs: 0, lecture_seule: false }] },
+      disques: [{ id, genre, genre_nom, systeme: true, nom, modele, taille, usure_pct, usure_estimee: genre === "usb", usure_note: usure_pct === null ? "non disponible sur ce disque" : null, sain: true, secteurs: 0, temp, erreurs: 0, lecture_seule: false }] },
     paquets: { t: DEBUT - 6 * 3600, nb: 12, securite: 0, noms: ["bluez", "curl", "firefox-esr", "libcurl4t64", "libssh2-1t64", "linux-image-rpi-2712", "nano", "openssh-client", "raspi-config", "rpi-eeprom", "tzdata", "vim-common"],
       listes: DEBUT - 5 * J, commande: "sudo apt update && sudo apt full-upgrade", prochain: DEBUT + 18 * 3600 },
-    integrite: { etat: "ok", nb: 0, sig: null, t: DEBUT - 9 * 3600 }, diagnostic: {} };
+    integrite: { etat: "ok", nb: 0, unites: 0, sig: null, t: DEBUT - 9 * 3600 }, diagnostic: {} };
 }
 
 function agenda() {
@@ -110,7 +110,7 @@ export function santeDemo(G, voie, q, corps, horsLigne, tache) {
   if (G && r === "/journal") return lu(journal(q.get("service") || "ydzd", q.get("gravite") || "tout"));
   if (G && r === "/diagnostic") return lu(diagnostic(n));
   if (G && r === "/fichier") return fichier(n, q.get("format") === "json");
-  if (G && r === "/integrite") return lu({ noeud: n, etat: "ok", nb: 0, t: DEBUT, version: "1.0.66", fichiers: 540, modifies: [], ajoutes: [], disparus: [] });
+  if (G && r === "/integrite") return lu({ noeud: n, etat: "ok", nb: 0, unites: 0, sig: null, t: DEBUT, version: "1.0.66", fichiers: 540, modifies: [], ajoutes: [], disparus: [] });
   if (!G && r === "/diagnostic") {
     const d = diagnostic(n);
     if (d.en_cours) return err(409, "occupe", "Un diagnostic est déjà en cours.");
@@ -120,5 +120,6 @@ export function santeDemo(G, voie, q, corps, horsLigne, tache) {
   }
   if (!G && r === "/essai-ecriture") return lu({ ok: true, tache: tache("essai_ecriture", "Essai de vitesse d'écriture", n, 2500, () => { essais[n] = maintenant(); return "Essai fini."; }) });
   if (!G && r === "/paquets") return lu({ ok: true, tache: tache("paquets", "Compte des mises à jour du système", n, 2500, () => "12 mises à jour du système en attente.") });
+  if (!G && r === "/integrite/accepter") return lu({ ok: true, noeud: n, etat: "reference", nb: 0, unites: 0, sig: null });
   return err(404, "inconnu", "Route inconnue.");
 }
