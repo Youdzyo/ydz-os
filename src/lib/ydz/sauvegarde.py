@@ -1141,8 +1141,8 @@ class Sauvegarde:
         self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0), sha256=sha,
                           taille_envoi=taille_envoi, plein=plein, photos=nb_photos, absentes=absentes)
         if err is None and absentes and absentes != deja_absentes:      # une alerte au changement, pas à chaque sauvegarde
-            self.hub.alerte("sauvegarde", "warn", "Sauvegarde faite sans toutes les photos du cadre : %s." % (
-                "pas assez de place libre sur la tour pour préparer l'archive" if absentes == "place"
+            self.hub.alerte("sauvegarde", "warn", "Sauvegarde faite sans %sles photos du cadre : %s." % (
+                "toutes " if nb_photos else "", "pas assez de place libre sur la tour pour préparer l'archive" if absentes == "place"
                 else "le dossier des photos n'a pas pu être lu"))
         if plein:
             if not self._deja_plein:
