@@ -37,8 +37,8 @@ LU_MAX = 200_000
 MINUTE_CACHE_S = 60
 CARESSES_ECRITURE_S = 600
 RE_ID = re.compile(r"[0-9a-f]{8}")
-RE_JOUR = re.compile(r"\d{4}-\d\d-\d\d")
-RE_MOIS = re.compile(r"\d{4}-\d\d")
+RE_JOUR = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+RE_MOIS = re.compile(r"[0-9]{4}-[0-9]{2}")
 
 # --- le chat : (nom, affection à atteindre). L'ordre est celui de l'interface.
 CARESSES_JOUR, CARESSE_PTS = 4, 1
@@ -195,7 +195,7 @@ class Scene:
             if tache:
                 ech.append({"id": x["id"], "tache": tache, "date": x["date"], "cree": x["cree"] if entier(x.get("cree"), 0, 2 ** 40) else 0,
                             "faite": x["faite"] if entier(x.get("faite"), 1, 2 ** 40) else None, "resultat": nettoyer_lignes(x.get("resultat"), 300),
-                            "dit": x["dit"] if isinstance(x.get("dit"), str) and re.fullmatch(r"(?:[vj]\d{4}-\d\d-\d\d)?", x["dit"]) else ""})
+                            "dit": x["dit"] if isinstance(x.get("dit"), str) and re.fullmatch(r"(?:[vj][0-9]{4}-[0-9]{2}-[0-9]{2})?", x["dit"]) else ""})
         p, r = dico(b.get("points")), dico(b.get("reglages"))
         mois = p["mois"] if isinstance(p.get("mois"), str) and RE_MOIS.fullmatch(p["mois"]) else ""
         return {"chat": chat, "records": rec, "echeances": ech,
@@ -713,7 +713,7 @@ class Scene:
         """GET /api/scene/annee : ce que la tour garde d'une année, et ce qui lui manque, dit franchement."""
         now = self.sys.now()
         auj = date_de(now)
-        a = auj.year if voulue is None else int(voulue) if re.fullmatch(r"\d{4}", str(voulue)) else 0
+        a = auj.year if voulue is None else int(voulue) if re.fullmatch(r"[0-9]{4}", str(voulue)) else 0
         if not auj.year - 1 <= a <= auj.year:
             raise ApiError(404, "La tour ne garde rien de cette année-là.", "annee")
         cour, mois, _ = self._releves()
