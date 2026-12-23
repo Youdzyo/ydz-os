@@ -2,8 +2,21 @@
 // un agent qu'on touche, le tableau d'honneur (chaque critère, la mémoire, un stockage corrompu ou plein), les bruitages
 // (éteints par défaut, jamais plus de 3, rien sans geste, page cachée, volume nul — avec un faux AudioContext).
 // Conteneur uniquement, aucun réseau. Usage : node 1.0.55-bureaux-chat-trophees.mjs <chemin/vers/ui/js/bureaux.js>
+//
+// 1.0.72 — stabilisé. C2, C7 (et C4, plus rarement) échouaient au hasard : le chat reprend sa vie 1,5 à 5 s après une caresse, or
+// ils regardaient où il était 8 à 12 s plus tard. Selon le tirage, il venait de sauter sur un autre bureau (C2, C7) ou fuyait le
+// balai du ménage (C4). Ils jugent maintenant le chat à l'instant où sa réaction finit, et C4 écarte le ménage avant l'appui.
+// Le hasard est tiré d'une graine fixe : même déroulé à chaque passage ; GRAINE=<n> en essaie un autre (tous doivent passer).
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+
+let graine = Number(process.env.GRAINE || 1055) >>> 0;
+Math.random = () => {
+  graine = (graine + 0x6D2B79F5) >>> 0;
+  let x = Math.imul(graine ^ (graine >>> 15), graine | 1);
+  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+};
 
 let rafCb = null;
 const mkCtx = () => new Proxy({}, {
@@ -48,7 +61,7 @@ const chat = () => monde.persos.get("chat");
 /** Le chat posé par terre, au repos, sur un nœud (pas dans son panier). */
 function auSol(nom = "chat-a") {
   const c = chat(), n = G.noeuds[G.idx[nom]];
-  Object.assign(c, { dodo: false, sur: -1, vol: null, chemin: null, file: [], frotte: null, x: n.x, y: n.y, noeud: G.idx[nom], pose: "debout", prochain: monde.t + 999, haut: 0, posture: null, boudeJusqua: 0 });
+  Object.assign(c, { dodo: false, sur: -1, vol: null, chemin: null, file: [], frotte: null, x: n.x, y: n.y, noeud: G.idx[nom], pose: "debout", prochain: monde.t + 999, haut: 0, posture: null, boudeJusqua: 0, fuite: false });
   c.tapes.length = 0;
 }
 // le centre de la zone d'appui du chat (comme la scène le calcule)
@@ -76,11 +89,10 @@ const surLeChat = () => { const c = chat(); return c.dodo && !c.vol ? [PANIER.x,
   images(4, () => { if (/Miaou|Mrraou/.test(c.bulle?.texte || "")) miaou = true; });
   const arrete = !c.chemin && Math.hypot(c.x - avant[0], c.y - avant[1]) < 30;
   let fin = null;
-  images(120, () => { if (c.frotte) frotte = true; if (!fin && !c.file.length && !c.chemin) fin = [c.x, c.y, c.noeud]; });
+  images(120, () => { if (c.frotte) frotte = true; if (!fin && !c.file.length && !c.chemin) fin = [c.x, c.y, c.noeud, c.sur]; });
   const n = fin ? G.noeuds[fin[2]] : { x: NaN, y: NaN, nom: "?" };
-  c.x = fin ? fin[0] : NaN; c.y = fin ? fin[1] : NaN;
-  verif("C2", marchait && r.reaction === "miaou" && arrete && miaou && frotte && Math.hypot(c.x - n.x, c.y - n.y) < 4 && c.sur < 0,
-    "en promenade : il s'arrête, miaule, se frotte, puis revient sur un point des allées", JSON.stringify({ marchait, r, arrete, miaou, frotte, x: c.x, y: c.y, n: n.nom }));
+  verif("C2", marchait && r.reaction === "miaou" && arrete && miaou && frotte && Boolean(fin) && Math.hypot(fin[0] - n.x, fin[1] - n.y) < 4 && fin[3] < 0,
+    "en promenade : il s'arrête, miaule, se frotte, puis revient sur un point des allées", JSON.stringify({ marchait, r, arrete, miaou, frotte, fin, n: n.nom }));
   s.detruire();
 }
 { // C3 : deux appuis : il ronronne ; trois : il se roule sur le dos ; les caresses sont comptées
@@ -111,9 +123,10 @@ const surLeChat = () => { const c = chat(); return c.dodo && !c.vol ? [PANIER.x,
   for (let i = 0; i < 4; i++) { pendant.push(s.toucher(...surLeChat())?.reaction); images(30); }
   const compte = vus.length;
   while (monde.t - t0 < CARESSE.boude + 1) images(50);
-  auSol(G.noeuds[c.noeud].nom); c.boudeJusqua = monde.t - 1 < c.boudeJusqua ? c.boudeJusqua : c.boudeJusqua;
+  const bouderaitEncore = c.boudeJusqua > monde.t;               // la minute est vraiment passée (auSol remet ce compteur à zéro)
+  auSol(G.noeuds[c.noeud].nom);
   const apres = s.toucher(...surLeChat())?.reaction;
-  verif("C4", rs.slice(0, 4).every((r) => r !== "vexe") && rs[4] === "vexe" && hmpf && loin === "chat-d" && pendant.every((r) => r === "boude") && compte === 4 && apres === "miaou",
+  verif("C4", rs.slice(0, 4).every((r) => r !== "vexe") && rs[4] === "vexe" && hmpf && loin === "chat-d" && pendant.every((r) => r === "boude") && compte === 4 && !bouderaitEncore && apres === "miaou",
     "5 appuis : vexé, il part au coin le plus loin ; une minute sans réaction (rien n'est compté), puis il réagit de nouveau",
     JSON.stringify({ rs, hmpf, loin, pendant, compte, apres }));
   s.detruire();
@@ -147,9 +160,10 @@ const surLeChat = () => { const c = chat(); return c.dodo && !c.vol ? [PANIER.x,
   Object.assign(c, { sur: 0, x: bx, y: by, noeud: n0, pose: "assis", file: [{ a: "pause", d: 30 }] });      // posé sur le bureau de « a »
   const sur = c.sur;
   const r = sur >= 0 ? s.toucher(c.x, c.y - 12) : null;
-  let bond = false, marchePerche = false;
-  images(80, () => { if (c.vol) bond = true; if (c.sur >= 0 && c.chemin) marchePerche = true; });
-  verif("C7", sur >= 0 && r?.reaction === "ronron" && bond && c.sur < 0 && !marchePerche, "perché sur un bureau : ronron, puis un bond pour redescendre", JSON.stringify({ sur, r, bond, now: c.sur }));
+  let bond = false, marchePerche = false, pose = null;                // pose : où il est quand sa réaction finit (il a sauté, plus rien en cours)
+  images(80, () => { if (c.vol) bond = true; if (c.sur >= 0 && c.chemin) marchePerche = true; if (!pose && bond && !c.vol && !c.file.length) pose = [c.sur, c.x, c.y]; });
+  const pied = G.noeuds[n0];
+  verif("C7", sur >= 0 && r?.reaction === "ronron" && bond && pose?.[0] < 0 && Math.hypot(pose[1] - pied.x, pose[2] - pied.y) < 4 && !marchePerche, "perché sur un bureau : ronron, puis un bond pour redescendre", JSON.stringify({ sur, r, bond, pose }));
   s.detruire();
 }
 { // A1 : un agent touché dit où il en est (son étape ; fini : son résultat ; libre : une phrase) ; à côté de tout : rien
