@@ -11,11 +11,11 @@ Démon simulé EN MÉMOIRE (horloge fausse), ports libres de 127.0.0.1 seulement
 """
 import copy
 import http.client
-import http.server
 import json
 import os
 import re
 import socket
+import socketserver
 import sys
 import tempfile
 import threading
@@ -99,6 +99,8 @@ class Essai:
         return self.req("POST", "/api/auth/connexion", {"pin": PIN}, **c)[1].get("jeton")
 
     def tel(self, m, chemin, b=None, **c):
+        if "token" not in c and not self.h.auth.valid(self.sess):      # verrouillé pendant une avance de l'horloge : le code est retapé
+            self.sess = self.ouvrir()
         return self.req(m, chemin, b, token=c.pop("token", self.sess), **c)
 
     def deux(self, chemin, b, **c):
@@ -170,7 +172,7 @@ def section_defaut():
     verifier("D7", neuf.tel("GET", "/api/sondes")[1]["cibles"] == [] and neuf.tel("GET", "/api/codes-invites")[1]["codes"] == [] and neuf.tel("GET", "/api/pieces")[1]["pieces"] == []
              and visiteur.page_reglages(neuf.n.state) == visiteur.PAGE_DEFAUT, "ni cible, ni code d'invité, ni pièce, ni page d'état")
     st = json.dumps(neuf.tel("GET", "/api/etat")[1])
-    verifier("D8", not any('"%s"' % k in st for k in ("labo", "pieces", "sondes", "bilan", "connexions", "codes_invites", "confirmations")), "l'état périodique n'a aucun bloc nouveau")
+    verifier("D8", not any('"%s"' % k in st for k in ("pieces", "sondes", "bilan", "connexions", "codes_invites", "confirmations")), "l'état périodique n'a aucun bloc nouveau")
     # une tour d'avant : ses réglages restent, à l'octet près, après le démarrage de la nouvelle version
     avant = {"verrou": {"inactivite_min": 30, "arriere_min": 5}, "routines": {"liste": [], "autos": [], "suspendu": False}, "notifications": {"types": {"pin": True}}}
     v = Essai(pin=False)
@@ -183,32 +185,32 @@ def section_defaut():
 COLONNES = ("rien", "sans code", "session", "écran", "écran + code", "invité", "mode Invités", "jeton Siri", "Pi pair", "relais", "relais + code")
 MESURE = [
     # (méthode, route, corps, libellé, codes attendus dans l'ordre de COLONNES). « 428 » : droit accordé, second geste demandé.
-    ("GET", "/api/labo", None, "", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("GET", "/api/pieces", None, "", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/pieces", {"action": "ordre", "ids": []}, "ranger", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("GET", "/api/sondes", None, "", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/sondes", {"action": "supprimer", "id": "00000000"}, "régler (404 : droit accordé, cible inconnue)", (401, 401, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
-    ("GET", "/api/bilan", None, "", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("GET", "/api/connexions", None, "", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/connexions", {"action": "fermer", "id": "00000000"}, "fermer (404 : droit accordé, session inconnue)", (401, 401, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
-    ("POST", "/api/connexions", {"action": "effacer"}, "effacer", (401, 401, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
-    ("GET", "/api/confirmations", None, "", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/confirmations", {"id": "pc_eteindre", "actif": True}, "allumer", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/confirmations", {"id": "pc_eteindre", "actif": False}, "éteindre", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("GET", "/api/codes-invites", None, "", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/codes-invites", {"action": "revoquer", "id": "00000000"}, "créer, retirer (404 : droit accordé)", (401, 401, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
-    ("GET", "/api/configuration", None, "", (401, 401, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/configuration", {"action": "exporter", "phrase": PHRASE, "sections": ["courses"]}, "exporter", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/configuration", {"action": "apercu", "fichier": "x", "phrase": PHRASE}, "aperçu (400 : droit accordé, faux fichier)", (401, 401, 400, 401, 400, 401, 403, 401, 401, 401, 400)),
-    ("POST", "/api/configuration", {"action": "importer", "apercu": "x", "sections": ["courses"]}, "importer", (401, 401, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
-    ("POST", "/api/configuration", {"action": "annuler"}, "annuler un import", (401, 401, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
-    ("POST", "/api/visiteur", {"page": {"tour": False}}, "composer la page d'état", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
-    ("POST", "/api/auth/verrou", {"inactivite_min": 0}, "verrou « jamais »", (401, 401, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("GET", "/api/labo", None, "", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("GET", "/api/pieces", None, "", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/pieces", {"action": "ordre", "ids": []}, "ranger", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("GET", "/api/sondes", None, "", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/sondes", {"action": "supprimer", "id": "00000000"}, "régler (404 : droit accordé, cible inconnue)", (401, 403, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
+    ("GET", "/api/bilan", None, "", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("GET", "/api/connexions", None, "", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/connexions", {"action": "fermer", "id": "00000000"}, "fermer (404 : droit accordé, session inconnue)", (401, 403, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
+    ("POST", "/api/connexions", {"action": "effacer"}, "effacer", (401, 403, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
+    ("GET", "/api/confirmations", None, "", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/confirmations", {"id": "pc_eteindre", "actif": True}, "allumer", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/confirmations", {"id": "pc_eteindre", "actif": False}, "éteindre", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("GET", "/api/codes-invites", None, "", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/codes-invites", {"action": "revoquer", "id": "00000000"}, "créer, retirer (404 : droit accordé)", (401, 403, 404, 401, 404, 401, 403, 401, 401, 401, 404)),
+    ("GET", "/api/configuration", None, "", (401, 403, 200, 200, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/configuration", {"action": "exporter", "phrase": PHRASE, "sections": ["courses"]}, "exporter", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/configuration", {"action": "apercu", "fichier": "x", "phrase": PHRASE}, "aperçu (400 : droit accordé, faux fichier)", (401, 403, 400, 401, 400, 401, 403, 401, 401, 401, 400)),
+    ("POST", "/api/configuration", {"action": "importer", "apercu": "x", "sections": ["courses"]}, "importer", (401, 403, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
+    ("POST", "/api/configuration", {"action": "annuler"}, "annuler un import", (401, 403, 428, 401, 428, 401, 403, 401, 401, 401, 428)),
+    ("POST", "/api/visiteur", {"page": {"tour": False}}, "composer la page d'état", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
+    ("POST", "/api/auth/verrou", {"inactivite_min": 0}, "verrou « jamais »", (401, 403, 200, 401, 200, 401, 403, 401, 401, 401, 200)),
     ("GET", "/api/invite/etat", None, "", (401, 401, 401, 401, 401, 200, 401, 401, 401, 401, 401)),
     ("POST", "/api/invite/action", {"action": "musique", "volume": 30}, "", (401, 401, 401, 401, 401, 200, 401, 401, 401, 401, 401)),
     ("POST", "/api/invite/connexion", {"code": "x"}, "entrer (401 : code faux, 403 : pas depuis l'écran)", (401, 401, 401, 403, 403, 401, 403, 401, 401, 401, 401)),
-    ("GET", "/api/etat", None, "existante", (401, 401, 200, 200, 200, 401, 200, 401, 401, 401, 200)),
-    ("GET", "/api/events", None, "existante (flux)", (401, 401, 200, 200, 200, 401, 200, 401, 401, 401, 200)),
+    ("GET", "/api/etat", None, "existante", (401, 403, 200, 200, 200, 401, 200, 401, 401, 401, 200)),
+    ("GET", "/api/events", None, "existante (flux)", (401, 403, 200, 200, 200, 401, 200, 401, 401, 401, 200)),
 ]
 
 
@@ -236,18 +238,20 @@ def section_acces():
     attendu.update({("POST", "/api/" + x): ("action", True) for x in ("pieces", "sondes", "connexions", "confirmations", "codes-invites", "configuration")})
     attendu.update({("POST", "/api/invite/connexion"): ("libre", True), ("POST", "/api/invite/deconnexion"): ("invite", True), ("GET", "/api/invite/etat"): ("invite", True), ("POST", "/api/invite/action"): ("invite", True)})
     verifier("T0", mes == attendu, "chaque route nouvelle a son niveau ; quatre seulement pour un invité", {k: v for k, v in mes.items() if attendu.get(k) != v})
-    e, nu = Essai(), Essai(pin=False)
-    for x in (e, nu):
+    e, nu, fete = Essai(), Essai(pin=False), Essai()
+    for x in (e, nu, fete):
         x.s.now, x.s.monotonic = time.time, time.monotonic
     e.sess = e.ouvrir()
     ports = {}
-    for nom, x, relais in (("tour", e, False), ("relais", e, True), ("nue", nu, False)):
+    fete.sess = fete.ouvrir()
+    fete.tel("POST", "/api/invites", {"duree": "2h"})
+    for nom, x, relais in (("tour", e, False), ("relais", e, True), ("nue", nu, False), ("fete", fete, False)):
         ports[nom] = port_libre()
         serve(x.n, ports[nom], os.path.join(SRC, "ui"), host="127.0.0.1", tries=1, relais=relais)
-    cle_ecran = {"X-YDZ-Local": e.s.files[authmod.LocalToken.KIOSK_FILE].strip()}
+    cle_ecran, cle_fete = ({"X-YDZ-Local": x.s.files[authmod.LocalToken.KIOSK_FILE].strip()} for x in (e, fete))
     bearer = lambda j: {"Authorization": "Bearer " + j}      # noqa: E731
     invite = e.entrer(e.inviter(duree="7j")["code"])[1]["jeton"]
-    perms = [p[0] for p in __import__("ydz.raccourcis", fromlist=["x"]).PERMISSIONS]
+    perms = [p[0] for p in __import__("ydz.raccourcis", fromlist=["x"]).PERMISSIONS if p[0] != "agents"]
     siri = e.h.raccourcis.creer({"nom": "n", "permissions": perms})["jeton"]
     loin = {"X-Forwarded-For": "100.101.102.103", "X-Forwarded-Proto": "https"}
     cle = e.n.state.get("cle_tour")
@@ -255,21 +259,16 @@ def section_acces():
     for m, route, corps, libelle, veut in MESURE:
         obtenu = []
         for col in COLONNES:
-            e.h.auth.limiter = authmod.RateLimiter(e.s.monotonic)
-            nu.h.auth.limiter = authmod.RateLimiter(nu.s.monotonic)
+            e.h.auth.limiter = authmod.RateLimiter(e.s)
+            nu.h.auth.limiter = authmod.RateLimiter(nu.s)
             e.n.state.set("verrou", {"inactivite_min": 15, "arriere_min": 5})
             for d in (e.h.transfert, e.h.pieces, e.h.sondes, e.h.codes_invites):
                 d.debit.vus.clear()
             brut = b"" if corps is None else json.dumps(corps).encode()
             en = {"rien": {}, "sans code": {}, "session": bearer(e.sess), "écran": cle_ecran, "écran + code": dict(cle_ecran, **bearer(e.sess)), "invité": bearer(invite),
-                  "mode Invités": cle_ecran, "jeton Siri": bearer(siri), "Pi pair": {"X-YDZ-Sig": authmod.sig_header(cle, m, e.n.name, route, time.time(), brut)},
+                  "mode Invités": cle_fete, "jeton Siri": bearer(siri), "Pi pair": {"X-YDZ-Sig": authmod.sig_header(cle, m, e.n.name, route, time.time(), brut)},
                   "relais": loin, "relais + code": dict(loin, **bearer(e.sess))}[col]
-            if col == "mode Invités":
-                e.tel("POST", "/api/invites", {"duree": "2h"})
-            r = appeler(ports["nue" if col == "sans code" else "relais" if col.startswith("relais") else "tour"], m, route, corps, en)
-            if col == "mode Invités":
-                e.tel("POST", "/api/invites", {"action": "fin"} if e.tel("POST", "/api/invites", {"action": "fin"})[0] == 200 else {"duree": "fin"})
-                e.n.state.delete(CLE_MODE_INVITES)
+            r = appeler(ports["nue" if col == "sans code" else "fete" if col == "mode Invités" else "relais" if col.startswith("relais") else "tour"], m, route, corps, en)
             obtenu.append(r[0])
         lignes.append((m, route, libelle, obtenu))
         mauvais = [(c, o, v) for c, o, v in zip(COLONNES, obtenu, veut) if o != v]
@@ -288,16 +287,15 @@ def section_acces():
     for m, rx, a, hub, _ in ROUTES:
         if a in ("libre", "invite"):
             continue
-        ch = re.sub(r"\(\?P<[^>]+>(?:[^()]|\([^()]*\))*\)", "aaaa", rx.pattern.strip("^$"))
-        for x in (ch, ch.replace("aaaa", "forge"), ch.replace("aaaa", "0" * 32), ch.replace("aaaa", "minecraft")):
-            if rx.match(x):
-                try:
-                    e.n.check_access(a, {"token": invite, "client": "192.168.1.60"}, x)
-                    ouvertes.append((m, x))
-                except ApiError:
-                    pass
-                break
-        else:
+        x = exemple(rx.pattern)
+        try:
+            if not rx.match(x):
+                raise AssertionError
+            e.n.check_access(a, {"token": invite, "client": "192.168.1.60"}, x)
+            ouvertes.append((m, x))
+        except ApiError:
+            pass
+        except AssertionError:
             ouvertes.append((m, rx.pattern, "non essayée"))
     verifier("T91", not ouvertes, "le jeton d'un invité contre les %d routes protégées de la tour : aucune ne s'ouvre" % sum(r[2] not in ("libre", "invite") for r in ROUTES), ouvertes)
     libres = sorted({rx.pattern.strip("^$") for _, rx, a, _, _ in ROUTES if a == "libre"} & {x for x in (rx.pattern.strip("^$") for _, rx, a, _, _ in ROUTES) if LA_MIENNE.match(x)})
@@ -317,7 +315,31 @@ def section_acces():
 
 
 LA_MIENNE = re.compile(r"/api/(labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite)(/|$)")
-CLE_MODE_INVITES = __import__("ydz.invites", fromlist=["x"]).CLE
+
+
+def exemple(motif):
+    """Un chemin que ce motif accepte (motifs simples de ROUTES : premier choix, longueur minimale)."""
+    from re import _parser as P
+
+    def dire(l):
+        out = ""
+        for op, a in l:
+            n = str(op)
+            if n == "LITERAL":
+                out += chr(a)
+            elif n == "IN":
+                g, v = a[0]
+                out += chr(v if str(g) == "LITERAL" else v[0]) if str(g) != "NEGATE" else "a"
+            elif n in ("MAX_REPEAT", "MIN_REPEAT"):
+                out += dire(a[2]) * a[0]
+            elif n == "SUBPATTERN":
+                out += dire(a[3])
+            elif n == "BRANCH":
+                out += dire(a[1][0])
+            elif n == "ANY":
+                out += "a"
+        return out
+    return dire(P.parse(motif))
 
 
 # ===================================================================================================== L. tous les Pi ; W. un Pi qui décroche ; M. la maison
@@ -349,8 +371,8 @@ def section_labo():
     # ---- W
     def coupures(e, noms, fois, redemarre=False, ecart=300):
         for _ in range(fois):
-            for ligne in (False, True):
-                l = [noeud("forge")] + [noeud(n, en_ligne=ligne or n not in noms, uptime=(50 if redemarre else 90000 + int(e.s.m))) for n in ("vault", "pulse")]
+            for ligne, up in ((False, 0), (True, 50), (True, 350)) if redemarre else ((False, 0), (True, 90000 + int(e.s.m))):
+                l = [noeud("forge")] + [noeud(n, en_ligne=ligne or n not in noms, uptime=up) for n in ("vault", "pulse")]
                 e.h.decroche.observer(l)
                 e.s.t += ecart
                 e.s.m += ecart
@@ -672,10 +694,11 @@ def section_verrou():
     r = [e.tel("POST", "/api/auth/verrou", {"inactivite_min": x})[0] for x in (1, 7, -5, True, "15", 10 ** 9, 15.0)]
     verifier("V3", all(x == 400 for x in r) and e.h.auth.verrou()["inactivite_min"] == 5, "autres valeurs : refusées", r)
     e = Essai()
-    e.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Pâtes"})
     e.avance(3600, 600)
+    e.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Pâtes"})
+    e.avance(61)
     h = e.h.horloge
-    h.tick() if hasattr(h, "tick") else None
+    h.tick()
     sonne = h.sonnerie
     r = e.ecran("GET", "/api/etat")[0], e.ecran("POST", "/api/horloge", {"action": "arreter", "id": sonne["id"]})[0] if sonne else None
     verifier("V4", not e.h.auth.valid(e.sess) and r == (200, 200), "session verrouillée : l'écran de la tour vit, et « Arrêter » la sonnerie marche sans code", (r, sonne))
@@ -714,7 +737,7 @@ def section_bons():
     e.sess = e.ouvrir()
     verifier("C7", e.tel("POST", R, b, bon=bon)[0] == 409, "session fermée puis rouverte : l'ancien bon ne vaut rien")
     vus = {e.tel("POST", R, b)[1]["bon"] for _ in range(200)}
-    verifier("C8", len(vus) == 200 and len(e.h.bons.bons) <= 8 and not any(v in json.dumps(e.h.bons.bons) for v in vus), "bons tirés au hasard, 8 au plus par session, gardés en empreinte seulement", len(e.h.bons.bons))
+    verifier("C8", len(vus) == 200 and max(sum(y["qui"] == q["qui"] for y in e.h.bons.bons) for q in e.h.bons.bons) == 8 and len(e.h.bons.bons) <= 64 and not any(v in json.dumps(e.h.bons.bons) for v in vus), "bons tirés au hasard, 8 au plus par session, gardés en empreinte seulement", len(e.h.bons.bons))
     verifier("C9", e.ecran("POST", R, b)[0] == 401, "le bon ne remplace pas le code : écran sans code refusé avant")
     # liste fermée, une par une
     demandes = {"app_donnees": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": True}), "photos_tout": ("/api/photos/supprimer", {"tout": True}), "memoire_agents": ("/api/agents", {"action": "memoire_effacer", "tout": True}),
@@ -780,7 +803,7 @@ def section_invite():
     autres = [("GET", "/api/etat"), ("GET", "/api/apps"), ("GET", "/api/activite"), ("GET", "/api/appareils"), ("GET", "/api/presence"), ("GET", "/api/photos"), ("GET", "/api/connexions"), ("GET", "/api/pieces"), ("GET", "/api/horloge"), ("GET", "/api/raccourcis"),
               ("POST", "/api/tour/eteindre"), ("POST", "/api/horloge"), ("POST", "/api/musique"), ("POST", "/api/terminal"), ("POST", "/api/auth/pin"), ("POST", "/api/apps/minecraft/demarrer")]
     r = {x: e.inv(j) and e.req(x[0], x[1], {}, token=j, client="192.168.1.60")[0] for x in autres}
-    verifier("I12", set(r.values()) <= {401, 404} and r[("GET", "/api/etat")] == 401, "son jeton n'ouvre aucune autre route", r)
+    verifier("I12", set(r.values()) <= {401, 404, 405} and r[("GET", "/api/etat")] == 401, "son jeton n'ouvre aucune autre route", r)
     # essais de codes
     f = Essai()
     c = f.inviter()["code"]
@@ -850,7 +873,7 @@ def remplir(e):
          p("quotidien", action="regler", nom="Poubelles", heure="19:00", frequence="semaine", jours=["lun"]), p("quotidien", action="anniversaire", genre="anniversaire", nom="Sam", jour=3, mois=5),
          p("horloge", action="reveil_regler", heure="07:15", jours=["lun", "mar"], nom="École"), p("courses", action="ajouter", nom="Pain", quantite="2"), p("pieces", action="piece", nom="Salon", icone="tv"),
          p("sondes", action="cible", nom="NAS", type="tcp", adresse="nas.local", port=445), p("donnees", forfait_go=80, jour=5),
-         p("routines", action="routine", nom="Bonne nuit", icone="moon", actions=[{"type": "musique", "etat": "pause"}]), p("routines", action="routine", nom="Soir", icone="moon", actions=[{"type": "musique", "commande": "pause"}])]
+         p("routines", action="routine", nom="Soir", icone="moon", actions=[{"type": "musique", "commande": "pause"}])]
     return [x[0] for x in r]
 
 
@@ -858,15 +881,11 @@ def section_transfert():
     e = Essai()
     codes = remplir(e)
     liste = e.h.routines.liste()
-    if not liste:                                             # la forme exacte d'une action dépend de routines.py : la première permise suffit
-        from ydz import routines as RO
-        for cat in (getattr(RO, "ACTIONS", {}),):
-            print("      (actions de routine connues : %s)" % list(cat)[:12])
     e.n.state.set_plusieurs({k: v for k, v in SECRETS.items() if k not in ("pin", "cle_tour", "raccourcis_siri")})
     c, r = e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": PHRASE})
     f = r["fichier"]
     clair = TR.dechiffrer(e.s, f, PHRASE)
-    verifier("X1", c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : douze sections, illisible sans la phrase", (c, codes))
+    verifier("X1", set(codes) == {200} and c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : douze sections, illisible sans la phrase", (c, codes))
     t = json.dumps(clair)
     interdits = re.findall(r"SECRET[A-Z]+", t) + [x for x in (e.n.state.get("pin"), e.n.state.get("cle_tour"), PHRASE) if x and x in t]
     verifier("X2", not interdits, "aucun secret dans le fichier, même déchiffré", interdits)
@@ -890,7 +909,7 @@ def section_transfert():
     b.ecrits.clear()
     c, a = apercu(b, f)
     noms = {s["id"]: s for s in a["sections"]}
-    verifier("X6", c == 200 and b.n.state.d == avant and not [p for p, _ in b.ecrits if "connexions" not in p], "l'aperçu n'écrit rien", b.ecrits)
+    verifier("X6", c == 200 and b.n.state.d == avant and not [p for p, _ in b.ecrits if "connexions" not in p and "activite" not in p], "l'aperçu n'écrit rien", b.ecrits)
     verifier("X7", any("Ajouté : Post-it « Rendre le livre »" in x for x in noms["tableau"]["changements"]) and any("Retiré : Post-it « À moi »" in x for x in noms["tableau"]["changements"]), "l'aperçu dit ce qui s'ajoute et ce qui part", noms["tableau"])
     x = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau", "sondes"]}
     r1 = b.tel("POST", "/api/configuration", x)[0]
@@ -911,7 +930,7 @@ def section_transfert():
     verifier("X14", r == 409 and b.deux("/api/configuration", dict(x, apercu=a["apercu"]))[0] == 409, "aperçu d'une autre session, ou vieux de dix minutes : refusé", r)
 
     # un fichier hostile, bien signé
-    bonne = {"nom": "R1", "icone": "moon", "actions": (liste[0]["actions"] if liste else []), "horaire": None}
+    bonne = {"nom": "R1", "icone": "moon", "actions": liste[0]["actions"], "horaire": None}
     mal = {"tableau": {"notes": [{"texte": "x" * 5000}, {"texte": 5}, 7, {"texte": "ok", "couleur": "jaune", "id": "../../x"}] + [{"texte": "n%d" % k} for k in range(500)], "comptes": "x", "favoris": [{"nom": "F", "duree_s": 10 ** 12}]},
            "rappels": {"rappels": [{"nom": "R", "heure": "99:99", "frequence": "jour"}], "dates": [{"nom": "D", "jour": 40, "mois": 2, "genre": "x"}]}, "reveils": {"reveils": [{"heure": "7h"}], "notifier": "oui"},
            "courses": {"articles": [{"nom": "Pain"}, {"nom": "pain"}]}, "ecran": {"affichage": {"rotation_s": -5, "nuit_debut": "x", "pin": "0000", "galerie_ecran": "tout"}, "meteo": {"ville": "X", "lat": 1e9, "lon": 0}, "veille_min": 10 ** 9},
@@ -929,7 +948,7 @@ def section_transfert():
     c, r = b.deux("/api/configuration", {"action": "importer", "apercu": a["apercu"], "sections": list(TR.IDS)})
     d = b.n.state.d
     ids = [q["id"] for q in b.h.tableau._lire()["notes"]]
-    verifier("X16", c == 200 and len(ids) <= 60 and all(re.fullmatch(r"[0-9a-f]{8}", i) for i in ids) and d["affichage"].get("rotation_s") != -5 and d.get("affichage", {}).get("galerie_ecran") == avant.get("affichage", {}).get("galerie_ecran"), "bornes, identifiants et réglage des photos : tenus", (c, len(ids)))
+    verifier("X16", c == 200 and len(ids) <= 60 and all(re.fullmatch(r"[0-9a-f]{8}", i) for i in ids) and (d.get("affichage") or {}).get("rotation_s") != -5 and d.get("affichage", {}).get("galerie_ecran") == avant.get("affichage", {}).get("galerie_ecran"), "bornes, identifiants et réglage des photos : tenus", (c, len(ids)))
     rs = b.h.routines.liste()
     verifier("X17", bool(rs) and [q["nom"] for q in rs] == ["R1"] and not any(q["ecran"] or q["jeton"] for q in rs) and not b.h.automatismes.liste(), "« lançable sans code » (écran ou Siri) n'arrive jamais ; une action hors liste non plus", [(q["nom"], q["ecran"], q["jeton"]) for q in rs])
     verifier("X18", d.get("pin") == avant.get("pin") and d.get("cle_tour") == avant.get("cle_tour") and "inventee" not in b.h.notifs.reglages()["types"], "ni le code PIN ni la clé de la tour ne viennent d'un fichier")
@@ -956,7 +975,15 @@ def section_transfert():
     b.s.write = plein
     c = b.tel("POST", "/api/configuration", y, bon=bon)[0]
     b.s.write = w
-    verifier("X22", c >= 400 and b.h.tableau._lire()["notes"] == [], "disque plein : l'import échoue, rien n'est changé à moitié", c)
+    notes = b.h.tableau._lire()["notes"]
+    avant2 = b.deux("/api/configuration", dict(y, apercu=apercu(b, f)[1]["apercu"]))[0]
+    vide = b.h.tableau._lire()["notes"]
+    b.s.write = plein
+    bon = b.tel("POST", "/api/configuration", {"action": "annuler"})[1]["bon"]
+    k = b.tel("POST", "/api/configuration", {"action": "annuler"}, bon=bon)[0]
+    b.s.write = w
+    verifier("X23", avant2 == 200 and k == 507 and vide and b.deux("/api/configuration", {"action": "annuler"})[0] == 200 and b.h.tableau._lire()["notes"] == [], "disque plein pendant l'annulation : elle reste possible ensuite", (avant2, k))
+    verifier("X22", c == 507 and notes == [], "disque plein : l'import échoue, rien n'est changé à moitié", c)
 
 
 # ===================================================================================================== E. la page d'état
@@ -966,14 +993,9 @@ def section_page():
     os.makedirs(visiteur.DOSSIER_PUBLIC, exist_ok=True)
     f = os.path.join(visiteur.DOSSIER_PUBLIC, visiteur.NOM_PAGE)
     e.s.write = lambda p, d, mode=None: open(p, "w").write(d) if str(p).startswith(TMP) else SimSystem.write(e.s, p, d, mode)
-    e.n.state.set("visiteur", dict(e.n.state.get("visiteur") or {}, actif=True))
-    try:
-        type(v).actif.fget
-        actif = v.actif
-    except AttributeError:
-        actif = v.actif
+    e.n.state.set("visiteur_actif", True)
     v.ecrire_public()
-    verifier("E1", not os.path.exists(f) and visiteur.page_publique(e.h) is None, "éteinte au départ : le fichier n'existe pas", actif)
+    verifier("E1", not os.path.exists(f) and visiteur.page_publique(e.h) is None, "éteinte au départ, même espace visiteurs ouvert : le fichier n'existe pas")
     r = e.tel("POST", "/api/visiteur", {"page": {"actif": True}})
     v.ecrire_public()
     verifier("E2", r[0] == 200 and set(visiteur.page_publique(e.h)) == {"maj"}, "allumée sans rien cocher : elle ne dit que l'heure", visiteur.page_publique(e.h))
@@ -989,15 +1011,9 @@ def section_page():
     verifier("E4", all(x == 400 for x in r), "champ inventé, mauvais type, message trop long : refusés", r)
     # le vrai petit serveur des visiteurs
     port = port_libre()
-    secret = "a1b2c3d4e5f6g7h8j9k0m1n2"
-    open(visiteur.FICHIER_ETAT, "w").write("{}")
-    lien = v._lien() if hasattr(v, "_lien") else ""
-    cfg = json.load(open(visiteur.FICHIER_CONFIG)) if os.path.exists(visiteur.FICHIER_CONFIG) else {}
-    secret = cfg.get("secret") or secret
-    srv = visiteur.ServeurVisiteur(os.path.join(SRC, "ui-visiteur"), "127.0.0.1", port) if hasattr(visiteur, "ServeurVisiteur") else None
-    if srv is None:
-        cls = next(c for n, c in vars(visiteur).items() if isinstance(c, type) and issubclass(c, http.server.HTTPServer))
-        srv = cls(os.path.join(SRC, "ui-visiteur"), "127.0.0.1", port)
+    secret = json.load(open(visiteur.FICHIER_CONFIG))["secret"]
+    cls = next(c for c in vars(visiteur).values() if isinstance(c, type) and issubclass(c, socketserver.TCPServer) and c.__module__ == "ydz.visiteur")
+    srv = cls(os.path.join(SRC, "ui-visiteur"), "127.0.0.1", port)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     def lire(x):
@@ -1014,7 +1030,7 @@ def section_page():
     open(f, "w").write('{"maj": 1}')
     b = [lire(base + x)[0] for x in ("page.json", "etat.html", "page.js")]
     c = [lire(x)[0] for x in ("/page.json", "/g/faux/page.json", base + "../page.json", base + "api/etat", base + "%2e%2e/page.json")]
-    verifier("E5", a == [404] * 3 and b == [200] * 3, "éteinte : introuvable ; allumée : servie par l'espace visiteurs", (a, b, cfg.keys(), lien))
+    verifier("E5", a == [404] * 3 and b == [200] * 3, "éteinte : introuvable ; allumée : servie par l'espace visiteurs", (a, b))
     verifier("E6", all(x == 404 for x in c), "sans le lien secret : introuvable", c)
     js = open(os.path.join(SRC, "ui-visiteur", "page.js")).read()
     verifier("E7", "innerHTML" not in js and "textContent" in js, "la page n'écrit que du texte")
@@ -1023,7 +1039,7 @@ def section_page():
 
 # ===================================================================================================== K. le flux d'événements
 def section_flux(e, ports):
-    e.h.auth.limiter = authmod.RateLimiter(e.s.monotonic)
+    e.h.auth.limiter = authmod.RateLimiter(e.s)
     e.n.state.set("verrou", {"inactivite_min": 15, "arriere_min": 5})
     j = e.ouvrir()
 

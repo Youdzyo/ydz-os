@@ -260,7 +260,7 @@ class Auth:
     def regler_verrou(self, inactivite_min=None, fond_min=None):
         v = self.verrou()
         if inactivite_min is not None:
-            if inactivite_min not in VERROU_CHOIX or isinstance(inactivite_min, bool):
+            if type(inactivite_min) is not int or inactivite_min not in VERROU_CHOIX:      # 1.0.73 : 15.0 passait, et se relisait « 15 »
                 raise ValueError("Durée d'inactivité : 5, 15, 30 ou 60 minutes, ou 0 (jamais).")
             v["inactivite_min"] = inactivite_min
         if fond_min is not None:

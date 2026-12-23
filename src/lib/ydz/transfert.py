@@ -559,8 +559,11 @@ class Transfert:
                     if v is not None:
                         valeurs[k] = v
         avant = {k: self._lire(k) for k in valeurs}
-        self.sys.write(FICHIER_AVANT, json.dumps({"t": int(self.sys.now()), "sections": choix, "cles": avant}, ensure_ascii=True, separators=(",", ":")), mode=0o600)
-        self._ecrire(valeurs)
+        try:
+            self.sys.write(FICHIER_AVANT, json.dumps({"t": int(self.sys.now()), "sections": choix, "cles": avant}, ensure_ascii=True, separators=(",", ":")), mode=0o600)
+            self._ecrire(valeurs)                            # une seule écriture : tout, ou rien
+        except OSError:
+            raise ApiError(507, "La tour n'a pas pu écrire (carte pleine ?). Rien n'a été importé.", "disque")
         if "routines" in choix:                              # une heure déjà passée aujourd'hui ne se rattrape pas, même après un redémarrage
             for x in self.hub.routines.liste() + self.hub.automatismes.liste():
                 if x.get("horaire") or (x.get("declencheur") or {}).get("type") in ("heure", "soleil"):
@@ -610,9 +613,12 @@ class Transfert:
         d = self._avant()
         if d is None:
             raise ApiError(409, "Aucun import à annuler.", "rien")
-        self.sys.remove(FICHIER_AVANT)                       # d'abord : jamais deux fois
-        for k, v in d["cles"].items():
-            if not v:
-                self.state.delete(k)
-        self._ecrire({k: v[0] for k, v in d["cles"].items() if v})
+        try:                                                 # la copie d'avant ne part qu'une fois les réglages remis
+            self._ecrire({k: v[0] for k, v in d["cles"].items() if v})
+            for k, v in d["cles"].items():
+                if not v:
+                    self.state.delete(k)
+            self.sys.remove(FICHIER_AVANT)
+        except OSError:
+            raise ApiError(507, "La tour n'a pas pu écrire (carte pleine ?). Réessaie quand il y aura de la place.", "disque")
         return {"remises": d["sections"]}
