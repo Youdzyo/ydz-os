@@ -625,6 +625,27 @@ try:
         mauvais.append((erreur(ph.lire_vignette, N), os.path.lexists(fv), N in ph.vignettes, erreur(ph.ajouter_vignette, N, sale)))
     verifier("W6", mauvais == [("vignette", False, False, None)] * 5 and "root" in open("/etc/passwd").read() and ph.lire(N).donnees,
              "A65-05 : vignette remplacée sur le disque (métadonnées, octets, grandes dimensions, lien, tube) : jamais servie, effacée, refabricable ; la photo reste", mauvais)
+    # B65-03 : photo retirée normalement pendant qu'on lit sa vignette : rien au journal ; vignette vraiment changée : une ligne
+    compte_ = lambda: sum("Vignette d'une photo du cadre effacée" in (x.get("texte") or "") for x in n.hub.activite.liste(500))    # noqa: E731
+    P4 = ph.ajouter(png(5002))["id"]
+    ph.ajouter_vignette(P4, jpeg(4))
+    vraie_lecture, j0 = PH.Photos._lire_fichier, compte_()
+
+    def retiree(fd, nom, attendu=None, maxi=PH.MAX_OCTETS):
+        if P4 in ph.index:
+            ph.supprimer(P4)
+        return vraie_lecture(fd, nom, attendu=attendu, maxi=maxi)
+    PH.Photos._lire_fichier = staticmethod(retiree)
+    e4 = erreur(ph.lire_vignette, P4)
+    PH.Photos._lire_fichier = staticmethod(vraie_lecture)
+    j1 = compte_()
+    open(fv, "wb").write(b"x")
+    e5 = erreur(ph.lire_vignette, N)
+    j2 = compte_()
+    ph.ajouter_vignette(N, sale)
+    verifier("B65-03", (e4, e5, j1 - j0, j2 - j1) == ("vignette", "vignette", 0, 1), "journal : une ligne seulement quand la vignette est réellement écartée", (j0, j1, j2))
+    v_ = [http("GET", "/api/photos/%s%s?v=%s" % (N, x, y), entetes=J)[0] for x in ("", "/vignette") for y in ("abc", "", "%00%0a&v=2")]
+    verifier("B65-04", v_ == [200] * 6, "le paramètre « v » des adresses d'images est ignoré par la tour", v_)
     os.unlink(os.path.join(ph.dossier, P2 + ".png"))
     open(os.path.join(ph.dossier, P2 + ".v.jpg"), "wb").write(jpeg(1))
     open(os.path.join(ph.dossier, "e" * 32 + ".v.jpg"), "wb").write(jpeg(1))

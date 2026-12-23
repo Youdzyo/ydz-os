@@ -32,6 +32,7 @@ import time
 from .core import ApiError
 from .ecran_vivant import INTENSITES, MINUTES_MESSAGE, PAGES_TELE, TEINTES, TEXTE_MAX, VEILLEUSE_MIN, Debit, champs, nettoyer_texte
 from .horloge import JOURS, RE_HEURE, RE_ID, cible_locale, entier, midi
+from .journee import empreinte
 from .modes import NOMS as NOMS_MODES
 from .musique import NB_MORCEAUX
 
@@ -41,6 +42,7 @@ ROUTINES_MAX, ACTIONS_MAX, NOM_MAX = 20, 12, 30
 ATTENTE_MIN = (1, 60)                      # une action « attendre », en minutes
 DUREE_MAX_MIN = 120                        # toutes les attentes d'une routine
 EN_MEME_TEMPS = 4
+JEU = "minecraft"
 APP_S = 600                                # une app a 10 minutes pour démarrer ou s'arrêter
 JOURNAL_MAX = 100
 ECRITURE_JOURNAL_S = 10
@@ -272,7 +274,26 @@ class Routines:
         self._jetons = {}
         self._num = 0
         self.sur_action = None                               # automatismes : fonction(type d'action, chaîne) après une action
-        self.sur_horaire = None
+        self._jeu_seul = False                               # l'arrêt de Minecraft en cours vient d'une routine que personne n'a lancée
+        apps = hub.node.apps
+        apps.avant_commande = self._avant_commande(apps.avant_commande)
+
+    def _avant_commande(self, suite):
+        """Devant le crochet de jeux.py, qui garde le dernier mot : retient si le dernier arrêt de Minecraft vient d'une routine automatique
+        (elle pourra le redémarrer) ; toute autre commande efface cette marque : un arrêt à la main n'est jamais défait."""
+        def crochet(app_id, verbe):
+            if app_id == JEU and verbe in ("up", "start", "restart", "stop", "down"):
+                try:
+                    v, self._jeu_seul = self._jeu_seul and verbe == "stop", False
+                    with self.lock:
+                        e = self.etat()
+                        if e["jeu"] != v:
+                            self.state.set(CLE_ETAT, dict(e, jeu=v))
+                except Exception as ex:                      # noqa: BLE001 : jamais un obstacle à la commande
+                    print("ydzd : routines, serveur de jeu : %r" % ex, flush=True)
+            if suite:
+                suite(app_id, verbe)
+        return crochet
 
     # ------------------------------------------------------------------------------------- état gardé
     def _brut(self):
@@ -315,6 +336,7 @@ class Routines:
             return {k: v for k, v in (m.items() if isinstance(m, dict) else ()) if isinstance(k, str) and RE_ID.fullmatch(k) and ok(v)}
         return {"faits": carte("faits", lambda v: entier(v, 0, 2 ** 40)), "echecs": carte("echecs", lambda v: entier(v, 1, 99)),
                 "pauses": carte("pauses", lambda v: isinstance(v, dict) and v.get("raison") in ("echecs", "boucle") and entier(v.get("t"), 0, 2 ** 40)),
+                "jeu": d.get("jeu") is True,                 # Minecraft arrêté par une routine automatique
                 "departs": carte("departs", lambda v: isinstance(v, list) and 0 < len(v) <= 24 and all(entier(t, 0, 2 ** 40) for t in v)),
                 "encours": carte("encours", lambda v: isinstance(v, dict) and isinstance(v.get("nom"), str) and v.get("par") in LANCEURS)}
 
@@ -335,7 +357,7 @@ class Routines:
         with self.lock:
             d = dict(self._brut(), **k)
             ids = {x.get("id") for x in (d.get("liste") or []) + (d.get("autos") or []) if isinstance(x, dict)}
-            e = {c: {i: v for i, v in m.items() if i in ids} for c, m in self.etat().items()}
+            e = {c: {i: v for i, v in m.items() if i in ids} if isinstance(m, dict) else m for c, m in self.etat().items()}
             self.state.set_plusieurs({CLE: d} if self.state.get(CLE_ETAT) is None and not any(e.values()) else {CLE: d, CLE_ETAT: e})
 
     # ------------------------------------------------------------------------------------- journal des exécutions
@@ -506,6 +528,7 @@ class Routines:
                 c["i"] -= 1
                 raise ApiError(504, "l'app n'a pas fini en %d minutes." % (APP_S // 60), "delai")
             c["tache"] = c["jusqua"] = None
+            self._jeu_seul = False
             if t is not None and t.state == "erreur":
                 c["i"] -= 1
                 raise ApiError(502, t.message, "app")
@@ -558,12 +581,40 @@ class Routines:
         self.hub.wol.wake(a["cible"])
 
     def _f_app(self, c, a):
-        """Par la route d'agent, donc avec tous ses contrôles ; une app déjà dans l'état voulu n'est pas touchée."""
+        """Par la route d'agent, donc avec tous ses contrôles ; une app déjà dans l'état voulu n'est pas touchée. Lancée toute seule (heure
+        fixe, automatisation), elle ne rouvre pas une app que son horaire tient fermée. Minecraft : par jeux.py, avec ses gardes."""
+        seul = c["par"] in ("horaire", "auto")
+        if a["app"] == JEU:
+            return self._jeu(c, a, seul)
+        if seul and a["sens"] == "demarrer" and self.hub.node.apps.maitrise.fermee(a["app"]):
+            raise ApiError(409, "l'app est fermée par son horaire.", "fermee")
         m = self.hub.node.apps.maitrise
         gelee = a["sens"] == "demarrer" and "paused" in m._etats(a["app"])       # suspendue : elle a l'air de tourner, elle ne fait rien
         if m.tourne(a["app"]) == (a["sens"] == "demarrer") and not gelee:
             return
         r = self.hub.agent(self.hub.node.name, "POST", "/api/agent/apps/%s/%s" % (a["app"], "reprendre" if gelee else a["sens"]), {})
+        c["tache"], c["jusqua"] = r["tache"]["id"], self.sys.monotonic() + APP_S
+
+    def _jeu(self, c, a, seul):
+        j, apps = self.hub.jeux, self.hub.node.apps
+        if a["sens"] == "demarrer":
+            if seul:
+                t = j.demarrer_seul(LANCEURS[c["par"]], self.etat()["jeu"])
+            else:
+                t = j.demarrer("par une routine") and next((x for x in reversed(apps.tasks.items) if x.target == JEU), None)
+            if t:
+                c["tache"], c["jusqua"] = t.id, self.sys.monotonic() + APP_S
+            return
+        if not j.tourne() and not apps.maitrise.suspendue(JEU):
+            return
+        if seul and j._joueurs() != 0:                       # quelqu'un joue, ou on n'en sait rien
+            raise ApiError(409, "quelqu'un joue peut-être sur le serveur Minecraft : dans le doute, il reste allumé.", "joueurs")
+        self._jeu_seul = seul
+        try:
+            r = self.hub.agent(self.hub.node.name, "POST", "/api/agent/apps/%s/arreter" % JEU, {})
+        except Exception:
+            self._jeu_seul = False
+            raise
         c["tache"], c["jusqua"] = r["tache"]["id"], self.sys.monotonic() + APP_S
 
     def _f_notification(self, c, a):
@@ -620,8 +671,14 @@ class Routines:
         return echeance(h["heure"], h["jours"], self.sys.now(), True) if h and h["actif"] and not self.suspendu() else None
 
     # ------------------------------------------------------------------------------------- ce que l'interface lit
+    def resume(self):
+        """Bloc « routines » de /api/etat, envoyé toutes les 2 s : une révision, comme jeux.py ; None sans routine marquée pour l'écran. La
+        page lit GET /api/routines?boutons=1 à son ouverture, puis seulement quand elle change."""
+        b = self.boutons()
+        return b and {"r": empreinte(b)}
+
     def boutons(self):
-        """Bloc « routines » de /api/etat : seulement les routines marquées pour l'écran (l'écran sans code lit cet état)."""
+        """Les routines marquées pour l'écran, et rien d'autre (l'écran sans code les lit)."""
         l = [r for r in self.liste() if r["ecran"]]
         encours = {c["id"] for c in list(self.courantes)}
         return {"ecran": [{"id": r["id"], "nom": r["nom"], "icone": r["icone"], "en_cours": r["id"] in encours} for r in l]} if l else None

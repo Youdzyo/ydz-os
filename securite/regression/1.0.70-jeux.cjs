@@ -51,7 +51,7 @@ def ecrire(noms):
     open(donnees + "/data/whitelist.json", "w").write(json.dumps([{"name": x} for x in noms]))
 liste = ["Tibo"]
 ecrire(liste)
-joueurs, rcon = ["Tibo", "Manon_31"], []
+joueurs, rcon = ["Tibo", "Pixel_31"], []
 JOURNAL = ["[12:00:00] [Server thread/INFO]: Tibo joined the game", "[12:00:01] [Server thread/INFO]: <Tibo> <img src=x onerror=window.__xss=1>",
            "[12:00:02] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 2034ms or 40 ticks behind", "[12:00:03] [Server thread/INFO]: Preparing spawn area: 84%"]
 vrai = s._cmd_docker
@@ -64,7 +64,7 @@ def docker(argv, entree):
         if c in ("whitelist on", "whitelist off"): props[0] = c.endswith("on")
         ecrire(liste)
         if c.startswith("kick"): joueurs.remove(m[1])
-        return "There are %d of a max of 10 players online: %s" % (len(joueurs), ", ".join(joueurs)) if c == "list" else "ok"
+        return "There are %d of a max of 10 players online: %s" % (len(joueurs), ", ".join(joueurs)) if c == "list" else "Automatic saving is now enabled" if c == "save-on" else "ok"
     if argv[1] == "ps":
         return "".join(json.dumps(dict(json.loads(l), ID="%064x" % (i + 1))) + "\n" for i, l in enumerate(vrai(argv, entree).splitlines()))
     if argv[1] == "compose" and "logs" in argv:
@@ -72,7 +72,7 @@ def docker(argv, entree):
     return vrai(argv, entree)
 s._cmd_docker = docker
 st = json.loads(s.files["/var/lib/ydz/etat.json"])
-st["apps"]["minecraft"].update(donnees=donnees, reglages={"TYPE": "PAPER"})
+st["apps"]["minecraft"].update(donnees=donnees, reglages={"TYPE": "PAPER", "VERSION": "LATEST"})
 s.files["/var/lib/ydz/etat.json"] = json.dumps(st)
 n = Node(s, config.Config(*config.parse_conf("noeuds=forge\nrole=forge\n")), sys.argv[1])
 n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=False, matin_actif=False, rotation_s=0))
@@ -86,7 +86,7 @@ def mesurer():
 n.collector.refresh_docker(); n._raw = n.collector.collect()
 mesurer()
 n.hub.jeux.temps._dernier -= 100000
-for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Tibo"] if k > 30 else ["Tibo", "Manon_31"])
+for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Tibo"] if k > 30 else ["Tibo", "Pixel_31"])
 ns = n.status
 def statut():
     st = ns(); st["temp"] = 45.0; st["etat"], st["alertes"] = "ok", []
@@ -108,10 +108,11 @@ print(json.dumps({"port": port, "ecran": s.files[auth.LocalToken.KIOSK_FILE].str
 for l in sys.stdin:
     o = json.loads(l)
     if "debits" in o:
-        for d in (n.hub.jeux.debit, n.hub.jeux.debit_console, n.hub.jeux.debit_total): d.vus.clear()
+        for d in (n.hub.jeux.debit, n.hub.jeux.debit_console, n.hub.jeux.debit_total, n.hub.jeux.debit_sauver): d.vus.clear()
         n.apps.maitrise._lectures = []
     if "refus" in o: n.hub.jeux._noter(maj_refusee={"t": int(s.now()), "texte": o["refus"]})
-    print(json.dumps({"rcon": rcon, "etat": n.apps.maitrise._etats("minecraft"), "reglages": n.hub.jeux.reglages(), "archives": len(mondes.lister(t + "/mondes/minecraft"))}), flush=True)
+    if "save_off" in o: n.hub.jeux._reparer = lambda: None; n.hub.jeux._noter(save_off=True, redem_saute={"t": 1, "texte": "Redémarrage prévu de Minecraft sauté : essai <b>."}); n.hub.jeux._arret_empeche = lambda r: "Le serveur ne dit pas <b>combien</b>."
+    print(json.dumps({"rcon": rcon, "etat": n.apps.maitrise._etats("minecraft"), "reglages": n.hub.jeux.reglages(), "version": n.state.get("apps")["minecraft"]["reglages"].get("VERSION"), "archives": len(mondes.lister(t + "/mondes/minecraft"))}), flush=True)
 srv.shutdown()
 `;
 
@@ -124,6 +125,7 @@ const DEFAUTS = (racine) => {
   const dans = [...document.querySelectorAll(`${racine} *`)].filter(vu);
   return {
     vus: dans.length,
+    colles: dans.filter((e) => e.classList.contains('carte') && e.nextElementSibling?.classList.contains('carte') && e.nextElementSibling.getBoundingClientRect().top >= e.getBoundingClientRect().bottom - 1 && e.nextElementSibling.getBoundingClientRect().top - e.getBoundingClientRect().bottom < 8).map((e) => e.dataset.cle).slice(0, 6),
     large: document.documentElement.scrollWidth > innerWidth ? document.documentElement.scrollWidth : 0,
     hors: dans.filter((e) => !e.closest('svg') && (e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1)).map((e) => e.className || e.tagName).slice(0, 6),
     coupes: dans.filter((e) => e.children.length === 0 && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis' && !e.classList.contains('visuel-cache')).map((e) => `${e.parentElement.className}>${e.className || e.tagName}:${e.textContent.trim().slice(0, 24)}`).slice(0, 6),
@@ -131,7 +133,7 @@ const DEFAUTS = (racine) => {
     petits: innerWidth > 500 ? [] : dans.filter((e) => e.tagName === 'BUTTON' && !e.classList.contains('inter') && (e.offsetHeight < 43 || e.offsetWidth < 43)).map((e) => `${e.textContent.trim().slice(0, 20)} ${e.offsetWidth}x${e.offsetHeight}`).slice(0, 6),
   };
 };
-const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.length && !d.boutons.length && !d.petits.length;
+const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.length && !d.coupes.length && !d.boutons.length && !d.petits.length;
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ydz-jeux70-'));
@@ -187,22 +189,22 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     // ================================================================================ joueurs
     await aller(q, 'joueurs');
     t = await texte(q);
-    verifier('Q6', /Tibo\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Manon_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Tibo', 'classement : le plus présent en tête', t);
+    verifier('Q6', /Tibo\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Pixel_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Tibo', 'classement : le plus présent en tête', t);
     await q.fill('[data-champ="juJoueur"]', 'x y');
     await q.tap('[data-action="ju-liste-ajouter"]');
     await pause(300);
     const avant = (await dire()).rcon.length;
-    await q.fill('[data-champ="juJoueur"]', 'Thomas_9');
+    await q.fill('[data-champ="juJoueur"]', 'Creeper_9');
     await q.tap('[data-action="ju-liste-ajouter"]');
-    r = await attendre(() => q.evaluate(() => [...document.querySelectorAll('[data-cle="ju-liste"] .ju-noms b')].some((b) => b.textContent === 'Thomas_9')));
+    r = await attendre(() => q.evaluate(() => [...document.querySelectorAll('[data-cle="ju-liste"] .ju-noms b')].some((b) => b.textContent === 'Creeper_9')));
     verifier('Q7', r.r && !(await dire()).rcon.slice(0, avant).some((c) => c.startsWith('whitelist')), 'liste blanche : pseudo impossible refusé ici, bon pseudo ajouté');
     await q.tap('[data-action="ju-liste-activer"]');
     r = await attendre(() => q.evaluate(() => document.querySelector('[data-action="ju-liste-activer"]').getAttribute('aria-checked') === 'true'));
-    await q.tap('[data-action="ju-liste-retirer"][data-j="Thomas_9"]'); await valider(q);
-    const r2 = await attendre(() => q.evaluate(() => !document.querySelector('[data-action="ju-liste-retirer"][data-j="Thomas_9"]')));
+    await q.tap('[data-action="ju-liste-retirer"][data-j="Creeper_9"]'); await valider(q);
+    const r2 = await attendre(() => q.evaluate(() => !document.querySelector('[data-action="ju-liste-retirer"][data-j="Creeper_9"]')));
     verifier('Q8', r.r && r2.r, 'liste allumée, joueur retiré après confirmation');
-    await q.tap('[data-action="ju-expulser"][data-j="Manon_31"]'); await valider(q);
-    r = await attendre(async () => (await dire()).rcon.includes('kick Manon_31'));
+    await q.tap('[data-action="ju-expulser"][data-j="Pixel_31"]'); await valider(q);
+    r = await attendre(async () => (await dire()).rcon.includes('kick Pixel_31'));
     verifier('Q9', r.r, 'expulser, après confirmation');
     await dire({ debits: true });
 
@@ -228,6 +230,28 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.tap('[data-action="ju-basculer"][data-b="arret_vide"]');
     await q.waitForSelector('[data-action="ju-choix"][data-k="minutes"][data-v="60"]');
     await q.tap('[data-action="ju-choix"][data-k="minutes"][data-v="60"]');
+    // LATEST : l'avertissement est là, le redémarrage est refusé, puis la version se fige d'un bouton
+    t = await texte(q);
+    await q.tap('[data-action="ju-basculer"][data-b="redemarrage"]');
+    r = await attendre(() => q.evaluate(() => document.body.innerText.includes('Fige d\'abord la version')));
+    const refuse = !(await dire()).reglages.redemarrage.actif;
+    await q.tap('[data-action="ju-figer"][data-v="1.21.1"]'); await valider(q);
+    const r3 = await attendre(async () => (await dire()).version === '1.21.1');
+    const r4 = await attendre(() => q.evaluate(() => document.querySelector('[data-cle="ju-version"]')?.innerText.includes('Figée sur 1.21.1')), 20000);
+    verifier('Q20', t.includes('convertir le monde, sans retour possible') && r.r && refuse && r3.r && r4.r, 'version LATEST : avertie, redémarrage programmé refusé, figée après confirmation', { r: r.r, refuse, r3: r3.r, r4: r4.r });
+    await attendre(async () => (await dire({ debits: true })).etat.includes('running'));
+    await q.tap('[data-action="ju-basculer"][data-b="reveil"][data-k="actif"]');
+    await q.waitForSelector('[data-action="ju-basculer"][data-k="internet"]');
+    t = await texte(q);
+    await q.tap('[data-action="ju-basculer"][data-k="internet"]');
+    await q.waitForSelector('.dialogue [data-action="valider"]');
+    const avantOui = (await dire()).reglages.reveil.internet;
+    await valider(q);
+    r = await attendre(async () => (await dire()).reglages.reveil.internet === true);
+    const r5 = await attendre(() => q.evaluate(() => document.querySelector('[data-cle="ju-reveil"]').innerText.includes("N'importe qui sur Internet peut réveiller")));
+    verifier('Q21', t.includes('déclaré, pas prouvé') && t.includes('Réveils des dernières 24 heures : 0 sur 6') && avantOui === false && r.r && r5.r && t.includes('Un tunnel installé sur la tour (cloudflared, WireGuard…) compte comme Internet') && t.includes('6 par jour au plus'), 'réveil : pseudo « déclaré, pas prouvé », compte affiché ; Internet : une case à part, confirmée, avec son avertissement', { t, avantOui });
+    await q.tap('[data-action="ju-basculer"][data-b="reveil"][data-k="actif"]');
+    await attendre(async () => (await dire()).reglages.reveil.actif === false);
     await q.tap('[data-action="ju-basculer"][data-b="redemarrage"]');
     await q.waitForSelector('[data-action="ju-jour"][data-j="lun"]');
     await q.tap('[data-action="ju-jour"][data-j="lun"]');
@@ -237,6 +261,17 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     r = await attendre(async () => { const g = (await dire()).reglages; return g.arret_vide.actif && g.arret_vide.minutes === 60 && g.redemarrage.heure === '06:15' && g.redemarrage.jours.length === 6 && !g.reveil.actif; });
     verifier('Q14', r.r, 'arrêt après 1 h, redémarrage à 06:15 sauf le lundi', (await dire()).reglages);
     await dire({ debits: true });
+
+    await dire({ save_off: true });
+    await q.reload(); await pret(q);
+    await aller(q, 'reglages');
+    t = await texte(q);
+    await aller(q, 'mondes');
+    const tm = await texte(q);
+    await aller(q, 'serveur');
+    const ts = await texte(q);
+    verifier('Q23', [t, ts].every((x) => x.includes("L'arrêt automatique n'agit pas depuis") && x.includes('ne dit pas <b>combien</b>.')), "arrêt automatique empêché : dit sur les onglets Serveur et Réglages", ts);
+    verifier('Q22', t.includes('sauté : essai <b>.') && tm.includes("Le serveur n'enregistre plus le monde tout seul"), 'redémarrage sauté et enregistrement coupé : dits sur la page', t);
 
     // ================================================================================ journal
     await aller(q, 'journal');
@@ -256,7 +291,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await p.goto(`${B}/?billet=${(await req('POST', '/api/ecran/billet', {})).j.billet}&affichage=1`);
     await pret(p);
     await req('POST', '/api/ecran-vivant', { action: 'tele', commande: 'page', page: 'jeux' }, J);
-    r = await attendre(() => p.evaluate(() => document.querySelector('.ju-ecran')?.innerText));
+    r = await attendre(() => p.evaluate(() => { const x = document.querySelector('.ju-ecran')?.innerText || ''; return x.includes('derniers jours') && x; }));
     verifier('Q17', r.r?.includes('192.168.1.20') && r.r.includes('Tibo') && r.r.includes('7 derniers jours') && !r.r.includes('SecretRcon'), "écran de la tour : l'adresse en grand et le classement, demandés depuis le téléphone", r.r);
     await req('POST', '/api/invites', { duree: '2h' });
     r = await attendre(() => p.evaluate(() => !document.querySelector('.ju-ecran') && Boolean(document.querySelector('.ev-invites'))));
@@ -297,6 +332,27 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await voir(D.p, '?demo=1&jeu=veille#/jeux', 'D-dort', 'téléphone : serveur en veille', '.scene', 'telephone-veille.png');
     await voir(D.p, '?demo=1#/apps', 'D-apps', 'téléphone : lien depuis la page Apps', '.ju-lien', 'telephone-apps.png');
     await voir(D.p, '?demo=1#/rapport/semaine', 'D-rap', 'téléphone : rapport de la semaine', '[data-cle="rm-jeux"]', 'telephone-rapport.png');
+    await voir(D.p, '?demo=1&jeu=latest#/jeux/reglages', 'D-latest', 'téléphone : version non figée', '.scene', 'telephone-latest.png');
+    await nue(D.p, 'telephone-latest-entier.png');
+    for (const o of ['serveur', 'reglages']) { await voir(D.p, `?demo=1&jeu=empeche#/jeux/${o}`, `D-emp-${o[0]}`, `téléphone : arrêt automatique empêché (${o})`, '.scene', `telephone-empeche-${o}.png`); await nue(D.p, `telephone-empeche-${o}-entier.png`); }
+    // adresses longues et quatre serveurs : tout se lit en entier, aucun bouton hors de l'écran
+    const ENTIERES = () => [...document.querySelectorAll('.ju-taper, .ju-e-plus dd, .ju-e-autres span')].filter((c) => c.getBoundingClientRect().width > 0).map((c) => {
+      const g = document.createRange(); g.selectNodeContents(c);
+      const r = g.getBoundingClientRect(), b = (c.classList.contains('ju-taper') ? c.parentElement : c).getBoundingClientRect(), l = new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size;
+      return { t: c.textContent, ok: r.left >= b.left - 1 && r.right <= b.right + 1 && r.right <= innerWidth && r.bottom <= innerHeight * (document.querySelector('.ju-ecran') ? 1 : 99), l, px: parseFloat(getComputedStyle(c).fontSize) };
+    });
+    for (const [page, id, url, racine, court] of [[D.p, 'D-long', '?demo=1&jeu=long#/jeux', '.scene', 21], [O.p, 'O-long', '?demo=1&jeu=long#/jeux', '.jn-onglets, .scene > .jn-deux', 21], [D.p, 'D-longj', '?demo=1&jeu=long#/jeux/journal', '.scene', 21]]) {
+      await voir(page, url, id, `adresses longues, quatre serveurs : ${id}`, racine, `long-${id}.png`);
+      const a = await page.evaluate(ENTIERES);
+      if (id !== 'D-longj') verifier(`${id}2`, a.length >= 12 && a.every((x) => x.ok && (x.t.length > court || x.l === 1)), 'adresses en entier ; une adresse IP avec son port tient sur une ligne', a);
+    }
+    for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
+      const Z = await ouvrir({ viewport: { width: w, height: h } }, `écran long ${w}`);
+      await voir(Z.p, '?demo=1&affichage=1&tele=jeux&jeu=long', `Z${w}-long`, `écran ${w} × ${h} : adresses longues`, '.ju-ecran', `ecran-${w}-long.png`);
+      const a = await Z.p.evaluate(ENTIERES), c = await Z.p.evaluate(() => [...document.querySelectorAll('.ju-e-corps > .carte')].map((x) => x.scrollHeight - x.clientHeight));
+      verifier(`Z${w}-long2`, a.length >= 4 && a[0].l === 1 && a[0].px >= 26 && a.every((x) => x.ok) && c.every((x) => x <= 1), "l'adresse à taper se lit en entier, sur une ligne", { a, c });
+      await Z.ctx.close();
+    }
     const R = await ouvrir({ viewport: { width: 1024, height: 600 } }, 'démo tactile');
     for (const o of ['serveur', 'joueurs', 'mondes', 'reglages']) await voir(R.p, `?demo=1#/jeux/${o}`, `R-${o}`, `écran tactile 1024 × 600 : ${o}`, '.scene', `tactile-${o}.png`);
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {

@@ -1,4 +1,5 @@
 """Briques communes : erreurs d'API, tâches longues, bus d'événements (SSE)."""
+import contextlib
 import queue
 import secrets
 import threading
@@ -136,6 +137,19 @@ class Tasks:
         else:
             threading.Thread(target=run, name="ydz-tache-" + t.id, daemon=True).start()
         return t
+
+    @contextlib.contextmanager
+    def tenir(self, lock):
+        """1.0.70 : tient un verrou de plus pendant une partie d'une tâche. 409 « occupe » s'il est déjà pris."""
+        with self.lock:
+            if lock in self.locks:
+                raise ApiError(409, "Une opération est déjà en cours ici. Attends qu'elle se termine.", "occupe")
+            self.locks.add(lock)
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.locks.discard(lock)
 
     def get(self, tid):
         with self.lock:

@@ -18,13 +18,14 @@ import threading
 from urllib.parse import quote
 
 from . import auth as authmod
-from . import config, diag
+from . import config, diag, journee
 from .apps import Apps, mask_settings
 from .badge import BadgeLink
 from .core import ApiError, Events, Tasks
 from .disque import DisqueSysteme
 from .fan import MODES
 from .hub import Hub
+from .journee import empreinte
 from .metrics import Collector
 from .processus import Processeur
 from .sante import Sante
@@ -450,7 +451,7 @@ def a_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
         exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
-    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft sans l'archive du monde demandée avant
+    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft (ou changer sa version) sans archiver le monde
         exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
     sig = r.str("permissions")
     if sig is not None:                                      # 1.0.67 : accepter les permissions qu'une nouvelle version ajoute
@@ -458,9 +459,9 @@ def a_app_action(n, r):
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
-        return _task(n.apps.configure(i, r.b.get("reglages"), sig))
+        return _task(n.apps.configure(i, r.b.get("reglages"), sig, r.b.get("sans_archive") is True))
     if a == "mettre-a-jour":
-        return _task(n.apps.update(i, sig, r.b.get("sans_archive") is True))
+        return _task(n.apps.update(i, sig, r.b.get("sans_nouvel_acces") is True, r.b.get("sans_archive") is True))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
     # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
@@ -898,7 +899,7 @@ def h_apps_maj_selection(n, r):
         raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
     par_noeud = {}
     for x in l:
-        if not isinstance(x, dict) or x.get("id") not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or x["id"] not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
                 or not re.fullmatch(r"[a-z0-9-]{1,32}", x["noeud"]):
             raise ApiError(400, "Sélection invalide.", "apps")
         ids = par_noeud.setdefault(x["noeud"], [])
@@ -984,7 +985,7 @@ def h_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
     if r.b.get("sans_archive") is True:                       # 1.0.70
         exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_archive") if k in r.b}
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_nouvel_acces", "sans_archive") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -1566,22 +1567,30 @@ def h_wifi_invite_set(n, r):
     a, w = r.b.get("action"), n.hub.wifi_invite
     if a == "cacher" and set(r.b) == {"action"}:
         out = w.cacher()
+    elif a == "note_vue" and set(r.b) == {"action"}:
+        exiger_preuve_forte(n, r.ctx, "fermer cette note")   # B68-05 : ni l'écran seul, ni un jeton
+        if not w.note_vue():
+            r.ctx["pas_de_journal"] = True                   # déjà lue : rien à écrire
+        out = w.status()
     elif a == "montrer" and set(r.b) <= {"action", "clair"}:
         exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
-        out = w.montrer(r.b.get("clair", False))
+        clair = r.b.get("clair", False)
         if not n.hub.maison.nuit()["en_cours"]:
             n.hub.screen.activity()
             n.hub.maison._ecrire_nuit()
+        out = w.montrer(clair)
     elif r.b == {"ssid": ""}:
         exiger_preuve_forte_si_pin(n, r.ctx, "effacer le Wi-Fi invités")
         out = w.regler(r.b)
     elif "action" in r.b:
-        raise ApiError(400, "Action inconnue (montrer, cacher).", "action")
+        raise ApiError(400, "Action inconnue (montrer, cacher, note_vue).", "action")
     else:
         exiger_preuve_forte(n, r.ctx, "enregistrer le Wi-Fi invités")
         out = w.regler(r.b)
     n.hub.publier()
-    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present())
+    c = out["carte"]                      # A68-07 : la vérité : affichée maintenant, ou en attente et pourquoi
+    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present(), affichee=bool(c and c["fin"]),
+                attente_raison=w.raison() if c and not c["fin"] else None)
 
 
 # --- agents assistants + Canal Claude (1.0.19) -----------------------------------------------------------
@@ -1700,7 +1709,7 @@ def h_horloge_set(n, r):
 # --- vie quotidienne (1.0.63) : rappels récurrents et datés (voir ydz/quotidien.py) -------------------------------
 @route("GET", "/api/quotidien", "lecture", hub=True)
 def h_quotidien(n, r):
-    return n.hub.quotidien.status()
+    return dict(n.hub.quotidien.status(), revision=journee.dates(n.hub)["revision"])
 
 
 @route("POST", "/api/quotidien", "action", hub=True)
@@ -1713,7 +1722,7 @@ def h_quotidien_set(n, r):
             n.events.publish("etat", n.hub.snapshot(n.status()))
         except Exception:
             pass
-    return dict(etat, ok=True)
+    return dict(etat, revision=journee.dates(n.hub)["revision"], ok=True)
 
 
 # --- écran vivant (1.0.68) : messages, télécommande, carrousel, veilleuse (ydz/ecran_vivant.py) ; post-it, comptes à rebours,
@@ -1726,7 +1735,7 @@ def _client(r):
 @route("GET", "/api/ecran-vivant", "lecture", hub=True)
 def h_ecran_vivant(n, r):
     etat = n.hub.ecran_vivant.status()
-    return dict(etat, file=[]) if ecran_seul(n, r.ctx) else etat
+    return dict(etat, file=[], non_montres=[]) if ecran_seul(n, r.ctx) else etat
 
 
 @route("POST", "/api/ecran-vivant", "action", hub=True)
@@ -1744,7 +1753,7 @@ def h_ecran_vivant_set(n, r):
     etat, plus = n.hub.ecran_vivant.agir(r.b, client=_client(r), reveil_permis=fort)
     n.hub.publier()
     if ecran_seul(n, r.ctx):
-        etat = dict(etat, file=[])
+        etat = dict(etat, file=[], non_montres=[])
     return dict(etat, ok=True, **plus)
 
 
@@ -1763,55 +1772,56 @@ def h_tableau_set(n, r):
 # --- quotidien, suite (1.0.69) : liste de courses, Pomodoro, soleil et lune, alertes météo, résumé du soir, export .ics.
 # Lire : « lecture » ; changer : « action » (l'écran de la tour ou une session PIN), sans preuve forte : des textes affichés, des
 # choix dans des listes fermées, aucune destination, rien d'exécuté. En mode Invités, l'écran n'a accès à aucune de ces routes.
+# Chaque réponse porte la `revision` de son bloc (ydz/journee.py) : une page ne relit que quand celle de l'état change.
 @route("GET", "/api/courses", "lecture", hub=True)
 def h_courses(n, r):
-    return n.hub.courses.status()
+    return journee.courses(n.hub)
 
 
 @route("POST", "/api/courses", "action", hub=True)
 def h_courses_set(n, r):
     if r.b.get("action") == "cocher":
         r.ctx["pas_de_journal"] = True                 # un article coché n'écrit que la liste, pas une ligne de journal
-    etat, plus = n.hub.courses.agir(r.b, client=_client(r))
+    _, plus = n.hub.courses.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True, **plus)
+    return dict(journee.courses(n.hub), ok=True, **plus)
 
 
 @route("GET", "/api/pomodoro", "lecture", hub=True)
 def h_pomodoro(n, r):
-    return n.hub.pomodoro.status()
+    return journee.pomodoro(n.hub)
 
 
 @route("POST", "/api/pomodoro", "action", hub=True)
 def h_pomodoro_set(n, r):
-    etat = n.hub.pomodoro.agir(r.b, client=_client(r))
+    n.hub.pomodoro.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.pomodoro(n.hub), ok=True)
 
 
 @route("GET", "/api/ciel", "lecture", hub=True)
 def h_ciel(n, r):
-    return n.hub.ciel.status()
+    return journee.ciel(n.hub)
 
 
 @route("POST", "/api/ciel", "action", hub=True)
 def h_ciel_set(n, r):
-    etat = n.hub.ciel.agir(r.b, client=_client(r))
+    n.hub.ciel.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.ciel(n.hub), ok=True)
 
 
 @route("GET", "/api/resume-soir", "lecture", hub=True)
 def h_resume_soir(n, r):
     """Avec l'aperçu : ce que le message dirait maintenant."""
-    return dict(n.hub.resume_soir.status(), apercu=n.hub.resume_soir.apercu())
+    return dict(journee.soir(n.hub), apercu=n.hub.resume_soir.apercu())
 
 
 @route("POST", "/api/resume-soir", "action", hub=True)
 def h_resume_soir_set(n, r):
-    etat = n.hub.resume_soir.agir(r.b, client=_client(r))
+    n.hub.resume_soir.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.soir(n.hub), ok=True)
 
 
 @route("GET", "/api/quotidien/ics", "lecture", hub=True)
@@ -1847,9 +1857,9 @@ def h_jeux_set(n, r):
 # Ni l'espace visiteurs, ni le mode Invités, ni les autres Pi n'y ont accès ; un jeton Siri n'a que /api/raccourci/routine.
 @route("GET", "/api/routines", "lecture", hub=True)
 def h_routines(n, r):
-    if ecran_seul(n, r.ctx):
-        b = n.hub.routines.boutons() or {"ecran": []}
-        return dict(b, reduit=True, suspendu=n.hub.routines.suspendu())
+    if ecran_seul(n, r.ctx) or r.q.get("boutons") == "1":
+        b = n.hub.routines.boutons()
+        return dict(b or {"ecran": []}, reduit=True, suspendu=n.hub.routines.suspendu(), revision=empreinte(b) if b else None)
     return dict(n.hub.routines.status(), **n.hub.automatismes.status())
 
 

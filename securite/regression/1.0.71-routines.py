@@ -475,10 +475,10 @@ def tout():
         g = [http("GET", "/api/" + x, None, en)[0] for x in ("routines", "presence", "pc-auto")]
         verifier(nom, r_ == {401} and g == [401] * 3, {"E3": "réseau sans session", "E4": "jeton Siri (toutes permissions) sur ces routes", "E5": "par un relais"}[nom] + " : tout est refusé", (r_, g))
     x = http("POST", "/api/routines", {"action": "lancer", "id": oui_}, ECRAN)
-    verifier("E6", x[0] == 200 and h.musique.reglages()["allumee"] and set(x[1]) == {"ecran", "reduit", "suspendu", "ok", "texte"}, "écran sans code : lance la routine marquée, et ne reçoit que ses boutons", x)
+    verifier("E6", x[0] == 200 and h.musique.reglages()["allumee"] and set(x[1]) == {"ecran", "reduit", "suspendu", "revision", "ok", "texte"}, "écran sans code : lance la routine marquée, et ne reçoit que ses boutons", x)
     g = http("GET", "/api/routines", None, ECRAN)[1]
     et = http("GET", "/api/etat", None, ECRAN)[1]
-    verifier("E7", "Privée" not in json.dumps([g, et], ensure_ascii=False) and [r["nom"] for r in et["routines"]["ecran"]] == ["Permise"] and "journal" not in g and http("GET", "/api/presence", None, ECRAN)[0] == 401,
+    verifier("E7", "Privée" not in json.dumps([g, et], ensure_ascii=False) and set(et["routines"]) == {"r"} and et["routines"]["r"] == g["revision"] and [r["nom"] for r in g["ecran"]] == ["Permise"] and "journal" not in g and http("GET", "/api/presence", None, ECRAN)[0] == 401,
              "écran sans code : ni routine privée, ni journal, ni présence", g)
     d = http("GET", "/api/routines", None, S)[1]
     verifier("E8", [r["nom"] for r in d["routines"]] == ["Permise", "Privée"] and d["options"]["apps"] and http("POST", "/api/routines", {"action": "lancer", "id": non_}, S)[0] == 200 and http("GET", "/api/presence", None, S)[0] == 200,
@@ -1534,6 +1534,64 @@ def tout():
     agir(n, "lancer", id=routine(n, "Gelée", [{"type": "app", "app": "pihole", "sens": "demarrer"}]))
     verifier("C33", x1 != x2 and err(agir, n, "lancer", id=i) == "etape" and any("unpause" in c_ for c_ in s.commandes[k0:]), "une machine supprimée n'est pas remplacée par la suivante dans une routine ; démarrer une app suspendue la reprend", (x1, x2, [c_[-2:] for c_ in s.commandes[k0:]]))
 
+
+    # ---- serveur Minecraft : les gardes de la 1.0.70 valent aussi pour les routines
+    def jeu(version="1.21.4", etat="exited", **monde):
+        n = nouveau()
+        s = n.s
+        s.containers["ydz-minecraft-minecraft-1"] = {"image": "x", "state": etat, "project": "ydz-minecraft"}
+        n.state.set("apps", dict(n.state.get("apps"), minecraft={"reglages": {"VERSION": version, "TYPE": "PAPER"}, "donnees": s.dossier + "/mc", "installe_le": 1}))
+        s.files["/var/lib/ydz/apps/minecraft/compose.yml"] = open("%s/apps/minecraft/compose.yml" % BASE).read()
+        s.files["/var/lib/ydz/apps/minecraft/.env"] = "YDZ_DATA='x'\n"
+        if monde:
+            n.hub.jeux.regler({"action": "regler", "mondes": monde})
+        tour(n, 2, 2)
+        n.lance = auto(n, {"type": "alerte", "alerte": "disque"}, {"action": {"type": "app", "app": "minecraft", "sens": "demarrer"}}, "Démarre", delai_min=1, tiers=True)
+        n.arret = auto(n, {"type": "alerte", "alerte": "meteo"}, {"action": {"type": "app", "app": "minecraft", "sens": "arreter"}}, "Arrête", delai_min=1, tiers=True)
+        tour(n, 61)
+        return n
+
+    def feu(n, t, k=[0]):
+        k[0] += 1
+        n.hub.alerte(t, "warn", "x%d" % k[0])
+        tour(n, 61, 2)
+        return etat_app(n, "minecraft"), dits(n)[-1]
+    n = jeu()
+    a = feu(n, "disque")                                     # arrêté on ne sait comment (à la main, donc) : reste arrêté
+    i = routine(n, "Je joue", [{"type": "app", "app": "minecraft", "sens": "demarrer"}])
+    agir(n, "lancer", id=i)
+    b = etat_app(n, "minecraft")
+    tour(n)
+    c = feu(n, "meteo")                                      # personne ne peut dire si quelqu'un joue
+    n.hub.jeux._joueurs = lambda: 2
+    d = feu(n, "meteo")
+    n.hub.jeux._joueurs = lambda: 0
+    e = feu(n, "meteo")
+    m1 = n.r.etat()["jeu"]
+    n = nouveau(s=n.s)
+    tour(n, 61, 2)
+    f = feu(n, "disque")                                     # arrêté par une routine : une routine peut le redémarrer, même après un redémarrage
+    m2 = n.r.etat()["jeu"]
+    n.apps.stop("minecraft")
+    tour(n)
+    g = feu(n, "disque")
+    verifier("C34", a[0] == "exited" and "arrêté à la main" in a[1] and b == "running" and c[0] == d[0] == "running" and "quelqu'un joue peut-être" in c[1] and e == ("exited", "Terminée.") and m1 and f == ("running", "Terminée.")
+             and not m2 and g[0] == "exited" and "arrêté à la main" in g[1], "Minecraft arrêté à la main : jamais rallumé tout seul ; arrêté tout seul seulement si personne ne joue, à coup sûr", (a, b, c, d, e, m1, f, m2, g))
+    res = {}
+    for nom, v, monde in (("LATEST", "LATEST", {}), ("archive avant", "LATEST", {"avant_demarrage": True}), ("figée", "1.21.4", {})):
+        n = jeu(v, **monde)
+        archives = []
+        n.hub.jeux.archiver = lambda task, raison, archives=archives: archives.append(raison)
+        n.state.set("routines_etat", dict(n.r.etat(), jeu=True))
+        res[nom] = feu(n, "disque") + (archives,)
+    n = jeu()
+    n.state.set("routines_etat", dict(n.r.etat(), jeu=True))
+    n.apps.maitrise.regler_horaire("minecraft", {"actif": True, "arret": "11:00", "demarrage": "18:00", "jours": JOURS})
+    h1 = feu(n, "disque")
+    i = routine(n, "Je joue", [{"type": "app", "app": "minecraft", "sens": "demarrer"}])
+    h2 = err(agir, n, "lancer", id=i), etat_app(n, "minecraft")
+    verifier("C35", res["LATEST"][0] == "exited" and "convertir le monde" in res["LATEST"][1] and res["archive avant"] == ("running", "Terminée.", ["demar"]) and res["figée"] == ("running", "Terminée.", [])
+             and h1[0] == "exited" and "fermé par son horaire" in h1[1] and h2 == ("etape", "exited"), "LATEST : pas de démarrage automatique sans archive du monde ; l'horaire de fermeture tient", (res, h1, h2))
 
 try:
     tout()

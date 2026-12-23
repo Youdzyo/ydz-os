@@ -291,10 +291,13 @@ class Screen:
         """Le réglage de Justin (Réglages › Général), sans la télécommande ni le soleil."""
         return int(self.state.get("ecran_lum", 80))
 
-    def luminosite(self):
-        if self.soleil is not None:
-            return self.soleil
+    def voulue(self):
+        """La luminosité choisie par Justin (télécommande, sinon Réglages) : ce que montrent les curseurs."""
         return self._lum if self._lum is not None else self.reglee()
+
+    def luminosite(self):
+        """Celle de l'écran : le soleil ne peut que la baisser (A69-07)."""
+        return self.voulue() if self.soleil is None else min(self.soleil, self.voulue())
 
     def _a_la_main(self, durable):
         self.soleil = None
@@ -310,7 +313,7 @@ class Screen:
 
     def dormir(self):
         """1.0.68 : mise en veille tout de suite ; un toucher (ou une sonnerie) la termine, comme la veille ordinaire. Un écran
-        HDMI n'a pas de rétroéclairage à couper : c'est maison._ecrire_nuit qui éteint sa sortie."""
+        sans rétroéclairage pilotable reste allumé : sa page devient noire (voir ecran_vivant.py, qui borne cette veille)."""
         self.asleep = True
         self._apply()
 
@@ -373,7 +376,8 @@ class Screen:
         return True
 
     def status(self):
-        return {"present": bool(self.path and self.max), "luminosite": self.luminosite(),
+        return {"present": bool(self.path and self.max), "luminosite": self.voulue(),
+                **({"soleil": self.luminosite()} if self.luminosite() != self.voulue() else {}),      # 1.0.69 : baissée par le soleil
                 "veille_min": int(self.state.get("ecran_veille", 10)), "en_veille": self.asleep,
                 "rotation": self.conf.int("rotation"), "rotations": [0, 90, 180, 270],
                 "kiosk": self.conf.get("kiosk"), "largeur": 1280, "hauteur": 720}

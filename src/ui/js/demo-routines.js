@@ -1,8 +1,9 @@
 // Démonstration 1.0.71 : routines, automatisations, présence, PC. Mêmes formes de JSON que ydz/routines.py, automatismes.py, presence.py
 // et pc_auto.py ; rien ne sort de la page. Noms, adresses et horaires inventés.
-//   ?routines=vide : une tour qui n'a rien réglé
+//   ?routines=vide  : une tour qui n'a rien réglé
+//   ?routines=plein : vingt routines marquées pour l'écran, une longue erreur, des photos illisibles
 const Q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
-const T0 = Math.floor(Date.now() / 1000), VIDE = Q.get("routines") === "vide";
+const T0 = Math.floor(Date.now() / 1000), VIDE = Q.get("routines") === "vide", PLEIN = Q.get("routines") === "plein";
 const J7 = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 const copie = (x) => JSON.parse(JSON.stringify(x));
 const err = (statut, code, erreur) => ({ statut, json: { erreur, code } });
@@ -22,10 +23,11 @@ const R = VIDE ? [] : [
   { id: id(), ...copie(MODELES[3]), ecran: true, jeton: false, horaire: { actif: true, heure: "06:45", jours: J7.slice(0, 5) } },
   { id: id(), nom: "Partie avec Alex et Sam", icone: "gamepad-2", ecran: true, jeton: false, horaire: null, actions: [{ type: "pc", cible: "pc" }, { type: "app", app: "minecraft", sens: "demarrer" }, { type: "ecran", commande: "page", page: "jeux" }, { type: "notification", texte: "Le serveur démarre" }] },
 ];
+if (PLEIN) for (let k = 5; k <= 20; k++) R.push({ id: id(), nom: k % 3 ? `Routine ${k}` : `Une routine au long nom, n° ${k}`, icone: "sparkles", ecran: true, jeton: false, horaire: null, actions: [{ type: "musique", commande: "pause" }] });
 const A = VIDE ? [] : [
   { id: id(), nom: "Lumière du soir", actif: true, declencheur: { type: "soleil", quand: "coucher", decalage: 15, jours: J7 }, quoi: { action: { type: "veilleuse", teinte: "ambre", intensite: "moyenne", minutes: 120 } }, delai_min: 60, vacances: false, absent: false, pause: null, echecs: 0 },
   { id: id(), nom: "Quelqu'un joue", actif: true, declencheur: { type: "joueur" }, quoi: { action: { type: "message", texte: "Un joueur est arrivé sur le serveur", minutes: 5 } }, delai_min: 30, vacances: false, absent: true, pause: null, echecs: 0 },
-  { id: id(), nom: "PC allumé, jeu prêt", actif: true, declencheur: { type: "pc", sens: "allume" }, quoi: { routine: R[3].id }, delai_min: 60, vacances: false, absent: true, pause: { raison: "echecs", t: T0 - 5400 }, echecs: 0 },
+  { id: id(), nom: "PC allumé, jeu prêt", actif: true, declencheur: { type: "pc", sens: "allume" }, quoi: { routine: R[3].id }, delai_min: 60, vacances: false, absent: true, tiers: true, pause: { raison: "echecs", t: T0 - 5400 }, echecs: 0 },
 ];
 let suspendu = false;
 let JOURNAL = VIDE ? [] : [["Réveil en douceur", "à l'heure dite", true, "Terminée.", 5 * 3600], ["PC allumé, jeu prêt", "automatisation", false, "3 échecs de suite : cette automatisation est en pause.", 5400], ["Bonne nuit", "par un raccourci", true, "Terminée.", 14 * 3600], ["Lumière du soir", "par une automatisation", true, "Terminée.", 20 * 3600]]
@@ -38,15 +40,18 @@ const OPTIONS = {
   favoris: [["fa000001", "Pâtes"], ["fa000002", "Thé"], ["fa000003", "Lessive"], ["fa000004", "Pause"]].map(([i, nom]) => ({ id: i, nom })), pcs: [{ id: "pc", nom: "PC du bureau" }],
   apps: [{ id: "minecraft", nom: "Minecraft" }, { id: "pihole", nom: "Pi-hole" }], bornes: { routines: 20, actions: 12, attente: 120, nom: 30, texte: 120 },
 };
-const ALERTES = [["temperature", "Température"], ["disque", "Disque presque plein"], ["app", "Application en panne"], ["sauvegarde", "Sauvegarde"], ["nouvel_appareil", "Appareil inconnu"], ["meteo", "Météo"], ["donnees", "Données 4G"]];
+const ALERTES = [["temperature", "Température"], ["disque", "Disque presque plein"], ["app", "Application en panne"], ["sauvegarde", "Sauvegarde"], ["nouvel_appareil", "Appareil inconnu"], ["pin", "Code PIN"], ["meteo", "Météo"], ["donnees", "Données 4G"]];
 
-export const routinesDemo = () => { const l = R.filter((r) => r.ecran); return l.length ? { ecran: l.map((r) => ({ id: r.id, nom: r.nom, icone: r.icone, en_cours: Boolean(etape(r)) })) } : null; };
-export function routinesLire() {
-  if (Q.get("affichage") === "1" || Q.get("tour") === "1") return { ...(routinesDemo() || { ecran: [] }), reduit: true, suspendu };
+const boutonsDemo = () => { const l = R.filter((r) => r.ecran); return l.length ? { ecran: l.map((r) => ({ id: r.id, nom: r.nom, icone: r.icone, en_cours: Boolean(etape(r)) })) } : null; };
+const revision = (b) => (b ? b.ecran.map((r) => r.id + r.nom + r.icone + r.en_cours).join() : null);
+export const routinesDemo = () => { const b = boutonsDemo(); return b && { r: revision(b) }; };
+export function routinesLire(q) {
+  if (q?.get("boutons") === "1" || Q.get("affichage") === "1" || Q.get("tour") === "1") { const b = boutonsDemo(); return { ...(b || { ecran: [] }), reduit: true, suspendu, revision: revision(b) }; }
   return {
     routines: R.map((r) => ({ ...copie(r), actions: r.actions.map((a) => ({ ...a, ok: true })), prochaine: r.horaire?.actif && !suspendu ? prochain(r.horaire) : null, en_cours: etape(r) })), suspendu, journal: copie(JOURNAL), options: OPTIONS, modeles: MODELES,
     autos: A.map((a) => ({ ...copie(a), prochaine: a.actif && !a.pause && !suspendu ? (a.declencheur.type === "heure" ? prochain(a.declencheur) : a.declencheur.type === "soleil" ? prochain({ heure: a.declencheur.quand === "lever" ? "08:20" : "17:36", jours: a.declencheur.jours }) : null) : null })),
-    options_autos: { delais: [1, 5, 15, 30, 60, 180], decalages: [-60, -45, -30, -15, 0, 15, 30, 45, 60], seuils: [60, 65, 70, 75, 80], max: 20, alertes: ALERTES.map(([i, nom]) => ({ id: i, nom })), modes: [...OPTIONS.modes.map(({ id: i, nom }) => ({ id: i, nom })), { id: "vacances", nom: "Vacances" }], par_heure: 6, par_jour: 24, telephone: P.actif },
+    options_autos: { delais: [1, 5, 15, 30, 60, 180], decalages: [-60, -45, -30, -15, 0, 15, 30, 45, 60], seuils: [60, 65, 70, 75, 80], max: 20, alertes: ALERTES.map(([i, nom]) => ({ id: i, nom })), modes: [...OPTIONS.modes.map(({ id: i, nom }) => ({ id: i, nom })), { id: "vacances", nom: "Vacances" }], par_heure: 6, par_jour: 24, fortes: ["pc", "app"], securite: ["pin", "raccourci", "integrite", "nouvel_appareil", "cle_tailscale"],
+      qui: { telephone: "n'importe quel appareil de ton réseau (l'adresse d'un téléphone se copie)", pc: "n'importe quel appareil de ton réseau (il peut réveiller le PC ou se faire passer pour lui)", joueur: "tout joueur qui peut entrer sur ton serveur Minecraft", temperature: "tout ce qui fait travailler la tour, une app ou un joueur compris", alerte: "quelqu'un d'autre que toi (une alerte se provoque, parfois depuis le réseau)" }, telephone: P.actif },
   };
 }
 export function routinesAgir(b, noter) {
@@ -92,6 +97,10 @@ const PC = {
 };
 const PHOTOS = { actif: !VIDE, garder: 2, choix: [1, 2, 3, 5], en_cours: false, etape: null, derniere: VIDE ? null : { t: aHeure("03:07", -4), fichier: "", taille: 412e6, nombre: 86 }, erreur: null, nombre: 86, a_jour: !VIDE, dossier: "C:\\YDZ-Sauvegardes",
   ouvrir: "openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ARCHIVE.tar.enc -out photos.tar  puis  tar -xf photos.tar" };
+if (PLEIN) {
+  PC.sauvegarde.dernier = { t: aHeure("03:09", -1), ok: false, texte: `la sauvegarde a échoué (${"NT_STATUS_".repeat(14)}). Le PC est rééteint.` };
+  Object.assign(PHOTOS, { derniere: { ...PHOTOS.derniere, nombre: 83, illisibles: 3, noms: ["2026-08-14_a1b2c3d4.jpg", "2026-08-15_0f9e8d7c.jpg", "2026-08-15_55aa66bb.png"] }, erreur: { t: T0 - 90000, texte: "x".repeat(300) } });
+}
 export const pcAutoLire = () => ({ ...Object.fromEntries(Object.entries(PC).map(([k, v]) => [k, { ...copie(v), prochaine: v.actif && !suspendu ? prochain(v) : null }])), pc: "PC du bureau", en_cours: null, etape: null, suspendu, extinction_possible: true, sauvegarde_configuree: true, photos: { ...PHOTOS } });
 export function pcAutoAgir(b, noter) {
   if (b.action === "photos_lancer") { Object.assign(PHOTOS, { derniere: { ...PHOTOS.derniere, t: Math.floor(Date.now() / 1000), taille: 412e6, nombre: 86 }, a_jour: true }); noter("Archive des photos lancée"); }

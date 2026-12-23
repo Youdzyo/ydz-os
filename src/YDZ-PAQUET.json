@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.65 — Écran et cadre photo",
-  "version": "1.0.65",
-  "description": "Albums pour le cadre photo (par mois, par année, et ceux que tu ranges toi-même), galerie tactile pour feuilleter les photos, photo du jour le matin avec la météo, ciel animé selon l'heure et la météo sur l'écran de la tour, vraies vignettes qui épargnent la 4G. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.70 — Jeux et Minecraft",
+  "version": "1.0.70",
+  "description": "Page des serveurs de jeu : commandes Minecraft en liste fermée, liste blanche, temps de jeu et classement, carte « comment rejoindre », journal, archives de mondes avec rotation, archive avant mise à jour, arrêt quand le serveur est vide et réveil à la connexion, redémarrage à heure fixe, alertes de plantage et de lenteur. Tout ce qui agit ou notifie est éteint au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

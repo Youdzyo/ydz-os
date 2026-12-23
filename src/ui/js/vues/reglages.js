@@ -93,7 +93,8 @@ function ecran(vue) {
   const lum = vue.donnees.lum ?? e.luminosite;
   return `
     ${e.present ? "" : `<p class="bandeau warn">${ic("triangle-alert")}Aucun écran tactile détecté sur ${esc(NOM(S.etat.hub))}. Ces réglages s'appliqueront quand il sera branché.</p>`}
-    <div class="carte bloc"><h2 class="bloc-titre">${ic("sun")}Luminosité</h2>${glissiere("lum", lum, 5, 100, "luminosite", "sun")}</div>
+    <div class="carte bloc"><h2 class="bloc-titre">${ic("sun")}Luminosité</h2>${glissiere("lum", lum, 5, 100, "luminosite", "sun")}
+      ${Number.isInteger(e.soleil) ? `<p class="note-fine">${ic("sunset")}Baissée à ${e.soleil} % depuis le coucher du soleil (<a href="#/quotidien/meteo">Quotidien › Météo</a>). Si tu la règles ici, ton réglage tient jusqu'au lever.</p>` : ""}</div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("moon")}Mise en veille</h2>
       <div class="segments">${VEILLES.map(([m, nom]) => `<button type="button" class="${e.veille_min === m ? "actif" : ""}" data-action="veille" data-min="${m}">${nom}</button>`).join("")}</div>
       <p class="note-fine">${e.veille_min ? `L'écran s'éteint après ${e.veille_min} min sans appui. Touche-le pour le rallumer.` : "L'écran reste toujours allumé."}</p></div>

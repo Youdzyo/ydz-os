@@ -8,7 +8,7 @@ continue comme avant, et répond « je n'ai pas compris » s'il ne la connaît p
   Unités      longueur, masse, volume (cuisine comprise), température : UNITES, liste fermée.
   Bornes      120 caractères, 40 mots, 8 nombres de 12 chiffres au plus, résultat de moins d'un million de milliards. Les
               nombres sont des fractions exactes : le travail est borné par ces tailles.
-  Doutes      une date (« 12/05/2026 »), une heure, un nombre à deux virgules, des unités qui ne vont pas ensemble : None.
+  Doutes      une date (« 12/05/2026 », « 12/05 »), une heure, une écriture ambiguë (« 0x10 », « 10g », « 007 », « 1.000 »), un nombre à deux virgules, des unités qui ne vont pas ensemble : None.
 La réponse est recomposée à partir des nombres lus : le texte dicté n'y est jamais recopié.
 """
 import re
@@ -23,6 +23,14 @@ RESULTAT_MAX = 10 ** 15
 ESPACE = "\u00a0"
 
 RE_JETON = re.compile(r"\s*(?:(\d{1,3}(?: \d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?![.,]?\d)|([a-z]+)|([-+*/%°\u00d7\u00f7\u2212\u2013]))", re.A)
+# Écritures ambiguës (A69-02) : une lettre collée à un chiffre (« 0x10 », « 5e3 »), un zéro en tête (« 12/05 », « 007 »), un point ou
+# des zéros qui peuvent séparer des milliers (« 1.000 », « 1,000 »)
+RE_AMBIGU = re.compile(r"\d[a-z]|[a-z]\d|(?<![\d.,])(?<!\d )0\d|(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3}(?!\d)|,000(?!\d))"
+                       r"|\d \d{3}(?:\.\d{3}(?!\d)|,000(?!\d))|(?<![\d.,])(?<!\d )0 \d{3}(?!\d)", re.A)      # B69-04 : « 1 000.000 », « 0 000 »
+RE_JOUR_MOIS = re.compile(r"(?<![\d.,/])(?<!\d )(\d{1,2})/(\d{1,2})(?![\d/])(?![.,]\d)", re.A)
+JOURS_DU_MOIS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+# Seule exception : un nombre suivi d'une unité de la liste fermée (« 250g », « 5km ») ; elle est détachée avant de regarder
+# (RE_COLLE, sous la liste). Ni « 0x10g », ni « 1m80 ».
 RE_DATE = re.compile(r"\d\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d", re.A)
 OPERATEURS = ((("multiplie", "par"), "*"), (("divise", "par"), "/"), (("plus",), "+"), (("moins",), "-"), (("fois",), "*"),
               (("x",), "*"), (("+",), "+"), (("-",), "-"), (("\u2212",), "-"), (("\u2013",), "-"), (("*",), "*"),
@@ -71,6 +79,8 @@ _U = {
 }
 UNITES = {k: {"grandeur": v[0], "facteur": Fraction(v[1]) if v[1] else None, "noms": (v[2], v[3])} for k, v in _U.items()}
 ECRITURES = sorted(((tuple(e.split()), k) for k, v in _U.items() for e in v[4].split("|")), key=lambda x: -len(x[0]))
+RE_COLLE = re.compile(r"(?<![a-z\d.,])(\d+(?:[.,]\d+)?)(%s)(?![a-z\d])" % "|".join(
+    sorted((e[0] for e, _ in ECRITURES if len(e) == 1 and e[0].isalpha()), key=len, reverse=True)), re.A)
 
 
 def _nombres_en_lettres():
@@ -129,6 +139,12 @@ def _nombre(j, i):
     return (Fraction(r[0]), r[1]) if r else None
 
 
+def _jour_mois(m):
+    """B69-04 : « 25/12 » collé se lit aussi comme un jour et un mois ; « 25 / 5 » ou « 25 divisé par 5 », non."""
+    j, mo = int(m.group(1)), int(m.group(2))
+    return 1 <= mo <= 12 and 1 <= j <= JOURS_DU_MOIS[mo - 1]
+
+
 def _jetons(texte):
     """Les mots et les signes de la phrase, en minuscules et sans accents ; None si un caractère n'a rien à faire là."""
     if not isinstance(texte, str) or len(texte) > TEXTE_MAX:
@@ -139,7 +155,8 @@ def _jetons(texte):
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)                    # « vingt-cinq »
     t = re.sub(r"(?<=[a-z]),(?=\s)", " ", t)                       # « dis Siri, combien… »
     t = re.sub(r"[\s=?!.]+$", "", re.sub(r"\s+", " ", t)).strip()
-    if RE_DATE.search(t):
+    t = RE_COLLE.sub(r"\1 \2", t)
+    if RE_DATE.search(t) or RE_AMBIGU.search(t) or any(_jour_mois(m) for m in RE_JOUR_MOIS.finditer(t)):
         return None
     out, i = [], 0
     while i < len(t):
@@ -179,6 +196,11 @@ def _unite(j, i):
     return None
 
 
+def est_unite(j):
+    """La suite de mots commence-t-elle par une unité connue ? (raccourcis.py : « ajoute 2 kilos en livres »)"""
+    return _unite(j, 0) is not None
+
+
 def dire(v, decimales=4):
     """(texte, exact) : « 1 234,5 », arrondi à `decimales` chiffres après la virgule (ou à 4 chiffres utiles sous 1)."""
     v = Fraction(v)
@@ -186,7 +208,7 @@ def dire(v, decimales=4):
     if v and abs(v) < 1:
         while n < 12 and abs(v) * 10 ** n < 1000:
             n += 1
-    r = Fraction(round(v * 10 ** n), 10 ** n)
+    r = Fraction(int(abs(v) * 10 ** n + Fraction(1, 2)), 10 ** n) * (-1 if v < 0 else 1)      # le demi s'arrondit vers le haut
     entiere, reste = divmod(abs(r), 1)
     t = "{:,}".format(int(entiere)).replace(",", ESPACE)
     if reste:
