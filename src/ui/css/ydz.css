@@ -3109,3 +3109,4 @@ a.puce-mois { display: inline-flex; align-items: center; }
   .maj-apps:has([data-action="maj-choisir"]) { flex-wrap: wrap; }
   .maj-apps:has([data-action="maj-choisir"]) .actions { width: 100%; }
 }
+.am-dlg-perms .note-fine { margin-top: 18px; }

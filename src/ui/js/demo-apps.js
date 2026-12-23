@@ -47,7 +47,7 @@ const CPU = [0.5, 1, 2, 3], MEM = [256, 512, 1024, 2048, 4096, 8192];
 function options(a, reglages) {
   const tas = /^(\d+)G$/.exec(reglages?.MEMOIRE || ""), plancher = Math.max(256, a.ram_mo, tas ? tas[1] * 1024 + 1024 : 0);
   return { cpu: CPU, memoire: MEM.filter((m) => m >= plancher), plancher, noyau_memoire: true, services: a.id === "immich" ? 4 : 1, coeurs: 4,
-    raison: tas && plancher === tas[1] * 1024 + 1024 ? `ses réglages lui donnent déjà ${tas[1]} Go de mémoire, et il lui en faut 1 de plus pour tourner` : a.ram_mo > 256 ? `elle a besoin d'environ ${a.ram_mo} Mo` : "256 Mo est le minimum" };
+    raison: tas && plancher === tas[1] * 1024 + 1024 ? `ses réglages lui donnent déjà ${tas[1]} Go de mémoire, et il lui en faut 1 de plus pour tourner` : a.ram_mo > 256 ? `elle a besoin d'environ ${a.ram_mo >= 1024 ? `${(a.ram_mo / 1024).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : `${a.ram_mo} Mo`}` : "256 Mo est le minimum" };
 }
 // usage type : processeur (cœurs), mémoire (Mo), réponse (ms), redémarrages en 7 jours, données du jour [reçus, envoyés]
 const USAGE = { minecraft: [1.64, 5210, null, 0, [38e6, 412e6]], jellyfin: [0.88, 734, 61, 0, [210e6, 3.4e9]], portainer: [0.05, 46, 18, 0, [2.1e6, 9e6]], pihole: [0.1, 118, 24, 1, [14e6, 9.6e6]], "wg-easy": [0.03, 88, 35, 0, [96e6, 640e6]],

@@ -3,7 +3,7 @@
 //
 // Tout ce qui vient de la tour (noms, phrases, permissions, journaux) passe par esc() ; les nombres sont revérifiés avant
 // d'être dessinés ; ce qu'on envoie est pris dans des listes fermées, que le démon revérifie.
-import { esc, ic, memoire as memoireBrute, duree } from "../outils.js";
+import { esc, ic, memoire as memoireBrute, duree as dureeBrute } from "../outils.js";
 import { S, NOM, btn, pastille, jauge, interrupteur, vide, ouvrir, enteteDialogue, rendre, toast, appCatalogue } from "../noyau.js";
 import { entete, tachePour } from "../cadre.js";
 import { lire, agir } from "../api.js";
@@ -20,6 +20,7 @@ export const ETATS_APP = { actif: ["ok", "Active"], arrete: ["off", "Arrêtée"]
 export const etatApp = (e) => (typeof e === "string" && Object.hasOwn(ETATS_APP, e) ? ETATS_APP[e] : ETATS_APP.erreur);
 
 // ------------------------------------------------------------------------------------------------ formats
+const duree = (s) => dureeBrute(s).replace(/ /g, "\u00a0");
 const memoire = (n) => memoireBrute(n).replace(" ", "\u00a0");      // un nombre et son unité ne se séparent pas en fin de ligne
 export const coeurs = (v) => (fini(v) ? `${nf(v, v < 0.1 ? 2 : 1)}\u00a0cœur${v >= 2 ? "s" : ""}` : "–");
 export const mo = (v) => (!fini(v) ? "–" : v >= 1024 ? `${nf(v / 1024, 1)}\u00a0Go` : `${nf(v)}\u00a0Mo`);
@@ -281,14 +282,14 @@ function carteSante(a, plusieurs) {
       ${mesureApp("cpu", "Processeur", marche ? coeurs(a.cpu) : "–", fini(a.cpu_limite) ? `limite ${coeurs(a.cpu_limite)}` : "sans limite", "", marche && fini(a.cpu) ? jauge((a.cpu / maxCpu) * 100) : "")}
       ${mesureApp("memory-stick", "Mémoire", fini(a.memoire) ? memoire(a.memoire) : "–", maxMem ? `limite ${mo(a.memoire_limite)}` : a.options?.noyau_memoire === false ? "non mesurable sur ce Pi" : "sans limite", "", fini(a.memoire) && maxMem ? jauge((a.memoire / maxMem) * 100) : "")}
       ${mesureApp("globe", "Page web", rv, rs, rt)}
-      ${mesureApp("rotate-cw", "Redémarrages", nf(r7), `seule, en 7 jours${fini(a.redemarrages) ? ` · Docker : ${nf(a.redemarrages)}` : ""}`, r7 >= 3 ? "warn" : "")}
+      ${mesureApp("rotate-cw", "Redémarrages", nf(r7), `en 7 jours${fini(a.redemarrages) ? ` (Docker\u00a0: ${nf(a.redemarrages)})` : ""}`, r7 >= 3 ? "warn" : "")}
       ${mesureApp("signal", "Données du jour", a.donnees ? volume((a.donnees.rx || 0) + (a.donnees.tx || 0)) : "–", a.donnees ? `↓ ${volume(a.donnees.rx)} · ↑ ${volume(a.donnees.tx)}` : "réseau de la tour : non mesurable")}
       ${mesureApp("clock", "Horaire", h ? `${esc(h.arret)} → ${esc(h.demarrage)}` : "Aucun", h ? `fermée, ${esc(joursTxt(h.jours))}` : "toujours ouverte")}
     </dl></article>`;
 }
 
 export function pageSante(vue) {
-  const tete = `${entete("Santé des apps", { retour: "#/apps", sous: "Processeur, mémoire, réponse, redémarrages et données de chaque app" })}${ongletsApps("sante")}`;
+  const tete = `${entete('<span class="large-seul">Santé des apps</span><span class="etroit-seul">Santé</span>', { retour: "#/apps", sous: "Processeur, mémoire, réponse, redémarrages et données de chaque app" })}${ongletsApps("sante")}`;
   if (!vue.suivi) return `${tete}${vue.suiviErreur ? vide("heart-pulse", "Santé indisponible", esc(vue.suiviErreur)) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`}`;
   const l = lignesSuivi(vue), plusieurs = new Set(l.map((a) => a.noeud)).size > 1;
   const rang = (a) => (a.etat === "erreur" || a.boucle ? 0 : a.etat === "actif" || a.etat === "partiel" ? 1 : 2);
@@ -297,7 +298,7 @@ export function pageSante(vue) {
   return `${tete}
     ${erreurs.map((n) => `<p class="bandeau warn">${ic("triangle-alert")}${NOM(n.noeud)} : ${esc(n.erreur)}</p>`).join("")}
     ${l.length ? `<div class="am-grille" data-cle="am-grille">${l.map((a) => carteSante(a, plusieurs)).join("")}</div>
-      <p class="note-fine">${ic("info")}Relu toutes les 10 s ; le temps de réponse, toutes les 5 minutes au plus, mesuré depuis la tour elle-même. « Seule » : redémarrée par Docker après un plantage, pas par toi.</p>`
+      <p class="note-fine">${ic("info")}Relu toutes les 10 s ; le temps de réponse, toutes les 5 minutes au plus, mesuré depuis la tour elle-même. Redémarrages : après un plantage, pas ceux que tu demandes ; entre parenthèses, le compteur de Docker depuis le dernier démarrage.</p>`
     : vide("layout-grid", "Aucune app installée", "Installe une app : sa santé s'affichera ici.", `<a class="btn plein" href="#/apps">${ic("layout-grid")}<span>Voir le catalogue</span></a>`)}`;
 }
 
@@ -312,7 +313,7 @@ export function blocDonneesApps(vue) {
   const max = Math.max(1, ...l.map((a) => somme(a[per]))), hote = [...new Set(noeuds.flatMap((n) => liste(n.reseau_hote)))].filter((x) => typeof x === "string").slice(0, 8);
   const plusieurs = new Set(noeuds.filter((n) => liste(n.apps).length).map((n) => n.noeud)).size > 1;
   return `<div class="carte bloc" data-cle="dn-apps">
-    <h2 class="bloc-titre">${ic("layout-grid")}Quelles apps consomment</h2>
+    <h2 class="bloc-titre">${ic("layout-grid")}Données par app</h2>
     <div class="segments am-periodes">${PERIODES.map(([v, nom]) => `<button type="button" class="${per === v ? "actif" : ""}" data-action="dn-apps-periode" data-v="${v}">${nom}</button>`).join("")}</div>
     ${!vue.dna ? `<div class="attente">${ic("loader-circle", "tourne")}</div>` : l.length ? `<ul class="am-donnees">${l.map((a) => `<li data-cle="da-${esc(a.noeud)}-${esc(a.id)}"><span class="app-icone mini">${ic(appCatalogue(a.id)?.icone || "container")}</span>
       <div><div class="am-donnees-l"><b>${esc(a.nom)}</b>${a.installee === false ? "<em>désinstallée</em>" : plusieurs ? `<em>${NOM(a.noeud)}</em>` : ""}<span>${volume(somme(a[per]))}</span></div>${jauge((somme(a[per]) / max) * 100, "accent")}<small>↓ ${volume(a[per][0])} reçus · ↑ ${volume(a[per][1])} envoyés</small></div></li>`).join("")}</ul>`

@@ -157,7 +157,7 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
   const ECRAN = { 'X-YDZ-Local': info.ecran, 'Content-Type': 'application/json' };
   await fetch(B + '/api/auth/pin', { method: 'POST', headers: ECRAN, body: JSON.stringify({ pin: PIN }) });
   const jeton = (await (await fetch(B + '/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: PIN }) })).json()).jeton;
-  const nav = await chromium.launch();
+  const nav = await chromium.launch({ args: ['--lang=fr-FR'], env: { ...process.env, LANGUAGE: 'fr_FR', LANG: 'fr_FR.UTF-8' } });
   const errs = [];
   // `haut` : page agrandie le temps de la capture (le contenu défile dans la page, pas dans la fenêtre), sans messages passagers
   const capture = async (p, nom, haut = 0) => {
@@ -268,7 +268,7 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     await pause(400);
     r = await texte(p, '[data-cle="dn-apps"]');
     o = await p.evaluate(DEBORDE, 390);
-    verifier('D1', /Quelles apps consomment/i.test(r) && r.indexOf('Jellyfin') < r.indexOf('Minecraft') && /réseau de la maison compris/.test(r) && /branchée sur le réseau de la tour : Home Assistant/.test(r) && !o.deborde.length, 'données par app : classées, limites dites en clair', JSON.stringify({ r, o }));
+    verifier('D1', /Données par app/i.test(r) && r.indexOf('Jellyfin') < r.indexOf('Minecraft') && /réseau de la maison compris/.test(r) && /branchée sur le réseau de la tour : Home Assistant/.test(r) && !o.deborde.length, 'données par app : classées, limites dites en clair', JSON.stringify({ r, o }));
     if (CAPTURES) { await p.evaluate(() => { const b = document.querySelector('[data-cle="dn-apps"]'); b.scrollIntoView({ block: 'start' }); }); await pause(200); await (await p.$('[data-cle="dn-apps"]')).screenshot({ path: path.join(CAPTURES, '06-donnees-par-app-telephone.png') }); }
     // ============================================================== 5. panneau Processeur : suspendre, reprendre
     await p.goto(`${B}/#/accueil`);

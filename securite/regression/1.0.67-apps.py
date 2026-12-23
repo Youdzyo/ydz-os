@@ -309,7 +309,7 @@ try:
     e1 = code(m.regler_limites, "minecraft", None, 1024)
     n.state.set("apps", dict(n.state.get("apps"), minecraft=dict(n.state.get("apps")["minecraft"], reglages={"MEMOIRE": "4G"})))
     e2, o = code(m.regler_limites, "minecraft", None, 4096), m.options("minecraft")
-    verifier("L5", e1.status == 409 and "3072 Mo" in e1.message and e2.status == 409 and "4 Go" in e2.message and o["memoire"] == [8192] and o["plancher"] == 5120,
+    verifier("L5", e1.status == 409 and "environ 3 Go" in e1.message and e2.status == 409 and "4 Go" in e2.message and o["memoire"] == [8192] and o["plancher"] == 5120,
              "mémoire sous le besoin de l'app refusée (catalogue, puis mémoire réglée du serveur Java + 1 Go)", (e1.message, e2 and e2.message, o))
     s.files["/sys/fs/cgroup/cgroup.controllers"] = "cpuset cpu io pids\n"
     e3 = code(m.regler_limites, "minecraft", None, 8192)

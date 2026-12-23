@@ -279,7 +279,7 @@ class Maitrise:
         """Mémoire minimale (Mo) d'une app, et pourquoi."""
         app = self.apps.catalog.get(app_id) or {}
         ram = app.get("ram_mo") if entier(app.get("ram_mo"), 1, 10 ** 6) else 0
-        mini, raison = max(MEMOIRE_MIN, ram), "elle a besoin d'environ %d Mo" % ram if ram > MEMOIRE_MIN else "256 Mo est le minimum"
+        mini, raison = max(MEMOIRE_MIN, ram), "elle a besoin d'environ %s" % (("%.1f Go" % (ram / 1024)).replace(".0 ", " ").replace(".", ",") if ram >= 1024 else "%d Mo" % ram) if ram > MEMOIRE_MIN else "256 Mo est le minimum"
         tas = RE_TAS.fullmatch(str(((self.apps._installed().get(app_id) or {}).get("reglages") or {}).get("MEMOIRE") or ""))
         if tas and int(tas.group(1)) * 1024 + MARGE_JAVA > mini:
             mini = int(tas.group(1)) * 1024 + MARGE_JAVA
