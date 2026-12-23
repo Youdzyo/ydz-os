@@ -9,7 +9,8 @@ const NOMS_TYPES = [["noeud", "Nœud hors ligne"], ["temperature", "Température
   ["disque", "Disque presque plein"], ["nouvel_appareil", "Appareil inconnu"], ["presence", "Allées et venues"], ["sauvegarde", "Sauvegarde"],
   ["cle_tailscale", "Clé Tailscale"], ["debit", "Test de débit"], ["minecraft", "Joueurs Minecraft"], ["maj_apps", "Mises à jour des apps"],
   ["maj_ydz", "Mises à jour de YDZ OS"], ["agents", "Missions programmées"], ["horloge", "Minuteur et réveil"], ["donnees", "Données 4G"],
-  ["pin", "Code PIN"], ["rapport", "Rapport du mois"], ["raccourci", "Raccourcis Siri"], ["rappel", "Rappels"], ["rapport_semaine", "Rapport de la semaine"]];
+  ["pin", "Code PIN"], ["rapport", "Rapport du mois"], ["raccourci", "Raccourcis Siri"], ["rappel", "Rappels"], ["rapport_semaine", "Rapport de la semaine"],
+  ["alimentation", "Alimentation du Pi"], ["stockage", "Santé des disques"], ["integrite", "Fichiers de YDZ OS modifiés"]];
 const IDS = new Set(NOMS_TYPES.map((t) => t[0]));
 const deux = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;

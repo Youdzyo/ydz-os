@@ -6,6 +6,7 @@ import { PHOTOS_DEMO, ALBUMS_DEMO, photosDemoAjoutees, rapportDemo, rapportResum
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
+import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -1918,6 +1919,9 @@ function router(methode, chemin, corps) {
   if (G && p[0] === "taches" && p[1]) {
     const t = taches.find((x) => x.id === p[1]);
     return t ? lu({ tache: { ...vueTache(t), journal: t.complet }, noeud: t.noeud }) : err(404, "tache", "Cette tâche n'existe plus.");
+  }
+  if (voie === "/api/sante" || voie.startsWith("/api/sante/")) {        // 1.0.66
+    return santeDemo(G, voie, q, corps, horsLigne, (type, titre, noeud, ms, fin) => vueTache(tache({ type, titre, noeud }, [[ms, "…"]], fin)));
   }
   if (G && voie === "/api/diagnostic") {
     const n = q.get("noeud") || "forge";

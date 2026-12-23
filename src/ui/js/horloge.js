@@ -129,6 +129,8 @@ export function bandeHorloge(e = S.etat) {
     <button type="button" class="puce-horloge" data-action="rappels-ouvrir" data-cle="bh-rappels">${ic("list-todo")}<span>Rappels</span></button>
     <button type="button" class="puce-horloge" data-action="matin-ouvrir">${ic("sunrise")}<span><span class="large-seul">Rapport du matin</span><span class="etroit-seul">Matin</span></span></button>
     <a class="puce-horloge" href="#/rapport" data-cle="bh-rapport">${ic("chart-column")}<span><span class="large-seul">Rapport du mois</span><span class="etroit-seul">Mois</span></span></a>
+    <a class="puce-horloge" href="#/sante" data-cle="bh-sante">${ic("heart-pulse")}<span>Santé</span></a>
+    <a class="puce-horloge" href="#/sante/agenda" data-cle="bh-agenda-tour">${ic("calendar")}<span>Agenda<span class="large-seul"> de la tour</span></span></a>
     ${mins.map((m) => `<button type="button" class="puce-horloge en-cours" data-action="horloge-ouvrir" data-cle="bh-${m.id}" aria-label="Minuteur ${esc(m.nom)}">
       <span class="mp-anneau" data-avance="${m.fin}:${m.duree_s}" style="--p:${(100 - (reste(m) / m.duree_s) * 100).toFixed(1)}%">${ic("timer")}</span>
       <b data-decompte="${m.fin}">${decompte(reste(m))}</b>${m.nom ? `<span>${esc(m.nom)}</span>` : ""}</button>`).join("")}

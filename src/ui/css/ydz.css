@@ -2919,3 +2919,86 @@ html.page-cachee .ciel i { animation-play-state: paused !important; }
 .scene:has(> .ciel) .accueil-tete, .scene:has(> .ciel) .signature { --texte-2: #e2dad0; --texte-3: #e2dad0; --accent-clair: #ffc09c; --warn: #f7cd77; --crit: #ffb3ac; }
 .affichage .scene:has(> .ciel) .signature { opacity: 1; }
 .scene:has(> .ciel) .accueil-tete .appareils { --texte-2: #b5aba0; }
+
+/* ------------------------------------------------------------------ 1.0.66 : santé du Pi, agenda de la tour, journal */
+.sa-lien { flex-direction: row; align-items: center; }
+.sa-lien > .ic:first-child { width: 26px; height: 26px; color: var(--accent); }
+.sa-lien span { flex: 1; min-width: 0; }
+.sa-lien small { display: block; color: var(--texte-3); font-size: 15px; }
+.sa-diag { position: relative; overflow: hidden; }
+.sa-diag.crit { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--crit) 55%, transparent); }
+.sa-diag.warn { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 45%, transparent); }
+.sa-diag-tete { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; }
+.sa-diag-textes h2 { font: 500 22px/1.25 var(--titre); letter-spacing: -0.01em; }
+.sa-diag-textes p { margin-top: 5px; color: var(--texte-2); font-size: 16px; }
+.sa-diag-tete .actions { justify-content: flex-end; }
+.grand-icone.warn { background: rgba(233, 180, 76, 0.13); color: var(--warn); }
+.sa-details { margin-top: 8px; color: var(--texte-2); font-size: 14.5px; display: grid; gap: 4px; }
+.sa-details li { display: block !important; padding: 0 0 0 12px !important; border: 0 !important; border-left: 2px solid var(--trait-fort) !important; overflow-wrap: anywhere; }
+.sa-diag .controles small { color: var(--texte-2); font-size: 16px; }
+a.puce-mois { display: inline-flex; align-items: center; }
+.sa-plier { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 4px; color: var(--texte-2); font-weight: 600; font-size: 16px; text-align: left; }
+.sa-plier > span { flex: 1; }
+.sa-plier > .ic:first-child { color: var(--ok); }
+.sa-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.sa-col { display: grid; gap: 16px; min-width: 0; }
+.sa-verdict { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 600; }
+.sa-verdict .ic { width: 24px; height: 24px; }
+.sa-verdict.ok .ic, .sa-ok { color: var(--ok); }
+.sa-verdict.warn .ic, .sa-warn { color: var(--warn); }
+.sa-verdict.crit, .sa-verdict.crit .ic, .sa-crit { color: var(--crit); }
+.sa-grille .fiche .fin { font: 13.5px var(--mono); color: var(--texte-2); }
+.sa-disques { display: grid; gap: 16px; }
+.sa-disque-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sa-disque-tete b { min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
+.sa-disque > small { color: var(--texte-3); font-size: 15px; overflow-wrap: anywhere; }
+.sa-usure { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 15.5px; color: var(--texte-2); }
+.sa-usure .jauge { flex: 1; }
+.sa-usure em { font-style: normal; color: var(--texte-3); }
+.sa-essai { display: flex; align-items: center; gap: 14px; padding-top: 14px; border-top: 1px solid var(--trait); }
+.sa-essai > div { flex: 1; min-width: 0; }
+.sa-essai small { display: block; margin-top: 3px; color: var(--texte-2); font-size: 15px; }
+.sa-noms { color: var(--texte-2); font: 13.5px/1.6 var(--mono); overflow-wrap: anywhere; }
+.sa-commande small { display: block; margin-bottom: 6px; color: var(--texte-2); font-size: 15px; }
+.sa-commande code { display: block; padding: 12px 14px; border-radius: 12px; white-space: normal; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.sa-colonne { display: grid; gap: 16px; max-width: 900px; width: 100%; min-width: 0; }
+.sa-colonne > * { min-width: 0; }
+.sa-nuit { background: linear-gradient(160deg, #11152a, var(--surface) 70%); }
+.sa-ag-ligne { display: grid; grid-template-columns: 62px 38px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 58px; padding: 8px 0; border-bottom: 1px solid var(--trait); }
+.sa-agenda li:last-child .sa-ag-ligne { border-bottom: 0; }
+.sa-ag-heure { font: 500 17px var(--corps); font-variant-numeric: tabular-nums; color: var(--texte); }
+.sa-ag-heure .ic { color: var(--texte-3); }
+.sa-ag-icone { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--surface-3); color: var(--accent-clair); }
+.sa-ag-icone .ic { width: 20px; height: 20px; }
+.sa-ag-textes b { display: block; overflow-wrap: anywhere; }
+.sa-ag-textes small { display: block; color: var(--texte-3); font-size: 15px; }
+.sa-ag-textes small:empty { display: none; }
+.sa-filtres { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+#ydz .sa-colonne:has(.sa-journal) { max-width: none; }
+.sa-perime { opacity: 0.55; }
+.bloc-titre small { margin-left: auto; font: 400 14px var(--corps); letter-spacing: 0; text-transform: none; }
+.sa-journal { max-height: 56vh; overflow: auto; padding: 12px 14px; border-radius: 14px; background: #070606; box-shadow: inset 0 0 0 1px var(--trait); font: 13.5px/1.55 var(--mono); user-select: text; -webkit-user-select: text; }
+.sa-journal li { display: grid; grid-template-columns: 122px minmax(0, 1fr); gap: 14px; padding: 2px 0; color: #cfc6bb; }
+.sa-journal time { color: var(--texte-3); white-space: nowrap; }
+.sa-journal span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.sa-journal .warn span { color: #f1cc84; }
+.sa-journal .crit span { color: #ff9d95; }
+.sa-boots li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--trait); }
+.sa-boots li:last-child { border-bottom: 0; }
+.sa-boots small { color: var(--texte-3); font-size: 15px; text-align: right; }
+.sa-fichier { border-radius: 14px; max-height: 60vh; }
+.sa-fichiers { display: grid; gap: 6px; font: 14px/1.5 var(--mono); color: var(--texte-2); }
+.sa-fichiers li { overflow-wrap: anywhere; }
+@media (max-width: 1100px) { .sa-diag-tete { grid-template-columns: auto minmax(0, 1fr); } .sa-diag-tete .actions { grid-column: 1 / -1; justify-content: stretch; } }
+@media (max-width: 900px) { .sa-grille { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .sa-diag-tete .actions .btn { flex: 1 1 100%; justify-content: center; min-width: 0; white-space: normal; font-size: 16px; line-height: 1.2; }
+  .sa-diag-textes h2 { font-size: 19px; }
+  .sa-onglets .segments { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .sa-ag-ligne { grid-template-columns: 50px 36px minmax(0, 1fr) auto; gap: 10px; }
+  .sa-filtres .segments { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  .sa-filtres .segments button { min-width: 0; padding: 0 8px; }
+  .sa-filtres > .btn { width: 100%; justify-content: center; }
+  .sa-journal li { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 5px 0; }
+  .sa-journal { font-size: 12.5px; }
+}

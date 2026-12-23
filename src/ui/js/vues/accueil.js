@@ -731,7 +731,7 @@ function ouvrirNoeud(nom) {
           ${ligne("Adresse", esc(n.ip || "–"))}
           ${ligne("Adresse MAC", esc(n.mac || "–"))}
           ${ligne("Réseau", n.reseau ? `${n.reseau.lien_mbps ? `${n.reseau.lien_mbps} Mbit/s · ` : ""}↓ ${debit(n.reseau.rx_bps)} · ↑ ${debit(n.reseau.tx_bps)}` : "–")}
-          ${ligne("Alimentation", th ? (th.sous_tension ? "Sous-tension en ce moment" : th.deja_sous_tension ? "Sous-tension détectée depuis l'allumage" : "Correcte") : "–")}
+          ${ligne("Alimentation", th ? (th.sous_tension ? "Sous-tension en ce moment" : th.deja_sous_tension ? "Sous-tension détectée depuis l'allumage" : th.temp_limite ? "Bridé par la chaleur" : "Correcte") : "–")}${n.sante?.alimentation?.episodes ? ligne("Manques de courant", `${Number(n.sante.alimentation.episodes) || 0} depuis l'allumage`) : ""}
           ${ligne("Badge", n.badge?.present ? `Branché · firmware ${esc(n.badge.fw || "?")}` : n.badge?.actif ? "Non détecté" : "Désactivé")}
           ${ligne("YDZ OS", esc(n.version || "–"))}
         </dl>
@@ -741,6 +741,7 @@ function ouvrirNoeud(nom) {
         <ul class="liste-fine">${n.docker.conteneurs.map((c) => `<li><span>${esc(c.nom)}<small>${esc(c.image)}</small></span><span>${esc(c.statut)}</span></li>`).join("")}</ul>` : ""}
       </div>
       <footer class="dlg-pied">
+        <a class="btn discret" href="${n.hub ? "#/sante" : `#/sante/pi/${esc(n.nom)}`}">${ic("heart-pulse")}<span>Santé</span></a>
         <a class="btn discret" href="#/historique/${esc(n.nom)}">${ic("chart-line")}<span>Historique 7 jours</span></a>
         ${btn("n-redemarrer", "Redémarrer", { icone: "rotate-cw", classe: "discret", off: !n.en_ligne })}
         ${btn("n-eteindre", "Éteindre", { icone: "power", classe: "discret danger-texte", off: !n.en_ligne })}

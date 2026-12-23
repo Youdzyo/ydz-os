@@ -930,6 +930,7 @@ function diagnostic(vue) {
   const r = vue.diag && vue.diag.noeud === choisi ? vue.diag : null;
   const soucis = r ? r.controles.filter((c) => c.etat === "warn" || c.etat === "err").length : 0;
   return `
+    <a class="carte bloc sa-lien" href="#/sante">${ic("heart-pulse")}<span><b>Page Santé</b><small>Tout vérifier d'un coup, fichier à envoyer, courant, disques, agenda de la tour, journal</small></span>${ic("chevron-right", "pale")}</a>
     <div class="carte bloc diag-tete">
       <div class="segments">${noeuds.map((n) => `<button type="button" class="${n.nom === choisi ? "actif" : ""}" data-action="diag-noeud" data-nom="${esc(n.nom)}"${n.en_ligne ? "" : " disabled"}>${NOM(n.nom)}</button>`).join("")}</div>
       <div class="actions"><a class="btn" href="#/historique/${esc(choisi)}">${ic("chart-line")}<span>Historique 7 jours</span></a>
