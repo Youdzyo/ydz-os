@@ -473,6 +473,14 @@
    "taille": 4010878,
    "sha256": "3c9f2a34dc477b9ae984baeee02fb7b37877eb1dbfe8f65a2bf7f795578a1a04",
    "notes": "notes/1.0.64.md"
+  },
+  {
+   "version": "1.0.65",
+   "titre": "YDZ OS 1.0.65 — Écran et cadre photo",
+   "fichier": "ydz-1.0.65.zip",
+   "taille": 4046564,
+   "sha256": "d379e05a00fc6db10df9ec104371032cdc8d29f03a2a98349125590a49e8f61e",
+   "notes": "notes/1.0.65.md"
   }
  ]
 }

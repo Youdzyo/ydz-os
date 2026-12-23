@@ -109,10 +109,22 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
   const B = `http://127.0.0.1:${info.port}`;
   const ECRAN = { 'X-YDZ-Local': info.ecran, 'Content-Type': 'application/json' };
   const billet = async () => (await (await fetch(B + '/api/ecran/billet', { method: 'POST', headers: ECRAN, body: '{}' })).json()).billet;
+  const LOIN = `http://forge.tail1234.ts.net:${info.port}`;      // la même tour, par une adresse d'accès à distance (résolue ici en 127.0.0.1)
+  const nav = await chromium.launch({ args: ['--host-resolver-rules=MAP *.ts.net 127.0.0.1'] });
+  // B65-02 : avant qu'un code PIN soit choisi, devant l'écran de la tour
+  const sansCode = await (async () => {
+    const p = await (await nav.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    await p.addInitScript(() => { try { localStorage.setItem('ydz_assistant', 'fait'); } catch {} });
+    await p.goto(`${B}/?billet=${await billet()}`);
+    await p.goto(`${B}/#/reglages/photos`);
+    await p.waitForSelector('[data-cle="cp-galerie-ecran"] small', { timeout: 15000 });
+    const t = await p.evaluate(() => document.querySelector('[data-cle="cp-galerie-ecran"] small').textContent);
+    await p.context().close();
+    return t;
+  })();
   await fetch(B + '/api/auth/pin', { method: 'POST', headers: ECRAN, body: JSON.stringify({ pin: PIN }) });
   const jeton = (await (await fetch(B + '/api/auth/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: PIN }) })).json()).jeton;
   const J = { Authorization: `Bearer ${jeton}` };
-  const nav = await chromium.launch();
   const errs = [];
   const ouvrir = async (nom, o = {}, avecJeton = false) => {
     const c = await nav.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2, ...o });
@@ -156,6 +168,42 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     verifier('W1', r.vignettes === 8 && neutres && avantToucher.photos === 0 && avantToucher.vignettes === 0 && nb.envois === 0,
       'A65-05 : écran de la tour, vignettes manquantes : 8 carrés neutres, aucune photo entière demandée ; toucher un carré ouvre la photo', JSON.stringify(avantToucher));
     await p.context().close();
+    verifier('B652', sansCode === "Aucun code PIN n'est choisi : n'importe qui devant l'écran peut changer ce réglage. Choisis un code pour le protéger.", 'B65-02 : sans code PIN choisi, l\'aide de la galerie dit que rien n\'est protégé', sansCode);
+    // B65-01 : à distance, rien ne part tout seul ; un refus « plus de place » arrête tout pour cette ouverture de la page
+    p = await ouvrir('téléphone, à distance', TEL, true);
+    nb = compter(p);
+    let refus = null;
+    await p.route('**/vignette', (x) => (x.request().method() === 'POST' && refus ? x.fulfill(refus) : x.continue()));
+    await p.goto(`${LOIN}/#/reglages/photos`);
+    await p.waitForSelector('[data-action="vignettes-fabriquer"]', { timeout: 15000 });
+    await pause(5000);
+    const seul = { ...nb };
+    const libelle = await p.evaluate(() => document.querySelector('[data-action="vignettes-fabriquer"]').innerText.trim());
+    const debv = await p.evaluate(DEBORDE, 390);
+    const arrets = [];
+    for (const [statut, code] of [[507, 'disque_plein'], [409, 'quota']]) {
+      refus = { status: statut, contentType: 'application/json', body: JSON.stringify({ erreur: 'x', code }) };
+      nb.envois = 0;
+      await p.evaluate(() => document.querySelector('[data-action="vignettes-fabriquer"]').click());
+      await p.waitForSelector('.bandeau[data-cle="cp-vignettes"]', { timeout: 8000 }).catch(() => {});
+      await p.evaluate(() => { const v = Date.now.bind(Date); Date.now = () => v() + 600000; });       // dix minutes plus tard
+      await pause(2500);
+      arrets.push([nb.envois, await p.evaluate(() => document.querySelector('.bandeau[data-cle="cp-vignettes"]')?.innerText || '')]);
+      await p.evaluate(() => { location.hash = '#/accueil'; });
+      await pause(1200);
+      await p.evaluate(() => { location.hash = '#/reglages/photos'; });
+      await p.waitForSelector('[data-action="vignettes-fabriquer"]', { timeout: 8000 });
+    }
+    verifier('B651', seul.photos === 0 && seul.envois === 0 && /^Fabriquer les 20 vignettes \(environ [\d,]+ Mo de données\)$/.test(libelle) && !debv.length,
+      'B65-01 : page ouverte à distance : aucune photo relue toute seule ; un bouton annonce le nombre et les données', JSON.stringify([seul, libelle, debv]));
+    verifier('B65s', arrets.every((x) => x[0] === 1) && /disque de la tour/.test(arrets[0][1]) && /2 Go/.test(arrets[1][1]), 'B65-01 : 507 ou « quota » : un seul envoi, un message, plus d\'essai tant que la page est ouverte', JSON.stringify(arrets));
+    refus = null;
+    nb.envois = 0;
+    await p.evaluate(() => document.querySelector('[data-action="vignettes-fabriquer"]').click());
+    for (let k = 0; k < 40 && nb.envois < 1; k++) await pause(150);
+    const lance = nb.envois;
+    await p.context().close();
+    verifier('B65l', lance > 0, 'B65-01 : le bouton les fabrique', lance);
     p = await ouvrir('téléphone, vignettes', TEL, true);
     nb = compter(p);
     await p.goto(`${B}/#/reglages/photos`);
@@ -180,7 +228,7 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     await p.waitForSelector('.cp-grille .cp-case img[src]', { timeout: 15000 });
     await pause(2000);
     r = await p.evaluate(() => [...document.querySelectorAll('.cp-grille img[src]')].map((i) => [i.naturalWidth, i.naturalHeight].join('x')));
-    verifier('W2', arrete && toutes && fabrique.envois === 20 && fabrique.photos <= 21 && tailles.length === 20 && Math.max(...tailles) <= 60 * 1024,
+    verifier('W2', arrete && toutes && fabrique.envois >= 12 && fabrique.envois <= 20 && fabrique.photos <= 21 && tailles.length === 20 && Math.max(...tailles) <= 60 * 1024,
       'A65-05 : page Cadre photo ouverte avec le code : les 20 vignettes se fabriquent par lots ; la page quittée, ça s\'arrête', JSON.stringify({ quitte, ...fabrique, max: Math.max(...tailles) }));
     verifier('W3', nb.photos === 0 && nb.vignettes > 0 && r.length > 0 && r.every((x) => x === '360x225'), 'A65-05 : ensuite, la grille des Réglages ne lit que des vignettes (360 px)', JSON.stringify([nb, r.length]));
     await p.context().close();
@@ -240,7 +288,19 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
 
     // ============================================================== 1 bis. A65-03 : écran sans code, le cadre joue un album
     const alb0 = (await (await fetch(B + '/api/photos', { headers: J })).json()).albums[0];
+    p = await ouvrir('tour, cache');            // B65-04 : une photo vue AVANT le réglage plus strict
+    const adresses = [];
+    p.on('request', (q) => { if (/\/api\/photos\/[0-9a-f]{32}/.test(q.url())) adresses.push(q.url()); });
+    await entrer(p);
+    const src = (id) => p.evaluate(async (i) => { const m = await import('/js/photos-sources.js'); const o = []; for (const f of [m.srcPhoto, m.srcVignette]) { const u = await f(i); o.push([u, (await fetch(u)).status]); } return o; }, id);
+    const v0 = await p.evaluate(async () => (await import('/js/noyau.js')).S.etat.photos.version);
+    const avantStrict = await src(info.ids[9]);
     await regler({ cadre_source: `album:${alb0.id}` });
+    for (let k = 0; k < 40 && (await p.evaluate(async () => (await import('/js/noyau.js')).S.etat.photos.version)) === v0; k++) await pause(200);
+    const apresStrict = await src(info.ids[9]);
+    verifier('B654', avantStrict.every((x) => x[1] === 200 && x[0].endsWith(`?v=${v0}`)) && apresStrict.every((x, k) => x[1] === 404 && x[0] !== avantStrict[k][0]) && adresses.length > 0 && adresses.every((u) => /\?v=\w+$/.test(u)),
+      'B65-04 : écran de la tour : l\'adresse des images change avec la sélection ; une photo déjà en cache n\'est plus resservie', JSON.stringify([avantStrict, apresStrict.map((x) => x[1])]));
+    await p.context().close();
     p = await ouvrir('tour, sélection');
     await entrer(p);
     const joue1 = await p.evaluate(() => document.querySelector('.cp-calque').dataset.photo);

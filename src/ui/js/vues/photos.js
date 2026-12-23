@@ -263,15 +263,33 @@ function carteAlbums(l) {
 // 1.0.65 (A65-05) : photos déjà là sans vignette : la page Réglages › Cadre photo, ouverte avec une session PIN, les fabrique
 // en tâche de fond : une photo à la fois, par lots de 4 séparés d'une pause ; elle s'arrête dès que la page est quittée ou
 // cachée, qu'un envoi commence, ou que la tour refuse. Jamais sur l'écran de la tour (le Pi a mieux à faire).
+// B65-01 : chaque vignette manquante fait relire une photo ENTIÈRE à la tour. Hors du réseau de la maison, elle sortirait par
+// le forfait 4G : rien ne part tout seul, un bouton annonce les données et ne vaut que pour les photos comptées. Plus de place
+// (« quota », 507) : arrêt jusqu'à la prochaine ouverture de la page.
 const LOT = 4, PAUSE_LOT_MS = 3000;
-const fond = { vue: null, encours: false, apresA: 0, ratees: new Set() };
-/** Chaque vignette manquante fait relire une photo entière à la tour : à distance (Tailscale) en économie de données, on attend. */
-const loinEtEconome = () => S.etat?.donnees?.eco?.actif === true && /(\.ts\.net|^100\.[\d.]+)$/.test(location.hostname);
+const fond = { vue: null, encours: false, apresA: 0, ratees: new Set(), demandees: new Set(), arret: "" };
+/** Page ouverte par une adresse du réseau de la maison ? Dans le doute (nom court, autre adresse) : non, le bouton. */
+function alaMaison() {
+  const h = location.hostname;
+  if (session.demo) return new URLSearchParams(location.search).get("loin") !== "1";      // démonstration : ?loin=1
+  return h === "localhost" || h.endsWith(".local") || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/.test(h);
+}
+const sansVignette = () => (fond.vue?.photos?.photos || []).filter((p) => p.vignette === false && !fond.ratees.has(p.id));
+function blocVignettes() {
+  if (fond.arret) return `<p class="bandeau warn" data-cle="cp-vignettes">${ic("triangle-alert")}<span>Vignettes arrêtées : ${esc(fond.arret)} Rouvre cette page quand c'est réglé.</span></p>`;
+  if (alaMaison() || session.auth?.local && !session.demo) return "";
+  const l = sansVignette(), reste = l.filter((p) => fond.demandees.has(p.id)).length;
+  if (!l.length) return "";
+  if (reste) return `<p class="note-fine" data-cle="cp-vignettes">${ic("loader-circle", "tourne")}Vignettes en cours : encore ${nf(reste)}. Garde cette page ouverte.</p>`;
+  return `<div class="cp-vignettes" data-cle="cp-vignettes">${btn("vignettes-fabriquer", `Fabriquer ${l.length > 1 ? `les ${nf(l.length)} vignettes` : "la vignette"} (environ ${octetsCourts(l.reduce((t, p) => t + p.octets, 0))} de données)`, { icone: "images" })}
+    <p class="note-fine">${ic("info")}Tu n'es pas sur le réseau de la maison : ces données passeraient par sa connexion. Chez toi, ça se fait tout seul en ouvrant cette page.</p></div>`;
+}
 const fondPermis = () => Boolean(fond.vue && document.querySelector('[data-cle="cp-gestion"]')) && !document.hidden && !S.veille && !fond.vue.envoiPhotos
-  && (session.demo || Boolean(session.jeton && session.auth?.session_pin && !session.auth?.local)) && !galerieOuverte() && !loinEtEconome();
+  && (session.demo || Boolean(session.jeton && session.auth?.session_pin && !session.auth?.local)) && !galerieOuverte() && !fond.arret;
 async function completerVignettes() {
+  if (!document.querySelector('[data-cle="cp-gestion"]')) { fond.arret = ""; fond.demandees.clear(); fond.ratees.clear(); return; }    // page quittée
   if (fond.encours || Date.now() < fond.apresA || !fondPermis()) return;
-  const lot = (fond.vue.photos?.photos || []).filter((p) => p.vignette === false && !fond.ratees.has(p.id)).slice(0, LOT);
+  const libre = alaMaison(), lot = sansVignette().filter((p) => libre || fond.demandees.has(p.id)).slice(0, LOT);
   if (!lot.length) return;
   fond.encours = true;
   let attente = PAUSE_LOT_MS;
@@ -283,7 +301,11 @@ async function completerVignettes() {
         const x = fond.vue.photos?.photos?.find((y) => y.id === p.id);       // la liste a pu être relue entre-temps
         if (x) x.vignette = true;
       } catch (e) {
-        if ([401, 403, 429, 507].includes(e?.statut) || e?.code === "reseau" || e?.code === "quota") { attente = 60000; break; }
+        if (e?.statut === 507 || e?.code === "quota") {
+          fond.arret = e.code === "quota" ? "les 2 Go réservés aux photos sont pleins." : "le disque de la tour est presque plein.";
+          break;
+        }
+        if ([401, 403, 429].includes(e?.statut) || e?.code === "reseau") { attente = 60000; break; }
         fond.ratees.add(p.id);                // illisible ici : pas redemandée tant que la page est ouverte
       }
     }
@@ -302,6 +324,8 @@ const GALERIE_DIT = {
   eteinte: "Toucher le cadre n'ouvre rien. Le diaporama continue.",
 };
 
+const SANS_CODE = "Aucun code PIN n'est choisi : n'importe qui devant l'écran peut changer ce réglage. Choisis un code pour le protéger.";
+
 export function panneauPhotos(vue) {
   fond.vue = vue;
   const a = S.etat?.affichage || {};
@@ -317,6 +341,7 @@ export function panneauPhotos(vue) {
   const album = filtre.startsWith("album:") ? (l?.albums || []).find((x) => `album:${x.id}` === filtre) : null;
   const pj = a.photo_jour || {};
   const borne = l?.restreinte === true;                      // écran de la tour sans code : liste réduite par la tour (A65-03)
+  const code = session.auth?.pin_defini === true;           // B65-02 : sans code choisi, ce réglage ne protège rien : le dire
   const galerie = GALERIE_DIT[a.galerie_ecran] ? a.galerie_ecran : "cadre";
   const montrees = liste.slice(0, vue.donnees.cpMax || PAR_PAGE);
   const pctPlace = l ? (100 * l.octets) / l.max_octets : 0;
@@ -326,7 +351,7 @@ export function panneauPhotos(vue) {
       <small>${c.actif ? (c.seul ? "L'écran ne montre plus que les photos." : "Une page de plus dans le défilement de l'écran.") + (c.en_cours === false ? " Hors de la plage horaire en ce moment." : "") : "Éteint : l'écran garde ses pages habituelles."}</small></label>
     ${c.actif ? `
     <div class="sous-reglage"><span class="libelle-champ">${ic("book-marked")}Le cadre joue</span>
-      ${borne ? `<p class="note-fine">Ta sélection. Pour la changer : ton téléphone ou ton PC, avec ton code.</p>` : `<select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>`}
+      ${borne && code ? `<p class="note-fine">Ta sélection. Pour la changer : ton téléphone ou ton PC, avec ton code.</p>` : `<select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>`}
       ${a.cadre_vide ? `<p class="bandeau warn" data-cle="cp-cadre-vide">${ic("triangle-alert")}${a.cadre_vide === "supprime" ? "L'album choisi n'existe plus : le cadre ne montre rien. Choisis ce qu'il joue." : "Cet album est vide : le cadre ne montre rien. Mets-y des photos, ou choisis autre chose."}</p>` : ""}
       ${l && !borne && joue !== "tout" && !joue.startsWith("album:") && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("timer")}Chaque photo reste</span>
@@ -343,7 +368,7 @@ export function panneauPhotos(vue) {
     <p class="note-fine">${ic("info")}La nuit (Réglages › Général) passe avant le cadre. Touche le cadre sur l'écran de la tour pour ouvrir la galerie ; elle se referme après 60 s sans toucher.</p>` : ""}
     <div class="sous-reglage" data-cle="cp-galerie-ecran"><span class="libelle-champ">${ic("shield-check")}Galerie sur l'écran de la tour</span>
       <div class="segments cp-trois">${GALERIES.map(([v, nom]) => `<button type="button" class="${galerie === v ? "actif" : ""}" data-action="galerie-ecran" data-v="${v}">${nom}</button>`).join("")}</div>
-      <small class="note-fine">${GALERIE_DIT[galerie]}</small></div>
+      <small class="note-fine">${code ? GALERIE_DIT[galerie] : SANS_CODE}</small></div>
     <label class="reglage en-ligne"><span class="reglage-nom">${ic("sunrise")}Photo du jour, le matin</span>${interrupteur("photo-jour", pj.actif === true, {}, "Photo du jour, le matin")}
       <small>${pj.actif ? (a.matin?.actif === false ? "Le rapport du matin est éteint : allume-le dans Réglages › Général pour voir la photo du jour." : `Avec le rapport du matin, de ${esc(a.matin?.debut || "06:30")} à ${esc(a.matin?.fin || "10:00")} : une photo en plein écran, la date et la météo.`) : "Chaque matin, une photo en plein écran avec la date et la météo : de préférence prise ce jour-là, une année passée."}</small></label>
   </div>
@@ -352,11 +377,12 @@ export function panneauPhotos(vue) {
   <div class="carte bloc cp-gestion" data-cle="cp-gestion">
     <div class="cp-tete">
       <div><h2 class="bloc-titre">${ic("images")}Photos</h2>
-        <p class="cp-compte">${borne ? `<b>${nf(l.nombre)}</b> visible${l.nombre > 1 ? "s" : ""} sur cet écran sans ton code` : l ? `<b>${nf(l.nombre)}</b> sur ${nf(l.max_photos)} · ${esc(octetsCourts(l.octets))} sur ${esc(octetsCourts(l.max_octets))}` : "…"}</p></div>
+        <p class="cp-compte">${borne ? `<b>${nf(l.nombre)}</b> visible${l.nombre > 1 ? "s" : ""} sur cet écran${code ? " sans ton code" : ""}` : l ? `<b>${nf(l.nombre)}</b> sur ${nf(l.max_photos)} · ${esc(octetsCourts(l.octets))} sur ${esc(octetsCourts(l.max_octets))}` : "…"}</p></div>
       ${ecran ? "" : `<label class="btn plein cp-ajouter${envoi ? " occupe" : ""}">${envoi ? ic("loader-circle", "tourne") : ic("plus")}<span>${envoi ? `Envoi ${envoi.i + 1} sur ${envoi.n}…` : "Ajouter des photos"}</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-fichiers="photos-ajouter" hidden${envoi ? " disabled" : ""}></label>`}
     </div>
     ${l && !borne ? jauge(pctPlace) : ""}
+    ${blocVignettes()}
     ${toutes.length && !borne ? `<div class="cp-outils">
       <select class="champ" data-fin="cp-filtre" aria-label="Photos à montrer">${optionsSources(l, filtre)}</select>
       ${btn("galerie-voir", "Galerie", { icone: "agrandir", off: !liste.length })}
@@ -429,6 +455,7 @@ export const actionsPhotos = {
     await regler({ galerie_ecran: v });
     toast({ cadre: "L'écran de la tour ne montre que ce que le cadre joue.", tout: "L'écran de la tour montre toutes les photos.", eteinte: "Galerie éteinte sur l'écran de la tour." }[v], "ok");
   },
+  "vignettes-fabriquer"() { for (const p of sansVignette()) fond.demandees.add(p.id); fond.apresA = 0; },
   "photo-voir"({ id }) { if (RE_ID.test(id || "")) ouvrirGalerie({ id, source: this.donnees.cpFiltre || "tout" }); },
   "galerie-voir"() { ouvrirGalerie({ source: this.donnees.cpFiltre || "tout" }); },
   "photos-ranger"() { this.cpChoix = this.cpChoix ? null : new Set(); },
