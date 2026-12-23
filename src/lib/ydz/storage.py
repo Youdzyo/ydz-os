@@ -127,6 +127,9 @@ def parse_mdstat(text):
     return out
 
 
+RE_USURE_SSD = re.compile(r"(?i)SSD_Life_Left|Lifetime_Remain|Wear_Leveling|Wearout_Indicator|Media_Wearout")
+
+
 def parse_smart(text):
     try:
         d = json.loads(text or "")
@@ -141,6 +144,9 @@ def parse_smart(text):
     for a in (d.get("ata_smart_attributes") or {}).get("table", []):
         if a.get("id") == 5:
             out["secteurs_realloues"] = (a.get("raw") or {}).get("value")
+        # 1.0.66 : usure d'un SSD SATA/USB : les fabricants donnent « ce qui reste » (100 neuf -> 0) sous ces quatre noms
+        if RE_USURE_SSD.search(str(a.get("name") or "")) and type(a.get("value")) is int and 0 < a["value"] <= 100:
+            out["usure_pct"] = max(out["usure_pct"] or 0, 100 - a["value"])
     nv = d.get("nvme_smart_health_information_log") or {}
     if "percentage_used" in nv:
         out["usure_pct"] = nv["percentage_used"]

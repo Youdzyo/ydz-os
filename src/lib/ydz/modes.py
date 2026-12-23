@@ -64,9 +64,9 @@ TRAVAIL_MAX_S = 24 * 3600
 RE_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 RE_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # 1.0.63 : mode Vacances : alertes renforcées (liste FERMÉE) -> priorité haute
-RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature", "raccourci", "disque", "noeud")   # A63-14
+RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature", "raccourci", "disque", "noeud", "alimentation", "stockage")   # A63-14
 # A63-05 : mode Travail : passent toujours, même en avertissement (matériel de la tour)
-PASSENT_TRAVAIL = ("noeud", "temperature", "disque")
+PASSENT_TRAVAIL = ("noeud", "temperature", "disque", "alimentation", "stockage", "integrite")   # 1.0.66 : santé du Pi
 FIN_VACANCES = "Le mode Vacances est terminé : la tour reste en mode Absent jusqu'à ton retour."
 NOTIFS_S = 3 * 3600                      # Cinéma : notifications en attente 3 h au plus
 TEMP_SURE = 70.0                         # Cinéma : au-delà, le ventilateur reprend son mode habituel
@@ -75,7 +75,7 @@ CLE_RETENUES = "mode_retenues"           # A59-02 : la file retenue survit à un
 ECRITURE_RETENUES_S = 60                 # au plus une écriture de la file par minute (plus l'entrée et la sortie)
 # A59-02 : liste FERMÉE des types jamais retenus par le mode Cinéma (en plus de tout ce qui est critique) : alertes de
 # sécurité. « sauvegarde » seulement pour un échec (warn ou crit), pas pour « sauvegarde réussie ».
-JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin", "raccourci")   # 1.0.61
+JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin", "raccourci", "integrite")   # 1.0.61
 RE_TYPE = re.compile(r"[a-z_]{1,24}")
 DEBIT_FENETRE, DEBIT_MAX = 60, 20
 

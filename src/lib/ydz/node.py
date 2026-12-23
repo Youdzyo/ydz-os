@@ -27,6 +27,7 @@ from .fan import MODES
 from .hub import Hub
 from .metrics import Collector
 from .processus import Processeur
+from .sante import Sante
 from .services import Updates
 from .storage import Storage
 
@@ -136,6 +137,7 @@ class Node:
         self.processeur = Processeur(sys, lambda: self.collector.ids,
                                      lambda app: (self.apps.catalog.get(app) or {}).get("nom", app),
                                      self.collector.cores)
+        self.sante = Sante(self)          # 1.0.66 : diagnostic, alimentation, stockage, intégrité, fiche matériel
         self.halting = None
         self.lock = threading.Lock()
         self.hub = Hub(self) if self.role == "forge" else None
@@ -152,12 +154,20 @@ class Node:
         st["appaire"] = bool(self.state.get("cle_tour"))
         st["apps"] = self.apps.list(st["docker"]["conteneurs"])
         st["taches"] = self.tasks.list()[:8]
+        try:
+            st["sante"] = self.sante.resume()      # 1.0.66 : courant, disques, intégrité (petit, sans commande)
+        except Exception:
+            st["sante"] = None
         if self.halting:
             st["etat"] = "halt"
         return st
 
     def tick(self):
         self._raw = self.collector.collect()
+        try:
+            self.sante.alimentation.observer(self._raw.get("throttle"))      # 1.0.66 : épisodes de manque de courant
+        except Exception:
+            pass
         try:                              # 1.0.62 : dossiers des apps revérifiés (démarrage du démon, puis toutes les 15 min)
             self.apps.tick_controle(bool((self._raw.get("docker") or {}).get("dispo")))
         except Exception:
@@ -172,6 +182,7 @@ class Node:
 
     def run(self):
         self.apps.maj.start()             # 1.0.12 : nouvelles versions des apps, chaque jour vers 05:00
+        self.sante.start()                # 1.0.66 : relevés de fond (stockage, intégrité, paquets en attente)
         if self.hub:
             self.hub.start()
         while not self.stop.is_set():
@@ -185,6 +196,12 @@ class Node:
         """Arrêt du démon. Ventilateur relâché = 100 % (sécurité)."""
         self.stop.set()
         self.apps.maj.stop.set()
+        self.sante.stop.set()
+        if system_halting or self.halting:
+            try:
+                self.sante.demarrage.arret()      # 1.0.66 : le prochain démarrage saura que l'arrêt était normal
+            except Exception:
+                pass
         if self.hub:
             try:
                 self.hub.arreter()        # 1.0.12 : dernière écriture de l'historique
@@ -548,6 +565,46 @@ def a_task(n, r):
 @route("GET", "/api/agent/diagnostic", "agent")
 def a_diag(n, r):
     return {"noeud": n.name, "controles": diag.run(n)}
+
+
+# --- santé (1.0.66) : voir ydz/sante.py. Ces routes d'agent répondent aussi sur le hub, à l'écran local : la preuve forte
+# y est donc redite (« interne » ou ordre signé quand le hub, qui l'a déjà exigée, relaie).
+@route("GET", "/api/agent/sante", "agent")
+def a_sante(n, r):
+    return n.sante.status()
+
+
+@route("GET", "/api/agent/sante/diagnostic", "agent")
+def a_sante_diag(n, r):
+    return n.sante.diagnostic.status()
+
+
+@route("POST", "/api/agent/sante/diagnostic", "agent")
+def a_sante_diag_lancer(n, r):
+    return n.sante.diagnostic.lancer()
+
+
+@route("GET", "/api/agent/sante/fichier", "agent")
+def a_sante_fichier(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "télécharger le fichier de diagnostic")
+    return n.sante.pour_fichier()
+
+
+@route("GET", "/api/agent/sante/integrite", "agent")
+def a_sante_integrite(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "voir la liste des fichiers modifiés")
+    return n.sante.integrite.detail()
+
+
+@route("POST", "/api/agent/sante/essai-ecriture", "agent")
+def a_sante_essai(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "essayer la vitesse d'écriture du disque")
+    return _task(n.sante.stockage.essayer())
+
+
+@route("POST", "/api/agent/sante/paquets", "agent")
+def a_sante_paquets(n, r):
+    return _task(n.sante.paquets.lancer())
 
 
 # =============================================================================
@@ -1097,6 +1154,96 @@ def h_processus(n, r):
     from .processus import filtrer
     # A62-10 : la réponse d'un autre Pi est refaite champ par champ (genres de la liste, textes et nombres bornés)
     return dict(filtrer(n.hub.agent(noeud, "GET", "/api/agent/processus", timeout=10)), noeud=noeud)
+
+
+# --- santé (1.0.66) : diagnostic, alimentation, stockage, fiche matériel, agenda de la tour, journal du service ------------
+def _noeud_sante(n, v):
+    noeud = v if v is not None else n.name
+    if not isinstance(noeud, str) or not re.match(r"^[a-z0-9-]{1,32}$", noeud):
+        raise ApiError(400, "Nœud invalide.", "noeud")
+    return noeud
+
+
+def _sante_agent(n, noeud, methode, chemin, timeout=15):
+    """Relais vers le Pi demandé. Un Pi resté sur une version plus ancienne ne connaît pas ces routes : on le dit."""
+    try:
+        return n.hub.agent(noeud, methode, "/api/agent/sante" + chemin, {}, timeout=timeout)
+    except ApiError as ex:
+        if ex.status == 404 and ex.code == "inconnu":
+            raise ApiError(409, "%s n'a pas encore cette fonction : mets d'abord YDZ OS à jour sur ce Pi." % n.hub.aff(noeud),
+                           "version")
+        raise
+
+
+@route("GET", "/api/sante", "lecture", hub=True)
+def h_sante(n, r):
+    from .sante import filtrer_status
+    noeud = _noeud_sante(n, r.q.get("noeud"))
+    if noeud == n.name:
+        return dict(n.sante.status(), noeud=noeud)
+    return dict(filtrer_status(_sante_agent(n, noeud, "GET", "")), noeud=noeud)
+
+
+@route("GET", "/api/sante/diagnostic", "lecture", hub=True)
+def h_sante_diag(n, r):
+    from .sante import filtrer_diagnostic
+    noeud = _noeud_sante(n, r.q.get("noeud"))
+    d = n.sante.diagnostic.status() if noeud == n.name else filtrer_diagnostic(_sante_agent(n, noeud, "GET", "/diagnostic"))
+    return dict(d, noeud=noeud)
+
+
+@route("POST", "/api/sante/diagnostic", "action", hub=True)
+def h_sante_diag_lancer(n, r):
+    """Niveau « action » : l'écran de la tour le lance sans code. Un seul à la fois, un par minute, durée bornée."""
+    from .sante import filtrer_diagnostic
+    noeud = _noeud_sante(n, r.b.get("noeud"))
+    d = n.sante.diagnostic.lancer() if noeud == n.name else filtrer_diagnostic(_sante_agent(n, noeud, "POST", "/diagnostic"))
+    return dict(d, ok=True, noeud=noeud)
+
+
+@route("GET", "/api/sante/fichier", "lecture", hub=True)
+def h_sante_fichier(n, r):
+    """Le fichier de diagnostic (texte, ou JSON avec ?format=json) : preuve forte dès qu'un code PIN existe. Composé ici, sur
+    le hub, à travers la liste blanche de sante.py, même pour un autre Pi."""
+    from .photos import Fichier
+    from .sante import fichier
+    exiger_preuve_forte_si_pin(n, r.ctx, "télécharger le fichier de diagnostic")
+    noeud = _noeud_sante(n, r.q.get("noeud"))
+    octets, ctype, nom = fichier(_sante_agent(n, noeud, "GET", "/fichier"), n.apps.catalog, n.sys.now(),
+                                 "json" if r.q.get("format") == "json" else "texte")
+    return Fichier(octets, ctype, {"Content-Disposition": 'attachment; filename="%s"' % nom, "Cache-Control": "no-store"})
+
+
+@route("GET", "/api/sante/integrite", "lecture", hub=True)
+def h_sante_integrite(n, r):
+    from .sante import filtrer_integrite
+    exiger_preuve_forte_si_pin(n, r.ctx, "voir la liste des fichiers modifiés")
+    noeud = _noeud_sante(n, r.q.get("noeud"))
+    return dict(filtrer_integrite(_sante_agent(n, noeud, "GET", "/integrite")), noeud=noeud)
+
+
+@route("POST", "/api/sante/essai-ecriture", "action", hub=True)
+def h_sante_essai(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "essayer la vitesse d'écriture du disque")
+    return _sante_agent(n, _noeud_sante(n, r.b.get("noeud")), "POST", "/essai-ecriture")
+
+
+@route("POST", "/api/sante/paquets", "action", hub=True)
+def h_sante_paquets(n, r):
+    """Compte les paquets en attente d'après les listes locales (simulation) : ni réseau, ni installation."""
+    return _sante_agent(n, _noeud_sante(n, r.b.get("noeud")), "POST", "/paquets")
+
+
+@route("GET", "/api/sante/agenda", "lecture", hub=True)
+def h_sante_agenda(n, r):
+    return n.hub.agenda_tour.liste()
+
+
+@route("GET", "/api/sante/journal", "lecture", hub=True)
+def h_sante_journal(n, r):
+    """Preuve forte STRICTE (même avant le premier code PIN, même sur l'écran) : un journal peut contenir des choses privées."""
+    exiger_preuve_forte(n, r.ctx, "lire le journal du service")
+    return n.hub.journal_service.lire(r.q.get("service", "ydzd"), r.q.get("gravite", "tout"))
 
 
 # --- sauvegarde vers le PC (1.0.11) ------------------------------------------------------------------

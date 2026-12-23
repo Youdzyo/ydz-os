@@ -58,6 +58,11 @@ TYPES = [
      True),
     # 1.0.64 : cochée par défaut, comme celle du mois
     ("rapport_semaine", "Rapport de la semaine", "Le lundi à 8 h : le bilan de la semaine écoulée est prêt.", True),
+    # 1.0.66 : santé du Pi
+    ("alimentation", "Alimentation du Pi", "Un Pi manque de courant (bloc d'alimentation ou câble trop faible). Au plus une "
+                                           "alerte toutes les 6 heures.", True),
+    ("stockage", "Santé des disques", "Un disque ou une carte SD s'use, fait des erreurs ou passe en lecture seule.", True),
+    ("integrite", "Fichiers de YDZ OS modifiés", "Des fichiers du système ont changé sans mise à jour.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -75,6 +80,7 @@ TITRES = {
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
     "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri", "rappel": "Rappel",
     "rapport_semaine": "Rapport de la semaine",
+    "alimentation": "Alimentation", "stockage": "Santé des disques", "integrite": "Fichiers de YDZ OS",
 }
 
 
@@ -115,7 +121,8 @@ class Limiteur:
 
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
-               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10}
+               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
+               "alimentation": 4, "stockage": 6, "integrite": 4}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -147,6 +154,8 @@ class Limiteur:
             # 1.0.61 : jetons de raccourci faux : même découpage par canal que le code PIN, budgets à part des siens
             canal = a.get("canal")
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
+        if type_ in ("alimentation", "stockage", "integrite"):      # 1.0.66 : chacune son budget, jamais pris aux autres
+            return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau
@@ -410,6 +419,13 @@ TEMP_WARN, TEMP_CRIT, TEMP_MARGE = 75, 80, 3
 DISQUE_WARN, DISQUE_CRIT, DISQUE_MARGE = 85, 95, 3   # 1.0.21 : alerte progressive (avertissement / alerte forte)
 
 
+def courant_seul(n):
+    """1.0.66 : le Pi n'est « critique » que parce qu'il manque de courant : l'alerte « alimentation » (une par 6 h) le dit déjà,
+    « Tour en alerte » ne la double pas à chaque épisode."""
+    return bool((n.get("throttle") or {}).get("sous_tension")) and (n.get("temp") or 0) < TEMP_CRIT \
+        and not any((d.get("pct") or 0) >= DISQUE_CRIT for d in n.get("disques") or [])
+
+
 class Veilleur:
     def __init__(self, alerte, now=None, nom=None):
         self.alerte = alerte
@@ -454,7 +470,7 @@ class Veilleur:
                 if niv > ancien and not premier:
                     self.alerte("temperature", "crit" if niv == 2 else "warn",
                                 "%s chauffe : %d °C" % (NOM, round(t)), noeud=nom, temp=t)
-            if n.get("etat") == "crit":
+            if n.get("etat") == "crit" and not courant_seul(n):
                 crit += ["%s : %s" % (NOM, x) for x in (n.get("alertes") or [])] or ["%s en alerte" % NOM]
             # applications : un conteneur qui tournait et qui s'arrête tout seul
             taches = n.get("taches") or []

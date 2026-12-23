@@ -35,6 +35,9 @@ from .rapport import Rapport
 from .journal_alertes import JournalAlertes
 from .raccourcis import Raccourcis
 from .quotidien import Quotidien
+from .agenda_tour import AgendaTour
+from .journal_service import JournalService
+from .sante import AlertesSante
 from . import paquet
 
 from . import auth as authmod
@@ -378,6 +381,9 @@ class Hub:
         self.quotidien = Quotidien(self)  # 1.0.63 : rappels récurrents et datés (cartes sur l'écran de la tour)
         self.agenda.locaux = self.quotidien.rendez_vous   # 1.0.63 : les rendez-vous s'ajoutent à l'agenda du jour
         self.voisins.mode_absent = self.modes.absent
+        self.alertes_sante = AlertesSante(self)       # 1.0.66 : courant, stockage, intégrité de chaque Pi
+        self.agenda_tour = AgendaTour(self)           # 1.0.66 : « Ce que la tour va faire » (lecture seule)
+        self.journal_service = JournalService(s)      # 1.0.66 : journal du service (sous code)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -501,6 +507,10 @@ class Hub:
             pass
         try:
             self.veilleur.observer(nodes)     # changements d'état -> alertes (1.0.11)
+        except Exception:
+            pass
+        try:
+            self.alertes_sante.observer(nodes)   # 1.0.66 : manque de courant, disque qui fatigue, fichiers modifiés
         except Exception:
             pass
         try:

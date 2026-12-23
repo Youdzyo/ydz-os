@@ -974,6 +974,28 @@ class MajYdz:
                 print("ydzd : mises à jour : %r" % ex, flush=True)
             self.stop.wait(30)
 
+    # --- 1.0.66 : prochaines échéances (agenda de la tour) : lecture seule, rien n'est planifié ni écrit ---------
+    def prochaine_verification(self):
+        """Date (epoch) de la prochaine recherche automatique, ou None si la boucle n'a encore rien planifié."""
+        if self.prochaine is None:
+            return None
+        quand = self.sys.now() + max(0, self.prochaine - self.sys.monotonic())
+        if self._eco():                              # même règle que verification_auto_due, sans replanifier
+            quand = max(quand, (self._etat().get("derniere") or 0) + INTERVALLE_ECO)
+        return int(quand)
+
+    def prochaine_installation(self):
+        """(epoch, [versions]) de la prochaine installation de nuit, ou None : option coupée, ou rien de prêt."""
+        e = self._etat()
+        versions = self.pretes() if e.get("auto_nuit") and not self.chaine_active() else []
+        if not versions:
+            return None
+        t = time.localtime(self.sys.now())
+        faite = e.get("nuit_jour") == time.strftime("%Y-%m-%d", t) or t.tm_hour > HEURE_NUIT
+        if t.tm_hour == HEURE_NUIT and not faite:
+            return int(self.sys.now()), versions
+        return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday + (1 if faite else 0), HEURE_NUIT, 0, 0, 0, 0, -1))), versions
+
     def lancer_verification(self):
         """« Rechercher des mises à jour » : une tâche (deux appuis rapprochés = une seule requête)."""
         if self.chaine_active():

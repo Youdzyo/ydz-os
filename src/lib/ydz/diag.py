@@ -9,7 +9,9 @@ def _c(cid, nom, etat, detail, conseil=None):
     return {"id": cid, "nom": nom, "etat": etat, "detail": detail, "conseil": conseil}
 
 
-def run(node):
+def run(node, sauf=()):
+    """`sauf` (1.0.66) : sections à ne pas refaire (« alim », « docker », « heure », « install ») : le diagnostic en un clic
+    (sante.py) les contrôle déjà, avec leur propre délai."""
     s, conf = node.sys, node.conf
     role = node.role
     out = []
@@ -28,8 +30,10 @@ def run(node):
                       "« sudo bash /opt/ydz/install.sh »." % role))
 
     # alimentation
-    r = s.run(["vcgencmd", "get_throttled"], timeout=5)
-    if not r.ok:
+    r = None if "alim" in sauf else s.run(["vcgencmd", "get_throttled"], timeout=5)
+    if r is None:
+        pass
+    elif not r.ok:
         out.append(_c("alim", "Alimentation", "info", "vcgencmd indisponible (pas un Raspberry Pi ?)"))
     else:
         val = r.out.strip().split("=")[-1]
@@ -110,7 +114,7 @@ def run(node):
                       "pas encore appairé : le hub (forge) le fera tout seul dès qu'il verra ce nœud"))
 
     # Docker
-    if conf.get("docker") != "non":
+    if conf.get("docker") != "non" and "docker" not in sauf:
         if not s.which("docker"):
             out.append(_c("docker", "Docker", "err", "docker absent", "Relance l'installeur avec Internet branché."))
         else:
@@ -165,10 +169,11 @@ def run(node):
     out.append(_c("zram", "Mémoire compressée (zram)", "ok" if "zram" in swaps else "warn",
                   "active" if "zram" in swaps else "inactive",
                   None if "zram" in swaps else "Relance l'installeur."))
-    ntp = s.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5).out.strip()
-    out.append(_c("heure", "Horloge", "ok" if ntp == "yes" else "warn",
-                  "synchronisée" if ntp == "yes" else "non synchronisée",
-                  None if ntp == "yes" else "Sans Internet, l'heure peut dériver ; les ordres du hub restent acceptés."))
+    if "heure" not in sauf:
+        ntp = s.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5).out.strip()
+        out.append(_c("heure", "Horloge", "ok" if ntp == "yes" else "warn",
+                      "synchronisée" if ntp == "yes" else "non synchronisée",
+                      None if ntp == "yes" else "Sans Internet, l'heure peut dériver ; les ordres du hub restent acceptés."))
     for unit, nom in (("avahi-daemon", "Découverte réseau (avahi)"), ("unattended-upgrades", "Mises à jour de sécurité")):
         a = s.run(["systemctl", "is-active", unit], timeout=5).out.strip()
         out.append(_c(unit, nom, "ok" if a == "active" else "warn", a or "?",

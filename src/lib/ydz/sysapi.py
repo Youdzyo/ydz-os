@@ -102,6 +102,51 @@ class System:
         except OSError:
             return default
 
+    def lire_octets(self, path, maxi=4096, fin=False):
+        """1.0.66 : les `maxi` premiers octets d'un fichier (les derniers avec `fin`), ou None. Sert aux valeurs binaires du
+        firmware (/proc/device-tree) et à la fin d'un journal sans le charger en entier."""
+        try:
+            with open(path, "rb") as f:
+                if fin:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - maxi))
+                return f.read(maxi)
+        except OSError:
+            return None
+
+    def date_fichier(self, path):
+        """1.0.66 : date de modification (epoch) ou None."""
+        try:
+            return int(os.stat(path).st_mtime)
+        except OSError:
+            return None
+
+    def essai_ecriture(self, dossier, octets, duree_max=20.0):
+        """1.0.66 : écrit au plus `octets` dans un fichier temporaire de `dossier`, jusqu'au disque (fdatasync), et rend
+        (octets écrits, secondes), ou None. Le fichier est effacé du dossier AUSSITÔT ouvert (il n'existe plus que par son
+        descripteur) : même un démon tué en pleine écriture, ou une coupure de courant, n'en laisse aucune trace."""
+        import tempfile
+        fd = None
+        try:
+            fd, chemin = tempfile.mkstemp(prefix=".essai-", suffix=".ydz-tmp", dir=dossier)
+            os.unlink(chemin)
+            bloc = os.urandom(1024 * 1024)          # données au hasard : un SSD qui compresse ne fausse pas la mesure
+            ecrit, t0 = 0, time.monotonic()
+            while ecrit < octets and time.monotonic() - t0 < duree_max:
+                vue = memoryview(bloc)[:min(len(bloc), octets - ecrit)]
+                while vue:
+                    n = os.write(fd, vue)
+                    vue, ecrit = vue[n:], ecrit + n
+                if ecrit % (4 * 1024 * 1024) == 0 or ecrit >= octets:
+                    os.fdatasync(fd)
+            os.fdatasync(fd)
+            return ecrit, max(time.monotonic() - t0, 1e-6)
+        except OSError:
+            return None
+        finally:
+            if fd is not None:
+                os.close(fd)
+
     def write(self, path, data, mode=None):
         """Écriture atomique (fichier temporaire + renommage).
         1.0.15 : le fichier temporaire a un nom aléatoire et naît avec O_EXCL (mkstemp) : un lien symbolique
@@ -665,6 +710,19 @@ class FakeSystem(System):
     def read(self, path, default=None):
         v = self.files.get(path, default)
         return v() if callable(v) else v
+
+    def lire_octets(self, path, maxi=4096, fin=False):
+        v = self.read(path)
+        if v is None:
+            return None
+        b = v if isinstance(v, bytes) else v.encode("utf-8", "surrogateescape")
+        return b[-maxi:] if fin else b[:maxi]
+
+    def date_fichier(self, path):
+        return self.files.get("@date:" + path)
+
+    def essai_ecriture(self, dossier, octets, duree_max=20.0):
+        return octets, octets / 95e6
 
     def write(self, path, data, mode=None):
         self.files[path] = data

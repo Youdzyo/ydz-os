@@ -193,6 +193,9 @@ def libelle(node, path, b, d):
     if path == "/api/photos/albums":          # 1.0.65 : jamais le nom de l'album (un prénom, un lieu : c'est privé)
         return "Album du cadre créé" if "creer" in b else "Album du cadre supprimé" if b.get("supprimer") is True \
             else "Album du cadre modifié"
+    if path.startswith("/api/sante/"):        # 1.0.66 : santé du Pi
+        return {"diagnostic": "Diagnostic lancé", "essai-ecriture": "Essai de vitesse d'écriture",
+                "paquets": "Compte des mises à jour du système"}.get(path[len("/api/sante/"):], "Santé du Pi") + _noeud(b)
     if path == "/api/maj/ydz/verifier":
         return "Recherche de mises à jour de YDZ OS"
     if path == "/api/maj/ydz/installer":
