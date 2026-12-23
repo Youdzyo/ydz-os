@@ -505,6 +505,14 @@
    "taille": 4252746,
    "sha256": "72288df18e3899833f7b6466ee7085fd21307d60ba4403aece61010a143b7d87",
    "notes": "notes/1.0.68.md"
+  },
+  {
+   "version": "1.0.69",
+   "titre": "YDZ OS 1.0.69 — Quotidien",
+   "fichier": "ydz-1.0.69.zip",
+   "taille": 4310634,
+   "sha256": "3ad78cbad96f46742c8406c34ccb990e9241fab2cfca17b9aa492b52b8cc17cf",
+   "notes": "notes/1.0.69.md"
   }
  ]
 }
