@@ -682,8 +682,9 @@ try:
     agir(n, "regler", redemarrage={"actif": True})
     n.apps.stop("minecraft")              # pas encore vu par le relevé
     s.t, s.m, n.j._tour = heure(2026, 12, 23, 5, 0, 1), s.m + 61, None
+    perime = n.apps.maitrise.tourne("minecraft")
     n.j.tick()
-    verifier("R6", n.apps.maitrise.tourne("minecraft") and s.d.verbes() == ["stop"], "arrêté à la main juste avant l'heure : l'état périmé ne le fait pas rallumer", s.d.verbes())
+    verifier("R6", perime and s.d.verbes() == ["stop"], "arrêté à la main juste avant l'heure : l'état périmé ne le fait pas rallumer", (perime, s.d.verbes()))
 
     # ================================================================================================ M. archives des mondes
     s, n = nouveau()
