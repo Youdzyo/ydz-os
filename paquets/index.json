@@ -465,6 +465,14 @@
    "taille": 3980142,
    "sha256": "f86323ee2c3861cc6fb334087473a409172c78980ede3f0a67b23bebde6ae1a9",
    "notes": "notes/1.0.63.md"
+  },
+  {
+   "version": "1.0.64",
+   "titre": "YDZ OS 1.0.64 — Rapports et historique",
+   "fichier": "ydz-1.0.64.zip",
+   "taille": 4010839,
+   "sha256": "0262207dbe993803cfc0a6606cb6b82c82abed4b8b8b621cc0a66a490e5edac1",
+   "notes": "notes/1.0.64.md"
   }
  ]
 }
