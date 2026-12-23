@@ -8,7 +8,7 @@ fabriquent les images utilisées par l'interface (`src/ui/img/bureaux/`).
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `sources/decor.png` | Le décor (bureau vide), 1536 × 1024. Copié dans l'interface ; depuis la 1.0.41, seul l'intérieur du tableau y est retouché (vidé de ses post-it, à la demande de Justin). |
+| `sources/decor.png` | Le décor (bureau vide), 1536 × 1024. Copié dans l'interface ; depuis la 1.0.41, seul l'intérieur du tableau y est retouché (vidé de ses post-it, à la demande de Justin). Depuis la 1.0.72, l'affiche du mur de gauche y est un dessin original (coucher de soleil sur des montagnes), peint par `outils/affiche.py` — comme dans `reference-avec-personnages.png`. |
 | `sources/personnages-fond-degrade.png` | La planche des 24 personnages (face, dos, profil), pixels d'origine intacts. C'est elle qui sert au détourage (la version « fond noir » de la même planche avait le contour rongé et un halo : non gardée). |
 | `sources/reference-avec-personnages.png` | Le dessin d'origine avec des personnages assis. Sert de modèle pour la pose assise, et c'est de là que vient la chaise. |
 | `outils/` | Les scripts (Python : Pillow, NumPy, SciPy). |
