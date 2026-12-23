@@ -3365,6 +3365,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 @media (min-width: 761px) and (max-width: 1100px) {      /* petit écran tactile, interface complète */
   .accueil-tete { gap: 8px; }
   .accueil-tete .salut > div { max-width: 226px; }
+  .affichage .accueil-tete .salut > div { max-width: 320px; }     /* 1.0.69 : sur l'écran d'affichage le rendez-vous est déjà caché à cette largeur, le titre a la place de se lire en entier */
   .accueil-tete .appareils { padding: 8px 10px; gap: 6px; }
   .accueil-tete .appareils .appareils-ts { padding-left: 6px; }
   .accueil-tete .horloge { font-size: 40px; }              /* « 20:08 » est bien plus large que « 11:11 » */
