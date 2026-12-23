@@ -232,7 +232,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.waitForSelector(D + '[data-action="s-ok"]:not([disabled])');
     await q.tap(D + '[data-action="s-ok"]');
     const forte = await attendre(async () => (await dire()).autos.find((a) => a.nom === 'Partie'));
-    verifier('Q17', /tout joueur.*sans ton code.*réveiller un PC/.test(avert[0]) && avert[1] && refus.s === 400 && refus.j.code === 'tiers' && refus.j.erreur.startsWith(avert[0]) && forte?.tiers === true && propre(dlgDanger), "joueur → réveiller le PC : l'avertissement du démon, et rien sans l'accepter", [avert, refus, forte, dlgDanger]);
+    verifier('Q17', /tout joueur.*sans ton code.*réveiller un PC/.test(avert[0]) && avert[1] && refus.s === 400 && refus.j.code === 'tiers' && refus.j.erreur.startsWith(avert[0]) && forte?.tiers?.join() === 'pc:pc::' && propre(dlgDanger), "joueur → réveiller le PC : l'avertissement du démon, et rien sans l'accepter", [avert, refus, forte, dlgDanger]);
     await attendre(() => q.evaluate(() => document.querySelectorAll('.rt-auto').length === 2));
 
     // ================================================================================ présence, PC
@@ -253,6 +253,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.waitForSelector('[data-action="rt-p-effacer"]');
     await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
     verifier('Q11', await attendre(async () => (await dire()).hist === 0), 'historique effacé, après confirmation');
+    // B71-01, B71-10 : ce que la page dit, historique éteint, et « Effacer » toujours là
+    await q.tap('[data-action="rt-p"][data-k="historique"]');
+    await q.waitForSelector('[data-action="rt-p"][data-k="historique"][aria-checked="false"]');
+    const dit = await texte(q);
+    await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
+    verifier('Q22', /laissent quand même leur heure dans le journal d'activité, sans dire pourquoi, jusqu'à « Effacer »/.test(dit) && /dans les 30 minutes avant de partir, il finit aussi à ton retour/.test(dit) && await attendre(() => q.evaluate(() => !document.querySelector('.calque .dialogue'))), 'historique éteint : la page dit ce qui reste, et « Effacer » marche', dit);
     await aller(q, 'pc');
     await q.waitForSelector('[data-action="rt-q"]');
     await q.tap('[data-action="rt-q"][data-b="sauvegarde"][data-k="actif"]');

@@ -161,7 +161,7 @@ function champsSi(d, o) {
     case "soleil": return p("quand", [["lever", "Lever", "sunrise"], ["coucher", "Coucher", "sunset"]], "Moment") + p("decalage", liste(o.decalages).map((m) => [m, m ? `${m > 0 ? "+" : "−"}${Math.abs(m)} min` : "Pile"]), "Décalage") + joursHtml("s-jour", s.jours);
     case "mode": return p("mode", liste(o.modes).map((m) => [m.id, m.nom]), "La tour passe en mode") + `<p class="note-fine">${ic("info")}Si ce mode vient d'un raccourci Siri ou du départ de ton téléphone, elle ne fait que ce que ce lanceur a le droit de faire ; le reste est sauté, et le journal le dit.</p>`;
     case "telephone": return p("sens", [["arrivee", "Il arrive"], ["depart", "Il part"]], "Quand") + `<p class="note-fine">${ic("info")}${COPIE}</p>` + (o.telephone ? "" : `<p class="bandeau warn">${ic("triangle-alert")}Le suivi du téléphone est éteint : rien ne partira. <a href="#/routines/presence">Le régler</a></p>`);
-    case "pc": return p("sens", [["allume", "Il s'allume"], ["eteint", "Il s'éteint"]], "Quand");
+    case "pc": return p("sens", [["allume", "Il s'allume"], ["eteint", "Il s'éteint"]], "Quand") + `<p class="note-fine">${ic("info")}Si un raccourci Siri l'a réveillé, elle ne fait que ce que ce raccourci a le droit de faire.</p>`;
     case "alerte": return p("alerte", liste(o.alertes).map((a) => [a.id, a.nom]), "Type d'alerte") + (liste(o.securite).includes(s.alerte) ? `<p class="note-fine">${ic("shield-check")}Alerte de sécurité : elle ne peut que t'envoyer une notification, car n'importe qui peut la provoquer.</p>` : "");
     case "temperature": return p("seuil", liste(o.seuils).map((t) => [t, `${t} °C`]), "À partir de") + `<p class="note-fine">${ic("info")}Elle ne repart qu'une fois le Pi redescendu de 5 °C.</p>`;
     default: return `<p class="texte">Quand quelqu'un se connecte au serveur Minecraft.</p>`;
@@ -241,7 +241,7 @@ function ongletAutos(vue) {
     <div class="actions">${btn("rt-auto-creer", "Nouvelle automatisation", { icone: "plus", classe: "plein", off: l.length >= (o.max || 20) })}</div></div>
     <div class="rt-col">${bloc("suspendre", "pause", "Tout suspendre", `<p class="texte">Plus rien de cette page ne se lance tout seul : automatisations, routines à heure fixe, mode Absent automatique, sauvegarde de la nuit, réveil et extinction du PC. Les boutons, eux, marchent toujours.</p>
       <div class="actions">${vue.d.suspendu ? btn("rt-suspendre", "Tout reprendre", { icone: "play", classe: "plein", d: { v: 0 } }) : btn("rt-suspendre", "Tout suspendre", { icone: "pause", d: { v: 1 } })}</div>`)}
-    ${bloc("garde", "shield-check", "Garde-fous", `<ul class="rt-puces-texte"><li>Rien ne part au démarrage de la tour. Ce qui a été manqué est perdu, sauf une heure passée depuis moins de 5 minutes.</li><li>Une automatisation qui se relancerait elle-même est coupée. Deux peuvent s'enchaîner, pas trois.</li><li>Au plus ${Number(o.par_heure)} départs par heure et ${Number(o.par_jour)} par jour pour chacune.</li><li>Réveiller un PC, démarrer ou arrêter une app : si quelqu'un d'autre que toi peut provoquer le déclencheur, il faut le permettre à part. Une alerte de sécurité ne peut que te prévenir.</li><li>Après 3 échecs de suite, elle se met en pause.</li></ul>`)}</div></div>`;
+    ${bloc("garde", "shield-check", "Garde-fous", `<ul class="rt-puces-texte"><li>Rien ne part au démarrage de la tour. Ce qui a été manqué est perdu, sauf une heure passée depuis moins de 5 minutes.</li><li>Une automatisation qui se relancerait elle-même est coupée. Deux peuvent s'enchaîner, pas trois.</li><li>Au plus ${Number(o.par_heure)} départs par heure et ${Number(o.par_jour)} par jour pour chacune.</li><li>Réveiller un PC, démarrer ou arrêter une app : si quelqu'un d'autre que toi peut provoquer le déclencheur, il faut le permettre à part. Une alerte de sécurité ne peut que te prévenir.</li><li>Un message ou une veilleuse que tu n'as pas lancé toi-même compte comme un raccourci Siri : 15 minutes pour un message, 60 pour la veilleuse, en nombre limité.</li><li>Après 3 échecs de suite, elle se met en pause.</li></ul>`)}</div></div>`;
 }
 function ongletPresence(vue) {
   const p = vue.p;
@@ -255,13 +255,13 @@ function ongletPresence(vue) {
       <p class="note-fine">${ic("info")}C'est un indice, pas une preuve : un iPhone en veille ne répond pas toujours. Sur l'iPhone, mets l'adresse Wi-Fi privée de ce réseau sur « Fixe », sinon il aura l'air parti.</p>
       <p class="note-fine">${ic("shield-check")}${COPIE}</p>`)}
     ${bloc("absent", "door-open", "Mode Absent tout seul", `
-      ${option("Passer en mode Absent quand il part", "Seulement depuis le mode Normal. À son retour, la tour reprend le mode d'avant, sauf si tu en as choisi un entre-temps.", interrupteur("rt-p", r.absent_auto, { k: "absent_auto" }, "Passer en mode Absent quand il part"))}
+      ${option("Passer en mode Absent quand il part", "Seulement depuis le mode Normal. À son retour, la tour reprend le mode d'avant, sauf si tu en as choisi un entre-temps. Si tu mets Absent toi-même (bouton, Siri, « Je pars ») dans les 30 minutes avant de partir, il finit aussi à ton retour ; mis plus tôt, il reste.", interrupteur("rt-p", r.absent_auto, { k: "absent_auto" }, "Passer en mode Absent quand il part"))}
       ${groupe("Parti depuis", puces("rt-p-minutes", liste(p.minutes).map((m) => [m, minutes(m)]), r.minutes, "Parti depuis"))}
       ${groupe("Jamais entre", `<div class="rt-heures">${heure("nuit_debut", "De")}${heure("nuit_fin", "à")}</div>${change ? btn("rt-p-nuit", "Enregistrer", { icone: "check", classe: "plein" }) : ""}<small class="rt-aide">La nuit, le téléphone dort et ne répond plus : il n'est pas parti.</small>`)}
       <p class="note-fine">${ic("users")}La tour ne suit que ce téléphone : s'il part et que quelqu'un d'autre reste, l'écran et la musique s'éteignent quand même.</p>`)}</div>
     <div class="rt-col">${bloc("hist", "history", "Historique", `
-      ${option("Garder les arrivées et départs", `Sur la tour seulement, ${Number(p.jours)} jours au plus. Jamais sur l'écran, ni dans un rapport, ni dans la sauvegarde. Sans ça, la tour n'écrit aucune date, pas même au journal des routines.`, interrupteur("rt-p", r.historique, { k: "historique" }, "Garder les arrivées et départs"))}
-      ${h.length ? `<ul class="rt-journal">${h.slice(0, d.rtHist ? 400 : 12).map((x) => `<li data-cle="ph-${Number(x.t)}">${ic(x.present ? "house" : "door-open")}<span><b>${x.present ? "Arrivé" : "Parti"}</b></span><time>${esc(quand(x.t))}</time></li>`).join("")}</ul><div class="actions">${h.length > 12 ? btn("rt-hist", d.rtHist ? "Réduire" : "Tout voir", { classe: "discret" }) : ""}${btn("rt-p-effacer", "Effacer l'historique", { icone: "trash-2", classe: "discret danger-texte" })}</div>` : `<p class="texte">Rien d'enregistré.</p>`}`)}</div></div>`;
+      ${option("Garder les arrivées et départs", `Sur la tour seulement, ${Number(p.jours)} jours au plus. Jamais sur l'écran, ni dans un rapport, ni dans la sauvegarde. ${r.historique ? "Éteindre cette case efface aussi ce qui a été gardé." : "Historique éteint : les actions que tes allées et venues déclenchent laissent quand même leur heure dans le journal d'activité, sans dire pourquoi, jusqu'à « Effacer » (30 jours au plus)."}`, interrupteur("rt-p", r.historique, { k: "historique" }, "Garder les arrivées et départs"))}
+      ${h.length ? `<ul class="rt-journal">${h.slice(0, d.rtHist ? 400 : 12).map((x) => `<li data-cle="ph-${Number(x.t)}">${ic(x.present ? "house" : "door-open")}<span><b>${x.present ? "Arrivé" : "Parti"}</b></span><time>${esc(quand(x.t))}</time></li>`).join("")}</ul><div class="actions">${h.length > 12 ? btn("rt-hist", d.rtHist ? "Réduire" : "Tout voir", { classe: "discret" }) : ""}${btn("rt-p-effacer", "Effacer l'historique", { icone: "trash-2", classe: "discret danger-texte" })}</div>` : `<p class="texte">Rien d'enregistré.</p>${r.historique ? "" : `<div class="actions">${btn("rt-p-effacer", "Effacer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}`}`)}</div></div>`;
 }
 function blocPhotos(vue, ph, cle) {
   const s = ph.nombre > 1 ? "s" : "";
@@ -276,7 +276,7 @@ function blocPhotos(vue, ph, cle) {
       ${btn("rt-q-ou", vue.donnees.rtOu ? "Fermer" : "Où sont-elles, comment les ouvrir ?", { icone: "circle-help", classe: "discret" })}
       ${vue.donnees.rtOu ? `<p class="texte">Sur le PC, dans <code class="ju-chemin">${esc(ph.dossier || "")}</code>, sous un nom qui commence par « ydz-photos ». Elles sont chiffrées avec la même phrase que la sauvegarde. Il n'y a pas de bouton pour les remettre en place.</p><code class="rt-commande">${esc(ph.ouvrir || "")}</code>` : ""}`);
 }
-const OCCUPE = "Occupé, il reste allumé : session Windows ouverte (même verrouillée), mise à jour, sauvegarde, ou un autre appareil connecté à ses fichiers, en SSH ou en bureau à distance. La tour ne voit ni un téléchargement, ni un serveur qui tourne sans session, ni un appareil connecté en IPv6 : dans ces cas, n'allume pas cette option.";
+const OCCUPE = "Occupé, il reste allumé : un programme ouvert dans une session Windows (même verrouillée), une mise à jour, une sauvegarde, ou un autre appareil connecté à ses fichiers, en SSH ou en bureau à distance (IPv4 et IPv6). Si le PC ne répond pas clairement, il reste allumé aussi. La tour ne voit ni un téléchargement ni un serveur qui tourne sans session : dans ces cas, n'allume pas cette option.";
 function ongletPc(vue) {
   const q = vue.q;
   if (!q) return `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
@@ -353,9 +353,9 @@ const vue = {
     async "rt-p-minutes"({ v }) { await this.presence({ minutes: Number(v) }); },
     async "rt-p-nuit"() { const r = this.p.reglages, d = this.donnees; await this.presence({ nuit_debut: d.nuit_debut ?? r.nuit_debut, nuit_fin: d.nuit_fin ?? r.nuit_fin }); delete d.nuit_debut; delete d.nuit_fin; },
     async "rt-p-effacer"() {
-      if (!(await confirmer({ titre: "Effacer l'historique ?", texte: "Les lignes du journal des routines que tes allées et venues ont causées partent aussi. Il n'en existe aucune autre copie.", libelle: "Effacer", danger: true }))) return;
+      if (!(await confirmer({ titre: "Effacer les traces de tes allées et venues ?", texte: "Partent aussi les lignes que tes allées et venues ont laissées ailleurs : journal des routines, journal d'activité, alertes, tâches. Il n'en existe aucune autre copie.", libelle: "Effacer", danger: true }))) return;
       this.p = await agir("/api/presence", { action: "effacer" });
-      toast("Historique effacé.", "ok");
+      toast("Effacé.", "ok");
     },
     async "rt-q"({ b, k }) { await this.pc({ action: "regler", [b]: { [k]: objet(this.q[b])[k] !== true } }); },
     async "rt-q-heure"({ b }) { const k = `pcHeure_${b}`; if (RE_HEURE.test(this.donnees[k] || "")) { await this.pc({ action: "regler", [b]: { heure: this.donnees[k] } }); delete this.donnees[k]; } },

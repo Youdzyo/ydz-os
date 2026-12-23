@@ -295,7 +295,7 @@ function tuilePC(p) {
     <div class="tuile-corps">
       <span class="pc-ecran ${ton}">${ic(etat ? "monitor" : "monitor-off")}</span>
       <div><b class="chiffre moyen">${etat ? "Allumé" : etat === false ? "Éteint" : "Inconnu"}</b>
-      <p>${p && etat !== null ? depuis(p.depuis) : "adresse IP à régler"}</p></div>
+      <p>${p && etat !== null ? (p.depuis ? depuis(p.depuis) : "") : "adresse IP à régler"}</p></div>
     </div>
     <span class="tuile-pied">${etat ? "Il répond sur le réseau" : etat === false ? "Réveil possible depuis l'appli" : "—"}</span>
   </div>`;
