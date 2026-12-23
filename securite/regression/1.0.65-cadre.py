@@ -535,6 +535,12 @@ try:
     s.run = vrai_run
     verifier("S10", all(600 <= x < 610 for x in delais) and vus == [1020] and SA.CLAIR_MAX > 2.1e9 and not os.listdir(SA.DOSSIER_TMP),
              "chiffrement : 10 min pour une petite archive, 17 min pour 2,1 Go ; dossier de travail vidé", (delais[:2], vus))
+    restes = ["ydz-forge-20270310-120000.tar.gz", "ydz-forge-20270310-120000.tar.gz.enc", "autre.txt"]
+    for x in restes:
+        open(os.path.join(SA.DOSSIER_TMP, x), "w").write("x")
+    nouveau(s=s)
+    verifier("S11", os.listdir(SA.DOSSIER_TMP) == ["autre.txt"],
+             "coupure de courant pendant une sauvegarde : l'archive restée (en clair ou chiffrée) est effacée au démarrage")
 finally:
     if srv is not None:
         srv.shutdown()

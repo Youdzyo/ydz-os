@@ -90,6 +90,7 @@ CONTROLES_GARDES = 10                   # 1.0.62 : comptes rendus des 10 dernier
 # A62-11 : AAAAMMJJ-HHMMSS depuis la 1.0.62 (deux sauvegardes dans la même minute n'ont plus le même nom) ; l'ancien
 # format AAAAMMJJ-HHMM reste reconnu (relecture, ménage)
 RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}(?:\d{2})?\.tar\.gz\.enc$")    # seul nom relu sur le PC
+RE_RESTE = re.compile(r"ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}(?:\d{2})?\.tar\.gz(?:\.enc)?")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 FICHIER_VERIF = "verif.tar.gz.enc"      # copie relue (dossier de travail, effacée après)
 DUREE_RELECTURE_MAX = 3600              # relecture sur le PC : 1 h au plus
@@ -555,7 +556,8 @@ class Sauvegarde:
         try:
             if os.path.isdir(self.dossier_tmp):
                 for f in os.listdir(self.dossier_tmp):
-                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth", "smb-auth-sonde", "smb-auth-menage"):
+                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth", "smb-auth-sonde", "smb-auth-menage") \
+                            or RE_RESTE.fullmatch(f):    # 1.0.65 : archive d'un envoi coupé (courant) : photos comprises
                         try:
                             os.remove(os.path.join(self.dossier_tmp, f))
                         except OSError:
