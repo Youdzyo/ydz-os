@@ -175,11 +175,11 @@ class Node:
             self.apps.tick_controle(bool((self._raw.get("docker") or {}).get("dispo")))
         except Exception:
             pass
-        st = self.status()
         try:                              # 1.0.67 : suspensions, horaires, mesures des apps (commandes dans un fil ou une tâche)
             self.apps.maitrise.tick(bool((self._raw.get("docker") or {}).get("dispo")))
         except Exception:
             pass
+        st = self.status()
         self.badge.tick(st, "halt" if self.halting else None)
         if self.hub:
             self.hub.tick(st)
@@ -473,9 +473,9 @@ def a_app_maitrise(n, r):
     return n.apps.maitrise.regler_horaire(r.p["id"], r.b)
 
 
-@route("GET", "/api/agent/apps-(?P<quoi>sante|donnees)", "agent")
+@route("GET", "/api/agent/apps-(?P<quoi>suivi|donnees)", "agent")
 def a_apps_mesures(n, r):
-    return n.apps.maitrise.sante() if r.p["quoi"] == "sante" else n.apps.maitrise.donnees()
+    return n.apps.maitrise.sante() if r.p["quoi"] == "suivi" else n.apps.maitrise.donnees()
 
 
 @route("POST", "/api/agent/apps/maj/(?P<action>verifier|tout|selection)", "agent")
@@ -908,14 +908,14 @@ def h_apps_maj_selection(n, r):
 
 
 # --- apps maîtrisées (1.0.67) : santé des apps, données par app. Niveau « lecture », comme la liste des apps.
-def _apps_mesures(n, quoi, filtre):
+def _apps_mesures(n, quoi, fn, filtre):
     """La réponse de chaque nœud en ligne qui a des apps ; celle d'un autre Pi est refaite champ par champ."""
     res = []
     for node in n.hub.nodes(n.status()):
         if not node.get("en_ligne") or not (node.get("apps") or node["nom"] == n.name):
             continue
         try:
-            d = getattr(n.apps.maitrise, quoi)() if node["nom"] == n.name else \
+            d = fn() if node["nom"] == n.name else \
                 filtre(n.hub.agent(node["nom"], "GET", "/api/agent/apps-" + quoi, timeout=8), n.apps.catalog)
             res.append(dict(d, noeud=node["nom"]))
         except ApiError as ex:
@@ -924,16 +924,16 @@ def _apps_mesures(n, quoi, filtre):
     return {"noeuds": res}
 
 
-@route("GET", "/api/apps-sante", "lecture", hub=True)
+@route("GET", "/api/apps-suivi", "lecture", hub=True)
 def h_apps_sante(n, r):
     from .maitrise import filtrer_sante
-    return _apps_mesures(n, "sante", filtrer_sante)
+    return _apps_mesures(n, "suivi", n.apps.maitrise.sante, filtrer_sante)
 
 
 @route("GET", "/api/apps-donnees", "lecture", hub=True)
 def h_apps_donnees(n, r):
     from .maitrise import filtrer_donnees
-    return _apps_mesures(n, "donnees", filtrer_donnees)
+    return _apps_mesures(n, "donnees", n.apps.maitrise.donnees, filtrer_donnees)
 
 
 @route("POST", "/api/apps/(?P<id>[a-z0-9-]+)/(?P<quoi>limites|horaire)", "action", hub=True)
