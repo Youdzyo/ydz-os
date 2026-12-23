@@ -61,12 +61,13 @@ export function rapportSemaineResumeDemo() {
 const MODELES = [
   ["temperature", "warn", "Pi One chauffe : 76 °C"], ["temperature", "crit", "Pi One chauffe : 81 °C"], ["noeud", "warn", "VAULT ne répond plus"],
   ["noeud", "ok", "VAULT est de nouveau en ligne"], ["sauvegarde", "info", "Sauvegarde vers le PC réussie et vérifiée"],
-  ["sauvegarde", "warn", "Sauvegarde ratée : le PC ne répond pas (éteint ?)"], ["nouvel_appareil", "warn", "Appareil inconnu sur le réseau"],
+  ["sauvegarde", "warn", "Sauvegarde ratée : Le PC est injoignable."], ["nouvel_appareil", "warn", "Appareil inconnu sur le réseau"],
   ["presence", "info", "Appareil suivi : arrivé sur le réseau"], ["presence", "info", "Appareil suivi : parti du réseau"],
   ["maj_apps", "info", "Jellyfin : nouvelle version disponible"], ["maj_ydz", "info", "YDZ OS 1.0.64 est prête à installer"],
   ["app", "warn", "VAULT : jellyfin s'est arrêtée"], ["disque", "warn", "VAULT : disque « donnees » se remplit à 86 %"],
   ["donnees", "warn", "Forfait 4G : 80 % utilisés (40 Go sur 50)"], ["debit", "warn", "Le test de débit Internet a échoué"],
   ["rappel", "info", "Rappel"], ["minecraft", "info", "Un joueur a rejoint le serveur Minecraft"], ["pin", "warn", "Code PIN verrouillé (réseau local) après 5 essais"],
+  ["autre", "crit", "Internet est coupé."], ["autre", "ok", "Internet est rétabli (coupure de 4 min)."], ["autre", "info", "Rendez-vous bientôt"],
 ];
 let ALERTES = null;
 function alertes() {
@@ -75,7 +76,7 @@ function alertes() {
   const now = Math.floor(Date.now() / 1000);
   const out = [];
   let t = now - 20 * 60;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 400; i++) {                                         // environ 60 jours : la période « 90 jours » se voit
     const m = MODELES[Math.floor(alea(i, 11) * MODELES.length)];
     const e = { t, type: m[0], niveau: m[1], texte: m[2] };
     if (i === 3 || i === 4) e.mode = "cinema";                            // deux alertes retenues par le mode Cinéma
@@ -90,7 +91,7 @@ const borne = (v, lo, hi, d) => (/^\d{1,6}$/.test(v || "") ? Math.max(lo, Math.m
 
 export function alertesDemo(requete) {
   const q = new URLSearchParams(requete || "");
-  const type = IDS.has(q.get("type")) ? q.get("type") : "tout";
+  const type = IDS.has(q.get("type")) || q.get("type") === "autre" ? q.get("type") : "tout";
   const gravite = ["crit", "warn", "info"].includes(q.get("gravite")) ? q.get("gravite") : "tout";
   const periode = ["jour", "7j", "30j", "tout"].includes(q.get("periode")) ? q.get("periode") : "30j";
   const cherche = plier(q.get("q")).trim().slice(0, 60);

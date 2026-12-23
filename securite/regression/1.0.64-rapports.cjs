@@ -60,6 +60,9 @@ for i in range(6):
     h.alerte("temperature", "crit", "Pi One chauffe : 8%d °C" % i, ui=False)
 h.alerte("app", "warn", "Appareil " + sys.argv[3], ui=False)
 h.alerte("sauvegarde", "info", "Sauvegarde vers le PC réussie", ui=False)
+# A64-08 : une alerte de 60 jours (période « 90 jours » seulement) ; le type « reseau » n'est pas réglable : « Autre »
+h.journal_alertes.relayer({"type": "disque", "niveau": "warn", "texte": "Il y a 60 jours", "heure": int(s.now()) - 60 * 86400})
+h.alerte("reseau", "crit", "Internet est coupé.", ui=False)
 srv = serve(n, port, os.path.join(sys.argv[1], "ui"), host="127.0.0.1", tries=1)
 print(json.dumps({"port": port, "ecran": s.files[auth.LocalToken.KIOSK_FILE].strip()}), flush=True)
 sys.stdin.read()
@@ -165,6 +168,8 @@ const deborde = (larg) => [...document.querySelectorAll('.scene *')].filter((e) 
       const m = await import('/js/graphes-rapport.js');
       return ['=1+1', '+33 6', '-2+3', '@SOMME(A1)', '\t=x', 'a;b', 'x"y', 'normal', 12.5, null].map(m.celluleCsv);
     });
+    const n5 = await p.evaluate(async () => (await import('/js/graphes-rapport.js')).ligneCsv(['-5', '-2,5', -5, -2.5, '-5+1', '-', '-5;=A1', '-5 °C']));
+    verifier('A64-12', n5 === '-5;-2,5;-5;-2,5;\'-5+1;\'-;"\'-5;=A1";\'-5 °C', 'CSV : un nombre négatif reste un nombre ; tout le reste qui commence par « - » est toujours neutralisé', n5);
     verifier('C2', JSON.stringify(r) === JSON.stringify(["'=1+1", "'+33 6", "'-2+3", "'@SOMME(A1)", "'\t=x", '"a;b"', '"x""y"', 'normal', '12,5', '']),
       'CSV : cellules commençant par = + - @ (ou tabulation) neutralisées, guillemets et « ; » protégés', JSON.stringify(r));
 
@@ -247,18 +252,18 @@ const deborde = (larg) => [...document.querySelectorAll('.scene *')].filter((e) 
     await pause(300);
     r = await p.evaluate(() => ({ n: document.querySelectorAll('.al-ligne').length, compte: document.querySelector('.al-compte').textContent, pages: !!document.querySelector('.al-pages'),
       xss: !!window.__xss || !!document.querySelector('[data-xss]'), texte: [...document.querySelectorAll('.al-texte')].map((x) => x.textContent).find((t) => t.includes('<img')) || '' }));
-    verifier('J1', r.n === 25 && /^48 alertes$/.test(r.compte) && r.pages && !r.xss && r.texte.includes('onerror'),
-      'journal (vrai démon) : 25 par page sur 48, texte hostile affiché comme du texte, rien d\'injecté', JSON.stringify(r).slice(0, 200));
+    verifier('J1', r.n === 25 && /^49 alertes$/.test(r.compte) && r.pages && !r.xss && r.texte.includes('onerror'),
+      'journal (vrai démon) : 25 par page sur 49, texte hostile affiché comme du texte, rien d\'injecté', JSON.stringify(r).slice(0, 200));
     await p.click('[data-action="al-gravite"][data-v="crit"]');
     await pause(700);
     r = await p.evaluate(() => ({ n: document.querySelectorAll('.al-ligne').length, crit: document.querySelectorAll('.al-ligne.crit').length, pages: !!document.querySelector('.al-pages') }));
-    verifier('J2', r.n === 6 && r.crit === 6 && !r.pages, 'filtre « Critiques » : les 6 critiques, sans pagination', JSON.stringify(r));
+    verifier('J2', r.n === 7 && r.crit === 7 && !r.pages, 'filtre « Critiques » : les 7 critiques, sans pagination', JSON.stringify(r));
     await p.click('[data-action="al-gravite"][data-v="tout"]');
     await pause(500);
     await p.click('[data-action="al-page"][data-p="1"]');
     await pause(700);
     r = await p.evaluate(() => ({ n: document.querySelectorAll('.al-ligne').length, txt: document.querySelector('.al-pages > span')?.textContent }));
-    verifier('J3', r.n === 23 && r.txt === '26–48 sur 48', 'pagination : page 2 (26 à 48)', JSON.stringify(r));
+    verifier('J3', r.n === 24 && r.txt === '26–49 sur 49', 'pagination : page 2 (26 à 49)', JSON.stringify(r));
     await p.fill('[data-champ="q"]', 'temperature 82');
     await pause(150);
     await p.fill('[data-champ="q"]', 'chauffe : 82');
@@ -275,6 +280,44 @@ const deborde = (larg) => [...document.querySelectorAll('.scene *')].filter((e) 
     await pause(600);
     r = await p.evaluate(() => document.querySelectorAll('.al-ligne').length);
     verifier('J6', r === 1, 'période « Aujourd\'hui »', r);
+    await ctx.close();
+
+    // A64-08 : la tour ne répond plus pendant une recherche : une tentative, puis un message et « Réessayer »
+    ctx = await contexte({ viewport: { width: 1280, height: 720 } });
+    p = await ctx.newPage();
+    p.on('pageerror', (x) => errs.push('panne : ' + x.message));
+    let panne = false, demandes = 0;
+    await p.route('**/api/alertes?*', (route) => { demandes += 1; return panne ? route.abort() : route.continue(); });
+    await p.goto(`${B}/?billet=${await billet()}#/alertes`);
+    await pret(p);
+    await p.waitForSelector('.al-liste .al-ligne', { timeout: 10000 });
+    panne = true; demandes = 0;
+    await p.fill('[data-champ="q"]', 'chauffe : 82');
+    await pause(8000);                                    // la relecture générale (toutes les 5 s) passe aussi par là
+    const pendant = demandes;
+    r = await p.evaluate(() => ({ msg: document.querySelector('.al-erreur')?.innerText || '', btn: !!document.querySelector('[data-action="al-reessayer"]'), liste: !!document.querySelector('.al-liste'), q: document.querySelector('[data-champ="q"]').value }));
+    await p.click('[data-action="al-reessayer"]');
+    await pause(1200);
+    const apresClic = demandes;
+    panne = false;
+    await p.click('[data-action="al-reessayer"]');
+    await p.waitForSelector('.al-liste .al-ligne', { timeout: 8000 });
+    const t8 = await p.evaluate(() => ({ l: [...document.querySelectorAll('.al-texte')].map((x) => x.textContent), err: !!document.querySelector('.al-erreur') }));
+    verifier('A64-08', pendant === 1 && apresClic === 2 && r.btn && !r.liste && /indisponible/.test(r.msg) && /Réessayer/.test(r.msg) && r.q === 'chauffe : 82'
+      && t8.l.length === 1 && t8.l[0] === 'Pi One chauffe : 82 °C' && !t8.err,
+      'tour injoignable 8 s avec une recherche tapée : UNE requête, message et bouton ; « Réessayer » : une seule de plus ; tour revenue : la recherche aboutit', JSON.stringify({ pendant, apresClic, ...r }));
+    await p.fill('[data-champ="q"]', '');
+    await pause(700);
+    await p.selectOption('[data-fin="al-type"]', 'autre');
+    await pause(700);
+    const autres = await p.evaluate(() => [...document.querySelectorAll('.al-texte')].map((x) => x.textContent));
+    await p.selectOption('[data-fin="al-type"]', 'tout');
+    await p.click('[data-action="al-periode"][data-v="tout"]');
+    await pause(700);
+    const longue = await p.evaluate(() => [...document.querySelectorAll('.al-texte')].map((x) => x.textContent).includes('Il y a 60 jours')
+      || document.querySelector('.al-compte').textContent);
+    verifier('A64-08b', autres.length === 1 && autres[0] === 'Internet est coupé.' && longue === '50 alertes',
+      'filtre « Autre » (Internet, agenda…) et période « 90 jours » : l\'alerte de 60 jours est comptée', JSON.stringify({ autres, longue }));
     await ctx.close();
 
     // captures du journal filtré (démonstration : données d'exemple propres)

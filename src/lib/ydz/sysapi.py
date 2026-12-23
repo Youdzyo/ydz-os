@@ -95,12 +95,34 @@ class System:
         time.sleep(s)
 
     # --- fichiers --------------------------------------------------------
-    def read(self, path, default=None):
+    def read(self, path, default=None, maxi=None):
+        """Le texte du fichier, ou `default`.
+        1.0.64 (A64-11) : avec `maxi`, lecture BORNÉE d'un journal : jamais plus de maxi + 1 octets en mémoire, jamais à
+        travers un lien symbolique, seulement un fichier ordinaire (O_NONBLOCK : un tube ne bloque pas le démon).
+        Fichier absent -> `default` ; lien, tube, dossier ou fichier trop gros -> OSError (ELOOP, EINVAL, EFBIG)."""
+        if maxi is not None:
+            return self._read_borne(path, default, maxi)
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 return f.read()
         except OSError:
             return default
+
+    @staticmethod
+    def _read_borne(path, default, maxi):
+        import errno
+        import stat
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            return default
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(errno.EINVAL, "pas un fichier ordinaire", path)
+            brut = f.read(maxi + 1)
+        if len(brut) > maxi:
+            raise OSError(errno.EFBIG, "fichier trop gros", path)
+        return brut.decode("utf-8", "replace")
 
     def write(self, path, data, mode=None):
         """Écriture atomique (fichier temporaire + renommage).
@@ -164,12 +186,17 @@ class System:
         return True
 
     def append(self, path, data, mode=0o640):
-        """Ajout en fin de fichier (journaux) : une seule écriture courte, pas de réécriture complète."""
+        """Ajout en fin de fichier (journaux) : une seule écriture courte, pas de réécriture complète.
+        1.0.64 (A64-11) : jamais à travers un lien symbolique, seulement dans un fichier ordinaire (OSError sinon)."""
+        import errno
+        import stat
         d = os.path.dirname(path)
         if d:
             os.makedirs(d, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, mode)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError(errno.EINVAL, "pas un fichier ordinaire", path)
             f.write(data)
 
     def write_sys(self, path, data):
@@ -662,7 +689,7 @@ class FakeSystem(System):
     def advance(self, s):
         self.sleep(s)
 
-    def read(self, path, default=None):
+    def read(self, path, default=None, maxi=None):
         v = self.files.get(path, default)
         return v() if callable(v) else v
 

@@ -227,7 +227,7 @@ const vue = {
         <p class="rm-phrase">${fini(choisi.fonctionnement_pct) ? `La tour a tourné <b>${nf(choisi.fonctionnement_pct, 1)} %</b> du temps` : "La semaine vient de commencer"}${choisi.alertes?.crit ? `, avec <b>${pluriel(choisi.alertes.crit, "alerte critique", "alertes critiques")}</b>` : ", sans alerte critique"}.${avant ? " Comparé à la semaine d'avant." : ""}</p>
       </section>
       <section class="rm-grille" data-cle="rm-grille-semaine">${TUILES_SEMAINE.map((t) => tuile(t, choisi, [[avant, "la semaine d'avant", false]])).join("")}</section>
-      <p class="note-fine rm-note">${ic("info")}Semaine du lundi 00:00 au dimanche 23:59, à l'heure de la tour : 8 semaines gardées. Le rapport de la semaine finie est prêt le lundi à 8 h. Rappels : affichés, touchés « Fait », ou manqués (remplacés par l'échéance suivante ou passés pendant que la tour était éteinte).</p>
+      <p class="note-fine rm-note">${ic("info")}Semaine du lundi 00:00 au dimanche 23:59, à l'heure de la tour : 8 semaines gardées. Le rapport de la semaine finie est prêt le lundi à 8 h. Rappels : affichés, touchés « Fait », ou manqués (affichés, puis remplacés par l'échéance suivante sans « Fait »). Un rappel passé pendant que la tour était éteinte n'est pas compté.</p>
     </div>`;
   },
   actions: {
