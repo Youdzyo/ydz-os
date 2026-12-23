@@ -949,6 +949,7 @@ function verifierSauvegardeDemo() {
 }
 function reglerSauvegarde(c) {
   if (c.heure !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(c.heure)) return err(400, "heure", "Heure invalide (forme attendue : 04:00).");
+  if (c.inclure_photos !== undefined) return err(400, "inclure_photos", "Inclure les photos du cadre dans la sauvegarde : pas encore disponible.");
   if (c.garder !== undefined && !(c.garder >= 1 && c.garder <= 60)) return err(400, "garder", "Garde de 1 à 60 sauvegardes sur le PC.");
   if (c.mode !== undefined && !["pc_allume", "heure"].includes(c.mode)) return err(400, "mode", "Mode inconnu.");
   if (c.intervalle_h !== undefined && !(c.intervalle_h >= 6 && c.intervalle_h <= 72)) return err(400, "intervalle_h", "Écart entre deux sauvegardes : de 6 à 72 heures.");

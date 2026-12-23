@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Régression 1.0.65 — écran et cadre photo : dates, albums, photo du jour, réglages, photos dans la sauvegarde.
+"""Régression 1.0.65 — écran et cadre photo : dates, albums, photo du jour, réglages, écran sans code, vignettes.
 
     python3 securite/regression/1.0.65-cadre.py [dossier src]
 
@@ -11,8 +11,9 @@ dossier temporaire ; openssl est le vrai ; smbclient est un faux (un dossier tie
   * albums : bornes, noms hostiles, doublons, photo supprimée retirée des albums, album supprimé, une écriture par demande ;
   * photo du jour : stable toute la journée et après un redémarrage, « ce jour-là les années passées » d'abord ;
   * accès : rien sans session, rien pour les visiteurs, écran de la tour en lecture seule, jeton de raccourci refusé ;
-  * sauvegarde : photos exclues par défaut, preuve forte pour les inclure, taille annoncée = taille mise, droits 0700/0600 à la
-    restauration, archive vérifiée, place insuffisante (la configuration part quand même), photo abîmée jamais emportée.
+  * audit A65 : photos jamais dans la sauvegarde (réglage refusé, état ancien relu éteint) ; écran sans code : seulement ce que
+    le réglage « Galerie sur l'écran de la tour » permet (liste, photo, vignette, photo du jour) ; vignettes hostiles, quotas,
+    suppression ; noms d'albums ; dates d'usine ; écritures ; dossier de la simulation effacé.
 Les constats A60 et B60 sont rejoués par 1.0.60-photos-rapport.py (à lancer aussi).
 """
 import io
@@ -277,8 +278,8 @@ try:
         ph.regler_album({"creer": "Album %d" % i})
     c21 = erreur(ph.regler_album, {"creer": "Un de trop"})
     s.m += 61
-    rafale = [erreur(ph.regler_album, {"album": A, "nom": "Mer"}, client="1.2.3.4") for _ in range(62)]
-    verifier("L5", c21 == "plein" and rafale[:60] == [None] * 60 and rafale[60:] == ["trop_vite"] * 2, "20 albums au plus ; 60 demandes par minute et par client", c21)
+    rafale = [erreur(ph.regler_album, {"album": A, "nom": "Mer"}, client="1.2.3.4") for _ in range(22)]
+    verifier("L5", c21 == "plein" and rafale[:20] == [None] * 20 and rafale[20:] == ["trop_vite"] * 2, "A65-09 : 20 albums au plus ; 20 demandes par minute et par client", c21)
     PH.Photos._ecrire_json = staticmethod(vrai)
     # taille maximale : 500 photos, 20 albums qui les contiennent toutes, noms de 40 caractères de 4 octets
     p2 = PH.Photos(n.hub, dossier=os.path.join(TMP, "plein"))
@@ -385,10 +386,10 @@ try:
             http("POST", "/api/affichage", {"photo_jour": True})[0], http("POST", "/api/sauvegarde", {"inclure_photos": True})[0], http("GET", "/api/sauvegarde")[0]]
     ecran = [http("GET", "/api/photos", entetes=ECRAN)[0], http("GET", "/api/photos/" + ID, entetes=ECRAN)[0]]
     ecran_non = [http("POST", "/api/photos/albums", x, ECRAN) for x in ({"creer": "x"}, {"album": al1["album"], "supprimer": True}, {"album": al1["album"], "retirer": [ID]})]
-    ecran_non += [http("POST", "/api/photos/supprimer", {"id": ID}, ECRAN), http("POST", "/api/sauvegarde", {"inclure_photos": True}, ECRAN)]
+    ecran_non += [http("POST", "/api/photos/supprimer", {"id": ID}, ECRAN)]
     verifier("H1", c1 == 200 and anon == [401] * 6 and ecran == [200, 200] and all(x[0] == 401 and x[1].get("preuve_forte") is True for x in ecran_non)
              and http("GET", "/api/photos", entetes=J)[1]["albums"][0]["photos"] == [ID],
-             "anonyme : 401 partout ; écran de la tour : lecture seule (ranger, retirer, inclure dans la sauvegarde demandent le code)", (anon, ecran, [x[0] for x in ecran_non]))
+             "anonyme : 401 partout ; écran de la tour : lecture seule (ranger et retirer demandent le code)", (anon, ecran, [x[0] for x in ecran_non]))
     c, r = http("POST", "/api/raccourcis", {"action": "creer", "nom": "Essai", "permissions": ["etat"]}, J)
     jr = next((v for v in (r.get("jeton"), (r.get("raccourci") or {}).get("jeton") if isinstance(r.get("raccourci"), dict) else None) if isinstance(v, str)), None)
     B_ = {"Authorization": "Bearer %s" % jr}
@@ -405,142 +406,264 @@ try:
     c, r = http("POST", "/api/photos/supprimer", {"id": ID}, J)
     verifier("H4", c == 200 and http("GET", "/api/photos", entetes=J)[1]["albums"][0]["nombre"] == 0, "photo retirée par HTTP : retirée de son album")
 
-    # ================================================================================ 6. sauvegarde
-    PC = os.path.join(TMP, "pc")
-    os.makedirs(PC)
-    CONFIG = os.path.join(TMP, "config-etc")
-    os.makedirs(CONFIG)
+    # ================================================================================ 6. A65-01 à 07 : photos hors de la sauvegarde
+    PC, CONFIG = os.path.join(TMP, "pc"), os.path.join(TMP, "config-etc")
+    os.makedirs(PC), os.makedirs(CONFIG)
     open(os.path.join(CONFIG, "ydz.conf"), "w").write("noeuds=forge\n")
-    appels = []
 
     def run_sv(argv, input=None, timeout=30, env=None):
-        appels.append((list(argv), timeout))
         if argv[0] == "openssl":
             return System.run(s, argv, input=input, timeout=timeout, env=env)
         if argv == ["smbclient", "--help"]:
             return Res(0, "--client-protection=sign|encrypt|off", "")
-        if argv[0] == "smbclient":
-            cmd = argv[-1]
-            if cmd.startswith("put "):
-                shutil.copy(cmd.split('"')[1], os.path.join(PC, cmd.split('"')[3]))
-            return Res(0, "", "")
+        if argv[0] == "smbclient" and argv[-1].startswith("put "):
+            shutil.copy(argv[-1].split('"')[1], os.path.join(PC, argv[-1].split('"')[3]))
         return Res(0, "", "")
-
-    def processus_sv(argv, env=None, erreurs=False):
-        appels.append((list(argv), None))
-        if argv[0] == "prlimit":                                  # le vrai prlimit, un faux « smbclient get » (cp)
-            c_ = argv[-1].split('"')
-            i = argv.index("--")
-            argv = argv[:i + 1] + ["cp", os.path.join(PC, c_[1]), c_[3]]
-        return System.processus(s, argv, env=env, erreurs=erreurs)
-    vrai_run = s.run
-    s.run, s.processus = run_sv, processus_sv
+    vrai_run, vrai_processus = s.run, s.processus
     sv = n.hub.sauvegarde
-    sv.sources = (CONFIG,)
+    formes = [http("POST", "/api/sauvegarde", {"inclure_photos": v}, h) for v in (True, False, "oui", None) for h in (J, ECRAN)]
+    n.state.set("sauvegarde", dict(sv.reglages(), inclure_photos=True))            # état d'une version de développement
+    relu = (sv.reglages(), http("GET", "/api/sauvegarde", entetes=J)[1], http("GET", "/api/etat", entetes=J)[1]["sauvegarde"])
+    s.run = run_sv
+    sv.sources = (CONFIG, os.path.dirname(PH.DOSSIER))
+    vraie_exclusion = SA.EXCLUS
+    SA.EXCLUS = SA.EXCLUS + (PH.DOSSIER,)                       # l'emplacement d'essai tient lieu de /var/lib/ydz/cadre-photo
     sv.pc_allume = lambda r_: True
     sv.regler({"hote": "192.168.1.23", "actif": True})
-    s.statvfs = lambda p_: (10 ** 11, 6 * 10 ** 10)
-    alertes = []
-    n.hub.relais.append(alertes.append)
+    ph = n.hub.photos
+    ph.ajouter(png(3000, tiff()))
+    sv.verifier_apres = False
+    sv.lancer(manuel=False)
+    f = os.path.join(PC, sv.derniere()["fichier"])
+    clair = os.path.join(TMP, "clair.tar.gz")
+    subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-in", f, "-out", clair, "-pass", "env:P"],
+                   check=True, env=dict(os.environ, P=sv.reglages()["phrase"]))
+    with tarfile.open(clair) as t_:
+        noms = t_.getnames()
+    SA.EXCLUS, s.run = vraie_exclusion, vrai_run
+    verifier("S1", all(c_ == 400 and r_.get("code") == "inclure_photos" and "pas encore disponible" in r_["erreur"] for c_, r_ in formes)
+             and not any("inclure_photos" in x for x in relu) and sv.derniere()["ok"] and any("ydz.conf" in x for x in noms)
+             and not any("cadre-photo" in x for x in noms) and SA.exclu("/var/lib/ydz/cadre-photo/index.json"),
+             "A65-01/02/04 : « inclure les photos » refusé (400, pas encore disponible) ; un état ancien qui le portait est relu éteint ; aucune photo dans l'archive",
+             ([c_ for c_, _r in formes], noms))
+    verifier("S2", not any(hasattr(x, y) for x, y in ((ph, "pour_sauvegarde"), (SA, "ajouter_photos"), (SA, "RE_RESTE"))), "A65-06 : plus aucun code d'archive de photos")
 
-    def contenu():
-        """(entrées de la dernière archive du PC : nom -> (mode, type, taille, uid), chemin du .tar.gz déchiffré)"""
-        f = os.path.join(PC, sv.derniere()["fichier"])
-        clair = os.path.join(TMP, "clair.tar.gz")
-        subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-in", f, "-out", clair, "-pass", "env:P"],
-                       check=True, env=dict(os.environ, P=sv.reglages()["phrase"]))
-        with tarfile.open(clair) as t_:
-            return {m.name: (oct(m.mode), m.type, m.size, m.uid) for m in t_}, clair
-    ids = [ph_["id"] for ph_ in (n.hub.photos.ajouter(png(3000 + i, tiff(), bourre=150_000)) for i in range(6))]
-    alb = n.hub.photos.regler_album({"creer": "Vacances", "photos": ids[:2]})["album"]
-    dossier = n.hub.photos.dossier
-    sv.lancer(manuel=False)
-    e0, _ = contenu()
-    d0 = sv.status(complet=True)
-    verifier("S1", SA.DEFAUTS["inclure_photos"] is False and d0["inclure_photos"] is False and not any("cadre-photo" in k for k in e0) and "ydz-sauvegarde.json" in e0
-             and d0["derniere"]["photos"] is None and SA.exclu("/var/lib/ydz/cadre-photo") and SA.exclu("/var/lib/ydz/cadre-photo/index.json"),
-             "par défaut : aucune photo dans l'archive, le dossier reste exclu du parcours", sorted(e0)[:4])
-    p = d0["photos_cadre"]
-    vraie = sum(os.path.getsize(os.path.join(dossier, f)) for f in os.listdir(dossier) if not f.endswith(".json"))
-    verifier("S2", p["nombre"] == 6 and p["octets"] == vraie and p["octets_pc"] == 7 * vraie and p["place_ok"] is True, "taille annoncée avant d'activer = taille réelle des photos", (p["octets"], vraie))
-    phrases = {h: SA.chemin_reseau(h, "192.168.1.41")[0] for h in ("192.168.1.23", "192.168.8.2", "10.0.0.4", "100.101.102.103", "82.64.1.2", None, "999.1.1.1", "x")}
-    verifier("S3", phrases == {"192.168.1.23": "maison", "192.168.8.2": "autre", "10.0.0.4": "autre", "100.101.102.103": "tailscale", "82.64.1.2": "internet", None: "inconnu", "999.1.1.1": "inconnu", "x": "inconnu"}
-             and "n'use pas la 4G" in p["chemin_texte"], "chemin réseau : « ça reste dans la maison » seulement pour un PC sur le même réseau que la tour", phrases)
-    c1, _ = http("POST", "/api/sauvegarde", {"inclure_photos": "oui"}, J)
-    c2, r2 = http("POST", "/api/sauvegarde", {"inclure_photos": True}, J)
-    s.t += 100
-    sv.lancer(manuel=False)
-    e1, clair = contenu()
-    d1 = sv.status(complet=True)
-    dans = {k: v for k, v in e1.items() if "cadre-photo" in k}
-    verifier("S4", c1 == 400 and c2 == 200 and r2["inclure_photos"] is True and dans.get("var/lib/ydz/cadre-photo", (0, 0))[:2] == ("0o700", tarfile.DIRTYPE)
-             and {k.rsplit("/", 1)[1] for k in dans if k.count("/") == 4} == {i + ".png" for i in ids} | {"index.json", "albums.json"}
-             and all(v[0] == "0o600" and v[1] == tarfile.REGTYPE and v[3] == 0 for k, v in dans.items() if k.count("/") == 4) and d1["derniere"]["photos"] == 6,
-             "avec le code : les 6 photos, l'index et les albums, en 0600 dans un dossier 0700, à root", len(dans))
-    verifier("S5", d1["derniere"]["verifiee"] == "oui" and d1["controles"][0]["resultat"] == "oui" and d1["controles"][0]["fichiers"] == len(e1)
-             and len(d1["controles"][0]["relu"]) == 5 and any(a_[0][:2] == ["prlimit", "--fsize=%d" % (sv.derniere()["taille_envoi"] + SA.MARGE_RELECTURE)] for a_ in appels),
-             "archive avec photos relue sur le PC, empreinte comparée, déchiffrée, listée ; compte rendu juste ; prlimit à la taille envoyée", d1["controles"][0])
-    # restauration : le démon relit les photos restaurées, droits compris
-    rest = os.path.join(TMP, "restaure")
-    os.makedirs(rest)
-    subprocess.run(["tar", "-xzf", clair, "-C", rest], check=True, stderr=subprocess.DEVNULL)
-    d_r = os.path.join(rest, "var/lib/ydz/cadre-photo")
-    pr = PH.Photos(n.hub, dossier=d_r)
-    lr = pr.liste()
-    verifier("S6", oct(os.stat(d_r).st_mode & 0o777) == "0o700" and lr["nombre"] == 6 and {x["date"] for x in lr["photos"]} == {"2024-07-14"} and next(x["photos"] for x in lr["albums"] if x["id"] == alb) == ids[:2]
-             and pr.lire(ids[0]).donnees == n.hub.photos.lire(ids[0]).donnees and oct(os.stat(dossier).st_mode & 0o777) == "0o700",
-             "restauration avec tar : dossier 0700, photos acceptées par le démon, dates et albums retrouvés ; le dossier d'origine garde ses droits")
-    # contenu hostile dans le dossier : jamais emporté
-    os.symlink("/etc/shadow", os.path.join(dossier, "e" * 32 + ".jpg"))
-    open(os.path.join(dossier, ".envoi-0123456789abcdef.tmp"), "wb").write(b"x" * 1000)
-    f0 = os.path.join(dossier, ids[0] + ".png")
-    b0 = open(f0, "rb").read()
-    open(f0, "wb").write(b0[:-20] + b"Y" * 20)                      # même taille, autre contenu
-    os.unlink(os.path.join(dossier, ids[1] + ".png"))
-    os.symlink("/etc/passwd", os.path.join(dossier, ids[1] + ".png"))
-    s.t += 100
-    sv.lancer(manuel=False)
-    e2, _ = contenu()
-    noms = {k.rsplit("/", 1)[1] for k in e2 if "cadre-photo/" in k}
-    verifier("S7", noms == {i + ".png" for i in ids[2:]} | {"index.json", "albums.json"} and sv.derniere()["photos"] == 4 and sv.derniere()["verifiee"] == "oui",
-             "photo modifiée, liens symboliques, fichier temporaire : jamais dans l'archive ; le nombre annoncé est celui des photos mises", len(noms))
-    # place insuffisante : la configuration part quand même
+    # ================================================================================ 7. A65-03 : l'écran sans code
+    s.m += 61
+    ph.supprimer(tout=True)
+    for a_ in ph.liste()["albums"]:
+        ph.regler_album({"album": a_["id"], "supprimer": True})
+    s.t = heure(2027, 7, 14, 7, 30)
+    dates = ("2024:07:14", "2023:07:02", "2025:01:05", "2026:02:06", "2026:02:09")
+    ids = [ph.ajouter(jpeg(400 + i, tiff(date=d_.encode() + b" 10:00:00\x00")))["id"] for i, d_ in enumerate(dates)]
+    MINI = [jpeg(700 + i) for i in range(5)]
+    for i, k in enumerate(ids):
+        ph.ajouter_vignette(k, MINI[i])
+    MONTRE = ph.regler_album({"creer": "Montré", "photos": [ids[2], ids[3]]})["album"]
+    PRIVE = ph.regler_album({"creer": "Privé Mamie", "photos": [ids[0], ids[3]]})["album"]
+    ma = n.hub.maison
+    ma.regler({"cadre_source": "album:" + MONTRE, "photo_jour": True, "cadre_actif": True})
+
+    def vue(h):
+        c_, l_ = http("GET", "/api/photos", entetes=h)
+        return l_, [http("GET", "/api/photos/" + k, entetes=h)[0] for k in ids], [http("GET", "/api/photos/%s/vignette" % k, entetes=h)[0] for k in ids]
+    le, pe, ve = vue(ECRAN)
+    lj, pj_, vj = vue(J)
+    brut = json.dumps(le, ensure_ascii=False)
+    verifier("V1", ma.reglages()["galerie_ecran"] == "cadre" and le["restreinte"] is True and {p["id"] for p in le["photos"]} == {ids[2], ids[3]} and le["nombre"] == 2
+             and [a_["nom"] for a_ in le["albums"]] == ["Montré"] and not any(x in brut for x in ("Mamie", PRIVE, ids[0], ids[1], ids[4], "2024-07-14", "2023-07-02", "2026-02-09"))
+             and pe == ve == [404, 404, 200, 200, 404],
+             "A65-03 : par défaut, l'écran sans code ne reçoit que la sélection du cadre : liste, photos et vignettes ; rien des autres (ni nom, ni date)", (pe, ve))
+    verifier("V2", lj["restreinte"] is False and lj["nombre"] == 5 and len(lj["albums"]) == 2 and pj_ == vj == [200] * 5, "A65-03 : avec une session PIN : tout", (pj_, vj))
+    melange = dict(ECRAN, **J)
+    faux = dict(ECRAN, **{"X-YDZ-Jeton": "x" * 43})
+    verifier("V3", vue(melange)[0]["nombre"] == 5 and vue(faux)[1] == pe, "écran avec une session PIN ouverte : tout ; avec un faux jeton : la sélection seulement")
+    # photo du jour : le 14 juillet 2024 est un « souvenir » parfait, mais il n'est pas dans la sélection
+    e1 = http("GET", "/api/etat", entetes=ECRAN)[1]
+    jour1 = e1["affichage"]["photo_jour"]
+    v1 = e1["photos"]["version"]
+    ref = [http("POST", "/api/affichage", x, ECRAN) for x in ({"galerie_ecran": "tout"}, {"galerie_ecran": "eteinte"}, {"cadre_source": "tout"}, {"cadre_source": "album:" + PRIVE})]
+    meme = http("POST", "/api/affichage", {"galerie_ecran": "cadre", "cadre_source": "album:" + MONTRE, "cadre_duree_s": 60}, ECRAN)[0]
+    verifier("V4", all(c_ == 401 and r_.get("preuve_forte") is True for c_, r_ in ref) and meme == 200 and ma.reglages()["galerie_ecran"] == "cadre" and vue(ECRAN)[1] == pe,
+             "A65-03 : l'écran ne peut pas élargir lui-même ce qu'il voit (galerie, sélection du cadre : code PIN) ; le reste de ses réglages marche", [c_ for c_, _r in ref])
+    c_, r_ = http("POST", "/api/affichage", {"galerie_ecran": "tout"}, J)
+    ph._du_jour = None                                           # (le choix du matin est gardé tant qu'il reste permis)
+    e2 = http("GET", "/api/etat", entetes=ECRAN)[1]
+    lt, pt, vt = vue(ECRAN)
+    verifier("V5", jour1["id"] in (ids[2], ids[3]) and c_ == 200 and r_["galerie_ecran"] == "tout" and lt["nombre"] == 5 and len(lt["albums"]) == 2 and pt == vt == [200] * 5
+             and (e2["affichage"]["photo_jour"]["id"], e2["affichage"]["photo_jour"]["annees"]) == (ids[0], 3) and e2["photos"]["version"] != v1,
+             "A65-03 : photo du jour tirée dans ce que l'écran voit ; « toutes les photos » : tout ; la version change (le cadre relit)", (jour1, e2["affichage"]["photo_jour"]))
+    http("POST", "/api/affichage", {"galerie_ecran": "eteinte"}, J)
+    lo, po, vo = vue(ECRAN)
+    ma.regler({"cadre_actif": False, "photo_jour": False})
+    lo2, po2, vo2 = vue(ECRAN)
+    ma.regler({"photo_jour": True})
+    jour3 = ma.status()["photo_jour"]["id"]
+    po3 = vue(ECRAN)[1]
+    ma.regler({"cadre_actif": True})
+    verifier("V6", lo["photos"] == [] and lo["albums"] == [] and lo["nombre"] == 0 and set(lo["cadre"]) == {ids[2], ids[3]} and po == pe
+             and lo2["cadre"] == [] and po2 == vo2 == [404] * 5 and [k for k, c in zip(ids, po3) if c == 200] == [jour3] and "Montré" not in json.dumps(lo, ensure_ascii=False),
+             "A65-03 : galerie éteinte : liste vide ; le cadre lit encore ce qu'il joue (identifiants seulement) ; cadre éteint aussi : plus rien, sauf la photo du jour", (po, po2, po3))
+    ma.regler({"galerie_ecran": "cadre", "cadre_source": "ce-mois"})
+    cm = {p["id"] for p in vue(ECRAN)[0]["photos"]}
+    v_juil = ph.resume()["version"]
+    s.t = heure(2027, 11, 2, 7, 30)                              # novembre : aucun souvenir : le cadre joue tout, l'écran le voit
+    lv = vue(ECRAN)[0]
+    ma.regler({"cadre_source": "tout"})
+    ltout = vue(ECRAN)[0]
+    s.t = heure(2027, 7, 14, 7, 30)
+    verifier("V7", cm == {ids[0], ids[1]} and lv["nombre"] == 5 and lv["albums"] == [] and ph.resume()["version"] != v_juil and ltout["restreinte"] is False and len(ltout["albums"]) == 2,
+             "sélection qui suit le mois ; sélection vide : le cadre joue tout, l'écran voit les photos (sans noms d'albums) ; « toutes les photos » choisi : tout")
+    codes = [erreur(ma.regler, {"galerie_ecran": x}) for x in ("", "Tout", None, 1, ["tout"])]
+    n.state.set("affichage", dict(n.state.get("affichage"), galerie_ecran="partout"))
+    verifier("V8", codes == ["galerie_ecran"] * 5 and ma.reglages()["galerie_ecran"] == "cadre", "réglage de forme fermée ; état abîmé : le défaut (le plus prudent pour les photos)", codes)
+    anon = [http(m_, "/api/photos/%s/vignette" % ids[2], brut=b_)[0] for m_, b_ in (("GET", None), ("POST", jpeg(1)))]
+    racc = [http(m_, "/api/photos/%s/vignette" % ids[2], entetes=B_, brut=b_)[0] for m_, b_ in (("GET", None), ("POST", jpeg(1)))]
+    entetes = urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/photos/%s/vignette" % (PORT, ids[2]), headers=J)).headers
+    verifier("V9", anon == racc == [401, 401] and entetes["Content-Type"] == "image/jpeg" and entetes["X-Content-Type-Options"] == "nosniff" and "Authorization" in entetes["Vary"]
+             and "private" in entetes["Cache-Control"], "vignettes : anonyme et jeton Siri refusés ; type fixe, nosniff, cache privé séparé selon la session", (anon, racc))
+
+    # ================================================================================ 8. A65-05 : vignettes
+    s.m += 61
+    J = {"X-YDZ-Jeton": http("POST", "/api/auth/connexion", {"pin": PIN})[1]["jeton"]}
+    neuf = ph.ajouter(png(5000, tiff()))
+    N = neuf["id"]
+    url = "/api/photos/%s/vignette" % N
+    sale = jpeg(5, tiff()).replace(b"\xff\xdb", b"\xff\xfe\x00\x0ccommentair\xff\xdb", 1) + b"<script>apres</script>"
+
+    def dims(l_, h_):
+        return jpeg(6).replace(struct.pack(">BHHB", 8, 16, 24, 1), struct.pack(">BHHB", 8, h_, l_, 1))
+    hostiles = {"png": png(1), "webp": webp(tiff()), "html": b"<html>", "vide": b"", "trop lourde": jpeg(1) + b"x" * PH.MAX_VIGNETTE, "361 px": dims(361, 10), "haute": dims(10, 361),
+                "30000 px": dims(30000, 30000), "65535 px": dims(65535, 65535), "0 px": dims(24, 0), "tronquée": jpeg(1)[:-6], "arithmétique": jpeg(1).replace(b"\xff\xc0", b"\xff\xc9")}
+    rep = {k: http("POST", url, entetes=J, brut=v) for k, v in hostiles.items()}
+    rien = not os.path.exists(os.path.join(ph.dossier, N + ".v.jpg")) and http("GET", url, entetes=J)[0] == 404
+    attendus = {"png": 415, "webp": 415, "html": 415, "vide": 400, "trop lourde": 413, "361 px": 400, "haute": 400, "30000 px": 400, "65535 px": 400, "0 px": 400, "tronquée": 400, "arithmétique": 415}
+    verifier("W1", {k: c_ for k, (c_, _r) in rep.items()} == attendus and rien, "A65-05 : vignette hostile (autre type, trop lourde, trop grande, dimensions énormes, tronquée) : refusée, rien n'est écrit",
+             {k: c_ for k, (c_, _r) in rep.items() if c_ != attendus[k]})
+    lignes0 = len(n.hub.activite.liste(500))
+    avant = {f_: os.stat(os.path.join(ph.dossier, f_)).st_mtime_ns for f_ in ("index.json", "albums.json")}
+    oct0 = ph.liste()["octets"]
+    sans_code = http("POST", url, entetes=ECRAN, brut=jpeg(1))
+    c1, r1 = http("POST", url, entetes=J, brut=sale)
+    c2, r2 = http("POST", url, entetes=J, brut=jpeg(9))
+    sur = open(os.path.join(ph.dossier, N + ".v.jpg"), "rb").read()
+    servi = http("GET", url, entetes=J)[1]
+    verifier("W2", sans_code[0] == 401 and sans_code[1].get("preuve_forte") is True and (c1, r1["deja"], c2, r2["deja"]) == (200, False, 200, True) and sur == servi == PH.analyser(sale)["octets"]
+             and not any(x in sur for x in SECRETS + (b"commentair", b"script", b"Exif")) and oct(os.stat(os.path.join(ph.dossier, N + ".v.jpg")).st_mode & 0o777) == "0o600",
+             "A65-05 : vignette nettoyée comme une photo (EXIF, position, commentaire, suite du fichier retirés), 0600 ; code PIN exigé ; déjà là : rien n'est réécrit", (c1, c2, len(sale), len(sur)))
+    verifier("W3", ph.liste()["octets"] == oct0 + len(sur) and avant == {f_: os.stat(os.path.join(ph.dossier, f_)).st_mtime_ns for f_ in avant} and len(n.hub.activite.liste(500)) == lignes0
+             and [p["vignette"] for p in ph.liste()["photos"] if p["id"] == N] == [True] and http("POST", "/api/photos/%s/vignette" % ("0" * 32), entetes=J, brut=jpeg(1))[0] == 404,
+             "A65-05 : comptée dans la place ; ni l'index ni les albums réécrits ; pas de ligne au journal ; photo inconnue : 404")
+    garde = PH.MAX_TOTAL
+    ph.lire_vignette(N)
+    P2 = ph.ajouter(png(5001))["id"]
+    PH.MAX_TOTAL = ph.liste()["octets"] + 10
+    q1 = erreur(ph.ajouter_vignette, P2, jpeg(2))
+    PH.MAX_TOTAL = garde
+    vrai_statvfs = s.statvfs
     s.statvfs = lambda p_: (10 ** 11, 10 ** 9)
-    al0 = len(alertes)
-    for _ in range(2):
-        s.t += 100
-        sv.lancer(manuel=False)
-    e3, _ = contenu()
-    d3 = sv.status(complet=True)
-    al3 = [x["texte"] for x in alertes[al0:] if "photos du cadre" in x["texte"]]
-    verifier("S8", d3["derniere"]["ok"] and d3["derniere"]["photos_absentes"] == "place" and d3["derniere"]["photos"] is None and not any("cadre-photo" in k for k in e3) and "ydz-sauvegarde.json" in e3
-             and d3["photos_cadre"]["place_ok"] is False and len(al3) == 1 and "sans les photos" in al3[0] and d3["derniere"]["verifiee"] == "oui",
-             "pas assez de place sur la tour : la configuration est sauvegardée sans les photos, c'est dit, une seule alerte", al3)
-    s.statvfs = lambda p_: (10 ** 11, 6 * 10 ** 10)
-    # dossier des photos refusé (ouvert aux autres) : pareil
-    os.chmod(dossier, 0o755)
-    s.t += 100
-    sv.lancer(manuel=False)
-    d4 = sv.derniere_publique()
-    os.chmod(dossier, 0o700)
-    verifier("S9", d4["ok"] and d4["photos_absentes"] == "illisible" and d4["verifiee"] == "oui", "dossier des photos refusé : la configuration part quand même, et c'est dit", (d4["photos"], d4["photos_absentes"]))
-    # délai du chiffrement selon la taille ; une grosse archive a le temps
-    delais = [t_ for a_, t_ in appels if a_[:2] == ["openssl", "enc"] and "-d" not in a_]
-    gros = os.path.join(TMP, "gros")
-    with open(gros, "wb") as f_:
-        f_.truncate(2_100_000_000)
-    vus = []
-    s.run = lambda argv, input=None, timeout=30, env=None: (vus.append(timeout), Res(0, "", ""))[1]
-    sv._chiffrer(gros, gros + ".enc", "x")
-    s.run = vrai_run
-    verifier("S10", all(600 <= x < 610 for x in delais) and vus == [1020] and SA.CLAIR_MAX > 2.1e9 and not os.listdir(SA.DOSSIER_TMP),
-             "chiffrement : 10 min pour une petite archive, 17 min pour 2,1 Go ; dossier de travail vidé", (delais[:2], vus))
-    restes = ["ydz-forge-20270310-120000.tar.gz", "ydz-forge-20270310-120000.tar.gz.enc", "autre.txt"]
-    for x in restes:
-        open(os.path.join(SA.DOSSIER_TMP, x), "w").write("x")
-    nouveau(s=s)
-    verifier("S11", os.listdir(SA.DOSSIER_TMP) == ["autre.txt"],
-             "coupure de courant pendant une sauvegarde : l'archive restée (en clair ou chiffrée) est effacée au démarrage")
+    q2 = erreur(ph.ajouter_vignette, P2, jpeg(2))
+    s.statvfs = vrai_statvfs
+    s.m += 61
+    J = {"X-YDZ-Jeton": http("POST", "/api/auth/connexion", {"pin": PIN})[1]["jeton"]}
+    rafale = [http("POST", "/api/photos/%s/vignette" % ("0" * 32), entetes=J, brut=jpeg(1))[0] for _ in range(62)]
+    verifier("W4", (q1, q2) == ("quota", "disque_plein") and rafale == [404] * 60 + [429] * 2, "A65-05 : mêmes 2 Go et même réserve de disque que les photos ; 60 vignettes par minute et par client", (q1, q2, rafale.count(429)))
+    # le verrou d'inactivité : fabriquer des vignettes en tâche de fond ne garde pas la session ouverte
+    vu = [x["vu"] for x in n.hub.auth.sessions.values()]
+    s.m += 70
+    http("POST", url, entetes=J, brut=jpeg(1)), http("GET", url, entetes=J), http("GET", "/api/photos", entetes=J)
+    verifier("W5", [x["vu"] for x in n.hub.auth.sessions.values()] == vu, "A65-05 : envoyer ou lire des vignettes ne repousse pas le verrou d'inactivité de la session")
+    # sur le disque : contenu remplacé, lien, orpheline ; redémarrage ; suppression avec la photo
+    fv = os.path.join(ph.dossier, N + ".v.jpg")
+    mauvais = []
+    for poser in (lambda: open(fv, "wb").write(jpeg(1, tiff())), lambda: open(fv, "wb").write(b"x" * len(sur)), lambda: open(fv, "wb").write(dims(5000, 4000)), lambda: os.symlink("/etc/passwd", fv), lambda: os.mkfifo(fv)):
+        if os.path.lexists(fv):
+            os.unlink(fv)
+        ph.vignettes.pop(N, None)
+        ph.ajouter_vignette(N, sale)
+        os.unlink(fv)
+        poser()
+        if os.path.isfile(fv) and not os.path.islink(fv):
+            ph.vignettes[N] = os.path.getsize(fv)
+        mauvais.append((erreur(ph.lire_vignette, N), os.path.lexists(fv), N in ph.vignettes, erreur(ph.ajouter_vignette, N, sale)))
+    verifier("W6", mauvais == [("vignette", False, False, None)] * 5 and "root" in open("/etc/passwd").read() and ph.lire(N).donnees,
+             "A65-05 : vignette remplacée sur le disque (métadonnées, octets, grandes dimensions, lien, tube) : jamais servie, effacée, refabricable ; la photo reste", mauvais)
+    os.unlink(os.path.join(ph.dossier, P2 + ".png"))
+    open(os.path.join(ph.dossier, P2 + ".v.jpg"), "wb").write(jpeg(1))
+    open(os.path.join(ph.dossier, "e" * 32 + ".v.jpg"), "wb").write(jpeg(1))
+    os.symlink("/etc/passwd", os.path.join(ph.dossier, "d" * 32 + ".v.jpg"))
+    p3 = PH.Photos(n.hub, dossier=ph.dossier)
+    l3 = p3.liste()
+    reste = {f_ for f_ in os.listdir(ph.dossier) if f_.endswith(".v.jpg")}
+    p3.supprimer(N)
+    apres = {f_ for f_ in os.listdir(ph.dossier) if N in f_}
+    p3.supprimer(tout=True)
+    verifier("W7", l3["nombre"] == 6 and all(p["vignette"] for p in l3["photos"]) and reste == {k + ".v.jpg" for k in ids + [N]} and apres == set()
+             and sorted(os.listdir(ph.dossier)) == ["albums.json", "index.json"] and p3.liste()["octets"] == 0,
+             "A65-05 : après un redémarrage, vignettes retrouvées, orphelines effacées ; retirer une photo (ou tout) retire sa vignette", sorted(reste)[:2])
+
+    # ================================================================================ 9. A65-08, A65-09, simulation
+    fam, coeur = "\U0001F468\u200d\U0001F469\u200d\U0001F467", "\u2764\ufe0f\u200d\U0001F525"
+    noms = {"\u3164\u3164": None, "\u2800": None, "\u115f\u1160": None, "\uffa0 \u034f": None, "\u0301\u0301": None, "\u200d": None, "\u00a0": None, "abc\u202edef": "abcdef",
+            fam: fam, "Nous " + fam: "Nous " + fam, coeur: coeur, "a\u200db": "ab", "\u200d" + fam + "\u200d": fam, "\U0001F44B\U0001F3FD": "\U0001F44B\U0001F3FD",
+            "a" + "\u0301" * 39: "\u00e1" + "\u0301" * 4, "جدة": "جدة", "e\u0301te\u0301": "été", "2024": "2024", "!": "!", "x" * 39 + fam: "x" * 39 + "\U0001F468"}
+    faux = {k: PH.nom_album(k) for k, v in noms.items() if PH.nom_album(k) != v}
+    verifier("N1", not faux, "A65-08 : noms invisibles refusés, 4 signes combinants au plus par lettre, émojis composés gardés (rien ne pend après la coupe à 40)", {ascii(k): ascii(v) for k, v in faux.items()})
+    ph.index = None
+    d_ = {"%08x" % i: {"n": x, "c": 1, "p": []} for i, x in enumerate(("Mamie", "MAMIE", "mamie", "Été", "E\u0301TE\u0301", "\u3164", "y" * 40, "Y" * 40))}
+    open(os.path.join(ph.dossier, "albums.json"), "w").write(json.dumps({"albums": d_}))
+    charges = [a_["nom"] for a_ in ph.liste()["albums"]]
+    verifier("N2", sorted(charges) == sorted(["Mamie", "MAMIE (2)", "mamie (3)", "Été", "ÉTÉ (2)", "y" * 40, "Y" * 35 + " (2)"]) and len({PH.cle_nom(x) for x in charges}) == len(charges),
+             "A65-08 : albums.json avec le même nom en majuscules et minuscules : renommés au chargement, aucun album perdu", charges)
+    usine = {d_: (lambda r_: (r_["date"], r_["date_source"]))(ph.ajouter(jpeg(800 + i, tiff(date=d_.encode() + b" 00:00:00\x00"))))
+             for i, d_ in enumerate(("1970:01:01", "1980:01:01", "1989:12:31", "1990:01:01", "2000:02:29"))}
+    verifier("N3", usine == {"1970:01:01": ("2027-07-14", "ajout"), "1980:01:01": ("2027-07-14", "ajout"), "1989:12:31": ("2027-07-14", "ajout"), "1990:01:01": ("1990-01-01", "prise"), "2000:02:29": ("2000-02-29", "prise")},
+             "A65-09 : dates d'usine (1970, 1980 : avant 1990) : jour de l'ajout", usine)
+    s.m += 61
+    fa = os.path.join(ph.dossier, "albums.json")
+    AL = ph.regler_album({"creer": "Un"})["album"]
+    ecrits = []
+    PH.Photos._ecrire_json = staticmethod(lambda fd, nom, corps: (ecrits.append(nom), vrai(fd, nom, corps))[1])
+    for x in ({"album": AL, "nom": "Un"}, {"album": AL, "ajouter": []}, {"album": AL, "retirer": [ids[0]]}, {"album": AL}):
+        ph.regler_album(x)
+    nuls = list(ecrits)
+    ph.regler_album({"album": AL, "nom": "Deux"})
+    PH.Photos._ecrire_json = staticmethod(vrai)
+    os.unlink(fa)
+    os.mkdir(fa)
+    try:
+        ph.regler_album({"creer": "Dossier"})
+        dit = None
+    except ApiError as ex:
+        dit = (ex.code, ex.body()["erreur"])
+    verifier("N4", nuls == [] and ecrits == ["albums.json"] and dit and dit[0] == "albums" and "n'est pas un fichier" in dit[1] and "disque plein" not in dit[1],
+             "A65-09 : demande qui ne change rien : aucune écriture ; albums.json devenu un dossier : message juste", (nuls, dit))
+    os.rmdir(fa)
+    # simulation : dossier sous TMPDIR, créé au premier envoi, effacé à l'arrêt et en fin de programme
+    code_sim = """
+import os, sys, tempfile
+sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True
+from ydz import photos as PH
+class S: sim = sys.argv[2] == "sim"
+class H: sys = S()
+S.now = staticmethod(lambda: 1.8e9); S.statvfs = staticmethod(lambda p: None)
+if not S.sim: PH.DOSSIER = sys.argv[4]
+a, b = PH.Photos(H()), PH.Photos(H())
+L = lambda: sorted(x for x in os.listdir(tempfile.gettempdir()) if x.startswith("ydz-cadre-photo-sim-"))
+n0 = len(L())
+j = open(sys.argv[3], "rb").read()
+a.ajouter(j); n1 = len(L())
+b.ajouter(j) if S.sim else None
+a.arreter()
+print(n0, n1, len(L()), os.path.isdir(a.dossier))
+"""
+    ici, vrai_d = os.path.join(TMP, "tmpdir"), os.path.join(TMP, "vrai-demon")
+    os.makedirs(ici)
+    open(os.path.join(TMP, "j.jpg"), "wb").write(jpeg(3))
+    sorties = [subprocess.run([sys.executable, "-c", code_sim, os.path.join(BASE, "lib"), m_, os.path.join(TMP, "j.jpg"), vrai_d], env=dict(os.environ, TMPDIR=ici), capture_output=True, text=True).stdout.split()
+               for m_ in ("sim", "vrai")]
+    verifier("N5", sorties == [["0", "1", "1", "False"], ["0", "0", "0", "True"]] and os.listdir(ici) == [] and len(os.listdir(vrai_d)) == 2,
+             "simulation : dossier créé sous TMPDIR au premier envoi, effacé à l'arrêt et à la fin du programme ; le vrai dossier n'est jamais effacé", sorties)
 finally:
     if srv is not None:
         srv.shutdown()
