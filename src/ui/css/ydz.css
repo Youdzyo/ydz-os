@@ -3333,6 +3333,8 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .affichage .vue-accueil:has(> .tableau-ecran) .tuile .chiffre { font-size: 26px; }
   .affichage .vue-accueil:has(> .tableau-ecran) .signature { margin-top: 8px; }
 }
+@media (max-width: 1100px) { .affichage .accueil-tete .agenda-prochain { display: none; } }
+@media (max-height: 640px) { .affichage .vue-accueil:has(> .tableau-ecran) > .tuiles { display: none; } }     /* 1024 × 600 : le tableau d'abord */
 /* haut de l'accueil : le titre ne passe plus sous la pastille des appareils (défaut connu à 1280 × 720) : le titre garde sa place, ce
    sont les détails de la pastille qui s'en vont quand la largeur manque */
 @media (min-width: 761px) {
@@ -3341,7 +3343,12 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .accueil-tete .salut h1 { overflow: hidden; text-overflow: ellipsis; }
   .accueil-tete .salut h1 { white-space: nowrap; }
   .accueil-tete .appareils { flex: 0 1 auto; min-width: 0; margin-right: 0; }
-  .accueil-tete .agenda-prochain { flex: 0 1 auto; }
+  .accueil-tete .agenda-prochain { flex: 0 1 auto; min-width: 0; }
+  /* l'écran de la tour ajoute le rendez-vous et la météo (et sa page ne dépasse pas 1500 px) : version courte partout */
+  .affichage .accueil-tete .appareils { flex: none; }
+  .affichage .accueil-tete .appareils > :is(span:not([class]), .appareils-ts) { display: none; }
+  .affichage .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
+  .accueil-tete :is(.etat-commun, .meteo-mini) { flex: none; }
 }
 @media (min-width: 761px) and (max-width: 1500px) {
   .accueil-tete { gap: 14px; }
@@ -3351,10 +3358,6 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 0; gap: 0; }
   .accueil-tete .appareils .appareils-inconnus { margin-left: 0; }
   .affichage .accueil-tete .horloge { font-size: 54px; }
-  .affichage .accueil-tete .appareils { flex: none; }
-  .affichage .accueil-tete .appareils .appareils-ts { display: none; }
-  .affichage .accueil-tete .agenda-prochain { flex: 0 1 auto; min-width: 0; }
-  .affichage .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
   .affichage .accueil-tete .meteo-mini { margin-right: 0; }
 }
 
