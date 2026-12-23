@@ -183,7 +183,7 @@ function ongletSecurite() {
   const n = fini(d.note) ? d.note : 0, ton = n >= 80 ? "ok" : n >= 50 ? "warn" : "crit";
   const c = V.d.confirmations;
   return `<section class="carte bloc lb-note ${ton}" data-cle="lb-note"><b class="lb-chiffre">${nf(n)}<small>/ 100</small></b><div><h2>${n >= 80 ? "Ta tour est bien protégée" : n >= 50 ? "Quelques points à revoir" : "Un point important à corriger"}</h2>
-      <p class="texte">${nf(d.sur)} points regardés${d.non_verifies ? `, dont <b>${nf(d.non_verifies)} non vérifié${s(d.non_verifies)}</b> : ils ne rapportent rien` : ""}. ${esc(ilYA(d.t))}</p></div>${btn("lb-relire", "Refaire", { icone: "refresh-cw", classe: "discret", d: { o: "securite" } })}</section>
+      <p class="texte">${nf(d.sur)} points regardés${d.non_verifies ? `, dont <b>${nf(d.non_verifies)} non vérifié${s(d.non_verifies)}</b> : ${d.non_verifies > 1 ? "ils ne rapportent" : "il ne rapporte"} rien` : ""}. Relevé ${esc(ilYA(d.t))}.</p></div>${btn("lb-relire", "Refaire", { icone: "refresh-cw", classe: "discret", d: { o: "securite" } })}</section>
     <div class="jn-deux"><div class="jn-col">
       ${aVoir.length ? bloc("avoir", "triangle-alert", "À regarder", `<ul class="controles lb-points">${aVoir.map(unPoint).join("")}</ul>`) : ""}
       ${bloc("bons", "circle-check", `Bon (${bons.length})`, `<ul class="controles lb-points">${bons.map(unPoint).join("")}</ul>`)}</div>
@@ -333,7 +333,10 @@ const vue = {
     const o = Object.hasOwn(PAGES, args?.[0] || "") ? args[0] : "pi";
     this.onglet = o;
     if (SOUS_CODE.includes(o) || o === "config") V.d[o] = null;      // relu à chaque visite
-    requestAnimationFrame(() => document.querySelector(".lb-onglets .actif")?.scrollIntoView({ inline: "center", block: "nearest" }));
+    setTimeout(() => {      // la page est posée : l'onglet choisi vient au milieu de la barre
+      const barre = document.querySelector(".lb-onglets"), a = barre?.querySelector(".actif");
+      if (a) barre.scrollLeft = a.offsetLeft - barre.offsetLeft - (barre.clientWidth - a.offsetWidth) / 2;
+    }, 60);
   },
   sortir() { for (const o of SOUS_CODE) V.d[o] = null; V.d.confirmations = null; delete V.donnees.phrase; clearTimeout(this.oubli); },
   async charger() {
