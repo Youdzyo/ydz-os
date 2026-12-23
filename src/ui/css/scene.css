@@ -201,3 +201,4 @@
 .sc-souvenirs header b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }      /* A72-11 : le nom se coupe, le bouton reste */
 .sc-souvenirs header small { flex: 1 0 auto; white-space: nowrap; }
 .sc-souvenirs header .btn, .sc-souvenirs header .pastille { flex: none; }
+.vue-scene .puce { min-width: 44px; justify-content: center; }
