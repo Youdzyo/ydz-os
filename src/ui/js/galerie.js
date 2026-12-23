@@ -5,27 +5,29 @@
 // tour revient au diaporama.
 //
 // Légère pour le Pi : trois grandes images au plus dans la page (la précédente, celle qu'on voit, la suivante), déplacées
-// par transform ; les autres sortent du DOM. Le démon ne redimensionne rien : pour la grille, chaque photo est chargée UNE
-// à la fois hors de la page, dessinée en petit sur un canvas, puis oubliée ; seule la vignette (quelques Ko) est montrée et
-// gardée (160 au plus). La grille va par pages de 8 (12 sur téléphone et PC) : jamais plus de vignettes à la fois.
+// par transform ; les autres sortent du DOM. La grille ne charge que des vignettes (quelques dizaines de Ko, gardées par la
+// tour : photos-sources.js), JAMAIS une photo entière : pas encore de vignette, un carré neutre ; le toucher ouvre la photo.
+// Elle va par pages de 8 (12 sur téléphone et PC).
+//
+// Sur l'écran de la tour sans code, la liste reçue est déjà réduite par la tour à ce que le réglage « Galerie sur l'écran de
+// la tour » permet (r.restreinte) : ici, on ne fait que le dire. « Éteinte » : la galerie ne s'ouvre pas.
 // Le contenu est géré ici à la main, dans un hôte « data-fige » que le rendu général ne touche pas.
 import { esc, ic } from "./outils.js";
-import { S, ouvrir, dialogues, rendre } from "./noyau.js";
+import { S, ouvrir, dialogues, rendre, toast } from "./noyau.js";
 import { lire, session } from "./api.js";
-import { srcPhoto, RE_ID } from "./photos-sources.js";
+import { srcPhoto, srcVignette, RE_ID } from "./photos-sources.js";
 import { photosDe, sources, jourLong, dateDe } from "./albums.js";
 
 const RETOUR_S = 60;
-const VIGNETTE_L = 320, VIGNETTE_H = 240, VIGNETTES_MAX = 160;
-const G = { ouverte: false, dialogue: null, mode: "photo", source: "tout", liste: null, albums: [], photos: [], i: 0, page: 0,
+const G = { ouverte: false, dialogue: null, mode: "photo", source: "tout", liste: null, albums: [], restreinte: false, photos: [], i: 0, page: 0,
   geste: 0, hote: null, erreur: false, depart: null, surFin: null, tour: 0, nue: false };
 const installes = new WeakSet();    // hôtes déjà écoutés (pas un attribut : le rendu général l'enlèverait)
-const vignettes = new Map();        // id -> data: (petite image dessinée ici)
-const illisibles = new Set();
 
 const sansMouvement = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const parPage = () => (window.innerWidth > 760 && (S.affichage || session.auth?.local) ? 8 : 12);
 export const galerieOuverte = () => G.ouverte;
+/** Écran de la tour sans code, galerie éteinte dans les réglages : elle ne s'ouvre pas (et la tour ne donnerait rien). */
+export const galerieEteinte = () => S.etat?.affichage?.galerie_ecran === "eteinte" && Boolean(S.affichage || session.auth?.local) && !session.jeton;
 /** Durée sans toucher avant le retour au diaporama (démonstration et essais : ?galerie_s=3). */
 function retourMs() {
   const q = session.demo ? Number(new URLSearchParams(location.search).get("galerie_s")) : 0;
@@ -38,6 +40,7 @@ export const hoteGalerie = () => `<div class="galerie${G.nue ? " nue" : ""}" dat
 /** Ouvre la galerie : dans la page du cadre (écran de la tour), sinon en plein écran. `id` : la photo de départ. */
 export function ouvrirGalerie({ id = null, source = "tout", surFin = null } = {}) {
   if (G.ouverte) return;
+  if (galerieEteinte()) { if (!S.affichage) toast("La galerie est éteinte sur l'écran de la tour (Réglages › Cadre photo)."); return; }
   Object.assign(G, { ouverte: true, mode: "photo", source, liste: null, albums: [], photos: [], i: 0, page: 0, geste: Date.now(),
     hote: null, erreur: false, depart: id, surFin, nue: false, tour: G.tour + 1 });
   if (!S.affichage) {
@@ -50,7 +53,8 @@ export function ouvrirGalerie({ id = null, source = "tout", surFin = null } = {}
     if (tour !== G.tour || !G.ouverte) return;
     G.liste = (Array.isArray(r?.photos) ? r.photos : []).filter((p) => p && RE_ID.test(p.id));
     G.albums = (Array.isArray(r?.albums) ? r.albums : []).filter((a) => a && typeof a.nom === "string" && Array.isArray(a.photos));
-    choisirSource(G.source, G.depart);
+    G.restreinte = r?.restreinte === true;
+    choisirSource(G.restreinte ? "tout" : G.source, G.depart);
   }).catch(() => { if (tour === G.tour) { G.erreur = true; G.liste = []; dessiner(); } });
 }
 function terminer() {
@@ -92,7 +96,10 @@ function legende(p) {
   const d = dateDe(p);
   return !d ? "" : p.date_source === "prise" ? `Prise le ${jourLong(d)}` : `Ajoutée le ${jourLong(d)}`;
 }
-const nomDeSource = () => sources(G.liste, G.albums).find((s) => s.source === G.source)?.nom || "Toutes les photos";
+/** Les albums proposés. Liste réduite par la tour : « tout » veut dire « ce que le cadre joue », rangé par année et par mois. */
+const choixAlbums = () => sources(G.liste, G.albums).filter((s) => !G.restreinte || (s.source !== "ce-mois" && s.groupe !== "Mes albums"))
+  .map((s) => (G.restreinte && s.source === "tout" ? { ...s, nom: "Ce que le cadre joue" } : s));
+const nomDeSource = () => choixAlbums().find((s) => s.source === G.source)?.nom || "Toutes les photos";
 
 function dessinerPhoto(h) {
   h.innerHTML = `<div class="ga-scene"><div class="ga-piste"></div></div>
@@ -168,8 +175,8 @@ function dessinerGrille(h) {
   const lot = G.photos.slice(G.page * n, (G.page + 1) * n);
   const defile = h.querySelector(".ga-puces")?.scrollLeft || 0;
   h.innerHTML = `${barre(nomDeSource(), `${G.photos.length} photo${G.photos.length > 1 ? "s" : ""}`)}
-    <nav class="ga-puces" aria-label="Albums">${sources(G.liste, G.albums).filter((s) => s.nombre || s.source === "tout" || s.source === G.source).map((s) => `<button type="button" class="${s.source === G.source ? "actif" : ""}" data-ga="source" data-source="${esc(s.source)}">${esc(s.nom)} <em>${s.nombre}</em></button>`).join("")}</nav>
-    ${lot.length ? `<ul class="ga-grille">${lot.map((p, k) => `<li><button type="button" class="ga-vignette" data-ga="photo" data-i="${G.page * n + k}" data-id="${esc(p.id)}" aria-label="${esc(legende(p) || "Photo")}">${ic("image")}</button></li>`).join("")}</ul>`
+    <nav class="ga-puces" aria-label="Albums">${choixAlbums().filter((s) => s.nombre || s.source === "tout" || s.source === G.source).map((s) => `<button type="button" class="${s.source === G.source ? "actif" : ""}" data-ga="source" data-source="${esc(s.source)}">${esc(s.nom)} <em>${s.nombre}</em></button>`).join("")}</nav>
+    ${lot.length ? `<ul class="ga-grille">${lot.map((p, k) => `<li><button type="button" class="ga-vignette" data-ga="photo" data-i="${G.page * n + k}" data-id="${esc(p.id)}"${p.vignette === true ? "" : ' data-fait="1"'} aria-label="${esc(legende(p) || "Photo")}">${ic("image")}</button></li>`).join("")}</ul>`
       : `<div class="ga-centre"><p>${ic("images")}<span>Aucune photo dans cet album.</span></p></div>`}
     <footer class="ga-pages"><button type="button" class="btn rond" data-ga="avant" aria-label="Page précédente"${G.page ? "" : " disabled"}>${ic("chevron-left")}</button>
       <span>Page ${G.page + 1} sur ${pages}</span>
@@ -177,7 +184,7 @@ function dessinerGrille(h) {
   h.querySelector(".ga-puces").scrollLeft = defile;
   hydrater();
 }
-/** Fabrique les vignettes de la page affichée, une photo à la fois (jamais deux grandes images décodées ensemble). */
+/** Charge les vignettes de la page affichée, l'une après l'autre. Une photo sans vignette garde son carré neutre. */
 let fabrique = false;
 async function hydrater() {
   if (fabrique) return;
@@ -189,37 +196,17 @@ async function hydrater() {
       if (!b) return;
       b.dataset.fait = "1";
       const id = b.dataset.id;
-      const u = await vignetteDe(id);
-      if (!u) { b.classList.add("rate"); continue; }
+      let u;
+      try { u = await srcVignette(id); } catch { continue; }
       if (!b.isConnected) continue;
       const img = document.createElement("img");
       img.alt = "";
       img.draggable = false;
+      img.onerror = () => img.remove();         // effacée entre-temps : le carré neutre, dessous
       img.src = u;
-      b.replaceChildren(img);
+      b.append(img);
     }
   } finally { fabrique = false; }
-}
-async function vignetteDe(id) {
-  if (vignettes.has(id)) return vignettes.get(id);
-  if (illisibles.has(id)) return null;
-  try {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = await srcPhoto(id, { garder: false });
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = VIGNETTE_L;
-    c.height = VIGNETTE_H;
-    const k = Math.max(VIGNETTE_L / img.naturalWidth, VIGNETTE_H / img.naturalHeight);
-    const l = img.naturalWidth * k, h = img.naturalHeight * k;
-    c.getContext("2d").drawImage(img, (VIGNETTE_L - l) / 2, (VIGNETTE_H - h) / 2, l, h);
-    const u = c.toDataURL("image/jpeg", 0.8);
-    img.removeAttribute("src");     // la grande image est rendue tout de suite
-    vignettes.set(id, u);
-    while (vignettes.size > VIGNETTES_MAX) vignettes.delete(vignettes.keys().next().value);
-    return u;
-  } catch { illisibles.add(id); if (illisibles.size > 500) illisibles.clear(); return null; }
 }
 
 // ------------------------------------------------------------------------------------------------ gestes
@@ -291,6 +278,7 @@ let dernierGlisse = 0;
 /** Toutes les 150 ms, galerie ouverte seulement (sinon : un simple test) : trouve son hôte, et rend l'écran de la tour au diaporama. */
 function battre() {
   if (!G.ouverte) return;
+  if (galerieEteinte()) { fermerGalerie(); return; }      // éteinte depuis un téléphone pendant qu'elle est ouverte
   const h = document.querySelector('[data-cle="galerie"]');
   if (h && h !== G.hote) installer(h);
   else if (!h && G.hote) { fermerGalerie(); return; }     // la page du cadre n'est plus là (nuit, plage horaire finie)

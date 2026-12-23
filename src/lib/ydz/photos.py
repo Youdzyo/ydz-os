@@ -5,8 +5,7 @@ service peut y écrire sans changer l'unité (ProtectSystem=true laisse /var éc
 /srv/ydz, que les apps Docker montent dans leurs conteneurs ; apps.check_settings refuse d'ailleurs tout chemin de
 réglage d'app qui vaut, contient ou est contenu dans /var/lib/ydz ou ce dossier. Le dossier est en 0700, chaque photo
 en 0600 : seul le démon les lit, et il les sert par l'API (session PIN, ou écran de la tour), jamais par l'espace
-visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go),
-sauf si Justin le demande (1.0.65, réglage « Inclure les photos du cadre », éteint par défaut : voir pour_sauvegarde) :
+visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go) :
 les originaux restent sur le téléphone. B60-01 : le démon ne lit, ne déplace, ne copie et ne supprime JAMAIS rien
 sous l'ancien emplacement de développement /srv/ydz/cadre-photo (jamais publié) : un conteneur aurait pu le préparer.
 Le dossier neuf est créé par le démon lui-même (mkdir 0700), puis ouvert en O_DIRECTORY | O_NOFOLLOW et vérifié
@@ -45,24 +44,37 @@ verrou des photos et jamais depuis /api/etat (resume() ne lit que ce qui est en 
 orphelins (démon tué pendant un envoi) supprimés au chargement (A60-09).
 
 1.0.65, dates : la date de prise de vue est lue dans l'EXIF AVANT son retrait, vérifiée strictement (vraie date, entre
-1970 et demain) et gardée UNIQUEMENT dans l'index, au jour près ({"d": "AAAA-MM-JJ", "ds": "p"}) ; à défaut, le jour de
+1990 et demain : avant, c'est un appareil à l'horloge remise à zéro) et gardée UNIQUEMENT dans l'index, au jour près ({"d": "AAAA-MM-JJ", "ds": "p"}) ; à défaut, le jour de
 l'ajout ("ds": "a"). Jamais l'heure, jamais la position GPS (elle n'est même pas lue), jamais rien dans le fichier servi.
 Une photo d'un index 1.0.60 (sans « d ») prend son jour d'ajout, en mémoire ; l'index n'est réécrit qu'au prochain
 changement.
 
 1.0.65, albums : ceux par mois et par année se déduisent des dates (rien à garder). Les albums de Justin sont dans
 albums.json, à part de l'index (ajouter une photo ne réécrit pas les albums) : 20 au plus, nom nettoyé de 40 caractères,
-des identifiants de photos connues seulement. Une demande = une écriture au plus, même pour 500 photos ; 60 demandes par
-minute et par client. La tour ne reconnaît ni visages ni lieux : c'est Justin qui range.
+des identifiants de photos connues seulement. Une demande = une écriture au plus (aucune si rien ne change), même pour 500 photos ; 20
+demandes par minute et par client. La tour ne reconnaît ni visages ni lieux : c'est Justin qui range.
+
+1.0.65, vignettes (A65-05) : <identifiant de la photo>.v.jpg, à côté de la photo : un JPEG de 360 px et 60 Ko au plus,
+fabriqué par le NAVIGATEUR qui envoie la photo (ou plus tard par la page Réglages) ; le démon ne décode toujours rien, il
+l'analyse et la nettoie comme une photo (analyser_vignette), à l'arrivée puis de nouveau avant de la servir. Elle compte dans
+les 2 Go, part avec sa photo ; une vignette abîmée ou orpheline est effacée (elle se refabrique). Les vignettes connues ne
+sont pas dans l'index (en mémoire, d'après les fichiers présents) : en ajouter une ne réécrit rien d'autre.
+
+1.0.65, écran de la tour (A65-03) : sans session PIN, l'écran ne reçoit que ce que le réglage galerie_ecran permet : ce que
+le cadre joue (défaut), tout, ou rien (« eteinte » : seulement les identifiants que le cadre joue, pour le diaporama). Le
+filtre est ici (liste, lire, lire_vignette, photo_du_jour) : la page n'a rien à cacher, elle ne reçoit pas le reste.
 """
+import atexit
 import calendar
 import hashlib
 import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import struct
+import tempfile
 import threading
 import time
 import unicodedata
@@ -76,8 +88,11 @@ INDEX = "index.json"
 ALBUMS = "albums.json"                 # 1.0.65 : albums de Justin (20 au plus)
 MAX_ALBUMS, MAX_NOM_ALBUM = 20, 40
 MAX_FICHIER_ALBUMS = 1024 * 1024       # 20 albums × 500 identifiants × 35 octets = 350 Ko au plus
-DEBIT_ALBUMS = 60                      # demandes sur les albums, par minute et par client
-ANNEE_MIN = 1970                       # une date de prise de vue plus ancienne est refusée (appareil mal réglé)
+DEBIT_ALBUMS = 20                      # demandes sur les albums, par minute et par client
+MAX_COMBINANTS = 4                     # accents et autres signes combinants par lettre, dans un nom d'album (A65-08)
+ANNEE_MIN = 1990                       # A65-09 : avant, c'est la date d'usine d'un appareil (1970, 1980) : jour de l'ajout
+MAX_VIGNETTE, COTE_VIGNETTE = 60 * 1024, 360       # A65-05 : une vignette, au plus (octets, pixels de côté)
+DEBIT_VIGNETTES = 60                   # vignettes envoyées, par minute et par client
 MAX_OCTETS = 12 * 1024 * 1024          # une photo (corps de la requête)
 MAX_PHOTOS = 500
 MAX_TOTAL = 2 * 1000 ** 3              # 2 Go en tout
@@ -92,11 +107,15 @@ MAX_SEGMENTS = 20000                   # segments JPEG / blocs PNG ou WebP parco
 TYPES = {"jpeg": ("jpg", "image/jpeg"), "png": ("png", "image/png"), "webp": ("webp", "image/webp")}
 RE_ID = re.compile(r"[0-9a-f]{32}")
 RE_FICHIER = re.compile(r"([0-9a-f]{32})\.(jpg|png|webp)")
+RE_VIGNETTE = re.compile(r"([0-9a-f]{32})\.v\.jpg")
 RE_ALBUM = re.compile(r"[0-9a-f]{8}")
 RE_JOUR = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
 RE_DATE_EXIF = re.compile(rb"([0-9]{4}):([0-9]{2}):([0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2}")
-RE_NOM_SALE = re.compile(r"[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f"
-                         r"\ufeff\ufff0-\uffff\ud800-\udfff\U000e0000-\U000e0fff]")
+# contrôles, sens d'écriture, largeur nulle, et (A65-08) signes qui s'affichent vides (remplissages hangul, braille vide…) ;
+# U+200D et U+FE0F restent ici : _composer ne les garde qu'à leur place, dans un émoji
+RE_NOM_SALE = re.compile(r"[\x00-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f"
+                         r"\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\uffff\ud800-\udfff"
+                         r"\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
 RE_TMP = re.compile(r"\.(envoi|index|albums)-[0-9a-f]{16}\.tmp")
 MAX_RELUS, MAX_RELUS_S = 600, 20.0     # A60-05 : reconstruction de l'index bornée
 EXT_TYPE = {v[0]: k for k, v in TYPES.items()}
@@ -154,7 +173,7 @@ def orientation_exif(seg):
 
 
 def jour_valide(a, m, j, maxi=None):
-    """« AAAA-MM-JJ » si c'est un vrai jour du calendrier, de 1970 à `maxi` (un « AAAA-MM-JJ » lui aussi), sinon None."""
+    """« AAAA-MM-JJ » si c'est un vrai jour du calendrier, de 1990 à `maxi` (un « AAAA-MM-JJ » lui aussi), sinon None."""
     if not (ANNEE_MIN <= a <= 9999 and 1 <= m <= 12 and 1 <= j <= calendar.monthrange(a, m)[1]):
         return None
     out = "%04d-%02d-%02d" % (a, m, j)
@@ -199,12 +218,47 @@ def date_exif(bloc):
     return trouve.get(0x9003) or trouve.get(0x9004)
 
 
+def _emoji(c):
+    """Pictogramme qui peut entrer dans un émoji composé (famille, cœur en feu…), couleurs de peau comprises."""
+    return "\u2600" <= c <= "\u27bf" or "\u2b00" <= c <= "\u2bff" or "\U0001f000" <= c <= "\U0001faff" or c in "\u2194\u2195"
+
+
+def _composer(v):
+    """A65-08 : ne laisse U+200D (liant) qu'ENTRE deux émojis, U+FE0F (style émoji) que juste après un émoji, et 4 signes
+    combinants (accents…) au plus par lettre, jamais sans lettre avant."""
+    out, combinants = [], 0
+    for i, c in enumerate(v):
+        avant = out[-1] if out else ""
+        if c == "\u200d":
+            base = out[-2] if avant == "\ufe0f" and len(out) > 1 else avant
+            if not (base and _emoji(base) and i + 1 < len(v) and _emoji(v[i + 1])):
+                continue
+        elif c == "\ufe0f":
+            if not (avant and _emoji(avant)):
+                continue
+        elif unicodedata.category(c).startswith("M"):
+            combinants += 1
+            if combinants > MAX_COMBINANTS or not avant or avant == " ":
+                continue
+        else:
+            combinants = 0
+        out.append(c)
+    return "".join(out)
+
+
 def nom_album(v):
-    """Nom d'album nettoyé (une ligne, sans caractère de contrôle, invisible ou de sens d'écriture) et borné, ou None."""
+    """Nom d'album nettoyé (une ligne, sans caractère de contrôle, invisible ou de sens d'écriture) et borné, ou None s'il
+    ne reste aucun caractère visible (lettre, chiffre, ponctuation ou symbole : A65-08)."""
     if not isinstance(v, str) or len(v) > 400:
         return None
     propre = " ".join(RE_NOM_SALE.sub("", unicodedata.normalize("NFC", v.replace("\t", " ").replace("\n", " "))).split())
-    return propre[:MAX_NOM_ALBUM].strip() or None
+    propre = _composer(_composer(propre)[:MAX_NOM_ALBUM]).strip()       # recoupé : rien ne pend après la coupe
+    return propre if any(unicodedata.category(c)[0] in "LNPS" for c in propre) else None
+
+
+def cle_nom(nom):
+    """Ce qui rend deux noms d'album « pareils » : ni la casse, ni les liants invisibles ne comptent."""
+    return unicodedata.normalize("NFC", nom.replace("\u200d", "").replace("\ufe0f", "").casefold())
 
 
 def exif_orientation_seule(v):
@@ -473,6 +527,19 @@ def analyser(brut):
             "prise": date_exif(exif[0]) if exif else None}
 
 
+def analyser_vignette(brut):
+    """1.0.65 (A65-05) : la vignette fabriquée par le navigateur : la MÊME analyse et le même nettoyage que les photos (liste
+    blanche, rien n'est décodé), et en plus : 60 Ko au plus, JPEG seulement, 360 px au plus de côté."""
+    if isinstance(brut, (bytes, bytearray)) and len(brut) > MAX_VIGNETTE:
+        _refus("taille", "Vignette trop lourde (60 Ko au plus).")
+    a = analyser(brut)
+    if a["type"] != "jpeg":
+        _refus("type", "Une vignette est un JPEG.")
+    if max(a["largeur"], a["hauteur"]) > COTE_VIGNETTE or len(a["octets"]) > MAX_VIGNETTE:
+        _refus("dimensions", "Vignette trop grande (%d pixels de côté au plus)." % COTE_VIGNETTE)
+    return a
+
+
 # ----------------------------------------------------------------------------------------------- dossier
 class Fichier:
     """Réponse binaire d'une route (server.py l'envoie telle quelle, avec ces en-têtes)."""
@@ -483,6 +550,10 @@ class Fichier:
 
 def _entier(v, lo, hi):
     return type(v) is int and lo <= v <= hi
+
+
+# Vary : le même navigateur (l'écran de la tour) peut lire avec puis sans session PIN : jamais la réponse de l'une pour l'autre
+ENTETES_IMAGE = {"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Vary": "Authorization, X-YDZ-Jeton, Cookie"}
 
 
 class Ecart(Exception):
@@ -496,22 +567,29 @@ class Photos:
     def __init__(self, hub, dossier=None):
         self.hub = hub
         self.sys = hub.sys
+        self._ephemere = None                   # simulation : dossier temporaire à effacer à l'arrêt ; None pour le vrai démon
         if dossier is None:
             dossier = DOSSIER
             if getattr(self.sys, "sim", False) and dossier == "/var/lib/ydz/cadre-photo":
-                import tempfile                 # ydzd --sim : jamais dans /var/lib de la machine de développement
-                dossier = tempfile.mkdtemp(prefix="ydz-cadre-photo-sim-")
+                # ydzd --sim : jamais dans /var/lib de la machine de développement. 1.0.65 : sous TMPDIR, créé seulement au
+                # premier envoi (comme le vrai), effacé à l'arrêt : une simulation ne laisse plus rien derrière elle
+                dossier = self._ephemere = os.path.join(tempfile.gettempdir(), "ydz-cadre-photo-sim-%s" % secrets.token_hex(8))
+                atexit.register(self.arreter)
         self.dossier = dossier
         self.lock = threading.Lock()            # index en mémoire et écritures ; jamais pris par /api/etat
         self._chargement = threading.Lock()     # une seule reconstruction de l'index à la fois (hors de self.lock)
         self.envois = threading.BoundedSemaphore(EN_MEME_TEMPS)
         self.index = None                   # id -> {type, o, l, h, or, t, d, ds}
         self.albums = {}                    # 1.0.65 : id d'album -> {"n": nom, "c": création, "p": [identifiants]}
-        self._dates = ()                    # 1.0.65 : ((id, jour, source), …) : pour la photo du jour, sans verrou
+        self.vignettes = {}                 # 1.0.65 : id -> taille de sa vignette (d'après les fichiers présents)
+        self._vig_lues = {}
+        # 1.0.65 : (((id, jour, source), …) par date d'ajout, {album: (id, …)}) : ce que le cadre joue, sans verrou
+        self._vue = ((), {})
         self._du_jour = None                # (jour, version, choix) : calculé une fois par jour
         self._resume = {"nombre": 0, "version": None}
         self._debits = {}
         self._debits_albums = {}
+        self._debits_vignettes = {}
         self.ignores = 0                    # fichiers non relus faute de temps (A60-05), pour les essais
 
     def start(self):
@@ -522,6 +600,13 @@ class Photos:
             except Exception:                   # dossier refusé : les routes le diront ; le fil ne meurt pas en silence
                 pass
         threading.Thread(target=charger, name="ydz-photos", daemon=True).start()
+
+    def arreter(self):
+        """Arrêt du démon : rien à faire pour le vrai ; la simulation efface son dossier temporaire (jamais un autre)."""
+        d, self._ephemere = self._ephemere, None
+        if d:
+            shutil.rmtree(d, ignore_errors=True)
+            atexit.unregister(self.arreter)
 
     def _journal(self, texte):
         try:
@@ -635,13 +720,18 @@ class Photos:
             d = json.loads(self._lire_fichier(fd, ALBUMS, maxi=MAX_FICHIER_ALBUMS).decode("utf-8"))
         except (OSError, Ecart, ValueError, UnicodeDecodeError, RecursionError):
             return {}
-        out = {}
+        out, noms = {}, set()
         for k, v in list(d["albums"].items() if isinstance(d, dict) and isinstance(d.get("albums"), dict) else ()):
             if len(out) >= MAX_ALBUMS:
                 break
             nom = nom_album(v.get("n")) if isinstance(v, dict) else None
             if not RE_ALBUM.fullmatch(k) or not nom or not isinstance(v.get("p"), list) or not _entier(v.get("c"), 0, 2 ** 40):
                 continue
+            base, i = nom, 1
+            while cle_nom(nom) in noms:             # A65-08 : « Mamie » et « MAMIE » : le second devient « MAMIE (2) »
+                i += 1
+                nom = "%s (%d)" % (base[:MAX_NOM_ALBUM - 5].strip(), i)
+            noms.add(cle_nom(nom))
             ids = dict.fromkeys(x for x in v["p"][:MAX_PHOTOS * 2] if isinstance(x, str) and RE_ID.fullmatch(x))
             out[k] = {"n": nom, "c": v["c"], "p": list(ids)[:MAX_PHOTOS]}
         return out
@@ -677,7 +767,8 @@ class Photos:
             raise
 
     def _publier(self):
-        """(sous self.lock) Ce que /api/etat montre : calculé ici, une fois par changement (resume ne touche à rien)."""
+        """(sous self.lock) Ce que /api/etat montre : calculé ici, une fois par changement (resume ne touche pas au disque)."""
+        self.vignettes = {k: v for k, v in self.vignettes.items() if k in (self.index or {})}
         ids = sorted(self.index or {})
         h = hashlib.sha256(",".join(ids).encode())
         if self.albums:                         # 1.0.65 : un album qui change relance la lecture du cadre
@@ -685,7 +776,8 @@ class Photos:
         for e in (self.index or {}).values():
             if "d" not in e:
                 e.update(self._date_lue(e, e["t"]))
-        self._dates = tuple((k, self.index[k]["d"], self.index[k]["ds"]) for k in ids)
+        self._vue = (tuple((k, e["d"], e["ds"]) for k, e in sorted((self.index or {}).items(), key=lambda kv: (kv[1]["t"], kv[0]))),
+                     {k: tuple(a["p"]) for k, a in self.albums.items()})
         self._resume = {"nombre": len(ids), "version": h.hexdigest()[:12]}
 
     def _pret(self):
@@ -723,6 +815,7 @@ class Photos:
                     if self.index is None:
                         self.index = index
                         self.albums = albums
+                        self.vignettes = dict(self._vig_lues)
                         self._publier()
                         if change:
                             try:
@@ -736,7 +829,7 @@ class Photos:
         """Index lu, réconcilié avec les fichiers réellement présents (réguliers, bien nommés, de la bonne taille) ;
         fichiers temporaires orphelins supprimés (A60-09) ; relectures bornées en nombre et en temps (A60-05)."""
         lu = {} if sans_index else self._lire_index(fd)
-        presents = {}
+        presents, vignettes = {}, {}
         for nom in os.listdir(fd)[:MAX_PHOTOS * 4]:
             if RE_TMP.fullmatch(nom):
                 try:
@@ -744,10 +837,20 @@ class Photos:
                 except OSError:
                     pass
                 continue
+            m = RE_VIGNETTE.fullmatch(nom)
+            if m:                                   # 1.0.65 : contenu revérifié au moment de la servir
+                st = self._regulier(fd, nom)
+                vignettes[m.group(1)] = st.st_size if st is not None and 0 < st.st_size <= MAX_VIGNETTE else None
+                continue
             m = RE_FICHIER.fullmatch(nom)
             st = self._regulier(fd, nom) if m else None
             if st is not None:
                 presents[m.group(1)] = (nom, EXT_TYPE[m.group(2)], st.st_size)
+        for ident, taille in list(vignettes.items()):
+            if taille is None or ident not in presents:     # pas une vignette, ou sa photo n'est plus là : effacée
+                del vignettes[ident]
+                self._effacer_vignette(fd, ident)
+        self._vig_lues = vignettes
         index, change, relus, debut = {}, False, 0, time.monotonic()
         for ident, (nom, typ, taille) in presents.items():
             e = lu.get(ident)
@@ -784,16 +887,70 @@ class Photos:
 
     # --- lecture --------------------------------------------------------------------------------
     def _total(self):
-        return sum(e["o"] for e in self.index.values())
+        return sum(e["o"] for e in self.index.values()) + sum(self.vignettes.values())
 
-    def liste(self):
+    # --- ce que le cadre joue, et ce que l'écran de la tour voit (1.0.65, A65-03) ------------------
+    def _reglages(self):
+        """(source du cadre, galerie sur l'écran, cadre allumé). Mémoire seulement."""
+        maison = getattr(self.hub, "maison", None)
+        r = maison.reglages() if maison is not None else {}
+        return r.get("cadre_source", "tout"), r.get("galerie_ecran", "cadre"), r.get("cadre_actif") is True
+
+    def _jouees(self, source, t):
+        """(entrées (id, jour, source du jour) que le cadre joue, vrai si c'est bien la source choisie). Même règle que la page
+        (albums.js, photosDe) : une source vide, ou un album supprimé : le cadre joue toutes les photos. Sans verrou."""
+        dates, albums = self._vue
+        genre, _x, valeur = source.partition(":")
+        if genre == "tout":
+            return dates, True
+        if genre == "album":
+            voulus = set(albums.get(valeur, ()))
+            lot = tuple(e for e in dates if e[0] in voulus)
+        elif genre == "ce-mois":
+            jour = self._jour_de(t)
+            lot = tuple(e for e in dates if e[2] == "p" and e[1][5:7] == jour[5:7] and e[1][:4] < jour[:4])
+        else:                                       # mois:AAAA-MM, annee:AAAA
+            lot = tuple(e for e in dates if e[1].startswith(valeur + "-"))
+        return (lot, True) if lot else (dates, False)
+
+    def _permise(self, ident):
+        """L'écran de la tour, sans code, peut-il lire cette photo (et sa vignette) ?"""
+        source, galerie, actif = self._reglages()
+        if galerie == "tout":
+            return True
+        if galerie == "eteinte" and not actif:      # pas de galerie, pas de cadre : seule la photo du jour, quand on la montre
+            maison = getattr(self.hub, "maison", None)
+            return maison is not None and maison.photo_jour(maison.matin())["id"] == ident
+        return any(e[0] == ident for e in self._jouees(source, self.sys.now())[0])
+
+    def liste(self, ecran=False):
+        """Les photos et les albums. `ecran` : l'appelant n'est que l'écran de la tour (pas de session PIN) : il ne reçoit que
+        ce que le réglage galerie_ecran permet, sans rien dire des autres (ni identifiants, ni dates, ni noms d'albums)."""
         self._pret()
+        out = self._liste_entiere()
+        source, galerie, actif = self._reglages()
+        out.update(galerie=galerie, restreinte=False)
+        if not ecran or galerie == "tout" or (galerie == "cadre" and source == "tout"):
+            return out
+        lot, choisie = self._jouees(source, self.sys.now())
+        jouees = {e[0] for e in lot}
+        album = source[6:] if choisie and source.startswith("album:") else None
+        out["restreinte"] = True
+        if galerie == "eteinte":                    # le diaporama, lui, continue : des identifiants, rien d'autre
+            out.update(photos=[], albums=[], cadre=[e[0] for e in lot] if actif else [])
+        else:                                       # l'album que le cadre joue est montré : son nom aussi ; pas les autres
+            out.update(photos=[p for p in out["photos"] if p["id"] in jouees], albums=[a for a in out["albums"] if a["id"] == album])
+        out.update(nombre=len(out["photos"]), octets=sum(p["octets"] for p in out["photos"]))
+        return out
+
+    def _liste_entiere(self):
         with self.lock:
             photos = [{"id": k, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"],
-                       "ajout": e["t"], "date": e.get("d"), "date_source": "prise" if e.get("ds") == "p" else "ajout"}
+                       "ajout": e["t"], "date": e.get("d"), "date_source": "prise" if e.get("ds") == "p" else "ajout",
+                       "vignette": k in self.vignettes}
                       for k, e in sorted(self.index.items(), key=lambda kv: (-kv[1]["t"], kv[0]))]
             total = self._total()
-            version = self._resume["version"]
+            version = self.resume()["version"]
             albums = self._albums_publics()
         libre = self._libre()
         return {"photos": photos, "nombre": len(photos), "octets": total, "max_photos": MAX_PHOTOS,
@@ -813,8 +970,11 @@ class Photos:
         """1.0.65 : la photo du jour, la même toute la journée (et après un redémarrage) : {"id", "annees"} ou None.
         De préférence une photo PRISE ce jour-là une année passée (annees = il y a combien d'années) ; sinon n'importe
         laquelle (annees = None). Le tirage est l'empreinte de « jour|identifiant » la plus petite : rien à garder sur
-        le disque, et ajouter une photo ne change presque jamais le choix du jour. Mémoire seulement (/api/etat)."""
-        jour, dates, version = self._jour_de(t), self._dates, self._resume.get("version")
+        le disque, et ajouter une photo ne change presque jamais le choix du jour. Mémoire seulement (/api/etat).
+        A65-03 : tirée dans ce que l'écran de la tour a le droit de montrer (sinon, dans ce que le cadre joue)."""
+        source, galerie, _actif = self._reglages()
+        dates = self._vue[0] if galerie == "tout" else self._jouees(source, t)[0]
+        jour, version = self._jour_de(t), self.resume(t)["version"]
         vu = self._du_jour
         if vu is not None and vu[0] == jour and vu[1] == version:
             return dict(vu[2]) if vu[2] else None
@@ -831,54 +991,28 @@ class Photos:
         self._du_jour = (jour, version, choix)
         return dict(choix) if choix else None
 
-    # --- sauvegarde vers le PC (1.0.65) ---------------------------------------------------------
-    def poids(self):
-        """(nombre, octets) des photos du cadre."""
-        self._pret()
-        with self.lock:
-            return len(self.index), self._total()
-
-    def pour_sauvegarde(self):
-        """Les fichiers du cadre pour l'archive : (nom, octets, date), un par un (jamais plus d'une photo en mémoire).
-        Les photos de l'index seulement, relues avec les mêmes contrôles que lire() (O_NOFOLLOW, fichier ordinaire,
-        taille, empreinte = nom) ; une photo abîmée est sautée. Puis l'index et les albums."""
-        self._pret()
-        with self.lock:
-            lot = [(k, e["type"], e["o"], e["t"]) for k, e in sorted(self.index.items())]
-        fd = self._ouvrir(creer=False)
-        if fd is None:
-            return
-        try:
-            for ident, typ, taille, t in lot:
-                nom = "%s.%s" % (ident, TYPES[typ][0])
-                try:
-                    donnees = self._lire_fichier(fd, nom, attendu=taille)
-                except (OSError, Ecart):
-                    continue                    # retirée entre-temps, ou plus la bonne : jamais dans l'archive
-                if hashlib.sha256(donnees).hexdigest()[:32] == ident:
-                    yield nom, donnees, t
-        finally:
-            os.close(fd)
-        with self.lock:
-            corps = [(INDEX, self._corps_index())] + ([(ALBUMS, self._corps_albums())] if self.albums else [])
-        for nom, donnees in corps:
-            yield nom, donnees, int(self.sys.now())
-
-    def resume(self):
+    def resume(self, t=None):
         """Pour /api/etat (l'écran) : le nombre et une version de la liste. A60-02/05 : rien que la mémoire, sans
-        verrou ni disque (avant le premier chargement : zéro photo)."""
-        return dict(self._resume)
+        verrou ni disque (avant le premier chargement : zéro photo). 1.0.65 : la version change aussi avec ce que l'écran a le
+        droit de voir (source du cadre, galerie, mois en cours) : il relit alors sa liste."""
+        r = dict(self._resume)
+        source, galerie, actif = self._reglages()
+        if r["version"] is not None and (source, galerie) != ("tout", "cadre"):
+            suite = (source, galerie, actif, self._jour_de(self.sys.now() if t is None else t)[:7] if source == "ce-mois" else "")
+            r["version"] = hashlib.sha256(("%s|%r" % (r["version"], suite)).encode()).hexdigest()[:12]
+        return r
 
-    def lire(self, ident):
+    def lire(self, ident, ecran=False):
         """La photo : (octets, type MIME d'après le type reconnu à l'ajout). Identifiant validé par fullmatch.
-        A60-04 : taille réelle et en-tête (type, dimensions) revérifiés ; un écart écarte la photo."""
+        A60-04 : taille réelle et en-tête (type, dimensions) revérifiés ; un écart écarte la photo.
+        A65-03 : `ecran` (pas de session PIN) : une photo que l'écran ne doit pas voir est « introuvable », comme une autre."""
         if not isinstance(ident, str) or not RE_ID.fullmatch(ident):
             raise ApiError(404, "Photo introuvable.", "photo")
         self._pret()
         with self.lock:
             e = self.index.get(ident)
             e = dict(e) if e else None
-        if e is None:
+        if e is None or (ecran and not self._permise(ident)):
             raise ApiError(404, "Photo introuvable.", "photo")
         fd = self._ouvrir(creer=False)
         if fd is None:
@@ -902,9 +1036,72 @@ class Photos:
         if raison:
             self._ecarter(ident, raison)
             raise ApiError(404, "Photo introuvable.", "photo")
-        return Fichier(donnees, TYPES[e["type"]][1], {
-            "Content-Disposition": "inline", "Cache-Control": "private, max-age=86400, immutable",
-            "X-Content-Type-Options": "nosniff"})
+        return Fichier(donnees, TYPES[e["type"]][1], dict(ENTETES_IMAGE, **{"Cache-Control": "private, max-age=86400, immutable"}))
+
+    # --- vignettes (1.0.65, A65-05) -------------------------------------------------------------
+    @staticmethod
+    def _effacer_vignette(fd, ident):
+        try:
+            os.unlink(ident + ".v.jpg", dir_fd=fd)      # un lien symbolique : le lien lui-même, jamais sa cible
+        except OSError:
+            pass
+
+    def lire_vignette(self, ident, ecran=False):
+        """La vignette d'une photo : même filtre que la photo. Revérifiée à chaque fois (fichier ordinaire, taille, JPEG de
+        petites dimensions, égal à sa version nettoyée) ; un écart l'efface : elle sera refabriquée."""
+        absente = ApiError(404, "Pas de vignette pour cette photo.", "vignette")
+        if not isinstance(ident, str) or not RE_ID.fullmatch(ident):
+            raise absente
+        self._pret()
+        with self.lock:
+            taille = self.vignettes.get(ident) if ident in self.index else None
+        if taille is None or (ecran and not self._permise(ident)):
+            raise absente
+        fd = self._ouvrir(creer=False)
+        if fd is None:
+            raise absente
+        try:
+            try:
+                donnees = self._lire_fichier(fd, ident + ".v.jpg", attendu=taille, maxi=MAX_VIGNETTE)
+                bonne = analyser_vignette(donnees)["octets"] == donnees
+            except (OSError, Ecart, ImageRefusee):
+                bonne = False
+            if not bonne:
+                with self.lock:
+                    if self.vignettes.get(ident) == taille:
+                        del self.vignettes[ident]
+                        self._effacer_vignette(fd, ident)
+                self._journal("Vignette d'une photo du cadre effacée : le fichier a changé sur le disque")
+                raise absente
+        finally:
+            os.close(fd)
+        return Fichier(donnees, "image/jpeg", dict(ENTETES_IMAGE, **{"Cache-Control": "private, max-age=86400"}))
+
+    def ajouter_vignette(self, ident, brut):
+        """Range la vignette d'une photo connue. Une seule écriture (l'index ne bouge pas) ; déjà là : rien n'est réécrit."""
+        try:
+            octets = analyser_vignette(brut)["octets"]
+        except ImageRefusee as ex:
+            raise ApiError({"type": 415, "anime": 415, "taille": 413}.get(ex.code, 400), ex.message, "photo_" + ex.code)
+        self._pret()
+        with self.lock:
+            if not isinstance(ident, str) or ident not in self.index:
+                raise ApiError(404, "Photo introuvable.", "photo")
+            if ident in self.vignettes:
+                return {"id": ident, "deja": True}
+            self._place(len(octets))
+            fd = self._ouvrir(creer=False)
+            if fd is None:
+                raise ApiError(404, "Photo introuvable.", "photo")
+            try:
+                self._effacer_vignette(fd, ident)       # un reste inconnu (lien, fichier refusé au chargement)
+                self._ecrire_photo(fd, ident + ".v.jpg", octets)
+                self.vignettes[ident] = len(octets)
+            except OSError:
+                raise ApiError(507, "La vignette n'a pas pu être enregistrée (disque plein ?).", "disque_plein")
+            finally:
+                os.close(fd)
+        return {"id": ident, "deja": False}
 
     def _ecarter(self, ident, raison):
         """A60-04 : la photo ne correspond plus à l'index : retirée de l'index (le fichier reste, « tout retirer »
@@ -917,6 +1114,7 @@ class Photos:
             self._publier()
             fd = self._ouvrir(creer=False)
             if fd is not None:
+                self._effacer_vignette(fd, ident)
                 try:
                     self._ecrire_index(fd)
                     if retires:
@@ -934,20 +1132,24 @@ class Photos:
             return None
 
     # --- écriture -------------------------------------------------------------------------------
-    def debit(self, client):
-        """40 envois par minute et par client ; au-delà, 429."""
-        if client is None:
-            return
+    def debit(self, client, vignette=False):
+        """40 envois par minute et par client (60 pour les vignettes, comptées à part) ; au-delà, 429."""
+        if vignette:
+            self._debiter(self._debits_vignettes, client, DEBIT_VIGNETTES, "Trop de vignettes d'un coup : attends une minute.")
+        elif client is not None:
+            self._debiter(self._debits, client, DEBIT_MAX, "Trop de photos d'un coup : attends une minute, l'envoi reprendra.")
+
+    def _debiter(self, seaux, client, maxi, message):
         t = self.sys.monotonic()
         with self.lock:
-            for k in [k for k, v in self._debits.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
-                del self._debits[k]
-            l = self._debits.setdefault(str(client)[:64], [])
+            for k in [k for k, v in seaux.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
+                del seaux[k]
+            l = seaux.setdefault(str(client)[:64], [])
             l[:] = [x for x in l if t - x < DEBIT_FENETRE]
-            if len(l) >= DEBIT_MAX:
-                raise ApiError(429, "Trop de photos d'un coup : attends une minute, l'envoi reprendra.", "trop_vite")
-            if len(self._debits) > 64:
-                del self._debits[min(self._debits, key=lambda k: self._debits[k][-1] if self._debits[k] else 0)]
+            if len(l) >= maxi:
+                raise ApiError(429, message, "trop_vite")
+            if len(seaux) > 64:
+                del seaux[min(seaux, key=lambda k: seaux[k][-1] if seaux[k] else 0)]
             l.append(t)
 
     def place_avant(self, annonce):
@@ -959,6 +1161,10 @@ class Photos:
     def _quota(self, taille):
         if len(self.index) >= MAX_PHOTOS:
             raise ApiError(409, "Le cadre est plein : %d photos au plus. Retire-en d'abord." % MAX_PHOTOS, "plein")
+        self._place(taille)
+
+    def _place(self, taille):
+        """(sous self.lock) Les 2 Go en tout (vignettes comprises) et le disque de la tour."""
         if self._total() + taille > MAX_TOTAL:
             raise ApiError(409, "Plus de place pour les photos (2 Go au plus). Retire-en d'abord.", "quota")
         libre = self._libre()
@@ -1026,20 +1232,6 @@ class Photos:
                 a["p"], change = reste, True
         return change
 
-    def _debit_albums(self, client):
-        t = self.sys.monotonic()
-        with self.lock:
-            for k in [k for k, v in self._debits_albums.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
-                del self._debits_albums[k]
-            l = self._debits_albums.setdefault(str(client)[:64], [])
-            l[:] = [x for x in l if t - x < DEBIT_FENETRE]
-            if len(l) >= DEBIT_ALBUMS:
-                raise ApiError(429, "Trop de changements d'un coup : attends une minute.", "trop_vite")
-            if len(self._debits_albums) > 64:
-                del self._debits_albums[min(self._debits_albums, key=lambda k: self._debits_albums[k][-1]
-                                            if self._debits_albums[k] else 0)]
-            l.append(t)
-
     def _liste_ids(self, v):
         """(sous self.lock) Liste d'identifiants reçue : 500 au plus, bien formés, de photos connues ; sans doublon."""
         if not isinstance(v, list) or len(v) > MAX_PHOTOS or not all(isinstance(x, str) and RE_ID.fullmatch(x) for x in v):
@@ -1050,14 +1242,14 @@ class Photos:
         nom = nom_album(v)
         if not nom:
             raise ApiError(400, "Donne un nom à l'album (%d caractères au plus)." % MAX_NOM_ALBUM, "nom")
-        if any(k != sauf and a["n"].casefold() == nom.casefold() for k, a in self.albums.items()):
+        if any(k != sauf and cle_nom(a["n"]) == cle_nom(nom) for k, a in self.albums.items()):
             raise ApiError(409, "Un album porte déjà ce nom.", "existe")
         return nom
 
     def regler_album(self, b, client="?"):
         """Une demande = au plus une écriture : {"creer": nom, "photos": […]} ; {"album": id, "nom": …, "ajouter": […],
         "retirer": […]} ; {"album": id, "supprimer": true} (les photos restent dans le cadre)."""
-        self._debit_albums(client)
+        self._debiter(self._debits_albums, client, DEBIT_ALBUMS, "Trop de changements d'un coup : attends une minute.")
         fd = self._ouvrir(creer=True)           # le dossier est refusé AVANT de changer quoi que ce soit en mémoire
         try:
             self._pret()
@@ -1090,8 +1282,11 @@ class Photos:
                     avant, self.albums = self.albums, nouveau
                     try:
                         self._ecrire_albums(fd)
-                    except OSError:
+                    except OSError as ex:
                         self.albums = avant
+                        if isinstance(ex, IsADirectoryError):       # A65-09 : seul root a pu poser un dossier à sa place
+                            raise ApiError(500, "L'album n'est pas enregistré : %s n'est pas un fichier dans le dossier des "
+                                                "photos de la tour. Retire-le (en administrateur)." % ALBUMS, "albums")
                         raise ApiError(507, "L'album n'a pas pu être enregistré (disque plein ?).", "disque_plein")
                     self._publier()
                 return {"album": ident if ident in self.albums else None, "albums": self._albums_publics()}
@@ -1101,7 +1296,8 @@ class Photos:
     def _fiche(self, ident):
         e = self.index[ident]
         return {"id": ident, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"], "ajout": e["t"],
-                "date": e["d"], "date_source": "prise" if e["ds"] == "p" else "ajout"}
+                "date": e["d"], "date_source": "prise" if e["ds"] == "p" else "ajout",
+                "vignette": ident in self.vignettes}
 
     @staticmethod
     def _ecrire_photo(fd, nom, octets):
@@ -1135,6 +1331,7 @@ class Photos:
             if fd is None:
                 self.index = {}
                 self.albums = {}
+                self.vignettes = {}
                 self._publier()
                 return {"retirees": 0}
             try:
@@ -1163,6 +1360,7 @@ class Photos:
                         os.unlink("%s.%s" % (ident, TYPES[self.index[ident]["type"]][0]), dir_fd=fd)
                     except FileNotFoundError:
                         pass
+                    self._effacer_vignette(fd, ident)
                     del self.index[ident]
                 change = self._oublier(cibles)          # 1.0.65 : retirée(s) aussi des albums
                 self._publier()

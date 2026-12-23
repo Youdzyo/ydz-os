@@ -407,6 +407,7 @@ class Hub:
         self.agenda.stop.set()
         self.iphone.stop.set()
         self.agents.canal.stop.set()
+        self.photos.arreter()                 # 1.0.65 : simulation seulement : efface son dossier temporaire
         self.historique.sauver(force=True)
         try:
             self.donnees.sauver(force=True)            # 1.0.59 : cumuls du compteur de données

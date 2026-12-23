@@ -477,7 +477,7 @@ function blocSauvegarde(vue) {
       <p class="note-fine">Une alerte quand le seuil est passé, puis au plus une tous les 3 jours. Le PC éteint est le cas normal : l'alerte te dit simplement de l'allumer.</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Inclure les données des apps</span>${interrupteur("sv-donnees", s.inclure_donnees_apps, {}, "Inclure les données des apps")}
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
-      ${reglagePhotos(s, vue.sauv?.photos_cadre)}
+      <p class="note-fine" data-cle="sv-photos">${ic("images")}Les photos du cadre ne sont pas dans la sauvegarde : garde tes originaux.</p>
     </div>
     <div class="carte bloc" data-cle="sv-controles"><h2 class="bloc-titre">${ic("badge-check")}Derniers contrôles</h2>
       ${controles === null ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
@@ -486,21 +486,6 @@ function blocSauvegarde(vue) {
       <p class="note-fine">${ic("info")}Les 10 derniers contrôles : ce qui a été relu sur le PC, et pourquoi ça a raté, en clair. La plus récente sauvegarde vérifiée n'est jamais effacée du PC tant qu'une plus récente n'a pas été vérifiée à son tour.</p>
     </div>
     <p class="note-fine">${ic("info")}Chaque sauvegarde est un fichier <b>ydz-${esc(S.etat.hub)}-AAAAMMJJ-HHMM.tar.gz</b> dans <b>C:\\YDZ-Sauvegardes</b> : /etc/ydz et /var/lib/ydz (réglages, apps, clés). Il contient des mots de passe : garde ce dossier pour toi.</p>`;
-}
-
-// 1.0.65 : « Inclure les photos du cadre » : la taille et le chemin réseau sont dits AVANT d'activer.
-function coutPhotos(p) {
-  if (!p) return "";
-  if (!p.nombre) return "Aucune photo dans le cadre pour l'instant.";
-  return `${p.nombre} photo${p.nombre > 1 ? "s" : ""}, ${octetsFr(p.octets)} de plus à chaque sauvegarde ; avec ${p.garder} sauvegarde${p.garder > 1 ? "s" : ""} gardée${p.garder > 1 ? "s" : ""}, jusqu'à ${octetsFr(p.octets_pc)} sur le PC.`;
-}
-function reglagePhotos(s, p) {
-  const d = s.derniere;
-  return `<label class="reglage en-ligne cadre" data-cle="sv-photos"><span class="reglage-nom">Inclure les photos du cadre</span>${interrupteur("sv-photos", s.inclure_photos === true, {}, "Inclure les photos du cadre")}
-        <small>${s.inclure_photos ? "" : "Éteint : tes originaux restent sur ton téléphone. "}${esc(coutPhotos(p))}${p ? ` ${esc(p.chemin_texte)}` : ""} Les photos sont chiffrées dans l'archive, comme le reste.</small></label>
-      ${p && p.place_ok === false ? `<p class="bandeau warn">${ic("hard-drive")}Il n'y a pas assez de place libre sur la tour pour préparer une archive avec les photos (il en faut environ ${esc(octetsFr(2 * p.octets + 1e9))}, le temps de l'envoi)${s.inclure_photos ? " : la sauvegarde part sans elles" : ""}.</p>` : ""}
-      ${s.inclure_photos && d?.ok ? (d.photos_absentes ? `<p class="bandeau warn">${ic("triangle-alert")}La dernière sauvegarde est partie sans ${d.photos ? "toutes " : ""}les photos du cadre : ${d.photos_absentes === "place" ? "pas assez de place libre sur la tour" : "le dossier des photos n'a pas pu être lu"}.</p>`
-        : `<p class="note-fine">${ic("images")}${Number.isInteger(d.photos) ? `Dans la dernière sauvegarde : ${d.photos} photo${d.photos > 1 ? "s" : ""}.` : "Elles seront dans la prochaine sauvegarde."}</p>`) : ""}`;
 }
 
 // 1.0.58 : ligne « Vérification » du panneau Sauvegarde
@@ -1051,7 +1036,7 @@ const vue = {
     if (section === "donnees") await chargerDonnees(this);
     if (section === "sauvegarde") {               // 1.0.62 : comptes rendus des derniers contrôles
       const sv = await lire("/api/sauvegarde").catch(() => null);
-      if (sv) this.sauv = { controles: sv.controles, photos_cadre: sv.photos_cadre };   // le reste vient de /api/etat (toujours à jour)
+      if (sv) this.sauv = { controles: sv.controles };   // le reste vient de /api/etat (toujours à jour)
     }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
@@ -1264,17 +1249,6 @@ const vue = {
       const r = await agir("/api/affichage", { fond_anime: !(S.etat.affichage?.fond_anime === true) });
       Object.assign(S.etat.affichage, r);
       toast(r.fond_anime ? "Fond animé allumé sur l'accueil de la tour." : "Fond animé éteint.", r.fond_anime ? "ok" : undefined);
-    },
-    async "sv-photos"() {                       // 1.0.65 : on annonce la taille et le chemin, puis on active (code PIN)
-      const actif = S.etat.sauvegarde.inclure_photos === true;
-      if (!actif) {
-        const p = (await lire("/api/sauvegarde").catch(() => null))?.photos_cadre;
-        const oui = await confirmer({ titre: "Inclure les photos du cadre ?", libelle: "Inclure", icone: "images",
-          texte: `${esc(coutPhotos(p) || "La taille des photos n'est pas connue pour l'instant.")}</p><p class="texte">${esc(p?.chemin_texte || "")}</p><p class="texte">Elles sont chiffrées avec le reste : sans ta phrase de restauration, personne ne peut les voir.` });
-        if (!oui) return;
-      }
-      S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_photos: !actif });
-      toast(actif ? "Les photos du cadre ne sont plus dans la sauvegarde." : "Les photos du cadre partiront avec la prochaine sauvegarde.", actif ? undefined : "ok");
     },
     async "sv-donnees"() { S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_donnees_apps: !S.etat.sauvegarde.inclure_donnees_apps }); },
     async "sv-maintenant"() {

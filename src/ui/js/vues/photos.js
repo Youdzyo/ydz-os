@@ -10,9 +10,9 @@
 import { esc, ic } from "../outils.js";
 import { S, btn, interrupteur, confirmer, toast, rendre, jauge, vide, ouvrir, enteteDialogue, champ, choisir } from "../noyau.js";
 import { lire, agir, session, envoyerPhotos } from "../api.js";
-import { srcPhoto, oublierPhoto, RE_ID } from "../photos-sources.js";
+import { srcPhoto, oublierPhoto, srcVignette, oublierVignette, fabriquerVignette, RE_ID } from "../photos-sources.js";
 import { photosDe, sources, nomSource, jourLong } from "../albums.js";              // 1.0.65 : albums
-import { ouvrirGalerie, galerieOuverte, hoteGalerie } from "../galerie.js";           // 1.0.65 : galerie tactile
+import { ouvrirGalerie, galerieOuverte, galerieEteinte, hoteGalerie } from "../galerie.js";           // 1.0.65 : galerie tactile
 import { meteoDuJour } from "./matin.js";                                             // 1.0.65 : photo du jour
 
 const sansMouvement = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -32,7 +32,7 @@ function melanger(l) {
 }
 function preparerOrdre(c) {
   // 1.0.65 : la source choisie ; si elle est vide (album vide, aucun souvenir ce mois-ci), toutes les photos
-  const choisies = photosDe(c.source, cadre.liste, cadre.albums);
+  const choisies = cadre.restreinte ? cadre.liste : photosDe(c.source, cadre.liste, cadre.albums);
   const l = (choisies.length ? choisies : cadre.liste || []).filter((p) => !cadre.rate.has(p.id));
   cadre.ordre = c.ordre === "date" ? l.slice().sort((a, b) => a.ajout - b.ajout || (a.id < b.id ? -1 : 1)).map((p) => p.id) : melanger(l.map((p) => p.id));
   cadre.ordreVu = c.ordre;
@@ -43,7 +43,11 @@ async function relireListe() {
   cadre.lecture = true;
   try {
     const r = await lire("/api/photos");
-    cadre.liste = (Array.isArray(r?.photos) ? r.photos : []).filter((p) => p && RE_ID.test(p.id));
+    // 1.0.65 (A65-03) : sans code, la tour ne donne à l'écran que ce que le cadre joue (r.restreinte) ; galerie éteinte :
+    // seulement les identifiants à jouer (r.cadre), par date d'ajout
+    const recues = Array.isArray(r?.cadre) ? r.cadre.map((id, k) => ({ id, ajout: k })) : Array.isArray(r?.photos) ? r.photos : [];
+    cadre.liste = recues.filter((p) => p && RE_ID.test(p.id));
+    cadre.restreinte = r?.restreinte === true;
     cadre.albums = (Array.isArray(r?.albums) ? r.albums : []).filter((a) => a && Array.isArray(a.photos));
     cadre.version = r?.version ?? null;
     cadre.rate.clear();
@@ -184,7 +188,7 @@ export function pagePhotos(e) {
   if (galerieOuverte()) {
     return `<section class="cadre-photo" data-cle="p-photos"><div class="cp-scene" data-cle="cp-scene" data-fige></div>${hoteGalerie()}</section>`;
   }
-  return `<section class="cadre-photo" data-cle="p-photos"${vide_ ? "" : ' data-action="galerie-ouvrir"'}>
+  return `<section class="cadre-photo" data-cle="p-photos"${vide_ || galerieEteinte() ? "" : ' data-action="galerie-ouvrir"'}>
     <div class="cp-scene" data-cle="cp-scene" data-fige role="img" aria-label="Cadre photo"></div>
     ${vide_ ? `<p class="cp-vide">${ic("images")}<span>Aucune photo pour l'instant : ajoute-les depuis ton téléphone (Réglages › Cadre photo).</span></p>` : ""}
     ${pos ? `<time class="cp-heure ${pos}${decale ? " decale" : ""}" data-cle="cp-heure"><b>${deux(d.getHours())}:${deux(d.getMinutes())}</b><span>${esc(d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</span></time>` : ""}
@@ -208,7 +212,8 @@ function hydrater() {
     if (!r.width || r.bottom < -200 || r.top > h + 400) continue;
     img.dataset.charge = "1";
     actives += 1;
-    srcPhoto(img.dataset.photo).then((u) => { img.src = u; }, () => { img.closest(".cp-vignette")?.classList.add("rate"); })
+    img.onerror = () => img.removeAttribute("src");
+    srcVignette(img.dataset.photo).then((u) => { img.src = u; }, () => {})       // jamais la photo entière (A65-05)
       .finally(() => { actives -= 1; });
   }
 }
@@ -218,7 +223,8 @@ function vignette(p, choix) {
   const date = jourLong(p.date, { day: "numeric", month: "short", year: "numeric" });
   const choisie = choix?.has(p.id);
   return `<li class="cp-case${choisie ? " choisie" : ""}" data-cle="cp-${esc(p.id)}">
-    <span class="cp-vignette" data-fige><img data-photo="${esc(p.id)}" alt="${p.date_source === "prise" ? "Photo prise" : "Photo ajoutée"} le ${esc(date)}"></span>
+    <button type="button" class="cp-vignette" data-action="photo-voir" data-id="${esc(p.id)}" aria-label="Voir la photo ${p.date_source === "prise" ? "prise" : "ajoutée"} le ${esc(date)}">${ic("image")}${p.vignette === true
+      ? `<span data-cle="vg-${esc(p.id)}" data-fige><img data-photo="${esc(p.id)}" alt=""></span>` : ""}</button>
     <span class="cp-legende">${date ? `${esc(date)}<br>` : ""}${nf(p.largeur)} × ${nf(p.hauteur)} · ${esc(octetsCourts(p.octets))}</span>
     ${choix ? `<button type="button" class="cp-choisir" data-action="photo-choisir" data-id="${esc(p.id)}" aria-pressed="${choisie}" aria-label="Choisir cette photo"><i>${choisie ? ic("check") : ""}</i></button>`
     : `<button type="button" class="cp-retirer" data-action="photo-retirer" data-id="${esc(p.id)}" aria-label="Retirer cette photo">${ic("trash-2")}</button>`}
@@ -250,7 +256,50 @@ function carteAlbums(l) {
   </div>`;
 }
 
+// 1.0.65 (A65-05) : photos déjà là sans vignette : la page Réglages › Cadre photo, ouverte avec une session PIN, les fabrique
+// en tâche de fond : une photo à la fois, par lots de 4 séparés d'une pause ; elle s'arrête dès que la page est quittée ou
+// cachée, qu'un envoi commence, ou que la tour refuse. Jamais sur l'écran de la tour (le Pi a mieux à faire).
+const LOT = 4, PAUSE_LOT_MS = 3000;
+const fond = { vue: null, encours: false, apresA: 0, ratees: new Set() };
+/** Chaque vignette manquante fait relire une photo entière à la tour : à distance (Tailscale) en économie de données, on attend. */
+const loinEtEconome = () => S.etat?.donnees?.eco?.actif === true && /(\.ts\.net|^100\.[\d.]+)$/.test(location.hostname);
+const fondPermis = () => Boolean(fond.vue && document.querySelector('[data-cle="cp-gestion"]')) && !document.hidden && !S.veille && !fond.vue.envoiPhotos
+  && (session.demo || Boolean(session.jeton && session.auth?.session_pin && !session.auth?.local)) && !galerieOuverte() && !loinEtEconome();
+async function completerVignettes() {
+  if (fond.encours || Date.now() < fond.apresA || !fondPermis()) return;
+  const lot = (fond.vue.photos?.photos || []).filter((p) => p.vignette === false && !fond.ratees.has(p.id)).slice(0, LOT);
+  if (!lot.length) return;
+  fond.encours = true;
+  let attente = PAUSE_LOT_MS;
+  try {
+    for (const p of lot) {
+      if (!fondPermis()) break;
+      try {
+        await fabriquerVignette(p.id);
+        const x = fond.vue.photos?.photos?.find((y) => y.id === p.id);       // la liste a pu être relue entre-temps
+        if (x) x.vignette = true;
+      } catch (e) {
+        if ([401, 403, 429, 507].includes(e?.statut) || e?.code === "reseau" || e?.code === "quota") { attente = 60000; break; }
+        fond.ratees.add(p.id);                // illisible ici : pas redemandée tant que la page est ouverte
+      }
+    }
+  } finally {
+    fond.encours = false;
+    fond.apresA = Date.now() + attente;
+  }
+  if (document.querySelector('[data-cle="cp-gestion"]')) rendre();
+}
+if (typeof window !== "undefined") setInterval(completerVignettes, 700);
+
+const GALERIES = [["cadre", "Ce que le cadre joue"], ["tout", "Toutes les photos"], ["eteinte", "Éteinte"]];
+const GALERIE_DIT = {
+  cadre: "Sans ton code, l'écran ne reçoit que les photos que le cadre joue : ni les autres, ni leurs dates, ni le nom de tes autres albums.",
+  tout: "N'importe qui devant l'écran peut feuilleter toutes les photos et lire le nom de tes albums, sans code.",
+  eteinte: "Toucher le cadre n'ouvre rien. Le diaporama continue.",
+};
+
 export function panneauPhotos(vue) {
+  fond.vue = vue;
   const a = S.etat?.affichage || {};
   const c = a.cadre || { actif: false, duree_s: 30, ordre: "aleatoire", plage: false, debut: "08:00", fin: "22:00", seul: false, horloge: "bas-droite" };
   const joue = reglagesCadre(S.etat).source;
@@ -263,6 +312,8 @@ export function panneauPhotos(vue) {
   const choix = vue.cpChoix || null;                       // 1.0.65 : « Ranger » : photos choisies (Set), ou null
   const album = filtre.startsWith("album:") ? (l?.albums || []).find((x) => `album:${x.id}` === filtre) : null;
   const pj = a.photo_jour || {};
+  const borne = l?.restreinte === true;                      // écran de la tour sans code : liste réduite par la tour (A65-03)
+  const galerie = GALERIE_DIT[a.galerie_ecran] ? a.galerie_ecran : "cadre";
   const montrees = liste.slice(0, vue.donnees.cpMax || PAR_PAGE);
   const pctPlace = l ? (100 * l.octets) / l.max_octets : 0;
   return `
@@ -271,8 +322,8 @@ export function panneauPhotos(vue) {
       <small>${c.actif ? (c.seul ? "L'écran ne montre plus que les photos." : "Une page de plus dans le défilement de l'écran.") + (c.en_cours === false ? " Hors de la plage horaire en ce moment." : "") : "Éteint : l'écran garde ses pages habituelles."}</small></label>
     ${c.actif ? `
     <div class="sous-reglage"><span class="libelle-champ">${ic("book-marked")}Le cadre joue</span>
-      <select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>
-      ${l && joue !== "tout" && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
+      ${borne ? `<p class="note-fine">Ta sélection. Pour la changer : ton téléphone ou ton PC, avec ton code.</p>` : `<select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>`}
+      ${l && !borne && joue !== "tout" && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("timer")}Chaque photo reste</span>
       <div class="segments">${DUREES.map(([v, nom]) => `<button type="button" class="${c.duree_s === v ? "actif" : ""}" data-action="cadre-duree" data-v="${v}">${nom}</button>`).join("")}</div></div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("layers")}Ordre</span>
@@ -285,20 +336,23 @@ export function panneauPhotos(vue) {
     <div class="sous-reglage"><span class="libelle-champ">${ic("clock")}Horloge</span>
       <select class="champ" data-fin="cadre-horloge" aria-label="Place de l'horloge sur le cadre">${HORLOGES.map(([v, nom]) => `<option value="${v}"${c.horloge === v ? " selected" : ""}>${nom}</option>`).join("")}</select></div>
     <p class="note-fine">${ic("info")}La nuit (Réglages › Général) passe avant le cadre. Touche le cadre sur l'écran de la tour pour ouvrir la galerie ; elle se referme après 60 s sans toucher.</p>` : ""}
+    <div class="sous-reglage" data-cle="cp-galerie-ecran"><span class="libelle-champ">${ic("shield-check")}Galerie sur l'écran de la tour</span>
+      <div class="segments cp-trois">${GALERIES.map(([v, nom]) => `<button type="button" class="${galerie === v ? "actif" : ""}" data-action="galerie-ecran" data-v="${v}">${nom}</button>`).join("")}</div>
+      <small class="note-fine">${GALERIE_DIT[galerie]}</small></div>
     <label class="reglage en-ligne"><span class="reglage-nom">${ic("sunrise")}Photo du jour, le matin</span>${interrupteur("photo-jour", pj.actif === true, {}, "Photo du jour, le matin")}
       <small>${pj.actif ? (a.matin?.actif === false ? "Le rapport du matin est éteint : allume-le dans Réglages › Général pour voir la photo du jour." : `Avec le rapport du matin, de ${esc(a.matin?.debut || "06:30")} à ${esc(a.matin?.fin || "10:00")} : une photo en plein écran, la date et la météo.`) : "Chaque matin, une photo en plein écran avec la date et la météo : de préférence prise ce jour-là, une année passée."}</small></label>
   </div>
-  ${carteAlbums(l)}
+  ${borne ? "" : carteAlbums(l)}
 
   <div class="carte bloc cp-gestion" data-cle="cp-gestion">
     <div class="cp-tete">
       <div><h2 class="bloc-titre">${ic("images")}Photos</h2>
-        <p class="cp-compte">${l ? `<b>${nf(l.nombre)}</b> sur ${nf(l.max_photos)} · ${esc(octetsCourts(l.octets))} sur ${esc(octetsCourts(l.max_octets))}` : "…"}</p></div>
+        <p class="cp-compte">${borne ? `<b>${nf(l.nombre)}</b> visible${l.nombre > 1 ? "s" : ""} sur cet écran sans ton code` : l ? `<b>${nf(l.nombre)}</b> sur ${nf(l.max_photos)} · ${esc(octetsCourts(l.octets))} sur ${esc(octetsCourts(l.max_octets))}` : "…"}</p></div>
       ${ecran ? "" : `<label class="btn plein cp-ajouter${envoi ? " occupe" : ""}">${envoi ? ic("loader-circle", "tourne") : ic("plus")}<span>${envoi ? `Envoi ${envoi.i + 1} sur ${envoi.n}…` : "Ajouter des photos"}</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-fichiers="photos-ajouter" hidden${envoi ? " disabled" : ""}></label>`}
     </div>
-    ${l ? jauge(pctPlace) : ""}
-    ${toutes.length ? `<div class="cp-outils">
+    ${l && !borne ? jauge(pctPlace) : ""}
+    ${toutes.length && !borne ? `<div class="cp-outils">
       <select class="champ" data-fin="cp-filtre" aria-label="Photos à montrer">${optionsSources(l, filtre)}</select>
       ${btn("galerie-voir", "Galerie", { icone: "agrandir", off: !liste.length })}
       ${btn("photos-ranger", choix ? "Terminer" : "Ranger", { icone: choix ? "check" : "book-marked", classe: choix ? "plein" : "" })}</div>` : ""}
@@ -308,12 +362,13 @@ export function panneauPhotos(vue) {
     ${ecran ? `<p class="note-fine">${ic("smartphone")}Ajoute des photos depuis ton téléphone ou ton PC : Réglages › Cadre photo.</p>` : ""}
     ${!l ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
       : toutes.length && !liste.length ? vide("images", "Rien ici", album ? "Cet album est vide : reviens à « Toutes les photos », touche « Ranger » et choisis des photos." : "Aucune photo prise ce mois-ci les années passées.")
+      : !liste.length && borne ? vide("images", "Galerie éteinte", "Les photos ne se feuillettent pas sur l'écran de la tour.")
       : !liste.length ? vide("images", "Aucune photo", ecran ? "Le cadre attend ses premières photos." : "JPEG, PNG ou WebP, 12 Mo au plus chacune. Choisis-en plusieurs d'un coup.")
       : `<ul class="cp-grille">${montrees.map((p) => vignette(p, choix)).join("")}</ul>
         ${liste.length > montrees.length ? `<div class="actions">${btn("photos-plus", `Voir les ${nf(liste.length - montrees.length)} suivantes`, { icone: "chevron-down", classe: "discret" })}</div>` : ""}
-        <div class="actions">${btn("photos-tout-retirer", "Tout retirer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}
+        ${borne ? "" : `<div class="actions">${btn("photos-tout-retirer", "Tout retirer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}`}
     <p class="note-fine">${ic("shield-check")}Les photos restent sur la tour (dans /var/lib/ydz/cadre-photo, hors de portée des apps), visibles seulement avec ton code ou sur l'écran de la tour, jamais dans l'espace visiteurs. À l'ajout, la tour retire les informations cachées du fichier (position GPS, appareil, date de prise de vue) ; elle garde l'orientation et, à part, dans sa liste, le jour de la prise de vue (ni l'heure, ni le lieu). L'image elle-même n'est pas retouchée.</p>
-    <p class="note-fine">${ic("info")}${S.etat?.sauvegarde?.inclure_photos ? "Les photos du cadre sont dans la sauvegarde vers le PC, chiffrées avec le reste" : "Les photos du cadre ne sont pas dans la sauvegarde vers le PC (réglable dans Réglages › Sauvegarde)"} : garde tes originaux. Une photo de plus de 24 mégapixels est refusée : une très grande photo ralentirait l'écran de la tour (envoie-la en taille normale, 12 mégapixels suffisent).</p>
+    <p class="note-fine">${ic("info")}Les photos du cadre ne sont pas dans la sauvegarde vers le PC : garde tes originaux. Une photo de plus de 24 mégapixels est refusée : une très grande photo ralentirait l'écran de la tour (envoie-la en taille normale, 12 mégapixels suffisent).</p>
   </div>`;
 }
 
@@ -350,6 +405,8 @@ function demanderNom(titre, valeur = "") {
 /** Actions valables sur toutes les pages (main.js) : toucher le cadre de l'écran de la tour ouvre la galerie. */
 export const actionsGalerie = {
   "galerie-ouvrir"() {
+    // A65-09 : une alerte critique couvre l'écran : le toucher la traverse, il ne doit pas ouvrir la galerie dessous
+    if (S.affichage && S.etat?.tour?.etat === "crit") return;
     const c = reglagesCadre(S.etat);
     const vue = [...document.querySelectorAll(".cadre-photo .cp-calque")].pop()?.dataset.photo;
     const source = photosDe(c.source, cadre.liste, cadre.albums).length ? c.source : "tout";
@@ -361,6 +418,12 @@ export const actionsPhotos = {
   async "photo-jour"() { const r = await regler({ photo_jour: !(S.etat.affichage?.photo_jour?.actif === true) }); toast(r.photo_jour?.actif ? "Photo du jour allumée, avec le rapport du matin." : "Photo du jour éteinte.", r.photo_jour?.actif ? "ok" : undefined); },
   async "cadre-source"({ valeur }) { await regler({ cadre_source: String(valeur) }); toast("Le cadre joue maintenant ta sélection.", "ok"); },
   "cp-filtre"({ valeur }) { this.donnees.cpFiltre = String(valeur); this.donnees.cpMax = PAR_PAGE; this.cpChoix = this.cpChoix ? new Set() : null; },
+  async "galerie-ecran"({ v }) {
+    if (!GALERIE_DIT[v] || v === S.etat.affichage?.galerie_ecran) return;
+    await regler({ galerie_ecran: v });
+    toast({ cadre: "L'écran de la tour ne montre que ce que le cadre joue.", tout: "L'écran de la tour montre toutes les photos.", eteinte: "Galerie éteinte sur l'écran de la tour." }[v], "ok");
+  },
+  "photo-voir"({ id }) { if (RE_ID.test(id || "")) ouvrirGalerie({ id, source: this.donnees.cpFiltre || "tout" }); },
   "galerie-voir"() { ouvrirGalerie({ source: this.donnees.cpFiltre || "tout" }); },
   "photos-ranger"() { this.cpChoix = this.cpChoix ? null : new Set(); },
   "photo-choisir"({ id }) { if (!this.cpChoix || !RE_ID.test(id || "")) return; if (!this.cpChoix.delete(id)) this.cpChoix.add(id); },
@@ -425,7 +488,8 @@ export const actionsPhotos = {
     rendre();
     let r;
     try {
-      r = await envoyerPhotos(bons, (i) => { this.envoiPhotos = { i, n: bons.length }; rendre(); });
+      r = await envoyerPhotos(bons, (i) => { this.envoiPhotos = { i, n: bons.length }; rendre(); },
+        async (f, p) => { if (p.vignette !== true) await fabriquerVignette(p.id, f); });       // 1.0.65 : la vignette, juste après
     } finally {
       this.envoiPhotos = null;
     }
@@ -441,6 +505,7 @@ export const actionsPhotos = {
     if (!(await confirmer({ titre: "Retirer cette photo ?", texte: "Elle est effacée de la tour (pas de ton téléphone).", libelle: "Retirer", danger: true, icone: "trash-2" }))) return;
     await agir("/api/photos/supprimer", { id });
     oublierPhoto(id);
+    oublierVignette(id);
     this.photos = await lire("/api/photos").catch(() => this.photos);
     toast("Photo retirée.", "ok");
   },
@@ -449,6 +514,7 @@ export const actionsPhotos = {
     if (!(await confirmer({ titre: `Retirer les ${n} photos ?`, texte: "Toutes les photos du cadre sont effacées de la tour. Tes originaux (téléphone, PC) ne sont pas touchés.", libelle: "Tout retirer", danger: true, icone: "trash-2" }))) return;
     const r = await agir("/api/photos/supprimer", { tout: true });
     oublierPhoto();
+    oublierVignette();
     this.photos = await lire("/api/photos").catch(() => this.photos);
     toast(`${r.retirees} photo${r.retirees > 1 ? "s" : ""} retirée${r.retirees > 1 ? "s" : ""}.`, "ok");
   },

@@ -35,9 +35,13 @@ DEFAUTS = {
     # 1.0.65 : ce que le cadre joue ("tout", "ce-mois" : ce mois-ci les années passées, "mois:AAAA-MM", "annee:AAAA",
     # "album:<id>"), photo du jour (dans la fenêtre du rapport du matin), fond animé de l'accueil : éteints par défaut
     "cadre_source": "tout", "photo_jour": False, "fond_anime": False,
+    # 1.0.65 (A65-03) : ce que l'écran de la tour, sans code, peut voir des photos : "cadre" (ce que le cadre joue), "tout",
+    # "eteinte" (pas de galerie ; le cadre joue quand même). Appliqué par le démon (photos.Photos), pas seulement par la page.
+    "galerie_ecran": "cadre",
 }
 RE_SOURCE_CADRE = re.compile(r"tout|ce-mois|mois:[0-9]{4}-(?:0[1-9]|1[0-2])|annee:[0-9]{4}|album:[0-9a-f]{8}")
 CADRE_DUREE = (10, 300)            # 1.0.60 : secondes par photo
+GALERIES_ECRAN = ("cadre", "tout", "eteinte")
 CADRE_ORDRES = ("aleatoire", "date")
 CADRE_HORLOGES = ("bas-droite", "bas-gauche", "haut-droite", "haut-gauche", "aucune")
 METEO_S = 15 * 60                  # météo : toutes les 15 min
@@ -247,6 +251,8 @@ class Maison:
             r["cadre_horloge"] = DEFAUTS["cadre_horloge"]
         if not (isinstance(r.get("cadre_source"), str) and RE_SOURCE_CADRE.fullmatch(r["cadre_source"])):
             r["cadre_source"] = DEFAUTS["cadre_source"]
+        if r.get("galerie_ecran") not in GALERIES_ECRAN:
+            r["galerie_ecran"] = DEFAUTS["galerie_ecran"]
         for k in ("nuit_decalage_coucher", "nuit_decalage_lever"):
             if type(r.get(k)) is not int or not DECALAGE_MIN <= r[k] <= DECALAGE_MAX:
                 r[k] = DEFAUTS[k]
@@ -306,6 +312,10 @@ class Maison:
                 raise ApiError(400, "Le cadre joue toutes les photos, ce mois-ci les années passées, un mois, une année "
                                     "ou un de tes albums.", "cadre_source")
             r["cadre_source"] = v
+        if "galerie_ecran" in b:
+            if b["galerie_ecran"] not in GALERIES_ECRAN:
+                raise ApiError(400, "Galerie sur l'écran de la tour : « cadre », « tout » ou « eteinte ».", "galerie_ecran")
+            r["galerie_ecran"] = b["galerie_ecran"]
         if "nuit_mode" in b:
             if b["nuit_mode"] not in ("eteint", "horloge"):
                 raise ApiError(400, "La nuit, l'écran peut être « eteint » ou « horloge ».", "nuit_mode")
@@ -600,7 +610,7 @@ class Maison:
         r = self.reglages()
         matin = self.matin()
         return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": self._source(r), "photo_jour": self.photo_jour(matin),
-                "fond_anime": r["fond_anime"],
+                "fond_anime": r["fond_anime"], "galerie_ecran": r["galerie_ecran"],
                 "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",

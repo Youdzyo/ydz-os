@@ -2329,9 +2329,11 @@ button.pastille-mode:active { transform: scale(0.97); }
 .cp-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .cp-case { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cp-vignette { display: block; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.cp-vignette { position: relative; width: 100%; padding: 0; color: var(--texte-3); }          /* 1.0.65 : carré neutre, vignette par-dessus */
+.cp-vignette > .ic { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; opacity: 0.6; }
+.cp-vignette > span { position: absolute; inset: 0; }
 .cp-vignette img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.35s ease; }
 .cp-vignette img[src] { opacity: 1; }
-.cp-vignette.rate { background: repeating-linear-gradient(135deg, var(--surface-2) 0 10px, var(--surface-3) 10px 20px); }
 .cp-legende { color: var(--texte-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-retirer { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px;
   background: rgba(0, 0, 0, 0.55); color: #fff; }
@@ -2832,7 +2834,6 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .ga-vignette { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 14px; overflow: hidden; background: var(--surface-2); color: var(--texte-3); position: relative; }
 .ga-vignette img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: fondu 0.25s both; pointer-events: none; }
 .ga-vignette:active { transform: scale(0.97); }
-.ga-vignette.rate { background: repeating-linear-gradient(135deg, var(--surface-2) 0 10px, var(--surface-3) 10px 20px); }
 .ga-pages { flex: none; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 18px calc(12px + var(--bas)); color: var(--texte-2); font-size: 16px; }
 @media (min-width: 761px) { html:not(.local):not(.affichage) .ga-grille { grid-template-rows: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
@@ -2862,6 +2863,7 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .cp-case.choisie .cp-choisir i { background: var(--accent); color: var(--sur-accent); box-shadow: none; }
 .cp-case.choisie .cp-vignette { box-shadow: 0 0 0 3px var(--accent); }
 .cp-reglages .sous-reglage select { width: 100%; }
+@media (max-width: 520px) { .cp-reglages .segments.cp-trois { grid-template-columns: minmax(0, 1fr); } }
 
 /* --- photo du jour : tout en haut, le bas reste aux minuteurs, aux rappels et au mode */
 .photo-jour { position: fixed; inset: 0; z-index: 3; background: #000; overflow: hidden; }
