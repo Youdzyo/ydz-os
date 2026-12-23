@@ -161,7 +161,8 @@ class Wol:
     # sans personne devant), ou une mise à jour ou une installation est en cours.
     PAS_LIBRE = {"explorer.exe": "une session Windows est ouverte", "userinit.exe": "quelqu'un ouvre une session",
                  "tiworker.exe": "Windows installe une mise à jour", "trustedinstaller.exe": "Windows installe une mise à jour",
-                 "msiexec.exe": "une installation est en cours", "wusa.exe": "Windows installe une mise à jour"}
+                 "msiexec.exe": "une installation est en cours", "wusa.exe": "Windows installe une mise à jour",
+                 "setuphost.exe": "Windows se met à niveau"}
 
     PORTS_SERVIS = (22, 445, 3389)          # SSH, partage de fichiers, bureau à distance
     RE_PROGRAMME = re.compile(r'"([^"]{1,100})","\d{1,10}","[^"]{0,60}","\d{1,10}","[^"]{0,40}"')

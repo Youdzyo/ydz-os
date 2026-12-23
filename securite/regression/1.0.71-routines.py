@@ -1059,7 +1059,7 @@ def tout():
 
     # ---- A71-18 : le mode Absent est rendu au retour, quelle que soit l'étape du départ qui l'a posé
     res = {}
-    for nom, k in (("les deux", {}), ("automatisation seule", {"absent_auto": False}), ("redémarrage", {}), ("nuit avant", {"absent_auto": False}), ("nuit finie", {"absent_auto": False}),
+    for nom, k in (("les deux", {}), ("et une routine à l'heure", {}), ("automatisation seule", {"absent_auto": False}), ("redémarrage", {}), ("nuit avant", {"absent_auto": False}), ("nuit finie", {"absent_auto": False}),
                    ("à la main", {}), ("absent à la main avant", {})):
         n = suivi(**k)
         je = routine(n, "Je pars", RO.MODELES[1]["actions"])
@@ -1070,6 +1070,11 @@ def tout():
             mode(n, "absent")
         balayer(n, (BOX,), tours=5)
         m1 = n.hub.modes.actif()
+        if nom == "et une routine à l'heure":                # par-dessus l'Absent du départ
+            n.s.files[RO.HORLOGE_SURE] = ""
+            for k, d_ in ((60, "3h"), (120, None)):
+                routine(n, "H%d" % k, [{"type": "mode", "mode": "absent", "duree": d_}], horaire={"actif": True, "heure": time.strftime("%H:%M", time.localtime(n.s.t + 60 + k)), "jours": JOURS})
+            tour(n, 30, 9)
         if nom == "redémarrage":
             n = nouveau(s=n.s)
         if nom == "à la main":
@@ -1078,7 +1083,7 @@ def tout():
         balayer(n, (BOX, TEL))
         tour(n, 60, 3)
         res[nom] = (m1, n.hub.modes.actif())
-    verifier("C1", res == {"les deux": ("absent", "normal"), "automatisation seule": ("absent", "normal"), "redémarrage": ("absent", "normal"), "nuit avant": ("absent", "nuit"), "nuit finie": ("absent", "normal"),
+    verifier("C1", res == {"les deux": ("absent", "normal"), "et une routine à l'heure": ("absent", "normal"), "automatisation seule": ("absent", "normal"), "redémarrage": ("absent", "normal"), "nuit avant": ("absent", "nuit"), "nuit finie": ("absent", "normal"),
                            "à la main": ("absent", "absent"), "absent à la main avant": ("absent", "absent")}, "retour du téléphone : le mode d'avant le départ, sauf Absent choisi à la main", res)
     n = suivi(absent_auto=False)
     je = routine(n, "Plus tard", [{"type": "attendre", "minutes": 30}, ABSENT])
@@ -1328,7 +1333,7 @@ def tout():
     n.p.agir({"action": "regler", "historique": False})
     c = traces(n)
     vides = ([], [], False)
-    verifier("C17", a == vides + ({"present": True, "depuis": 0}, {}, None) and len(b1[0]) == 6 and b1[2] and b2 == vides + (None, {}, None) and c == vides + (None, {}, None),
+    verifier("C17", a == vides + ({"present": True, "depuis": 0}, {}, None) and len(b1[0]) == 6 and b1[2] and json.dumps(b1[3]) == '{"present": true, "depuis": 0}' and b2 == vides + (None, {}, None) and c == vides + (None, {}, None),
              "historique éteint, effacé ou éteint après coup : ni ligne au journal des routines, ni date dans l'état", (a, b1, b2, c))
     n = suivi()
     bouge(n)

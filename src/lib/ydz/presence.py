@@ -22,7 +22,8 @@ départ. Un mode choisi à la main entre-temps, même Absent, n'est jamais touch
 
 HISTORIQUE. /var/lib/ydz/presence.json : 30 jours, 400 lignes au plus, écrit seulement quand quelque chose change, hors de la sauvegarde
 (sinon « effacer » ne serait pas vrai). Lu seulement avec une session (routes en preuve forte) ; ni l'écran seul, ni les visiteurs, ni un
-rapport, ni le diagnostic, ni le journal d'activité. Case éteinte : aucune allée ni venue datée n'est écrite, ici ni dans le journal des
+rapport, ni le diagnostic, ni le journal d'activité. L'état (clé « presence_etat ») dit seulement
+« là » ou « parti ». Case éteinte : aucune allée ni venue datée n'est écrite, ici ni dans le journal des
 routines (Routines.noter) ; « effacer » efface les deux, et la date gardée dans l'état.
 """
 import json
@@ -54,7 +55,7 @@ class Presence:
         self._vu = None                                      # le dernier balayage traité
         self._balayage_m = None                              # monotone de ce balayage
         self._absent = None                                  # [monotone du premier balayage sans lui, nombre] ou None
-        self._depuis = None                                  # l'instant de la dernière allée ou venue : en mémoire si l'historique est éteint
+        self._depuis = None                                  # l'instant de la dernière allée ou venue : en mémoire (l'historique, s'il est gardé, le sait aussi)
         self._jour = None
 
     def reglages(self):
@@ -144,7 +145,7 @@ class Presence:
 
     def _ecrire(self, present, now, historique=False):
         self._depuis = now
-        self.state.set(CLE_ETAT, {"present": present, "depuis": now if historique else 0})
+        self.state.set(CLE_ETAT, {"present": present, "depuis": 0})      # jamais la date ici : l'état part dans la sauvegarde
         if historique:
             self._noter(present, now)
 
@@ -221,8 +222,10 @@ class Presence:
         with self.lock:
             e = self.etat() if r["actif"] else None
             if e:
-                e["depuis"] = self._depuis or e["depuis"] or None      # None : la tour a redémarré, historique éteint
+                e["depuis"] = self._depuis
             hist = self._garder(self._lire())[::-1]
+            if e and not e["depuis"] and hist and hist[0]["present"] == e["present"]:      # la tour a redémarré : l'historique le sait encore
+                e["depuis"] = hist[0]["t"]
         return {"reglages": r, "minutes": list(MINUTES), "appareils": [{"mac": x["mac"], "nom": x["nom"] or "Appareil sans nom", "en_ligne": x["en_ligne"]} for x in l][:200],
                 "telephone": {"nom": a["nom"] or "Appareil sans nom", "derniere_vue": a["derniere_vue"]} if a else None,
                 "etat": e, "historique": hist, "jours": JOURS_GARDES, "mode_pose": (lambda m: m["id"] == "absent" and "depart" in m["par"])(self.hub.modes.etat())}

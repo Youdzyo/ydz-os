@@ -550,12 +550,15 @@ class Routines:
             e = m.etat()
             if c["par"] in ("horaire", "auto") and e["id"] == a["mode"] and e["fin"] is None and a["duree"] is None and not e["apres_vacances"]:
                 return False                                 # déjà là, sans fin : le reposer changerait seulement son début et son origine
+            origine = c["origine"]
+            if c["par"] in ("horaire", "auto") and a["mode"] == e["id"] == "absent" and "depart" in e["par"] and "depart" not in origine:
+                origine += ("depart",)                       # par-dessus l'Absent du départ : il finit au retour, comme lui
             p = self.hub.presence.etat() if "depart" in c["origine"] else None
             if a["mode"] == "absent" and p and p["present"]:
                 raise Saute("ton téléphone est déjà revenu")
             if c["par"] in ("jeton", "horaire", "auto") and m.actif() == "vacances":
                 raise ApiError(409, "la tour est en mode Vacances, qui se quitte à la main.", "vacances")
-            m.agir({"mode": a["mode"]} if a["duree"] is None else {"mode": a["mode"], "duree": a["duree"]}, par=c["origine"])
+            m.agir({"mode": a["mode"]} if a["duree"] is None else {"mode": a["mode"], "duree": a["duree"]}, par=origine)
 
     def _f_minuteur(self, c, a):
         f = next(f for f in self.hub.tableau.status()["favoris"] if f["id"] == a["favori"])
