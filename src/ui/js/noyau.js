@@ -315,9 +315,9 @@ export async function executer(action, donnees, el, ev) {
 
 // Champs de saisie : data-champ="nom" écrit dans les données du dialogue du dessus, sinon de la vue.
 export function porteeChamps() {
-  const d = dialogueCourant();
-  if (d) return d.donnees;
-  const src = sources().find((s) => s.donnees);
+  const d = dialogueCourant(), l = sources();
+  if (d && l.includes(d)) return d.donnees;      // 1.0.73 : verrouillé, un dialogue resté dessous ne reçoit plus ce qui est tapé sur l'écran de verrouillage
+  const src = l.find((s) => s.donnees);
   return src ? src.donnees : {};
 }
 

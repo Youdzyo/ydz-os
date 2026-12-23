@@ -4,7 +4,7 @@
 // reverrouille après un temps d'inactivité (réglable, 15 min par défaut) et quand l'app reste cachée trop longtemps.
 import { esc, ic } from "./outils.js";
 import { S, rendre, pave, actionsPave } from "./noyau.js";
-import { session, connexion, rafraichirAuth } from "./api.js";
+import { session, connexion, deconnexion, rafraichirAuth } from "./api.js";
 import * as invite from "./invite.js";      // 1.0.73 : la page d'un invité (elle remplace le pavé, jamais l'interface)
 
 const V = {
@@ -15,6 +15,7 @@ const V = {
   attente: 0,
   ouverture: false,      // animation d'ouverture (flou -> net) en cours
   surSucces: null,       // appelé une fois déverrouillé (recharge l'état)
+  surFermeture: null,    // 1.0.73 : appelé quand l'appareil se reverrouille (coupe le flux)
 };
 
 let rythme = null;
@@ -30,6 +31,10 @@ function minutesFond() { return (session.auth?.verrou?.fond_min ?? S.etat?.auth?
 export function verrouiller(raison) {
   if (V.actif || session.auth?.local || session.demo && !window.YDZ_VERROU_DEMO) return;
   V.actif = true;
+  // 1.0.73 : `session.verrouille` ne repassait jamais à vrai après un premier déverrouillage : l'écran de verrouillage n'était pas dessiné quand la
+  // page se reverrouillait. Et la session se ferme aussi sur la tour : recharger la page ne la rouvre plus.
+  session.verrouille = true;
+  if (raison !== "demarrage") { V.surFermeture?.(); deconnexion().then(rendre); }
   V.pin = "";
   V.erreur = "";
   V.ouverture = false;
@@ -43,6 +48,7 @@ export function verrouiller(raison) {
 }
 
 export function definirSurDeverrouillage(fn) { V.surSucces = fn; }
+export function definirSurVerrouillage(fn) { V.surFermeture = fn; }
 
 function deverrouille() {
   V.ouverture = true;                  // flou -> net

@@ -195,7 +195,7 @@ let appsARelire = false;   // A62-07 : relecture forcée demandée pendant un ch
 const APPS_CALME_MS = 60000;
 async function charger(force = false) {
   if (force === true) appsARelire = true;
-  if (chargement || S.veille || document.hidden || invites().restreint) return;       // 1.0.68 : mode Invités : rien de plus à lire
+  if (chargement || S.veille || document.hidden || session.verrouille || invites().restreint) return;       // 1.0.68 : mode Invités : rien de plus à lire
   chargement = true;
   try {
     const v = vueCourante();
@@ -355,6 +355,7 @@ const canal = api.flux({
 });
 
 // Déverrouillage réussi : on recharge l'état et on relance le flux en direct.
+verrou.definirSurVerrouillage(() => canal.suspendre());      // 1.0.73
 verrou.definirSurDeverrouillage(async () => {
   session.verrouille = false;
   try { S.etat = await api.lire("/api/etat"); premierEtat = true; historiser(S.etat); } catch { /* reparti */ }
@@ -383,7 +384,7 @@ setInterval(() => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) canal.suspendre();
-  else if (!S.veille) { canal.demarrer(); charger(); }
+  else if (!S.veille && !session.verrouille) { canal.demarrer(); charger(); }
 });
 
 // Activité de l'écran local : réveille le rétroéclairage et repousse la veille (au plus un appel toutes les 10 s).
