@@ -184,8 +184,8 @@
 .vue-scene .lien-texte { min-height: 44px; }
 .mj-paires { grid-auto-rows: minmax(0, 1fr); }
 /* écran de la tour : un bouton de plus à côté des minuteurs ; sans la place, les icônes suffisent */
-@media (max-width: 1500px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton { flex: 0 0 auto; } .affichage .tb-favoris:has(.rt-ouvre):has(.sc-ouvre) .jn-bouton span { display: none; } }
-@media (max-width: 1100px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton span { display: none; } }
+@media (max-width: 1500px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton { flex: 0 0 auto; } .affichage .tb-favoris:has(.rt-ouvre):has(.sc-ouvre) .jn-bouton:not(.rt-ouvre) span { display: none; } }
+@media (max-width: 1100px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton:not(.rt-ouvre) span { display: none; } }
 .sc-missions, .sc-souvenirs, .sc-bulletin, .sc-saisie, .sc-bande { grid-template-columns: minmax(0, 1fr); }
 .sc-date { color: var(--texte-2); }
 .mj-tuile:is(.v128, .v256, .v512) { font-size: clamp(18px, 4.6vh, 38px); }
