@@ -101,7 +101,7 @@ function ligneMission(e) {
 function ongletMissions() {
   if (!V.d) return attendre;
   const l = liste(V.d.echeances).filter((e) => e && /^[0-9a-f]{8}$/.test(e.id || "") && Number.isInteger(e.jours)), a = l.filter((e) => !e.faite), f = l.filter((e) => e.faite), d = V.donnees;
-  return `<div class="jn-une">${bloc("missions", "clipboard-list", "Missions avec une date limite", `
+  return `<div class="jn-une">${bloc("missions", "clipboard-list", "Avec une date limite", `
     <div class="sc-saisie">${champ("msTache", d.msTache || "", { placeholder: "Vérifier l'espace libre avant les vacances…", max: 160, label: "Mission", entree: "sc-ajouter" })}
       <label class="qr-heure"><span>Avant le</span><input class="champ" type="date" min="${iso(new Date())}" value="${esc(d.msDate || "")}" data-champ="msDate" aria-label="Date limite"></label>
       <div class="actions">${btn("sc-ajouter", d.msId ? "Enregistrer" : "Ajouter", { icone: d.msId ? "check" : "plus", classe: "plein" })}${d.msId ? btn("sc-annuler", "Annuler", { classe: "discret" }) : ""}</div></div>
@@ -116,7 +116,7 @@ function ongletBulletin() {
   const b = V.bulletin;
   if (!b) return attendre;
   const jours = liste(b.jours).filter((j) => RE_JOUR.test(j));
-  return `<div class="jn-une">${bloc("bulletin", "newspaper", `Bulletin ${esc(jourLong(b.jour) ? `du ${jourLong(b.jour)}` : "")}`, `
+  return `<div class="jn-une">${bloc("bulletin", "newspaper", "Bulletin", `<p class="sc-date">${esc(jourLong(b.jour).replace(/^./, (x) => x.toUpperCase()))}</p>
     <ul class="sc-bulletin">${liste(b.phrases).slice(0, 6).map((p) => `<li data-cle="sc-b-${esc(texte(p.id, 48))}" style="--c:${couleur(p.couleur)}"><b>${esc(texte(p.nom, 24))}</b><p>${esc(texte(p.texte, 200))}</p></li>`).join("")}</ul>
     ${jours.length > 1 ? `<div class="puces" role="group" aria-label="Autres jours">${jours.map((j, i) => `<button type="button" class="puce mini${j === b.jour ? " actif" : ""}" data-action="sc-jour" data-v="${j}">${i === 0 ? "Dernier" : esc(new Date(`${j}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }))}</button>`).join("")}</div>` : ""}
     ${option("Me l'envoyer le soir", "Une notification à 19 h, quand il paraît.", interrupteur("sc-bulletin-notif", b.notifier === true, {}, "Envoyer le bulletin"))}
@@ -140,7 +140,7 @@ function ongletMemoire() {
   if (!ag) return attendre;
   const l = souvenirs(ag, { cherche: V.donnees.meCherche, agent: V.agent, tri: V.tri }), tout = souvenirs(ag).length, actif = ag.memoire?.actif !== false;
   const puce = (v, nom) => `<button type="button" class="puce mini${V.agent === v ? " actif" : ""}" data-action="sc-qui" data-v="${esc(v)}">${esc(nom)}</button>`;
-  return `<div class="jn-une">${bloc("memoire", "brain", "Ce que les agents ont retenu", `
+  return `<div class="jn-une">${bloc("memoire", "brain", "Leurs souvenirs", `
     ${champ("meCherche", V.donnees.meCherche || "", { placeholder: "Chercher un mot…", max: 60, label: "Chercher dans la mémoire", rendre: true })}
     <div class="puces" role="group" aria-label="Agent">${puce("", "Tous")}${liste(ag.equipe).slice(0, 6).map((a) => puce(a.id, texte(a.nom, 24))).join("")}${puce("equipe", "L'équipe")}</div>
     <div class="segments jn-seg" role="radiogroup" aria-label="Tri">${[["date", "Récents"], ["ancien", "Anciens"], ["agent", "Par agent"]].map(([v, n]) => `<button type="button" class="${V.tri === v ? "actif" : ""}" role="radio" aria-checked="${V.tri === v}" data-action="sc-tri" data-v="${v}">${n}</button>`).join("")}</div>
@@ -204,7 +204,7 @@ export default {
   donnees: V.donnees,
   rendu(args) {
     const o = onglet(args);
-    return `${entete("Scène et fun", { retour: "#/accueil" })}
+    return `${entete("La scène", { retour: "#/accueil" })}
       <nav class="jn-onglets sc-onglets" aria-label="Scène et fun">${ONGLETS.map(([id, nom, icone]) => `<a href="#/scene/${id}" class="${id === o ? "actif" : ""}"${id === o ? ' aria-current="page"' : ""}>${ic(icone)}<span>${nom}</span></a>`).join("")}</nav>
       ${laScene() ? RENDUS[o]() : `<p class="note-fine">${ic("info")}La tour n'a pas encore cette fonction.</p>`}`;
   },
@@ -212,7 +212,7 @@ export default {
     V.lu = 0; V.bulletin = V.memoire = V.annee = null;
     V.voulue = /^\d{4}$/.test(args[1] || "") ? args[1] : saisonDuRecap() && new Date().getMonth() === 0 ? String(saisonDuRecap()) : null;
     this.charger(args);
-    requestAnimationFrame(() => document.querySelector(".sc-onglets .actif")?.scrollIntoView?.({ inline: "center", block: "nearest" }));
+    setTimeout(() => { const a = document.querySelector(".sc-onglets .actif"); if (a) a.parentElement.scrollLeft = a.offsetLeft - a.parentElement.offsetLeft - (a.parentElement.clientWidth - a.offsetWidth) / 2; }, 80);
   },
   async charger(args) {
     if (!laScene()) return;

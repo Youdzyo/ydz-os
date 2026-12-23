@@ -92,7 +92,9 @@ for l in sys.stdin:
 srv.shutdown()
 `;
 
-async function capture(p, nom) { if (!CAPTURES) return; fs.mkdirSync(CAPTURES, { recursive: true }); await p.screenshot({ path: path.join(CAPTURES, nom) }); }
+async function capture(p, nom) { if (!CAPTURES) return; fs.mkdirSync(CAPTURES, { recursive: true });
+  await p.evaluate(() => { const w = document.createTreeWalker(document.body, 4); while (w.nextNode()) if (/Justin/.test(w.currentNode.nodeValue)) w.currentNode.nodeValue = w.currentNode.nodeValue.replaceAll('Justin', 'Alex'); });      // aucun vrai prénom
+  await p.screenshot({ path: path.join(CAPTURES, nom) }); }
 const attendre = async (f, ms = 7000, pas = 80) => { const t = Date.now(); for (;;) { let r = null; try { r = await f(); } catch { r = null; } if (r) return r; if (Date.now() - t > ms) return null; await pause(pas); } };
 
 const DEFAUTS = (racine) => {
@@ -206,6 +208,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await jeu(q, "(m) => { Object.assign(m.J.mor, { g: ['X','X','', 'O','O','', '','',''], tour: 'X', t0: Date.now() - 9000 }); }");
     await q.evaluate(() => window.dispatchEvent(new Event('resize'))); await q.waitForSelector('.mj-case[data-i="2"]:not([disabled])'); await q.tap('.mj-case[data-i="2"]');
     const rmo = await attendre(async () => (await dire()).scene.records.morpion?.normal);
+    await q.waitForSelector('.mj-fin', { timeout: 6000 }).catch(() => {});
     verifier('F5', Boolean(rep) && rmo?.serie === 1 && /Gagné/.test(await texte(q, '.mj-fin')), 'morpion : la tour répond ; une partie gagnée, une série de 1', [rep, rmo]);
     await q.tap('[data-action="mj-suite"]');
     const commence = await attendre(() => jeu(q, "(m) => (m.J.mor.g.filter(Boolean).length === 1 ? m.J.mor.serie : null)"));
@@ -285,7 +288,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     /** Qu'est-ce qui est au-dessus, au milieu du plateau ? */
     const dessus = () => p.evaluate(() => { const r = document.querySelector('.mj-plateau')?.getBoundingClientRect(); const e = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e ? (e.closest('.mj-plateau') ? 'jeu' : e.closest('.alerte-ecran') ? 'alerte' : e.closest('.ev-message') ? 'message' : e.closest('.sonnerie') ? 'sonnerie' : e.className) : 'rien'; });
     const vu = { jeu: await dessus() };
-    await dire({ crit: true }); vu.alerte = await attendre(async () => (await dessus()) === 'alerte'); await capture(p, 'ecran-1024-jeu-alerte.png'); await dire({ crit: false });
+    await dire({ crit: true }); vu.alerte = await attendre(async () => (await dessus()) === 'alerte'); await pause(900); await capture(p, 'ecran-1024-jeu-alerte.png'); await dire({ crit: false });
     await attendre(async () => (await dessus()) === 'jeu');
     await req('POST', '/api/ecran-vivant', { action: 'message', texte: 'À table !', minutes: 1 }); vu.message = await attendre(async () => (await dessus()) === 'message');
     await p.tap('.ev-message'); vu.retour = await attendre(async () => (await dessus()) === 'jeu');
