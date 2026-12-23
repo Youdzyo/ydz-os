@@ -17,7 +17,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 ### Sécurité et vie privée (audit indépendant et contre-vérification, constats A65)
 - A65-03 : galerie de l'écran filtrée par le démon ; changer la source du cadre ou ce réglage demande le code. Un album vide ou introuvable ne retombe jamais sur toutes les photos.
 - A65-05 : plus aucune photo entière chargée comme vignette. A65-08, A65-09 : noms d'albums, dates d'usine refusées, toucher sous une alerte critique, débit des demandes d'albums.
-AUDIT_CHANGELOG
+- B65-01 à B65-04 (contre-vérification) : le rattrapage des vignettes ne part plus seul à distance ; aide exacte quand aucun code n'est choisi ; ligne de journal juste ; adresses versionnées sur l'écran.
 - Limites connues : rien n'a été mesuré sur le vrai Pi (fluidité de la galerie et du ciel animé) ; la fabrication des vignettes n'a pas été essayée sur Safari.
 
 ### Tests
