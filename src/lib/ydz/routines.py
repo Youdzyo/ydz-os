@@ -29,8 +29,8 @@ import secrets
 import threading
 import time
 
-from .core import ApiError
-from .ecran_vivant import INTENSITES, MINUTES_MESSAGE, PAGES_TELE, TEINTES, TEXTE_MAX, VEILLEUSE_MIN, Debit, champs, nettoyer_texte
+from .core import ApiError, avec_marque
+from .ecran_vivant import INTENSITES, MINUTES_MESSAGE, PAGES_TELE, SIRI_MINUTES, TEINTES, TEXTE_MAX, VEILLEUSE_MIN, Debit, champs, nettoyer_texte
 from .horloge import JOURS, RE_HEURE, RE_ID, cible_locale, entier, midi
 from .journee import empreinte
 from .modes import NOMS as NOMS_MODES
@@ -202,6 +202,7 @@ FORTES = ("pc", "app")
 TIERS = {"tiers", "depart", "arrivee"}
 PRESENCE = {"depart", "arrivee"}
 SANS_EFFET = ("notification", "attendre")
+DE_JUSTIN = {"horaire"}                    # une heure que Justin a fixée : une origine, mais pas une limite
 # action -> permission qu'un jeton Siri doit avoir pour en faire autant lui-même (raccourcis.py) ; absente : jamais
 JETON_PEUT = {"mode": "mode", "minuteur": "minuteur", "musique": "musique", "veilleuse": "ecran", "message": "message", "pc": "reveiller_pc"}
 
@@ -215,10 +216,24 @@ def permise(a, origine, marquee=False):
         return False
     for o in origine:
         if o.startswith("jeton:"):
-            perms = o[6:].split(",")
+            perms = o.split(":")[2].split(",")
             if JETON_PEUT.get(t) not in perms or t == "pc" and a.get("cible") != "pc" or t == "musique" and a.get("commande") not in ("lecture", "pause", "suivant"):
                 return False
     return True                                              # l'écran sans code a déjà toutes ces actions (routes « action »)
+
+
+def etrangere(origine):
+    """Qui est derrière, quand ce n'est ni Justin avec son code ni une heure qu'il a fixée : le nom du budget que ses effets consomment (B71-08)."""
+    for o in origine:
+        if o.startswith("jeton:"):
+            return o.split(":")[1]                           # le même compte que ses demandes directes
+    l = set(origine) - DE_JUSTIN
+    return None if not l else "presence" if PRESENCE & l else "tiers" if (TIERS | {"securite"}) & l else "ecran"
+
+
+def empreinte_action(a):
+    """Une action forte, telle qu'une marque « Permettre quand même » la couvre (B71-09)."""
+    return ":".join(str(a.get(k) or "") for k in ("type", "cible", "app", "sens"))
 
 
 class Saute(Exception):
@@ -273,6 +288,7 @@ class Routines:
         self._restes = self.etat()["encours"]                # en cours quand le démon s'est arrêté : dit au premier tour de boucle
         self._jetons = {}
         self._num = 0
+        self._minuteurs = set()                              # minuteurs lancés par un tiers, un jeton ou l'écran
         self.sur_action = None                               # automatismes : fonction(type d'action, chaîne) après une action
         self._jeu_seul = False                               # l'arrêt de Minecraft en cours vient d'une routine que personne n'a lancée
         apps = hub.node.apps
@@ -421,16 +437,22 @@ class Routines:
             raise ApiError(404, "Cette routine n'existe plus.", "inconnu_id")
         if par in ("ecran", "jeton") and not r[par]:
             raise ApiError(403, "Cette routine n'est pas permise d'ici.", "non_permis")
-        if par == "ecran":
-            origine = ("ecran",)
+        if par in ("ecran", "horaire"):
+            origine = (par,)
         return self.executer(r["nom"], r["actions"], par, ident, chaine, sur_fin, origine, marquee)
 
     def executer(self, nom, actions, par, ident, chaine=(), sur_fin=None, origine=(), marquee=False):
         """`origine` suit les effets ; elle ne filtre les étapes que d'une automatisation (une routine marquée est déjà une permission)."""
+        fixe = bool(DE_JUSTIN & set(origine))                # B71-11 : une heure fixe a ses propres places, et prend celle d'un autre lanceur
+        if fixe:
+            autre = next((c for c in list(self.courantes) if c["id"] == ident and etrangere(c["origine"])), None)
+            if autre:
+                autre["stop"] = True
+                self._avancer(autre)
         with self.lock:
             if any(c["id"] == ident for c in self.courantes):
                 raise ApiError(409, "Elle est déjà en cours.", "en_cours")
-            if len(self.courantes) >= EN_MEME_TEMPS:
+            if sum(fixe == bool(DE_JUSTIN & set(c["origine"])) for c in self.courantes) >= EN_MEME_TEMPS:
                 raise ApiError(409, "Déjà %d routines en cours : attends la fin d'une d'elles." % EN_MEME_TEMPS, "trop")
             self._num += 1
             c = {"num": self._num, "id": ident, "nom": nom, "actions": [dict(a) for a in actions], "i": 0, "par": par, "chaine": tuple(chaine),
@@ -458,30 +480,35 @@ class Routines:
         if not c["verrou"].acquire(blocking=False):
             return
         try:
-            while c in self.courantes:
-                if c["stop"]:
-                    return self._finir(c, None, "Arrêtée à l'étape %d sur %d." % (self._rang(c), len(c["actions"])))
-                try:
-                    if not self._prete(c):
-                        return
-                    if c["i"] >= len(c["actions"]):
-                        return self._finir(c, True, self._bilan(c))
-                    a = c["actions"][c["i"]]
-                    if c["par"] == "auto" and not permise(a, c["origine"], c["marquee"]):
-                        self._sauter(c, a, "pas permis à ce qui l'a déclenchée")
-                    else:
-                        try:
-                            self._etape(c, a)
-                        except Saute as ex:
-                            self._sauter(c, a, str(ex))
-                    c["i"] += 1
-                except ApiError as ex:
-                    return self._echec(c, ex.message)
-                except Exception as ex:                      # noqa: BLE001
-                    print("ydzd : routine, étape %d : %r" % (c["i"] + 1, ex), flush=True)
-                    return self._echec(c, "erreur inattendue.")
+            with avec_marque(PRESENCE & set(c["origine"])):  # B71-01 : ce qu'une allée ou venue fait écrire partira avec « Effacer »
+                self._boucler(c)
         finally:
             c["verrou"].release()
+
+    def _boucler(self, c):
+        """(sous c["verrou"])"""
+        while c in self.courantes:
+            if c["stop"]:
+                return self._finir(c, None, "Arrêtée à l'étape %d sur %d." % (self._rang(c), len(c["actions"])))
+            try:
+                if not self._prete(c):
+                    return
+                if c["i"] >= len(c["actions"]):
+                    return self._finir(c, True, self._bilan(c))
+                a = c["actions"][c["i"]]
+                if c["par"] == "auto" and not permise(a, c["origine"], c["marquee"]):
+                    self._sauter(c, a, "pas permis à ce qui l'a déclenchée")
+                else:
+                    try:
+                        self._etape(c, a)
+                    except Saute as ex:
+                        self._sauter(c, a, str(ex))
+                c["i"] += 1
+            except ApiError as ex:
+                return self._echec(c, ex.message)
+            except Exception as ex:                      # noqa: BLE001
+                print("ydzd : routine, étape %d : %r" % (c["i"] + 1, ex), flush=True)
+                return self._echec(c, "erreur inattendue.")
 
     @staticmethod
     def _sauter(c, a, raison):
@@ -562,6 +589,14 @@ class Routines:
 
     def _f_minuteur(self, c, a):
         f = next(f for f in self.hub.tableau.status()["favoris"] if f["id"] == a["favori"])
+        if etrangere(c["origine"]):                          # trois minuteurs en tout : un seul pour ce que Justin n'a pas lancé (B71-11)
+            la = {m["id"] for m in self.hub.horloge.status()["minuteurs"]}
+            self._minuteurs &= la
+            if self._minuteurs:
+                raise Saute("un minuteur lancé de la même façon tourne déjà")
+            self.hub.horloge.agir({"action": "minuteur", "duree_s": f["duree_s"], "nom": f["nom"]})
+            self._minuteurs = {m["id"] for m in self.hub.horloge.status()["minuteurs"]} - la
+            return
         self.hub.horloge.agir({"action": "minuteur", "duree_s": f["duree_s"], "nom": f["nom"]})
 
     def _f_musique(self, c, a):
@@ -574,14 +609,27 @@ class Routines:
         self.hub.ecran_vivant.agir(dict(b, page=a["page"]) if a["commande"] == "page" else b)
 
     def _f_veilleuse(self, c, a):
+        qui = etrangere(c["origine"])
+        if qui and not a.get("eteindre"):
+            try:
+                return self.hub.raccourcis.veilleuse_par(a, qui)
+            except ApiError as ex:
+                raise Saute(ex.message.rstrip("."))
         self.hub.ecran_vivant.agir({"action": "veilleuse_arreter"} if a.get("eteindre") else
                                    {"action": "veilleuse", "teinte": a["teinte"], "intensite": a["intensite"], "minutes": a["minutes"]})
 
     def _f_message(self, c, a):
+        qui = etrangere(c["origine"])
+        if qui:                                              # B71-08 : compté comme un message de jeton : 2 par origine, 4 en tout, 15 minutes
+            try:
+                self.hub.ecran_vivant.agir({"action": "message", "texte": a["texte"], "minutes": min(a["minutes"], SIRI_MINUTES)}, par="siri", jeton=qui)
+            except ApiError as ex:
+                raise Saute(ex.message.rstrip("."))
+            return
         self.hub.ecran_vivant.agir({"action": "message", "texte": a["texte"], "minutes": a["minutes"]})      # jamais « réveiller »
 
     def _f_pc(self, c, a):
-        self.hub.wol.wake(a["cible"])
+        self.hub.wol.wake(a["cible"], origine=c["origine"])
 
     def _f_app(self, c, a):
         """Par la route d'agent, donc avec tous ses contrôles ; une app déjà dans l'état voulu n'est pas touchée. Lancée toute seule (heure
@@ -602,7 +650,7 @@ class Routines:
         j, apps = self.hub.jeux, self.hub.node.apps
         if a["sens"] == "demarrer":
             if seul:
-                t = j.demarrer_seul(LANCEURS[c["par"]], self.etat()["jeu"])
+                t = j.demarrer_seul(LANCEURS[c["par"]], self.etat()["jeu"], compter=bool(etrangere(c["origine"])), sans_heure=bool(PRESENCE & set(c["origine"])))
             else:
                 t = j.demarrer("par une routine") and next((x for x in reversed(apps.tasks.items) if x.target == JEU), None)
             if t:
@@ -622,7 +670,7 @@ class Routines:
 
     def _f_notification(self, c, a):
         s = {}
-        self.hub.alerte("routine", "info", "Notification d'une routine", ui=False, suivi=s, texte_envoi=a["texte"],
+        self.hub.alerte("routine", "info", "Notification d'une routine", ui=False, suivi=s, reserve=bool(DE_JUSTIN & set(c["origine"])), texte_envoi=a["texte"],
                         cle_limite=("routine", c["id"], c["i"], int(self.sys.monotonic())))
         if s.get("envoi") is True:
             return
@@ -818,10 +866,18 @@ class Routines:
             if h != r["horaire"]:
                 faits = int(self.sys.now())                  # l'heure déjà passée aujourd'hui ne se rattrape pas
             r["horaire"] = h
-        self.enregistrer(liste=[r if x["id"] == r["id"] else x for x in l] if avant else l + [r])
+        # B71-09 : une marque « Permettre quand même » ne couvre que les actions fortes que Justin a vues en la posant
+        autos, tombees = [dict(x) for x in self._brut().get("autos") or [] if isinstance(x, dict)], []
+        fortes = {empreinte_action(a) for a in r["actions"] if a["type"] in FORTES}
+        for x in autos:
+            if (x.get("quoi") or {}).get("routine") == r["id"] and x.get("tiers") and not (isinstance(x["tiers"], list) and fortes <= set(x["tiers"])):
+                x["tiers"] = False
+                tombees.append(lire_nom(x.get("nom")))
+        self.enregistrer(liste=[r if x["id"] == r["id"] else x for x in l] if avant else l + [r], **({"autos": autos} if tombees else {}))
         if faits:
             self.noter_etat("faits", r["id"], faits)
-        return "Routine enregistrée."
+        return "Routine enregistrée." if not tombees else ("Routine enregistrée. D'autres que toi peuvent déclencher « %s », qui la lance : ses nouvelles actions "
+                                                           "sur un PC ou une app seront sautées. Ouvre-la pour les permettre." % " », « ".join(tombees))
 
     def _lire_actions(self, l):
         if not isinstance(l, list) or not l or len(l) > ACTIONS_MAX:
@@ -850,7 +906,7 @@ class Routines:
         return "Routine supprimée."
 
     # ------------------------------------------------------------------------------------- raccourci Siri
-    def par_jeton(self, nom, jeton, permissions=()):
+    def par_jeton(self, nom, jeton, origine=()):
         """POST /api/raccourci/routine : une routine marquée, par son nom. Un nom inconnu et une routine non marquée : même réponse."""
         if not isinstance(nom, str) or not 0 < len(nom) <= 100:
             raise ApiError(400, "« nom » : le nom d'une routine.", "nom")
@@ -862,7 +918,7 @@ class Routines:
         r = next((x for x in self.liste() if x["jeton"] and cle_nom(x["nom"]) == cle_nom(nom)), None)
         if r is None:
             raise ApiError(404, "Aucune routine de ce nom n'est permise aux raccourcis.", "inconnu_id")
-        c = self.lancer(r["id"], "jeton", origine=("jeton:" + ",".join(sorted(permissions)),))
+        c = self.lancer(r["id"], "jeton", origine=origine)
         if c.get("resultat", (True,))[0] is False:
             raise ApiError(409, "La routine s'est arrêtée en route : regarde la page Routines.", "etape")
         return "Routine %s lancée." % r["nom"]

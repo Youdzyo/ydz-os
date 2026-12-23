@@ -175,6 +175,11 @@ def erreur(status, message, code, **extra):
     return ApiError(status, message, code, ok=False, texte=message, **extra)
 
 
+def origine_jeton(az):
+    """1.0.71 : l'origine que gardent les effets d'un jeton (routines.py) : lequel, et ce qu'il a le droit de faire."""
+    return ("jeton:%s:%s" % (az.id, ",".join(sorted(az.permissions))),)
+
+
 class Autorisation:
     """Résultat d'un contrôle de jeton réussi (server.py -> ctx["raccourci"]). Jamais fabriqué à partir d'une requête :
     une route de raccourci appelée sans lui (dispatch_local, essai) refuse tout."""
@@ -1146,7 +1151,7 @@ class Raccourcis:
                              "vacances_interface")
             try:
                 r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client,
-                                   par=("ecran",) if az is None else ("jeton:" + ",".join(sorted(az.permissions)),))      # 1.0.71 (A71-15)
+                                   par=("ecran",) if az is None else origine_jeton(az))      # 1.0.71 (A71-15)
             except ApiError as ex:
                 raise erreur(ex.status, ex.message, ex.code)
             self._publier()
@@ -1170,7 +1175,7 @@ class Raccourcis:
                 raise erreur(400, "« commande » : lecture, pause ou suivant.", "commande")
             return self._musique(c)
         if action == "reveiller_pc":
-            return self._reveiller_pc()
+            return self._reveiller_pc(az)
         if action == "message":
             return self._message(b.get("texte"), b.get("minutes"), client, az)
         if action == "veilleuse":
@@ -1183,7 +1188,7 @@ class Raccourcis:
             return self._jeu_demarrer(az)
         if action == "routine":                                # 1.0.71 : seulement une routine marquée ; jamais par « Parler à la tour »
             try:
-                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?", perms)
+                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?", ("ecran",) if az is None else origine_jeton(az))
             except ApiError as ex:
                 raise erreur(ex.status, ex.message, ex.code)
             self._publier()
@@ -1317,11 +1322,17 @@ class Raccourcis:
         return self._rep("C'est affiché sur l'écran de la tour." if plus["affiche"] else
                          "Message gardé : l'écran le montrera quand il sera allumé et libre.", "message sur l'écran")
 
-    def _veilleuse(self, minutes, eteindre, client, az=None):
+    def veilleuse_par(self, a, qui):
+        """1.0.71 (B71-08, routines.py) : la veilleuse d'une routine que Justin n'a pas lancée lui-même : mêmes budgets qu'un jeton, 60 minutes
+        au plus, à la teinte et à la force que Justin a choisies. `qui` : un jeton, ou une sorte de cause."""
+        self._veilleuse(max(m for m in VEILLEUSE_JETON if m <= max(a["minutes"], min(VEILLEUSE_JETON))), False, None, Autorisation(qui, "", ()),
+                        {"teinte": a["teinte"], "intensite": a["intensite"]})
+
+    def _veilleuse(self, minutes, eteindre, client, az=None, plus=None):
         """1.0.68 : la seule chose que la permission « ecran » permet. Elle allume l'écran, même la nuit. A68-05 : par un jeton,
         15, 30 ou 60 minutes, quatre allumages par heure. B68-02 : la nuit, un budget PROPRE aux jetons (4 allumages et 2 heures de
         lumière par nuit, tous jetons confondus) ; jamais celui des minuteurs et de « Réveiller l'écran » (horloge.py)."""
-        corps = {"action": "veilleuse_arreter"} if eteindre else {"action": "veilleuse"}
+        corps = {"action": "veilleuse_arreter"} if eteindre else dict({"action": "veilleuse"}, **(plus or {}))
         if minutes is not None:
             corps["minutes"] = minutes
         with self.lock:                                    # compter puis allumer d'un seul tenant : deux appels ne se croisent pas
@@ -1379,9 +1390,9 @@ class Raccourcis:
         return "%d article%s à acheter : %s%s." % (len(l), "s" * (len(l) > 1), ", ".join(noms[:12]),
                                                    " et %d autre%s" % (reste, "s" * (reste > 1)) if reste > 0 else "")
 
-    def _reveiller_pc(self):
+    def _reveiller_pc(self, az=None):
         try:
-            self.hub.wol.wake("pc")
+            self.hub.wol.wake("pc", origine=("ecran",) if az is None else origine_jeton(az))
         except ApiError as ex:
             raise erreur(502 if ex.status >= 500 else ex.status, "Le réveil du PC n'a pas pu partir (réseau coupé ?).",
                          ex.code)
@@ -1543,7 +1554,7 @@ class Raccourcis:
         if ident == "musique":
             return self._musique(det["commande"])
         if ident == "reveiller_pc":
-            return self._reveiller_pc()
+            return self._reveiller_pc(az)
         if ident == "message":
             return self._message(det["texte"], None, client, az)
         if ident == "veilleuse":

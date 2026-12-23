@@ -18,19 +18,21 @@ Pour une automatisation, elle compte comme un déclencheur extérieur (automatis
 
 LE MODE. Au départ, seulement si la tour est en mode Normal : mode Absent, sans fin. Au retour : si la tour est en Absent et que ce mode
 vient de CE départ (posé ici, ou par une automatisation que le départ a lancée : modes.py, « par »), la tour reprend le mode d'avant le
-départ. Un mode choisi à la main entre-temps, même Absent, n'est jamais touché.
+départ. Un mode choisi à la main entre-temps, même Absent, n'est jamais touché. Un Absent que Justin a posé lui-même (bouton, page, raccourci,
+routine) moins de 30 minutes avant le départ, quand « Absent tout seul » est allumé, veut dire « je pars » : il finit aussi au retour.
 
 HISTORIQUE. /var/lib/ydz/presence.json : 30 jours, 400 lignes au plus, écrit seulement quand quelque chose change, hors de la sauvegarde
 (sinon « effacer » ne serait pas vrai). Lu seulement avec une session (routes en preuve forte) ; ni l'écran seul, ni les visiteurs, ni un
 rapport, ni le diagnostic, ni le journal d'activité. L'état (clé « presence_etat ») dit seulement
-« là » ou « parti ». Case éteinte : aucune allée ni venue datée n'est écrite, ici ni dans le journal des
+« là » ou « parti ». Ce que les actions d'un départ ou d'un retour écrivent AILLEURS (journal d'activité, alertes, tâches) porte une
+marque muette (core.avec_marque) : 30 jours au plus, et « effacer » l'emporte. Case éteinte : aucune allée ni venue datée n'est écrite, ici ni dans le journal des
 routines (Routines.noter) ; « effacer » efface les deux, et la date gardée dans l'état.
 """
 import json
 import threading
 import time
 
-from .core import ApiError
+from .core import ApiError, avec_marque
 from .ecran_vivant import Debit, champs
 from .horloge import RE_HEURE, entier
 from .maison import dans_plage
@@ -41,6 +43,7 @@ FICHIER = "/var/lib/ydz/presence.json"
 MINUTES = (10, 15, 20, 30, 45, 60)
 JOURS_GARDES, LIGNES_MAX = 30, 400
 BALAYAGES_MIN = 3
+AVANT_S = 30 * 60                          # Absent posé par Justin si peu avant de partir : « je pars »
 TROU_S = 12 * 60                           # plus de 12 minutes entre deux balayages : on ne sait pas ce qui s'est passé
 DEFAUT = {"actif": False, "mac": None, "absent_auto": False, "historique": False, "minutes": 15, "nuit_debut": "22:00", "nuit_fin": "08:00"}
 ACTIONS = {"regler": set(DEFAUT), "effacer": set()}
@@ -57,6 +60,7 @@ class Presence:
         self._absent = None                                  # [monotone du premier balayage sans lui, nombre] ou None
         self._depuis = None                                  # l'instant de la dernière allée ou venue : en mémoire (l'historique, s'il est gardé, le sait aussi)
         self._jour = None
+        self._vu_t = None                                    # l'heure du dernier balayage qui l'a vu
 
     def reglages(self):
         d = self.state.get(CLE)
@@ -89,7 +93,8 @@ class Presence:
             with self.lock:
                 b = self._balayage(r["mac"])
                 if b is not None:
-                    quoi = self._suivre(r, *b)
+                    with avec_marque(True):
+                        quoi = self._suivre(r, *b)
             if quoi and self.sur_evenement:
                 self.sur_evenement(quoi)
         except Exception as ex:                              # noqa: BLE001
@@ -115,7 +120,7 @@ class Presence:
         """(sous self.lock) Rend « arrivee », « depart » ou None."""
         e, now, mono = self.etat(), int(self.sys.now()), self.sys.monotonic()
         if vu:
-            self._absent = None
+            self._absent, self._vu_t = None, now
             if e is None:
                 self._ecrire(True, now)                      # point de départ : on le voit pour la première fois
                 return None
@@ -137,6 +142,7 @@ class Presence:
         self._ecrire(False, now, r["historique"])
         if r["absent_auto"] and not self.hub.routines.suspendu():
             self._poser_mode(now)
+        self._vu_t = None
         return "depart"
 
     def _de_nuit(self, r):
@@ -158,8 +164,14 @@ class Presence:
     def _poser_mode(self, now):
         m = self.hub.modes
         with m.lock:
-            if m.actif() == "normal":
+            e = m.etat()
+            if e["id"] == "normal":
                 m.imposer("absent", debut=now, par=("depart",))
+            elif e["id"] == "absent" and not e["apres_vacances"] and self._vu_t and (e["debut"] or 0) >= self._vu_t - AVANT_S \
+                    and all(o == "ecran" or o.startswith("jeton:") for o in e["par"]):
+                a = m.precedent                              # le mode que ce « je pars » a remplacé ; oublié par un redémarrage : Normal
+                self.state.set(CLE_MODE, {"avant": dict(a, par=list(a["par"])) if a else {"id": "normal"}, "main": True})
+                m.adopter("depart")
 
     def _rendre_mode(self, now):
         m, d = self.hub.modes, self.state.get(CLE_MODE)
@@ -171,6 +183,9 @@ class Presence:
                 return
             a = d.get("avant") if isinstance(d, dict) else None
             a = a if isinstance(a, dict) else {}
+            if isinstance(d, dict) and d.get("main") is True:
+                self.hub.activite.auto("Mode Absent terminé : retour au mode d'avant", categorie="mode")
+                self.hub.routines.noter("Mode Absent", "présence", True, "Terminé au retour de ton téléphone : tu l'avais mis moins de 30 minutes avant de partir.", ("arrivee",))
             t = {k: a[k] if entier(a.get(k), 0, 2 ** 40) else None for k in ("debut", "fin")}
             if a.get("id") in ("nuit", "absent", "cinema", "travail") and (t["fin"] or a["id"] != "travail") and (t["fin"] is None or t["fin"] > now):
                 m.imposer(a["id"], debut=t["debut"], fin=t["fin"], duree=a.get("duree"), plus={CLE_MODE: None}, par=(m.origine_propre(a.get("par") or None) + ("arrivee",))[-8:])
@@ -209,6 +224,7 @@ class Presence:
             return
         self._jour = jour
         self.hub.routines.oublier_presence(self.sys.now() - JOURS_GARDES * 86400)
+        self.hub.oublier_effacables(self.sys.now() - JOURS_GARDES * 86400)
         with self.lock:
             l = self._lire()
             if l and self._garder(l) != l:
@@ -238,6 +254,7 @@ class Presence:
         e = self.etat()
         self.state.set(CLE_ETAT, {"present": False, "depuis": 0} if e and not e["present"] else None)
         self.hub.routines.oublier_presence()
+        self.hub.oublier_effacables()                        # et ce que leurs actions ont écrit ailleurs
 
     def agir(self, b, client=None):
         """POST /api/presence."""

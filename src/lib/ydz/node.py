@@ -1040,13 +1040,13 @@ def h_wol_add(n, r):
 
 @route("POST", "/api/wol/(?P<id>[a-z0-9]+)/reveiller", "action", hub=True)
 def h_wol_wake(n, r):
-    t = n.hub.wol.wake(r.p["id"])
+    t = n.hub.wol.wake(r.p["id"], origine=("ecran",) if ecran_seul(n, r.ctx) else ())
     return {"ok": True, "message": "Signal de réveil envoyé à %s." % t["nom"]}
 
 
 @route("POST", "/api/wol/(?P<id>[a-z0-9]+)/eteindre", "action", hub=True)
 def h_wol_off(n, r):
-    t = n.hub.wol.eteindre(r.p["id"])
+    t = n.hub.wol.eteindre(r.p["id"], origine=("ecran",) if ecran_seul(n, r.ctx) else ())
     return {"ok": True, "cible": t}
 
 
@@ -1210,7 +1210,7 @@ def h_affichage_set(n, r):
 @route("GET", "/api/appareils", "lecture", hub=True)
 def h_appareils(n, r):
     v = n.hub.voisins
-    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
+    return {"appareils": v.liste(seul=ecran_seul(n, r.ctx)), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
             "suivi": v.reglages_suivi()}
 
 

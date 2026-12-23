@@ -27,12 +27,12 @@ allée ou une venue du téléphone : il en donnerait l'heure).
 import collections
 import time
 
-from .core import ApiError
+from .core import ApiError, avec_marque, effacable
 from .horloge import RE_ID, midi
 from .maison import lever_coucher
 from .modes import MODES as TOUS_MODES, NOMS as NOMS_MODES
 from .notifs import IDS_TYPES, TYPES as TYPES_ALERTES
-from .routines import FORTES, PRESENCE, SANS_EFFET, echeance, lire_heure, lire_jours, lire_nom, permise, verifier_action
+from .routines import FORTES, PRESENCE, SANS_EFFET, echeance, empreinte_action, lire_heure, lire_jours, lire_nom, permise, verifier_action
 
 AUTOS_MAX = 20
 DELAIS = (1, 5, 15, 30, 60, 180)           # minutes entre deux départs
@@ -126,10 +126,16 @@ class Automatismes:
                     continue
                 out.append({"id": x["id"], "nom": lire_nom(x["nom"]), "actif": x.get("actif") is True, "declencheur": verifier_declencheur(x["declencheur"]),
                             "quoi": q, "delai_min": x["delai_min"] if x.get("delai_min") in DELAIS else 5, "vacances": x.get("vacances") is True,
-                            "absent": x.get("absent") is not False, "tiers": x.get("tiers") is True})
+                            "absent": x.get("absent") is not False, "tiers": False})
+                out[-1]["tiers"] = self._couverte(out[-1], x.get("tiers"))
             except (KeyError, TypeError, ApiError):
                 continue
         return out
+
+    def _couverte(self, a, marque):
+        """La marque gardée (la liste des actions fortes vues en la posant), si elle couvre encore tout ce que fait l'automatisation ; sinon faux."""
+        return marque if isinstance(marque, list) and marque and all(isinstance(m, str) for m in marque) \
+            and {empreinte_action(x) for x in self._a_marquer(a)} <= set(marque) else False
 
     def actives(self, type_=None):
         if self.r.suspendu():
@@ -161,7 +167,7 @@ class Automatismes:
         t = a.get("type")
         if (t in ALERTES or t == "minecraft") and self.sys.monotonic() - self.depart >= DEPART_S:
             directe = getattr(self.r.contexte, "chaine", ())
-            self.alertes.append((t, directe or self._suite(t), bool(directe)))
+            self.alertes.append((t, directe or self._suite(t), bool(directe), effacable()))
         return None
 
     # ------------------------------------------------------------------------------------- la boucle
@@ -171,8 +177,10 @@ class Automatismes:
             self._sur_mode()
             self._sur_pc()
             while self.alertes:
-                t, chaine, directe = self.alertes.popleft()
-                self.evenement("joueur" if t == "minecraft" else "alerte", None if t == "minecraft" else t, chaine, directe)
+                t, chaine, directe, marque = self.alertes.popleft()
+                origine = ("securite",) if t in SECURITE else ("tiers",)
+                self.evenement("joueur" if t == "minecraft" else "alerte", None if t == "minecraft" else t, chaine, directe,
+                               origine + ("arrivee",) if marque else origine)      # causée par une allée ou venue : ses suites aussi
             l = self.actives()
             if l:
                 self._heures(l)
@@ -212,7 +220,9 @@ class Automatismes:
                 return
         avant, self._pc = self._pc, v
         if avant is not None and avant != v:
-            self.evenement("pc", "allume" if v else "eteint", self._suite("pc") if v else (), False)
+            # B71-07 : la tour sait souvent qui l'a demandé ; sinon, un tiers
+            cause = self.hub.wol.cause(self.hub.wol.targets()[0]["id"], v, SUITE_PC_S)
+            self.evenement("pc", "allume" if v else "eteint", self._suite("pc") if v else (), False, ("tiers",) if cause is None else cause)
 
     def _heures(self, l):
         g, faits = self.r.garde, None
@@ -226,7 +236,7 @@ class Automatismes:
             if not g.due(c, fait):
                 continue
             self.r.noter_etat("faits", a["id"], c)           # noté AVANT d'agir
-            self._declencher(a, (), True, ())
+            self._declencher(a, (), True, ("horaire",))
 
     def echeance(self, d, avenir=False):
         now = self.sys.now()
@@ -280,6 +290,10 @@ class Automatismes:
         self.hub.alerte("routine", "warn", "Une automatisation est en pause : regarde la page Routines.", cle_limite=("routine", "pause", a["id"]))
 
     def _declencher(self, a, chaine, sure, origine=()):
+        with avec_marque(PRESENCE & set(origine)):
+            self._partir(a, chaine, sure, origine)
+
+    def _partir(self, a, chaine, sure, origine):
         noter = lambda ok, texte: self.r.noter(a["nom"], "automatisation", ok, texte, origine)      # noqa: E731
         mono, i = self.sys.monotonic(), a["id"]
         mode = self.hub.modes.actif()
@@ -312,7 +326,7 @@ class Automatismes:
             now = self.sys.now()
             self.r.noter_etat("departs", i, [max(0, int(now - (mono - t))) for t in self.departs[i]][-PAR_JOUR:])
         fin = lambda ok, texte: self._fin(a, ok, origine)    # noqa: E731
-        marquee = a["tiers"] and a["declencheur"]["type"] in EXTERNES
+        marquee = bool(a["tiers"]) and a["declencheur"]["type"] in EXTERNES
         try:
             if "routine" in a["quoi"]:
                 self.r.lancer(a["quoi"]["routine"], "auto", chaine + (i,), fin, origine, marquee)
@@ -377,7 +391,7 @@ class Automatismes:
             sautees = [] if a["tiers"] else [x["type"] for x in self._a_marquer(a)]      # la routine a pu changer depuis
             if d.get("alerte") in SECURITE:
                 sautees = [x["type"] for x in self._actions(a) if x["type"] not in SANS_EFFET]
-            l.append(dict(a, quoi=q, sautees=sorted(set(sautees)), pause=e["pauses"].get(a["id"]), echecs=e["echecs"].get(a["id"], 0),
+            l.append(dict(a, tiers=bool(a["tiers"]), quoi=q, sautees=sorted(set(sautees)), pause=e["pauses"].get(a["id"]), echecs=e["echecs"].get(a["id"], 0),
                           prochaine=self.echeance(d, True) if a["actif"] and a["id"] not in e["pauses"] and not self.r.suspendu()
                           and d["type"] in ("heure", "soleil") else None))
         noms = {t[0]: t[1] for t in TYPES_ALERTES}
@@ -424,7 +438,8 @@ class Automatismes:
             raise ApiError(400, "Une alerte de sécurité ne peut que t'envoyer une notification : n'importe qui peut la provoquer.", "securite")
         if avant and "tiers" not in b and (a["quoi"], d) != (avant["quoi"], avant["declencheur"]):
             a["tiers"] = False                               # la marque valait pour ce qu'elle faisait
-        a["tiers"] = a["tiers"] and bool(self._a_marquer(a))      # la marque ne reste pas pour une action choisie plus tard
+        # la marque garde la liste de ce qu'elle couvre : elle ne vaut pas pour une action choisie plus tard
+        a["tiers"] = bool(a["tiers"]) and (sorted({empreinte_action(x) for x in self._a_marquer(a)}) or False)
         if self._a_marquer(a) and not a["tiers"] and a["actif"]:
             raise ApiError(400, "%s Coche « Permettre quand même » pour l'accepter." % self.avertissement(a), "tiers")
         l2 = [a if x["id"] == a["id"] else x for x in l] if avant else l + [a]

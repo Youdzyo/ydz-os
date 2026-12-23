@@ -56,7 +56,7 @@ from . import journee, paquet
 
 from . import auth as authmod
 from . import config
-from .core import ApiError
+from .core import ApiError, effacable
 from .fan import FanController
 from .services import Screen, Wol
 
@@ -414,6 +414,8 @@ class Hub:
         self.presence.sur_evenement = lambda quoi: self.automatismes.evenement("telephone", quoi)
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
+        self.wol.maison_pc = lambda: self.maison.pc
+        self.voisins.suivi_tel = lambda: self.presence.reglages()["mac"] if self.presence.suit() else None
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -511,6 +513,8 @@ class Hub:
         if ui:
             self.node.events.publish("notification", {"niveau": niveau, "texte": texte})
         a = dict(details, type=type_, niveau=niveau, texte=texte, heure=int(self.sys.now()))
+        if effacable():
+            a["m"] = 1
         envoye = False
         r_notifs = None
         for relais in list(self.relais):
@@ -534,6 +538,15 @@ class Hub:
             except Exception:
                 pass
         return envoye
+
+    def oublier_effacables(self, avant=None):
+        """1.0.71 (B71-01) : tout ce qui a été écrit sous core.avec_marque : journal d'activité, alertes (journal, récentes, retenues par un
+        mode), tâches, messages, « PC allumé depuis ». `avant` : seulement ce qui est plus vieux. Un magasin en panne n'arrête pas les autres."""
+        for m in (self.activite, self.journal_alertes, self.notifs, self.modes, self.node.tasks, self.ecran_vivant, self.wol):
+            try:
+                m.oublier(avant)
+            except Exception as ex:                          # noqa: BLE001
+                print("ydzd : effacer : %r" % ex, flush=True)
 
     def aff(self, hote):
         """Nom d'affichage d'un nœud (« Pi One ») pour les messages."""

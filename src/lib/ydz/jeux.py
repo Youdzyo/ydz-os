@@ -574,11 +574,12 @@ class Jeux:
         self.hub.activite.auto("Serveur Minecraft démarré %s" % origine, categorie="jeux_serveur")
         return True
 
-    def demarrer_seul(self, origine, permis):
+    def demarrer_seul(self, origine, permis, compter=False, sans_heure=False):
         """1.0.71 (routines.py) : un démarrage que personne ne demande à l'instant (routine à heure fixe, automatisation). Mêmes gardes que
         le réveil et le redémarrage programmé : jamais pendant la fermeture de l'horaire, jamais une version qui peut convertir le monde sans
-        archive avant, jamais un serveur que Justin a arrêté lui-même (`permis` : une routine automatique l'avait arrêté). Rend la tâche, ou
-        None s'il tourne déjà."""
+        archive avant, jamais un serveur que Justin a arrêté lui-même (`permis` : une routine automatique l'avait arrêté). `compter` : la cause
+        vient de l'extérieur, le démarrage compte dans les réveils du jour (`sans_heure` : au jour près, sans dire quand). Rend la tâche, ou None
+        s'il tourne déjà."""
         self._local()
         if self.maitrise.suspendue(APP):
             raise ApiError(409, "le serveur Minecraft est suspendu : reprends-le toi-même.", "suspendue")
@@ -592,6 +593,11 @@ class Jeux:
                            "monde avant chaque démarrage automatique » (Serveurs de jeu)." % self._version_reglee(), "version")
         if not self._etat()["arret_auto"] and not permis:
             raise ApiError(409, "le serveur Minecraft a été arrêté à la main : la tour ne le rallume pas toute seule.", "arret_main")
+        if compter:
+            recents, now = self._reveils_recents(self._etat()), max(1, int(self.sys.now()))
+            if len(recents) >= REVEILS_JOUR:
+                raise ApiError(409, "le serveur Minecraft a déjà été réveillé %d fois en 24 heures : c'est le maximum." % REVEILS_JOUR, "reveils")
+            self._noter(reveils=recents + [(now // 86400 + 1) * 86400 if sans_heure else now])      # avant de démarrer, comme _relever_demande
 
         def job(task):
             if "running" in self._etats_frais():

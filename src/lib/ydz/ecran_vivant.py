@@ -33,7 +33,7 @@ import secrets
 import threading
 import unicodedata
 
-from .core import ApiError
+from .core import ApiError, effacable
 from .horloge import DEBIT_FENETRE, DEBIT_MAX, RALLUMAGES_NUIT, RE_ID, RE_SALE, REMPLACE, entier
 
 CLE = "ecran_vivant"
@@ -321,7 +321,7 @@ class EcranVivant:
 
     def _pas_montre(self, m):
         """A68-01 : un message jamais affiché : dit à l'expéditeur (page « Écran ») et au journal, sans son texte."""
-        self.non_montres = (self.non_montres + [{"id": m["id"], "texte": m["texte"], "quand": m["recu_t"]}])[-NON_MONTRES_MAX:]
+        self.non_montres = (self.non_montres + [{"id": m["id"], "texte": m["texte"], "quand": m["recu_t"], "eph": m["eph"]}])[-NON_MONTRES_MAX:]
         try:
             self.hub.activite.auto("Message jamais montré : l'écran de la tour est resté éteint ou occupé 12 heures", ok=False,
                                    categorie="ecran", niveau="warn")
@@ -353,7 +353,7 @@ class EcranVivant:
             sc = self.hub.screen
             return {"message": message,
                     "file": [{"id": x["id"], "texte": x["texte"], "minutes": x["minutes"]} for x in self.file if x is not m],
-                    "attente": len(self.file) - (m is not None), "non_montres": [dict(x) for x in self.non_montres],
+                    "attente": len(self.file) - (m is not None), "non_montres": [{k: v for k, v in x.items() if k != "eph"} for x in self.non_montres],
                     "tele": dict(self.tele), "eveil": self.eveil is not None,
                     "veilleuse": {"id": v["id"], "teinte": v["teinte"], "intensite": v["intensite"],
                                   "fin": int(round(now + v["fin"] - t))} if v else None,
@@ -398,6 +398,14 @@ class EcranVivant:
             etat = self.status()
         return etat, plus
 
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : l'heure des messages marqués (core.avec_marque)."""
+        with self.lock:
+            self.non_montres = [x for x in self.non_montres if not x["eph"] or avant is not None and x["quand"] >= avant]
+            for m in self.file:
+                if m["eph"] and avant is None:
+                    m["recu_t"] = int(self.sys.now())
+
     def _message(self, b, reveil_permis, par, jeton=None):
         texte = nettoyer_texte(b.get("texte"), TEXTE_MAX)
         minutes = b.get("minutes", MINUTES_DEFAUT)
@@ -425,7 +433,7 @@ class EcranVivant:
         while i in ids:
             i = secrets.token_hex(4)
         m = {"id": i, "texte": texte, "minutes": minutes, "reveiller": reveiller, "essaye": False, "refus_eveil": False,
-             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None}
+             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None, "eph": effacable()}
         rang = len(self.file)
         if par != "siri":                                    # devant ceux d'un jeton qui attendent, jamais devant celui qui s'affiche
             rang = next((k for k, x in enumerate(self.file) if x["par"] == "siri" and x["debut"] is None), rang)

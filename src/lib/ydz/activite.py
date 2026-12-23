@@ -23,6 +23,8 @@ import re
 import threading
 from collections import deque
 
+from .core import effacable
+
 FICHIER = "/var/log/ydz/activite.jsonl"
 GARDER = 2000
 MARGE = 200
@@ -375,6 +377,8 @@ class Activite:
     # --- écriture ------------------------------------------------------------------------------------
     def ajouter(self, e):
         e = {k: v for k, v in e.items() if v is not None}
+        if effacable():
+            e["m"] = 1
         with self.lock:
             self._vider(int(self.sys.now()) // 60)
             self.lignes.append(e)
@@ -499,4 +503,18 @@ class Activite:
             l = [e for e in l if e.get("type") == "auto"]
         elif filtre == "erreurs":
             l = [e for e in l if not e.get("ok")]
-        return l[::-1][:limite]
+        return [{k: v for k, v in e.items() if k != "m"} for e in l[::-1][:limite]]
+
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : retire les lignes marquées (core.avec_marque), toutes ou celles d'avant l'instant `avant`, sur le disque aussi."""
+        with self.lock:
+            l = [e for e in self.lignes if not e.get("m") or avant is not None and e["t"] >= avant]
+            if len(l) == len(self.lignes):
+                return
+            self.lignes.clear()
+            self.lignes.extend(l)
+            try:
+                self.sys.write(self.chemin, "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in l), mode=0o640)
+                self.n_fichier = len(l)
+            except Exception:                                # noqa: BLE001
+                pass

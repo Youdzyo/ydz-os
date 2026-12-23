@@ -7,7 +7,7 @@ Démon simulé EN MÉMOIRE (horloges fausses, faux Docker, faux PC avec un vrai 
 127.0.0.1), jamais ydzd --sim. Sections :
   D rien par défaut ;  R routines ;  E escalade et niveaux ;  J jeton Siri ;  A automatisations ;  B boucles, débit, échecs ;  H heures,
   démarrage, saut d'horloge ;  P présence et mode Absent ;  N sauvegarde nocturne ;  X réveil et extinction ;  F archive des photos ;
-  C constats de l'audit indépendant (un cas au moins par constat corrigé).
+  C constats de l'audit indépendant (un cas au moins par constat corrigé) ;  V constats de la contre-vérification.
 """
 import glob
 import json
@@ -80,6 +80,7 @@ def port_libre():
 
 
 LIBRE = ["System Idle Process", "System", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "svchost.exe", "dwm.exe", "LogonUI.exe", "sshd.exe", "tasklist.exe"]
+SESSION_1 = {"winlogon.exe", "dwm.exe", "LogonUI.exe", "explorer.exe", "jeu.exe"}
 
 
 class PC:
@@ -89,7 +90,7 @@ class PC:
         self.s, self.dossier = s, dossier
         os.makedirs(dossier)
         self.on, self.delai, self.leve = False, 40, None
-        self.programmes, self.muet, self.connexions = list(LIBRE), False, []
+        self.programmes, self.muet, self.connexions, self.connexions6 = list(LIBRE), False, [], []
         self.paquets, self.ssh, self.smb, self.libre = 0, [], [], 500 * 10 ** 9
         self.refuse = None                # motif dans une commande smbclient -> erreur
         self.pendant = None
@@ -113,10 +114,13 @@ class PC:
             return Res(0)
         if self.muet:
             return Res(1, "", "refusé")
-        if argv[-1].startswith("netstat"):
+        if "netstat" in argv[-1]:
+            if "TCPv6" in argv[-1]:
+                return Res(0, "\r\nConnexions actives\r\n\r\n  Proto  Adresse locale         Adresse distante       État\r\n%sYDZ-FIN\r\n" % "".join(
+                    "  TCP    [fe80::1%%4]:%d       %s:%d     %s\r\n" % (p, a, 50000 + p, e) for p, a, e in self.connexions6))
             return Res(0, "\r\nConnexions actives\r\n\r\n  Proto  Adresse locale         Adresse distante       État\r\n" + "".join(
-                "  TCP    %s:%d       %s:%d     %s\r\n" % (IP_PC, p, a, 50000 + p, e) for p, a, e in [(22, self.s.primary_ip(), "ESTABLISHED")] + self.connexions))
-        return Res(0, "".join('"%s","%d","Services","0","1 234 K"\r\n' % (p, 100 + i) for i, p in enumerate(self.programmes)))
+                "  TCP    %s:%d       %s:%d     %s\r\n" % (IP_PC, p, a, 50000 + p, e) for p, a, e in [(22, self.s.primary_ip(), "ESTABLISHED")] + self.connexions) + "YDZ-FIN\r\n")
+        return Res(0, "".join('"%s","%d","%s","%d","1 234 K"\r\n' % (p, 100 + i, *(("Console", 1) if p in SESSION_1 else ("Services", 0))) for i, p in enumerate(self.programmes)) + "YDZ-FIN\r\n")
 
     def commande_smb(self, argv):
         if "--help" in argv:
@@ -794,7 +798,7 @@ def tout():
         d1 = n.hub.modes.actif()
         balayer(n, (BOX, TEL))
         res[m] = (d1, n.hub.modes.actif())
-    verifier("P5", all(v == (m, m) for m, v in res.items()), "Nuit, Cinéma, Travail, Vacances et un Absent choisi à la main ne sont jamais touchés", res)
+    verifier("P5", all(v == (m, m) for m, v in res.items() if m != "absent") and res["absent"] == ("absent", "normal"), "Nuit, Cinéma, Travail et Vacances ne sont jamais touchés ; un Absent mis juste avant de partir finit au retour (V10)", res)
     res = {}
     for m in ("nuit", "normal", "absent"):
         n = suivi()
@@ -973,7 +977,7 @@ def tout():
     n.s.pc.on, n.s.files[n.hub.wol.CLE] = True, "clé"
     n.hub.wol.occupation("pc")
     n.hub.wol.occupation("x; y")
-    verifier("X5", n.s.pc.ssh == ["tasklist /NH /FO CSV", "netstat -n -p TCP"], "deux commandes fixes pour savoir s'il est libre", n.s.pc.ssh)
+    verifier("X5", n.s.pc.ssh == ['cmd /c "tasklist /NH /FO CSV && echo YDZ-FIN"', 'cmd /c "netstat -n -p TCP && echo YDZ-FIN"', 'cmd /c "netstat -n -p TCPv6 && echo YDZ-FIN"'], "trois commandes fixes pour savoir s'il est libre", n.s.pc.ssh)
 
     # ================================================================================================ F. archive des photos
     n = nuit(photos=3)
@@ -1084,7 +1088,7 @@ def tout():
         tour(n, 60, 3)
         res[nom] = (m1, n.hub.modes.actif())
     verifier("C1", res == {"les deux": ("absent", "normal"), "et une routine à l'heure": ("absent", "normal"), "automatisation seule": ("absent", "normal"), "redémarrage": ("absent", "normal"), "nuit avant": ("absent", "nuit"), "nuit finie": ("absent", "normal"),
-                           "à la main": ("absent", "absent"), "absent à la main avant": ("absent", "absent")}, "retour du téléphone : le mode d'avant le départ, sauf Absent choisi à la main", res)
+                           "à la main": ("absent", "absent"), "absent à la main avant": ("absent", "normal")}, "retour du téléphone : le mode d'avant le départ, sauf Absent choisi à la main pendant l'absence", res)
     n = suivi(absent_auto=False)
     je = routine(n, "Plus tard", [{"type": "attendre", "minutes": 30}, ABSENT])
     auto(n, DEPART, {"routine": je}, "Quand je pars")
@@ -1199,9 +1203,11 @@ def tout():
     TETE = "\r\nConnexions actives\r\n\r\n  Proto  Adresse locale         Adresse distante       État\r\n"
     NOUS = "  TCP    %s:22       %s:50022     ESTABLISHED\r\n" % (IP_PC, n.s.primary_ip())
 
+    FIN = "YDZ-FIN\r\n"
+
     def demander(t_=bon, c_=TETE + NOUS, rc=0, rcn=0):
         vrai = n.s.run_borne
-        n.s.run_borne = lambda argv, timeout=20, maxi=1: Res(rc, t_) if argv[-1].startswith("tasklist") else Res(rcn, c_)
+        n.s.run_borne = lambda argv, timeout=20, maxi=1: Res(rc, t_ + FIN) if "tasklist" in argv[-1] else Res(0, TETE + FIN) if "TCPv6" in argv[-1] else Res(rcn, c_ + (FIN if c_.endswith("\n") else ""))
         try:
             return w.occupation("pc")[0]
         finally:
@@ -1603,6 +1609,279 @@ def tout():
     h2 = err(agir, n, "lancer", id=i), etat_app(n, "minecraft")
     verifier("C35", res["LATEST"][0] == "exited" and "convertir le monde" in res["LATEST"][1] and res["archive avant"] == ("running", "Terminée.", ["demar"]) and res["figée"] == ("running", "Terminée.", [])
              and h1[0] == "exited" and "fermé par son horaire" in h1[1] and h2 == ("etape", "exited"), "LATEST : pas de démarrage automatique sans archive du monde ; l'horaire de fermeture tient", (res, h1, h2))
+
+    # ================================================================================================ V. constats de la contre-vérification (B71)
+    # ---- B71-01 : après « Effacer », ou la case éteinte, aucune trace datée d'un départ ou d'un retour, dans aucun fichier ni aucune route de l'écran
+    def traces_datees(n, instants, http_, en):
+        """Où trouve-t-on un instant qui tombe dans les 4 minutes après une allée ou venue ? (mesures de température : historique.json, exclues)"""
+        n.r.sauver(force=True)
+        ou = set()
+
+        def fouiller(nom, texte):
+            for m in re.finditer(r"(?<![\d.])(1[6-9]\d{8})(\d{3})?(?!\d)", texte):
+                if any(t - 2 <= int(m.group(1)) <= t + 240 for t in instants):
+                    ou.add(nom)
+        for p, c in n.s.files.items():
+            if isinstance(c, str) and p.startswith(("/var/lib/ydz", "/var/log", "/etc/ydz", "/run")) and not p.endswith("/historique.json"):
+                fouiller(p, c)
+        for m_, rx, acces, _, _ in ROUTES:
+            chemin = rx.pattern[1:-1]
+            if m_ == "GET" and not re.search(r"[(\[\\?]", chemin):
+                if chemin == "/api/events":                  # flux sans fin ; il répète /api/etat
+                    continue
+                try:
+                    c_, d = http_("GET", chemin, None, en)
+                except ValueError:                           # pas du JSON (fichier ICS, CSV) : aucun journal
+                    continue
+                if c_ == 200:
+                    fouiller("GET " + chemin, json.dumps(d))
+                    if '"m": 1' in json.dumps(d) or '"eph"' in json.dumps(d):
+                        ou.add("marque visible : " + chemin)
+        return ou
+    res, avant = {}, {}
+    for cas in ("effacer", "case éteinte", "pendant l'absence"):
+        n = suivi(heure(2026, 12, 23, 10))
+        s, h = n.s, n.hub
+        port = port_libre()
+        srv = serve(n, port, os.path.join(BASE, "ui"), host="127.0.0.1", tries=1)
+        B = "http://127.0.0.1:%d" % port
+        ECRAN = {"X-YDZ-Local": s.files[authmod.LocalToken.KIOSK_FILE].strip()}
+        discord(n)
+        i = routine(n, "Je pars", [{"type": "notification", "texte": "Parti"}, STOP, MSG, {"type": "minuteur", "favori": h.tableau.status()["favoris"][1]["id"]}, PCW])
+        auto(n, DEPART, {"routine": i}, "Pars", tiers=True)
+        auto(n, ARRIVEE, {"action": {"type": "app", "app": "pihole", "sens": "demarrer"}}, "Rentre", tiers=True)
+        auto(n, {"type": "mode", "mode": "normal"}, {"action": {"type": "notification", "texte": "Rentré"}}, "Normal")
+        auto(n, {"type": "pc", "sens": "allume"}, {"action": {"type": "notification", "texte": "PC"}}, "PC allumé")
+        tour(n, 61)
+        balayer(n, (BOX,), tours=4)
+        td = int(s.t) if not n.p.etat()["present"] else 0
+        tour(n, 30, 10)
+        instants = [td]
+        if cas != "pendant l'absence":
+            balayer(n, (BOX, TEL))
+            instants.append(int(s.t))
+            tour(n, 30, 10)
+            balayer(n, (BOX, TEL), tours=12)
+        else:
+            balayer(n, (BOX,), tours=12)
+        avant[cas] = traces_datees(n, instants, http, ECRAN)
+        n.p.agir({"action": "effacer"} if cas != "case éteinte" else {"action": "regler", "historique": False})
+        tour(n)
+        res[cas] = traces_datees(n, instants, http, ECRAN) if td else {"pas parti"}
+        srv = getattr(srv, "serveur", srv)
+        getattr(srv, "shutdown", lambda: None)()
+    verifier("V1", all(len(v) >= 8 for v in avant.values()) and not any(res.values()), "« Effacer » ou case éteinte : plus un instant de départ ou de retour, dans aucun fichier d'état ni journal, ni dans une route lue par l'écran sans code",
+             (res, {k: sorted(v) for k, v in avant.items()}))
+    n = suivi(historique=False)
+    discord(n)
+    auto(n, DEPART, {"action": {"type": "notification", "texte": "x"}}, "Pars")
+    n.hub.alerte("disque", "warn", "Autre chose")
+    balayer(n, (BOX,), tours=4)
+    tour(n, 61, 2)
+    l = [x["texte"] for x in n.hub.activite.liste(50)]
+    brut = [json.loads(x) for x in n.s.files["/var/log/ydz/activite.jsonl"].splitlines() if "routine" in x]
+    n.s.t, n.s.m = n.s.t + 31 * 86400, n.s.m + 31 * 86400
+    tour(n, 61, 2)
+    l2 = [x["texte"] for x in n.hub.activite.liste(50)]
+    verifier("V2", "Notification d'une routine" in l and "Autre chose" in l and set(brut[0]) == {"t", "type", "texte", "origine", "qui", "ok", "categorie", "niveau", "m"} and brut[0]["m"] == 1 and "Notification d'une routine" not in l2 and "Autre chose" in l2,
+             "case éteinte : la ligne existe jusqu'à « Effacer », sans dire sa cause, 30 jours au plus ; les autres lignes restent", (l, brut, l2))
+    n = nouveau()
+    n.hub.voisins.state = n.state
+    balayer(n, (BOX, TEL))
+    n.p.agir({"action": "regler", "actif": True, "mac": TEL})
+    n.hub.voisins._sauver()
+    a = n.state.get("appareils")
+    verifier("V3", a[TEL]["derniere_vue"] % 86400 == 0 and a[BOX]["derniere_vue"] % 86400 and [x["derniere_vue"] for x in n.hub.voisins.liste(seul=True) if x["mac"] == TEL] == [None]
+             and [x["derniere_vue"] for x in n.hub.voisins.liste() if x["mac"] == TEL] != [None], "le téléphone suivi : l'état ne garde que le jour, l'écran sans code ne sait pas quand il a été vu", a)
+
+    # ---- B71-02, 03, 04 : ce que « libre » exige
+    n = nouveau()
+    n.s.pc.on, n.s.files[n.hub.wol.CLE] = True, "clé"
+    res = {}
+    for nom, prgs in (("ouverture", LIBRE), ("jeu sans explorer", LIBRE + ["jeu.exe"])):
+        n.s.pc.programmes = prgs
+        res[nom] = n.hub.wol.occupation("pc")
+    n.s.pc.programmes = list(LIBRE)
+    n.s.pc.connexions6 = [(445, "[fe80::2%4]", "ESTABLISHED")]
+    res["IPv6"] = n.hub.wol.occupation("pc")
+    n.s.pc.connexions6 = [(445, "[::1]", "ESTABLISHED"), (8080, "[fe80::2%4]", "ESTABLISHED"), (445, "[fe80::2%4]", "TIME_WAIT")]
+    res["IPv6 sans rapport"] = n.hub.wol.occupation("pc")
+    n.s.pc.connexions6 = []
+    vrai = n.s.run_borne
+    for k, motif in enumerate(("tasklist", "TCP &&", "TCPv6")):
+        n.s.run_borne = lambda argv, motif=motif, **k_: (lambda r_: Res(r_.rc, r_.out.replace("YDZ-FIN\r\n", "") if motif in argv[-1] else r_.out, r_.err))(vrai(argv, **k_))
+        res["sans fin %d" % k] = n.hub.wol.occupation("pc")
+    n.s.run_borne = vrai
+    envoyees = {c_ for c_ in n.s.pc.ssh}
+    verifier("V4", res["ouverture"][0] == res["IPv6 sans rapport"][0] == "libre" and res["jeu sans explorer"][0] == res["IPv6"][0] == "occupe" and "session Windows" in res["jeu sans explorer"][1]
+             and [res["sans fin %d" % k][0] for k in range(3)] == ["inconnu"] * 3 and envoyees == {n.hub.wol.PROGRAMMES, *n.hub.wol.CONNEXIONS},
+             "un programme hors de la session 0, un appareil en IPv6 : occupé ; sans la ligne de fin : inconnu ; trois commandes fixes", (res, envoyees))
+
+    # ---- B71-05 : une demande d'allumage juste avant, ou pendant l'ordre d'extinction
+    res = {}
+    for nom in ("avant", "longtemps avant", "pendant l'ordre", "témoin"):
+        n = nouveau(heure(2026, 12, 23, 23, 0))
+        n.s.files[RO.HORLOGE_SURE] = ""
+        n.s.files[n.hub.wol.CLE] = "clé"
+        n.hub.pc_auto.agir({"action": "regler", "extinction": {"actif": True, "heure": "23:30", "jours": JOURS}})
+        n.s.pc.on = True
+        if nom == "pendant l'ordre":
+            vrai = n.s.pc.commande_ssh
+            n.s.pc.commande_ssh = lambda argv, n=n, vrai=vrai: (n.hub.wol.wake("pc") if argv[-1].startswith("shutdown") else None, vrai(argv))[1]
+        for k in range(45):
+            if (nom, k) in (("avant", 25), ("longtemps avant", 10)):
+                n.hub.wol.wake("pc")
+            tour(n, 60)
+        res[nom] = (len(eteint(n)), n.s.pc.on, n.s.pc.paquets, n.dernier("extinction")["texte"] if hasattr(n, "dernier") else n.hub.pc_auto.status()["extinction"]["dernier"]["texte"])
+    verifier("V5", res["avant"][:2] == (0, True) and "l'a demandé allumé" in res["avant"][3] and res["longtemps avant"][:2] == res["témoin"][:2] == (1, False)
+             and res["pendant l'ordre"][:3] == (1, True, 6) and "puis rallumé" in res["pendant l'ordre"][3], "extinction à heure fixe : une demande de moins de 10 minutes la fait sauter ; pendant l'ordre, le PC est rallumé une fois", res)
+
+    # ---- B71-06 : trois nuits de suite réveillé et laissé allumé
+    def nuits(n, jours_, chaque=None):
+        l = []
+        for j in range(23, 23 + jours_):
+            if chaque:
+                chaque(j)
+            while n.s.t < heure(2026, 12, j, 5):
+                tour(n, 60)
+            l.append(len([a_ for a_ in n.alertes if "Trois nuits" in a_["texte"]]))
+            n.s.pc.on, n.s.pc.leve = False, None
+        return l
+    n = nuit()
+    n.s.pc.connexions = [(445, "192.168.1.50", "ESTABLISHED")]
+    l1 = nuits(n, 6)
+    n = nuit()
+    l2 = nuits(n, 6, lambda j: setattr(n.s.pc, "connexions", [] if j == 25 else [(445, "192.168.1.50", "ESTABLISHED")]))
+    verifier("V6", l1 == [0, 0, 1, 1, 1, 1] and l2 == [0, 0, 0, 0, 0, 1], "PC réveillé et laissé allumé trois nuits de suite : une information, une seule", (l1, l2))
+
+    # ---- B71-07 : « le PC s'allume » porte le niveau de celui qui l'a demandé
+    J7 = ("jeton:0badcafe:reveiller_pc",)
+    res = {}
+    for nom, origine in (("jeton", J7), ("Justin", ()), ("personne", None), ("écran", ("ecran",))):
+        n = nouveau()
+        auto(n, {"type": "pc", "sens": "allume"}, {"action": MUS}, "Musique", delai_min=1)
+        i = routine(n, "R", [MSG])
+        auto(n, {"type": "pc", "sens": "allume"}, {"routine": i}, "App", delai_min=1)
+        agir(n, "routine", id=i, actions=[STOP])
+        n.s.containers["ydz-pihole-pihole-1"]["state"] = "running"
+        tour(n, 60, 4)
+        if origine is None:
+            n.s.pc.on = True
+        else:
+            n.hub.wol.wake("pc", origine=origine)
+        tour(n, 30, 6)
+        res[nom] = (n.hub.musique.reglages()["allumee"], etat_app(n))
+    verifier("V7", res == {"jeton": (False, "running"), "Justin": (True, "exited"), "personne": (True, "running"), "écran": (True, "exited")}, "PC allumé par un jeton : seulement ce que ce jeton peut faire ; par Justin : tout ; on ne sait pas : un tiers", res)
+
+    # ---- B71-08 : veilleuse et messages de ce que Justin n'a pas lancé : les budgets des jetons
+    n = nouveau(heure(2026, 12, 23, 14))
+    h = n.hub
+    auto(n, {"type": "joueur"}, {"action": {"type": "message", "texte": "Un joueur", "minutes": 60}}, "Message", delai_min=1)
+    auto(n, {"type": "alerte", "alerte": "disque"}, {"action": {"type": "veilleuse", "teinte": "miel", "intensite": "forte", "minutes": 480}}, "Veilleuse", delai_min=1)
+    tour(n, 61)
+    h.ecran_vivant._nuit = lambda: True                      # rien ne s'affiche : tout reste dans la file
+    for k in range(4):
+        h.alerte("minecraft", "info", "x%d" % k)
+        tour(n, 61)
+    f = [(m["par"], m["minutes"]) for m in h.ecran_vivant.file]
+    agir(n, "lancer", id=routine(n, "De Justin", [MSG]))
+    premier = h.ecran_vivant.file[0]["par"]
+    vs = []
+    for k in range(6):
+        h.alerte("disque", "warn", "y%d" % k)
+        h.ecran_vivant.eteindre_veilleuse()
+        tour(n, 61)
+        v = h.ecran_vivant.status()["veilleuse"]
+        vs.append(bool(v))
+    duree = [x["fin"] - x["debut"] for x in h.raccourcis._lumiere if x["debut"]] or [t_[1] - t_[0] for t_ in []]
+    agir(n, "lancer", id=routine(n, "Longue", [{"type": "veilleuse", "teinte": "miel", "intensite": "forte", "minutes": 480}]))
+    verifier("V8", f == [("siri", 15)] * 2 and premier == "interface" and vs == [True] * 4 + [False] * 2 and h.ecran_vivant.status()["veilleuse"]["teinte"] == "miel" and any("sauf : veilleuse" in x for x in dits(n)) and any("sauf : message" in x for x in dits(n)),
+             "message d'un tiers : compté comme celui d'un jeton (2, 15 minutes, derrière ceux de Justin) ; veilleuse : 4 par heure ; Justin garde les siens", (f, premier, vs, duree, dits(n)[-8:]))
+
+    # ---- B71-09 : la marque ne couvre que ce que Justin a vu
+    n = nouveau()
+    i = routine(n, "Soirée", [PCW, MSG])
+    a = auto(n, {"type": "joueur"}, {"routine": i}, "Partie", tiers=True, delai_min=1)
+    t1 = agir(n, "routine", id=i, actions=[PCW, MUS])
+    m1 = bool(n.a.liste()[0]["tiers"])
+    t2 = agir(n, "routine", id=i, actions=[PCW, STOP])
+    m2 = bool(n.a.liste()[0]["tiers"]), n.a.status()["autos"][0]["sautees"]
+    agir(n, "routine", id=i, actions=[PCW])
+    m3 = bool(n.a.liste()[0]["tiers"])
+    c_ = err(agir, n, "auto", id=a, actif=True), err(agir, n, "auto", id=a, tiers=True)
+    n.state.set("routines", dict(n.state.get("routines"), autos=[dict(n.state.get("routines")["autos"][0], tiers=True)]))
+    verifier("V9", t1 == "Routine enregistrée." and m1 and "Partie" in t2 and "Ouvre-la" in t2 and m2 == (False, ["app", "pc"]) and not m3 and c_ == ("tiers", None) and not n.a.liste()[0]["tiers"],
+             "la routine gagne une action forte : la marque tombe, l'avertissement est redemandé", (t1, m1, t2, m2, m3, c_))
+
+    # ---- B71-10 : « Je pars » dit à la main juste avant de partir
+    res = {}
+    for nom, k, attente in (("bouton de l'écran", {}, 1), ("raccourci", {}, 1), ("routine lancée", {}, 1), ("depuis Nuit", {}, 1), ("plus tôt", {}, 8), ("sans l'option", {"absent_auto": False}, 1), ("routine à l'heure", {}, 1)):
+        n = suivi(**k)
+        n.s.files[RO.HORLOGE_SURE] = ""
+        if nom == "depuis Nuit":
+            mode(n, "nuit")
+        if nom == "routine lancée":
+            agir(n, "lancer", id=routine(n, "Je pars", RO.MODELES[1]["actions"]))
+        elif nom == "routine à l'heure":
+            routine(n, "H", RO.MODELES[1]["actions"], horaire={"actif": True, "heure": time.strftime("%H:%M", time.localtime(n.s.t + 61)), "jours": JOURS})
+            tour(n, 30, 4)
+        else:
+            n.hub.modes.agir({"mode": "absent"}, par=("ecran",) if nom == "bouton de l'écran" else J7 if nom == "raccourci" else ())
+        balayer(n, (BOX, TEL), tours=attente)
+        balayer(n, (BOX,), tours=5)
+        m1 = n.hub.modes.actif()
+        balayer(n, (BOX, TEL))
+        res[nom] = (m1, n.hub.modes.actif(), any("moins de 30 minutes avant" in x for x in dits(n)))
+    verifier("V10", res == {"bouton de l'écran": ("absent", "normal", True), "raccourci": ("absent", "normal", True), "routine lancée": ("absent", "normal", True), "depuis Nuit": ("absent", "nuit", True),
+                            "plus tôt": ("absent", "absent", False), "sans l'option": ("absent", "absent", False), "routine à l'heure": ("absent", "absent", False)},
+             "Absent mis par Justin moins de 30 minutes avant de partir : fini au retour, et le journal le dit ; plus tôt, ou sans l'option : gardé", res)
+
+    # ---- B71-11 : ce que des tiers consomment n'empêche jamais une heure fixe
+    n = nouveau(heure(2026, 12, 23, 6, 30))
+    n.s.files[RO.HORLOGE_SURE] = ""
+    discord(n)
+    fav = n.hub.tableau.status()["favoris"][2]["id"]
+    longue = [{"type": "attendre", "minutes": 60}]
+    for k in range(4):
+        auto(n, {"type": "joueur"}, {"routine": routine(n, "L%d" % k, longue)}, "J%d" % k, delai_min=1)
+    auto(n, {"type": "alerte", "alerte": "disque"}, {"action": {"type": "notification", "texte": "x"}}, "Bavarde", delai_min=1)
+    auto(n, {"type": "alerte", "alerte": "meteo"}, {"action": {"type": "minuteur", "favori": fav}}, "Minuteurs", delai_min=1)
+    matin = {"actif": True, "heure": "07:00", "jours": JOURS}
+    routine(n, "Matin", [{"type": "notification", "texte": "Debout"}, {"type": "minuteur", "favori": fav}, MUS], horaire=matin)
+    commune = n.r.liste()[0]["id"]
+    agir(n, "routine", id=commune, horaire=matin)            # la même routine, déjà tenue par un joueur
+    auto(n, {"type": "heure", "heure": "07:00", "jours": JOURS}, {"action": MSG}, "Auto 7 h")
+    tour(n, 61)
+    for k in range(8):
+        n.hub.alerte("disque", "warn", "d%d" % k)
+        n.hub.alerte("meteo", "info", "m%d" % k)
+        tour(n, 61)
+    n.hub.alerte("minecraft", "info", "x")
+    tour(n)
+    en, mins = len(n.r.courantes), len(n.hub.horloge.status()["minuteurs"])
+    n.r.journal = []
+    while n.s.t < heure(2026, 12, 23, 7, 2):
+        tour(n, 30)
+    l = [(x["nom"], x["texte"]) for x in n.r.journal if x["nom"] in ("Matin", "Auto 7 h", "L0")]
+    verifier("V11", en == 4 and mins == 1 and ("Matin", "Terminée.") in l and ("Auto 7 h", "Terminée.") in l and any(c["id"] == commune and c["par"] == "horaire" for c in n.r.courantes) and not any("Déjà" in t_ or "non envoyée" in t_ for _, t_ in l),
+             "quatre exécutions, six notifications et des minuteurs pris par des tiers : l'heure fixe part quand même, avec ses propres places", (en, mins, l))
+
+    # ---- B71-14 : Minecraft démarré par une cause extérieure compte dans les 6 réveils par jour
+    n = jeu()
+    r0 = []
+    for k in range(8):
+        n.state.set("routines_etat", dict(n.r.etat(), jeu=True))
+        n.s.containers["ydz-minecraft-minecraft-1"]["state"] = "exited"
+        tour(n, 900)
+        r0.append(feu(n, "disque")[0])
+    fin = dits(n)[-1]
+    n.s.containers["ydz-minecraft-minecraft-1"]["state"] = "exited"
+    tour(n)
+    i = routine(n, "Je joue", [{"type": "app", "app": "minecraft", "sens": "demarrer"}])
+    agir(n, "lancer", id=i)
+    verifier("V12", r0 == ["running"] * 6 + ["exited"] * 2 and "6 fois en 24 heures" in fin and etat_app(n, "minecraft") == "running" and n.hub.jeux.status()["reveils"]["n"] == 6, "6 démarrages par jour pour une cause extérieure, avec les réveils par connexion ; Justin, lui, peut toujours",
+             (r0, fin, n.hub.jeux.status()["reveils"]))
+
 
 try:
     tout()

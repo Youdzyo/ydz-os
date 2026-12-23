@@ -32,6 +32,8 @@ SAUVEGARDE_S, SUITES_S = 2 * 3600, 3 * 3600
 LIBRE_S = 60
 DEMANDE_S = 600                            # un allumage demandé depuis moins de 10 minutes : quelqu'un attend ce PC
 RECENTE_S = 12 * 3600
+RALLUMER_S = 180                           # après l'ordre d'extinction : le temps que le PC s'éteigne, au cas où quelqu'un vient de le demander
+NUITS_LAISSE = 3                           # autant de nuits de suite réveillé et laissé allumé : une information, une seule
 APRES_S = 600                              # après la sauvegarde de la nuit, le temps que maison.py voie le PC s'éteindre
 DEFAUTS = {
     "sauvegarde": {"actif": False, "heure": "03:00", "jours": list(JOURS), "vacances": False, "reeteindre": False},
@@ -99,6 +101,8 @@ class PcAuto:
             x = d.get(q) if isinstance(d.get(q), dict) else {}
             out[q] = {"fait": x["fait"] if entier(x.get("fait"), 0, 2 ** 40) else 0, "t": x["t"] if entier(x.get("t"), 0, 2 ** 40) else None,
                       "ok": x.get("ok") is True, "texte": str(x.get("texte") or "")[:300]}
+            if q == "sauvegarde" and entier(x.get("laisse"), 1, 99):      # nuits de suite où le PC réveillé est resté allumé
+                out[q]["laisse"] = x["laisse"]
         return out
 
     def _noter(self, quoi, **k):
@@ -142,6 +146,7 @@ class PcAuto:
 
         def job():
             ok, texte, debut = False, "Erreur inattendue.", self.sys.monotonic()
+            self._laisse, self._rallume = None, False
             try:
                 ok, texte = True, fn()
             except Rate as ex:
@@ -158,7 +163,13 @@ class PcAuto:
                 if self._nuit is not None:
                     self._nuit["jusqua"] = self.sys.monotonic() + APRES_S
             self.en_cours, self.etape = None, None
-            self._noter(quoi, t=int(self.sys.now()), ok=ok, texte=texte)
+            suite = {}
+            if quoi == "sauvegarde" and not texte.startswith("Pas refaite"):
+                suite["laisse"] = min(99, self.etat()[quoi].get("laisse", 0) + 1) if self._laisse and self._nuit is not None else 0
+            self._noter(quoi, t=int(self.sys.now()), ok=ok, texte=texte, **suite)
+            if suite.get("laisse") == NUITS_LAISSE:
+                self.hub.alerte("sauvegarde", "info", "Trois nuits de suite, le PC réveillé pour la sauvegarde est resté allumé : %s (Routines › PC)." % self._laisse,
+                                cle_limite=("sauvegarde", "laisse", int(debut)))
             # une information par nuit d'échec, pas deux : sauvegarde.py a pu prévenir ; l'extinction manquée se lit dans la page
             if not ok and quoi == "sauvegarde" and (self._alerte is None or self._alerte < debut):
                 self.hub.alerte("sauvegarde", "info", "Sauvegarde de la nuit : %s" % texte, cle_limite=("sauvegarde", "nuit", int(debut)))
@@ -170,7 +181,7 @@ class PcAuto:
     def _reveil(self):
         """Un signal, sans attendre la réponse (un PC déjà allumé l'ignore) ; il compte aussi comme « quelqu'un veut ce PC allumé »."""
         try:
-            self.hub.wol.wake(PC)
+            self.hub.wol.wake(PC, origine=("horaire",))
             ok, texte = True, "Signal de réveil envoyé."
         except ApiError as ex:
             ok, texte = False, ex.message
@@ -260,6 +271,8 @@ class PcAuto:
             return texte + " Le PC n'a pas accepté de s'éteindre."
         if raison:
             return reste % raison
+        if self._rallume:
+            return texte + " Le PC a été éteint, puis rallumé : quelqu'un venait de le demander."
         return "Sauvegarde faite, PC rééteint." if ok else texte + " Le PC est rééteint."
 
     def _partage(self, ip):
@@ -270,7 +283,10 @@ class PcAuto:
         t = next(t for t in self.hub.wol.targets() if t["id"] == PC)
         if not self._allume(t.get("ip")):
             return "Le PC était déjà éteint."
-        raison = self._eteindre_si_libre(lambda: True)
+        debut = self.sys.monotonic()                         # un allumage demandé juste avant, ou pendant les questions, la fait sauter
+        raison = self._eteindre_si_libre(lambda: not self.hub.wol.voulu_depuis(PC, debut - DEMANDE_S))
+        if self._rallume:
+            return "PC éteint, puis rallumé : quelqu'un venait de le demander."
         return "PC éteint." if raison is None else "Le PC reste allumé : %s." % raison
 
     def _eteindre_si_libre(self, encore):
@@ -288,10 +304,19 @@ class PcAuto:
                 return "quelqu'un l'a demandé allumé"
             etat, raison = wol.occupation(PC)
             if etat != "libre":
+                self._laisse = raison
                 return raison
+        instant = self.sys.monotonic()
         if not encore():                                     # demandé pendant la dernière question
             return "quelqu'un l'a demandé allumé"
-        wol.eteindre(PC)
+        wol.eteindre(PC, origine=("horaire",))
+        ip = next(t for t in wol.targets() if t["id"] == PC).get("ip")
+        fin = self.sys.monotonic() + RALLUMER_S
+        while self._allume(ip) and self.sys.monotonic() < fin:
+            self.sys.sleep(5)
+        if wol.voulu_depuis(PC, instant):                    # demandé pendant l'ordre : le PC, encore allumé, n'a pas vu ce réveil
+            self._rallume = True
+            wol.wake(PC, nuit=True)
         return None
 
     # ------------------------------------------------------------------------------------- les routes (régler : preuve forte)

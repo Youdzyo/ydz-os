@@ -78,7 +78,7 @@ ECRITURE_RETENUES_S = 60                 # au plus une écriture de la file par 
 JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin", "raccourci", "integrite")   # 1.0.61
 RE_TYPE = re.compile(r"[a-z_]{1,24}")
 # 1.0.71 (A71-15) : d'où vient un mode, quand ce n'est pas une session avec code (routines.py : ORIGINES) ; gardé dans l'état, « par »
-RE_ORIGINE = re.compile(r"ecran|tiers|depart|arrivee|securite|jeton:[a-z_,]{0,200}")
+RE_ORIGINE = re.compile(r"ecran|tiers|depart|arrivee|securite|horaire|jeton:[0-9a-f]{8}:[a-z_,]{0,200}")
 ORIGINES_MAX = 8
 DEBIT_FENETRE, DEBIT_MAX = 60, 20
 
@@ -133,6 +133,7 @@ class Modes:
         self.state = hub.node.state
         self.lock = threading.RLock()
         self._debits = {}
+        self.precedent = None            # 1.0.71 : le mode que le mode actif a remplacé (en mémoire ; presence.py)
         self.par = self.etat()["par"]     # 1.0.71 : l'origine du dernier changement de mode (vide : une session avec code, ou un horaire)
         self.version = 0                 # 1.0.69 : +1 à chaque changement de mode (pomodoro.py : « quelqu'un l'a-t-il changé ? »)
         self.retenues = []               # Cinéma : alertes non critiques en attente (persistées : CLE_RETENUES)
@@ -336,6 +337,12 @@ class Modes:
         `plus` : clés d'état à écrire dans la même écriture."""
         return self.changer(mode, duree, fin_exacte=fin, plus=plus, debut=debut, par=par)
 
+    def adopter(self, origine):
+        """1.0.71 (presence.py) : le mode actif reçoit une origine de plus ; ce n'est pas un changement de mode."""
+        with self.lock:
+            self.par = self.origine_propre(tuple(self.etat()["par"])[-6:] + (origine,))
+            self.state.set(CLE, dict(self.state.get(CLE), par=list(self.par)))
+
     def deplacer_fin(self, fin, plus):
         """1.0.69 (pomodoro.py) : la fin du mode actif, après un saut d'horloge ; ce n'est pas un changement de mode."""
         with self.lock:
@@ -373,6 +380,8 @@ class Modes:
             en_cours.update(plus or {})
             sortie_cinema = cur["id"] in ("cinema", "travail")
             self.state.set_plusieurs(en_cours)
+            if cur["id"] != mode:
+                self.precedent = {k: cur[k] for k in ("id", "debut", "fin", "duree", "par")}
             self.version += 1
             self._touches = set()
             for f in apres:
@@ -515,6 +524,9 @@ class Modes:
             out["texte_envoi"] = a["texte_envoi"][:2000]
         if entier(a.get("expire"), 0, 2 ** 40):          # 1.0.69 (A69-06) : après cet instant, elle ne veut plus rien dire
             out["expire"] = a["expire"]
+        for k in ("m", "reserve"):                       # 1.0.71 : partira avec « Effacer » ; réserve des routines à l'heure
+            if a.get(k):
+                out[k] = 1
         c = a.get("cle_limite")
         if isinstance(c, (list, tuple)) and len(c) <= 10 and all(isinstance(x, (str, int)) and not isinstance(x, bool)
                                                                   for x in c):
@@ -529,6 +541,22 @@ class Modes:
         p = d.get("perdues") if isinstance(d.get("perdues"), dict) else {}
         self.retenues_perdues = {k: p[k] if entier(p.get(k), 0, 10 ** 6) else 0 for k in ("warn", "info")}
         self.retenues_mode = d.get("mode") if d.get("mode") in ("cinema", "travail") else "cinema"
+
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : les alertes retenues marquées (core.avec_marque) ; un mode Absent qui vient d'un départ perd son heure de début."""
+        with self.lock:
+            l = [a for a in self.retenues if not a.get("m") or avant is not None and a["heure"] >= avant]
+            if len(l) != len(self.retenues):
+                self.retenues, self._retenues_sale = l, True
+            e = self.etat()
+            if avant is None and e["id"] == "absent" and "depart" in e["par"]:
+                from .donnees import CLE_REGLAGES
+                now, r = int(self.sys.now()), self.state.get(CLE_REGLAGES)
+                d = {CLE: dict(self.state.get(CLE), debut=now)}
+                if isinstance(r, dict) and r.get("eco") is True and r.get("eco_par") == "mode":      # l'économie de données allumée par ce mode
+                    d[CLE_REGLAGES] = dict(r, eco_depuis=now)
+                self.state.set_plusieurs(d)
+        self.sauver_retenues(force=True)
 
     def sauver_retenues(self, force=False):
         """Au plus une écriture par minute (et tout de suite à la sortie du mode, ou à l'arrêt : force)."""

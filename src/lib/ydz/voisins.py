@@ -124,6 +124,7 @@ class Voisins:
         self.sys = sys
         self.state = state
         self.alerte = alerte or (lambda *a, **k: None)
+        self.suivi_tel = lambda: None      # 1.0.71 : l'adresse du téléphone que presence.py suit, ou None
         self.res = None            # {"appareils": n, "tailscale": m|None, "maj": t}
         self.stop = threading.Event()
         self.reel = type(sys).__name__ == "System"   # pas de balayage en simulation / tests
@@ -166,14 +167,16 @@ class Voisins:
     def nom(a):
         return propre(a.get("nom_perso") or a.get("nom_auto") or "")
 
-    def liste(self):
-        """Tous les appareils connus, en ligne d'abord, puis du plus récemment vu au plus ancien."""
+    def liste(self, seul=False):
+        """Tous les appareils connus, en ligne d'abord, puis du plus récemment vu au plus ancien. `seul` (1.0.71) : pour l'écran sans code,
+        qui ne sait pas quand le téléphone suivi (page Présence) a été vu."""
+        tel = self.suivi_tel() if seul else None
         with self.lock:
             out = []
             for mac, a in self.connus.items():
                 out.append({"mac": mac, "ip": a.get("ip"), "nom": self.nom(a), "nom_perso": a.get("nom_perso") or "",
                             "nom_auto": a.get("nom_auto") or "", "premiere_vue": a.get("premiere_vue"),
-                            "derniere_vue": a.get("derniere_vue"), "en_ligne": mac in self.en_ligne,
+                            "derniere_vue": a.get("derniere_vue") if mac != tel else None, "en_ligne": mac in self.en_ligne,
                             "moi": mac == self.moi, "connu": mac == self.moi or a.get("connu") is True,
                             "prevenir": a.get("prevenir") is True and a.get("connu") is True})
         out.sort(key=lambda x: (not x["moi"], not x["en_ligne"], -(x["derniere_vue"] or 0), x["nom"].lower(),
@@ -313,7 +316,10 @@ class Voisins:
     def _sauver(self):
         """Appareils et réglages du suivi (1.0.58) : une seule écriture, aucune si rien n'a changé."""
         if self.state is not None:
-            self.state.set_plusieurs({"appareils": {k: dict(v) for k, v in self.connus.items()},
+            # 1.0.71 (B71-01) : du téléphone suivi, l'état (sauvegardé) ne garde que le jour, jamais l'heure à laquelle on l'a vu
+            tel = self.suivi_tel()
+            self.state.set_plusieurs({"appareils": {k: dict(v, derniere_vue=(v.get("derniere_vue") or 0) // 86400 * 86400) if k == tel else dict(v)
+                                                    for k, v in self.connus.items()},
                                       "appareils_suivi": dict(self.suivi)})
 
     # --- balayage ------------------------------------------------------------------------------
