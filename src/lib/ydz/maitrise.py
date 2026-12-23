@@ -678,6 +678,8 @@ class Maitrise:
     # ================================================================================================ santé, données, journal
     def sante(self):
         """GET santé des apps : relit processeur et mémoire, et mesure les temps de réponse trop vieux (5 min)."""
+        if self.mesures.perimee():
+            self.mesures.relever()
         self.mesures.echantillon()
         self.mesures.mesurer_reponses(self._actives(), page=True)
         out = []

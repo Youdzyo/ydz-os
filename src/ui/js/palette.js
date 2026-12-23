@@ -36,6 +36,7 @@ function cibles() {
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64
   t.push({ cat: "Page", nom: "Journal des alertes", icone: "bell", aller: () => { location.hash = "#/alertes"; } });   // 1.0.64
+  t.push({ cat: "Page", nom: "Santé des apps", icone: "layout-grid", aller: () => { location.hash = "#/apps/sante"; } });   // 1.0.67
   t.push({ cat: "Page", nom: "Santé du Pi (tout vérifier)", icone: "heart-pulse", aller: () => { location.hash = "#/sante"; } });   // 1.0.66
   t.push({ cat: "Page", nom: "Ce que la tour va faire (agenda)", icone: "calendar", aller: () => { location.hash = "#/sante/agenda"; } });
   t.push({ cat: "Page", nom: "Journal du service", icone: "scroll-text", aller: () => { location.hash = "#/sante/journal"; } });

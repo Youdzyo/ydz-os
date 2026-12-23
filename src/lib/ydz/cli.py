@@ -405,7 +405,7 @@ def main(argv=None):
     p = sub.add_parser("etat", help="état du nœud (sur forge : de toute la tour)")
     p.add_argument("--court", action="store_true", help="résumé seul")
     p = sub.add_parser("apps", help="applications : liste, installer, demarrer, arreter, journal…")
-    p.add_argument("action", nargs="?", choices=["liste", "installer", "demarrer", "arreter", "redemarrer",
+    p.add_argument("action", nargs="?", choices=["liste", "installer", "demarrer", "arreter", "redemarrer", "suspendre", "reprendre",
                                                  "mettre-a-jour", "desinstaller", "reglages", "journal"])
     p.add_argument("app", nargs="?")
     p.add_argument("reglage", nargs="*", help="CLE=valeur")

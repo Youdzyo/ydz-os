@@ -5,8 +5,12 @@ import {
 } from "../noyau.js";
 import { entete, tachePour } from "../cadre.js";
 import { lire, lireProtege, agir, session } from "../api.js";
+import { copier } from "./raccourcis-siri.js";
+import { ouvrirPrive } from "./sante.js";
+import {
+  etatApp, blocPermissions, dialoguePermissions, sectionsMaitrise, bandeauxMaitrise, actionsMaitrise, chargerSuivi, ouvrirSelection, ongletsApps, pageSante,
+} from "./maitrise.js";                                                      // 1.0.67 : apps maîtrisées
 
-const ETATS = { actif: ["ok", "Active"], arrete: ["off", "Arrêtée"], partiel: ["warn", "Partielle"], erreur: ["crit", "En erreur"] };
 const MASQUE = "••••••";
 // 1.0.12 : depuis le tailnet (adresse *.ts.net ou 100.x), on ouvre l'adresse HTTPS de l'app quand elle existe
 export const surTailnet = () => /\.ts\.net$/i.test(location.hostname) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(location.hostname);
@@ -124,7 +128,7 @@ function carteApp(a, fav = false) {
   let pied;
   if (t) pied = `<span class="pastille cours">${ic("loader-circle", "tourne")}${esc(t.titre.split(" ")[0])}…</span>`;
   else if (principale) {
-    const [ton, nom] = ETATS[principale.etat] || ETATS.erreur;
+    const [ton, nom] = etatApp(principale.etat);
     const mc = a.id === "minecraft" && S.etat?.minecraft?.en_ligne ? S.etat.minecraft : null;
     pied = `${ins.some(majDispo) ? `<span class="pastille maj">${ic("download")}Mise à jour</span>` : pastille(ton, nom)}<span class="sur">${mc ? `${ic("users")}${mc.joueurs}/${mc.max} · ` : ""}${ins.map((i) => NOM(i.noeud)).join(" · ")}</span>`;
   } else {
@@ -163,6 +167,7 @@ function catalogue(vue) {
   if (favs.length) liste.sort((a, b) => (estFav(b) ? 1 : 0) - (estFav(a) ? 1 : 0));
   const filtreActif = f.recherche || (f.categorie && f.categorie !== "toutes") || f.difficulte || f.ram;
   return `${entete("Applications", { sous: S.apps ? `${installees.length} installée${installees.length > 1 ? "s" : ""} · ${cat.length} au catalogue` : "" })}
+    ${installees.length ? ongletsApps("catalogue") : ""}
     <div class="recherche-apps" data-cle="rech">
       ${ic("search")}${champ("recherche", f.recherche || "", { placeholder: "Chercher une app, un usage, une alternative…", label: "Rechercher une application", rendre: true, max: 60 })}
       ${f.recherche ? `<button type="button" class="btn rond discret" data-action="vider-recherche" aria-label="Effacer">${ic("x")}</button>` : ""}
@@ -190,7 +195,7 @@ function bandeauMaj(installees) {
   const noms = [...new Set(maj.map((x) => x.a.nom))];
   return `<div class="maj-apps" data-cle="maj-apps">${ic("download")}
     <span><b>${maj.length} mise${maj.length > 1 ? "s" : ""} à jour disponible${maj.length > 1 ? "s" : ""}</b> : ${esc(noms.join(", "))}<small>${verif}. Réglages et données sont gardés.</small></span>
-    <div class="actions">${btn("maj-verifier", "Vérifier", { icone: "refresh-cw", classe: "discret", off: enCours })}${btn("maj-tout", enCours ? "En cours…" : "Tout mettre à jour", { icone: "download", classe: "plein", off: enCours })}</div></div>`;
+    <div class="actions">${btn("maj-verifier", "Vérifier", { icone: "refresh-cw", classe: "discret", off: enCours })}${maj.length > 1 ? btn("maj-choisir", "Choisir", { icone: "list-todo", off: enCours }) : ""}${btn("maj-tout", enCours ? "En cours…" : "Tout mettre à jour", { icone: "download", classe: "plein", off: enCours })}</div></div>`;
 }
 
 // ---------------------------------------------------------------------------------------- fiche
@@ -210,7 +215,7 @@ function raisonDossiers(i) {
 }
 
 function blocInstallation(a, i) {
-  const [ton, nom] = ETATS[i.etat] || ETATS.erreur;
+  const [ton, nom] = etatApp(i.etat);
   const t = tachePour(a.id, i.noeud);
   const d = { noeud: i.noeud };
   const actif = i.etat === "actif" || i.etat === "partiel";
@@ -220,6 +225,7 @@ function blocInstallation(a, i) {
       ${t ? `<span class="pastille cours">${ic("loader-circle", "tourne")}${esc(t.titre)}</span>` : pastille(ton, nom)}
     </header>
     ${raisonDossiers(i)}
+    ${bandeauxMaitrise(i)}
     ${t && t.journal.length ? `<pre class="journal mini">${t.journal.map(esc).join("\n")}</pre>` : ""}
     ${a.id === "minecraft" && S.etat?.minecraft && S.etat.minecraft.noeud === i.noeud ? blocJoueurs(S.etat.minecraft) : ""}
     ${majDispo(i) && !t ? `<div class="maj-app">${ic("download")}<span><b>Nouvelle version disponible</b><small>Réglages et données sont gardés. Vérifié ${ilYA(i.maj.verifie_le)}.</small></span>${btn("mettre-a-jour", "Mettre à jour", { icone: "download", classe: "plein", d })}</div>` : ""}
@@ -227,13 +233,15 @@ function blocInstallation(a, i) {
     ${i.url ? `<button type="button" class="adresse" data-action="ouvrir" data-url="${esc(i.url)}">${ic("globe")}<span>${esc(i.url.replace(/^https?:\/\//, ""))}</span>${i.url_https ? `<em class="etiquette">Maison</em>` : ""}${ic("external-link")}</button>` : ""}
     <div class="actions">
       ${adresseApp(i) ? btn("ouvrir", "Ouvrir", { icone: "external-link", classe: "plein", d: { url: adresseApp(i) }, off: !actif }) : ""}
-      ${actif ? btn("arreter", "Arrêter", { icone: "square", d, off: !!t }) : btn("demarrer", "Démarrer", { icone: "play", classe: i.url ? "" : "plein", d, off: !!t })}
+      ${i.etat === "suspendue" ? btn("reprendre", "Reprendre", { icone: "play", classe: "plein", d, off: !!t }) : i.etat === "actif" ? btn("suspendre", "Suspendre", { icone: "pause", d, off: !!t }) : ""}
+      ${actif || i.etat === "suspendue" ? btn("arreter", "Arrêter", { icone: "square", d, off: !!t }) : btn("demarrer", "Démarrer", { icone: "play", classe: i.url ? "" : "plein", d, off: !!t })}
       ${btn("redemarrer", "Redémarrer", { icone: "rotate-cw", d, off: !!t || !actif })}
       ${a.reglages.length ? btn("reglages", "Réglages", { icone: "settings", d, off: !!t }) : ""}
       ${btn("journal", "Journal", { icone: "scroll-text", d })}
       ${majDispo(i) ? "" : btn("mettre-a-jour", "Mettre à jour", { icone: "download", d, off: !!t })}
       ${btn("desinstaller", "Désinstaller", { icone: "trash-2", classe: "danger-texte", d, off: !!t })}
     </div>
+    ${sectionsMaitrise(vue, a, i)}
   </section>`;
 }
 
@@ -267,8 +275,10 @@ function blocInstaller(vue, a) {
 
 // Bloc d'avertissements d'une app signalée (socket Docker, réseau hôte, USB, gourmande, droits étendus).
 function blocDrapeaux(a) {
-  if (!a.drapeaux?.length) return "";
-  return `<div class="drapeaux" data-cle="drapeaux">${a.drapeaux.map((code) => {
+  // 1.0.67 : les accès (Docker, réseau, droits) sont dans « Ce qu'elle demande à la tour » ; restent les conseils pratiques
+  const codes = (a.drapeaux || []).filter((c) => !Array.isArray(a.permissions) || c === "usb" || c === "lourd");
+  if (!codes.length) return "";
+  return `<div class="drapeaux" data-cle="drapeaux">${codes.map((code) => {
     const [titre, texte, icone] = DRAPEAUX[code] || ["À savoir", code, "triangle-alert"];
     return `<div class="drapeau"><span class="drapeau-icone">${ic(icone)}</span><div><b>${esc(titre)}</b><p>${esc(texte)}</p></div></div>`;
   }).join("")}</div>`;
@@ -317,9 +327,11 @@ function fiche(vue, id) {
     <div class="colonne">
       ${blocDetails(complet)}
       ${blocDrapeaux(complet)}
+      ${installations.length ? "" : blocPermissions(vue, complet, false)}
       ${installations.map((i) => blocInstallation(complet, i)).join("")}
       ${!installations.length || vue.donnees.ailleurs ? blocInstaller(vue, complet)
         : (S.apps?.noeuds.length || 0) > installations.length ? `<button type="button" class="btn discret seul" data-action="ailleurs">${ic("plus")}<span>Installer aussi sur un autre nœud</span></button>` : ""}
+      ${installations.length ? blocPermissions(vue, complet, true) : ""}
     </div>
   </div>`;
 }
@@ -335,10 +347,12 @@ function ouvrirReglages(a, installation) {
     actions: {
       ...actionsFormulaire(() => a),
       async enregistrer() {
+        const envoyer = (plus = {}) => agir(`/api/apps/${a.id}/reglages`, { noeud: installation.noeud, reglages: collecter(a, d.donnees, true), ...plus });
         try {
-          await agir(`/api/apps/${a.id}/reglages`, { noeud: installation.noeud, reglages: collecter(a, d.donnees, true) });
+          await envoyer();
           d.fermer();
         } catch (e) {
+          if (e.code === "permissions") { dialoguePermissions(a, e, async (sig) => { await envoyer({ permissions: sig }); d.fermer(); }); return; }
           d.donnees.erreurCle = e.donnees?.cle || null;
           throw e;
         }
@@ -348,20 +362,25 @@ function ouvrirReglages(a, installation) {
 }
 
 function ouvrirJournal(a, nomNoeud) {
-  const d = ouvrir({
-    classe: "large haut",
-    donnees: { lignes: null, erreur: "" },
+  const d = ouvrirPrive({                             // 1.0.67 : se ferme tout seul sur l'écran de la tour, 2 minutes sans toucher
+    classe: "large haut am-dlg-journal",
+    donnees: { lignes: null, erreur: "", coupe: false },
     rendu: () => `${enteteDialogue(`Journal de ${esc(a.nom)}`, { icone: "scroll-text", sous: `Sur ${NOM(nomNoeud)} · 200 dernières lignes` })}
       <div class="dlg-corps sans-marge">${d.donnees.lignes
         ? d.donnees.lignes.length ? `<pre class="journal" id="journal-app">${d.donnees.lignes.map(esc).join("\n")}</pre>` : vide("scroll-text", "Journal vide", "L'application n'a encore rien écrit.")
         : d.donnees.erreur ? vide("circle-x", "Journal indisponible", esc(d.donnees.erreur)) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`}</div>
-      <footer class="dlg-pied">${btn("actualiser", "Actualiser", { icone: "refresh-cw", classe: "discret" })}${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
-    actions: { actualiser: () => relire() },
+      <p class="am-journal-note">${ic("shield-check")}<span>Mots de passe, jetons et adresses publiques reconnus sont masqués.${d.donnees.coupe ? " Journal très long : seule la fin est montrée." : ""} Relis avant de partager.</span></p>
+      <footer class="dlg-pied">${btn("actualiser", "Actualiser", { icone: "refresh-cw", classe: "discret" })}${btn("copier-assistant", "Copier pour l'assistant", { icone: "copy", off: !d.donnees.lignes?.length })}${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
+    actions: {
+      actualiser: () => relire(),
+      "copier-assistant": () => copier(`Voici les ${d.donnees.lignes.length} dernières lignes du journal de l'app « ${a.nom} » (${a.image || a.id}), sur un Raspberry Pi avec Docker Compose (YDZ OS). Dis-moi s'il y a un problème et quoi faire.\n\n${d.donnees.lignes.join("\n")}`, "Copié : colle-le dans ta conversation avec l'assistant."),
+    },
   });
   async function relire() {
     try {
       const r = await lireProtege(`/api/apps/${a.id}/journal?noeud=${encodeURIComponent(nomNoeud)}&lignes=200`);
-      d.donnees.lignes = r.lignes;
+      d.donnees.lignes = Array.isArray(r.lignes) ? r.lignes.slice(-200) : [];
+      d.donnees.coupe = r.coupe === true;
       d.donnees.erreur = "";
     } catch (e) {
       d.donnees.erreur = e.message;
@@ -416,18 +435,25 @@ const vue = {
   async charger(args) {
     const id = args[0];
     if (!id) return;
+    if (id === "sante" || (this.app()?.installations || []).length) await chargerSuivi(this);
+    if (id === "sante") return;
     const r = await lire(`/api/apps/${id}`).catch(() => null);
     if (r && this.idCourant === id) this.detail = r;
   },
   app() { return S.apps?.catalogue.find((x) => x.id === this.idCourant); },
   rendu(args) {
     if (!args[0]) return catalogue(this);
+    if (args[0] === "sante") return pageSante(this);
     const a = this.app();
     if (a && !this.formulairePret) { Object.assign(this.donnees, valeursInitiales(a)); this.formulairePret = true; }
     return fiche(this, args[0]);
   },
   actions: {
     ...actionsFormulaire(() => vue.app()),
+    ...actionsMaitrise,
+    "maj-choisir"() { ouvrirSelection(); },
+    async suspendre({ noeud: n }) { await this.simple("suspendre", n); },
+    async reprendre({ noeud: n }) { await this.simple("reprendre", n); },
     filtre({ f }) { this.donnees.categorie = f; },
     "filtre-difficulte"({ v }) { this.donnees.difficulte = this.donnees.difficulte === v ? "" : v; },
     "filtre-ram"({ v }) { this.donnees.ram = this.donnees.ram === v ? "" : v; },
@@ -488,9 +514,14 @@ const vue = {
       return undefined;
     },
   },
-  async simple(action, n) {
+  async simple(action, n, plus = {}) {
     const a = this.app();
-    const r = await agir(`/api/apps/${a.id}/${action}`, { noeud: n });
+    let r;
+    try { r = await agir(`/api/apps/${a.id}/${action}`, { noeud: n, ...plus }); } catch (e) {
+      if (e.code !== "permissions") throw e;
+      dialoguePermissions(a, e, (sig) => this.simple(action, n, { permissions: sig }));      // 1.0.67 : accès ajoutés par la nouvelle version
+      return;
+    }
     if (r.tache && S.etat && !S.etat.taches.some((t) => t.id === r.tache.id)) S.etat.taches.unshift(r.tache);
   },
 };

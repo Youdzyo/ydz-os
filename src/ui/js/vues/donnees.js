@@ -8,6 +8,7 @@
 import { esc, ic, octets } from "../outils.js";
 import { S, btn, interrupteur, ouvrir, enteteDialogue, choisir, toast, rendre, champ, confirmer } from "../noyau.js";
 import { lire, agir } from "../api.js";
+import { blocDonneesApps, chargerDonneesApps } from "./maitrise.js";      // 1.0.67 : données par app
 
 // ------------------------------------------------------------------------------------------------ formats
 const GO = 1e9;
@@ -215,7 +216,7 @@ export function puceForfait(e = S.etat) {
 
 // ------------------------------------------------------------------------------------------------ panneau
 export async function chargerDonnees(vue) {
-  vue.dn = await lire("/api/donnees").catch(() => vue.dn || null);
+  [vue.dn] = await Promise.all([lire("/api/donnees").catch(() => vue.dn || null), chargerDonneesApps(vue)]);
 }
 
 function histogramme(jours) {
@@ -309,6 +310,8 @@ export function panneauDonnees(vue) {
     ${noteHonnete(d)}
   </div>
 
+  ${blocDonneesApps(vue)}
+
   <div class="carte bloc donnees-eco${eco.actif ? " actif" : ""}" data-cle="dn-eco">
     <label class="reglage en-ligne"><span class="reglage-nom">${ic("leaf")}Économie de données</span>${interrupteur("dn-eco", Boolean(eco.actif), {}, "Économie de données")}
       <small>${eco.actif ? `Allumée${eco.par === "auto80" ? " toute seule à 80 % du forfait" : eco.par === "mode" ? " par le mode Absent" : ""}${Number.isFinite(eco.depuis) ? ` depuis ${esc(new Date(eco.depuis * 1000).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}` : ""}.` : "Éteinte : la tour garde ses cadences habituelles."}</small></label>
@@ -387,6 +390,7 @@ function ouvrirForfait(vue) {
 }
 
 export const actionsDonnees = {
+  "dn-apps-periode"({ v }) { this.dnaPeriode = v; rendre(); },
   "dn-forfait"() { ouvrirForfait(this); },
   async "dn-eco"() {
     const v = !((this.dn || S.etat?.donnees)?.eco?.actif);

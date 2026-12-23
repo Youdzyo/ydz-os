@@ -6,6 +6,7 @@ import { PHOTOS_DEMO, ALBUMS_DEMO, photosDemoAjoutees, rapportDemo, rapportResum
 import { photosDe } from "./albums.js";                                                               // 1.0.65
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
+import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviDemo as suiviAppsDemo, donneesAppsDemo, reglerDemo } from "./demo-apps.js";   // 1.0.67
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
@@ -126,9 +127,9 @@ function interpoler(courbe, t) {
 
 function conteneurs(noeud, id) {
   const i = inst[noeud][id];
-  const marche = i.etat === "actif";
+  const marche = i.etat === "actif" || i.etat === "suspendue";
   return [{
-    nom: `ydz-${id}-${id}-1`, image: app(id).image, etat: marche ? "running" : "exited",
+    nom: `ydz-${id}-${id}-1`, image: app(id).image, etat: i.etat === "suspendue" ? "paused" : marche ? "running" : "exited",
     statut: marche ? "Up 3 days" : "Exited (0) 2 minutes ago", app: id,
   }];
 }
@@ -145,6 +146,7 @@ function installations(a, clair) {
     return {
       noeud: n, etat: i.etat, url: adresse(n, a), url_https: adresseHttps(a), maj: majInfo(n, a.id), conteneurs: conteneurs(n, a.id),
       reglages: clair ? { ...i.reglages } : masquer(a, i.reglages), donnees: i.donnees, installe_le: i.installe_le,
+      maitrise: maitriseDemo(n, a.id),
     };
   });
 }
@@ -1162,7 +1164,7 @@ function iphoneDemo() {
   };
 }
 
-const MAJ_APPS = { "pulse:pihole": true, "vault:jellyfin": true };
+const MAJ_APPS = { "pulse:pihole": true, "vault:jellyfin": true, "vault:freshrss": true };
 const MAJ_VERIF = maintenant() - 3 * 3600 - 1260;
 function majInfo(n, id) {
   return { maj_disponible: Boolean(MAJ_APPS[`${n}:${id}`]), verifie_le: MAJ_VERIF, empreinte: null, erreur: null };
@@ -1334,6 +1336,7 @@ function actionApp(id, action, corps) {
   if (occupe(id, noeud)) return err(409, "occupe", `Une opération est déjà en cours pour ${a.nom}.`);
   const i = inst[noeud][id];
   const lance = (titre, etapes, fin) => ok({ tache: vueTache(tache({ type: "app", titre, cible: id, noeud }, etapes, fin)), noeud });
+  if (["demarrer", "arreter", "redemarrer", "reprendre", "mettre-a-jour", "reglages", "limites"].includes(action) && i?.etat === "suspendue") { i.etat = "actif"; suspendreDemo(noeud, id, false); if (action === "reprendre") return lance(`Reprise de ${a.nom}`, [[300, "Reprise…"]], () => `${a.nom} a repris.`); }
   if (action === "installer") {
     if (i) return err(409, "deja_installee", `${a.nom} est déjà installée sur ${noeud.toUpperCase()}.`);
     const v = valider(a, corps.reglages);
@@ -1351,7 +1354,13 @@ function actionApp(id, action, corps) {
     });
   }
   if (!i) return err(409, "non_installee", `${a.nom} n'est pas installée sur ${noeud.toUpperCase()}.`);
+  if (action === "mettre-a-jour" || action === "reglages") { const refus = ajoutDemo(noeud, id, corps.permissions, a.nom); if (refus) return refus; }      // 1.0.67
   switch (action) {
+    case "limites": case "horaire": return reglerDemo(action, noeud, i, a, corps, (etapes, fin) => lance(`Limites de ${a.nom}`, etapes, fin));
+    case "suspendre":
+      if (i.etat !== "actif") return err(409, "arretee", `${a.nom} ne tourne pas : il n'y a rien à suspendre.`);
+      return lance(`Suspension de ${a.nom}`, [[300, "Suspension…"]], () => { i.etat = "suspendue"; suspendreDemo(noeud, id, true); return `${a.nom} est suspendue.`; });
+    case "reprendre": return err(409, "pas_suspendue", `${a.nom} n'est pas suspendue.`);
     case "demarrer": return lance(`Démarrage de ${a.nom}`, [[500, "Démarrage…"]], () => { i.etat = "actif"; return `${a.nom} est démarrée.`; });
     case "arreter": return lance(`Arrêt de ${a.nom}`, [[500, "Arrêt…"]], () => { i.etat = "arrete"; return `${a.nom} est arrêtée.`; });
     case "redemarrer": return lance(`Redémarrage de ${a.nom}`, [[400, "Arrêt…"], [800, "Démarrage…"]], () => { i.etat = "actif"; return `${a.nom} a redémarré.`; });
@@ -2134,12 +2143,16 @@ function router(methode, chemin, corps) {
         return t.length ? `Mise à jour disponible : ${t.join(", ")}.` : "Toutes les apps sont à jour.";
       })) })) });
   }
-  if (P && voie === "/api/apps/maj/tout") {
-    const cibles = ORDRE.filter((n) => Object.keys(inst[n]).some((id) => MAJ_APPS[`${n}:${id}`]));
+  if (G && voie === "/api/apps-suivi") return suiviAppsDemo(ORDRE, inst, app, horsLigne);                       // 1.0.67
+  if (G && voie === "/api/apps-donnees") return donneesAppsDemo(ORDRE, inst, app, horsLigne);
+  if (P && (voie === "/api/apps/maj/tout" || voie === "/api/apps/maj/selection")) {
+    const choix = voie.endsWith("selection") ? new Set((Array.isArray(corps.apps) ? corps.apps : []).map((x) => `${x?.noeud}:${x?.id}`)) : null;
+    const voulue = (n, id) => (choix ? choix.has(`${n}:${id}`) : MAJ_APPS[`${n}:${id}`]) && !sautee(n, id);
+    const cibles = ORDRE.filter((n) => Object.keys(inst[n]).some((id) => voulue(n, id)));
     if (!cibles.length) return err(409, "rien_a_faire", "Aucune app à mettre à jour.");
-    noterAction("Mise à jour de toutes les apps");
+    noterAction(choix ? "Mise à jour d'une sélection d'apps" : "Mise à jour de toutes les apps");
     return ok({ noeuds: cibles.map((n) => {
-      const ids = Object.keys(inst[n]).filter((id) => MAJ_APPS[`${n}:${id}`]);
+      const ids = Object.keys(inst[n]).filter((id) => voulue(n, id));
       return { noeud: n, ok: true, tache: vueTache(tache({ type: "app", titre: `Mise à jour de ${ids.length} app${ids.length > 1 ? "s" : ""}`, noeud: n },
         ids.flatMap((id) => [[500, `Téléchargement de la nouvelle version de ${app(id).nom}…`], [1400, ` ydz-${id} Pulled`], [500, `Redémarrage de ${app(id).nom}…`], [300, "Ancienne image retirée"]]),
         () => { ids.forEach((id) => { delete MAJ_APPS[`${n}:${id}`]; }); return `${ids.map((id) => app(id).nom).join(", ")} à jour.`; })) };
@@ -2147,11 +2160,11 @@ function router(methode, chemin, corps) {
   }
 
   // Applications
-  if (G && voie === "/api/apps") return lu({ catalogue: CATALOGUE.map((a) => ({ ...a, installations: installations(a, false) })), noeuds: noeudsApps(), erreurs: [] });
+  if (G && voie === "/api/apps") return lu({ catalogue: CATALOGUE.map((a) => ({ ...a, permissions: permissionsDemo(a), installations: installations(a, false) })), noeuds: noeudsApps(), erreurs: [] });
   if (p[0] === "apps" && p[1]) {
     const a = app(p[1]);
     if (!a) return err(404, "app_inconnue", "Cette application n'est pas au catalogue.");
-    if (G && !p[2]) return lu({ ...a, installations: installations(a, true), noeuds: noeudsApps() });
+    if (G && !p[2]) return lu({ ...a, permissions: permissionsDemo(a), installations: installations(a, true), noeuds: noeudsApps() });
     if (G && p[2] === "journal") return journalApp(a.id, q.get("noeud"));
     if (P) return actionApp(a.id, p[2], corps);
   }

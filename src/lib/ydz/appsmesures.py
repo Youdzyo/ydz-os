@@ -289,6 +289,13 @@ class Mesures:
             avant = avant[-1:] + [(mono, us)]
         self.usage[c] = {"cpu": avant, "mem": mem}
 
+    def perimee(self):
+        """Page ouverte : un conteneur vient-il d'être remplacé (sa fiche ne correspond plus) ? 3 s au moins entre deux."""
+        with self.lock:
+            marche = {c.get("nom") for c in self.conteneurs() if c.get("etat") == "running"}
+            return (self._inspecte is None or self.sys.monotonic() - self._inspecte >= 3) and any(
+                self.ids().get(c, {}).get("nom") in marche and not self._groupe(c) for c in self._suivis())
+
     def echantillon(self):
         """Relit processeur et mémoire (page ouverte) : de simples lectures de fichiers, aucune commande."""
         with self.lock:

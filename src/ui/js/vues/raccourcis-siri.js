@@ -17,7 +17,7 @@ const PHRASE_SIRI = { etat: "Comment va la tour", mode: "Mode cinéma", minuteur
 const dateCourte = (t) => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
 // Copie dans le presse-papiers, y compris en http simple (iPhone compris) : navigator.clipboard n'existe qu'en HTTPS.
-async function copier(texte, message) {
+export async function copier(texte, message) {
   let ok = false;
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(texte); ok = true; } } catch { /* http simple */ }
   if (!ok) {

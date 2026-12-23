@@ -56,7 +56,7 @@ function apresOubli(fn) {
   return arreter;
 }
 /** Un dialogue qui se ferme tout seul sur l'écran de la tour. */
-function ouvrirPrive(d) {
+export function ouvrirPrive(d) {
   let arreter = () => {};
   const dlg = ouvrir({ ...d, surFermer: () => arreter() });
   arreter = apresOubli(() => dlg.fermer());
