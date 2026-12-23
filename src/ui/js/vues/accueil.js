@@ -22,6 +22,7 @@ import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       //
 import { bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { pageJeux } from "../jeux.js";                                          // 1.0.70
 import { pageRoutines, boutonEcran, bandeRoutines } from "../routines.js";      // 1.0.71
+import { bandeScene, boutonJeux, pageDetente, phraseAstuce, caresse, direBulletin, joueurs } from "../scene-tour.js";      // 1.0.72
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
@@ -530,7 +531,7 @@ export function dialoguePhrase(e) {
   const etat = e.tour?.etat;
   if (etat === "crit") return ["Docteur", "Attention, la tour a besoin de toi !"];
   if (etat === "warn") return ["Docteur", "Un petit truc à surveiller sur la tour."];
-  return ["Docteur", "La tour est en pleine forme ! Tout tourne."];
+  return phraseAstuce(e) || ["Docteur", "La tour est en pleine forme ! Tout tourne."];      // 1.0.72 : le saviez-vous, une fois sur deux
 }
 
 function vueBureaux(e) {
@@ -561,6 +562,7 @@ function ambianceTour(e) {
     chaleur: temps.length ? Math.max(...temps) : null,
     maj: majOs || (Array.isArray(e?.maj_apps) && e.maj_apps.length > 0),
     sauvegarde: e?.sauvegarde?.en_cours === true,
+    scene: e?.scene, joueurs: joueurs(e),                      // 1.0.72 : revérifiés par la scène (lireScene, pseudos)
   };
 }
 
@@ -573,7 +575,7 @@ function memoireDePage(depart) {
   const m = new Map(depart ? [...Object.entries(depart)] : []);
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } };
 }
-function lesTrophees() {
+export function lesTrophees() {
   if (trophees) return trophees;
   let stockage = null;
   if (session.demo) {
@@ -606,7 +608,7 @@ function ligneTrophee(t) {
   </li>`;
 }
 /** Le dialogue du tableau d'honneur : les trophées gagnés en couleur (avec la date), les autres grisés (avec ce qu'il faut faire). */
-function ouvrirTrophees() {
+export function ouvrirTrophees() {
   if (dialogues.some((d) => d.trophees)) return;
   ouvrir({
     trophees: true,
@@ -638,7 +640,7 @@ function majBureaux() {
     if (scene) scene.detruire();
     scene = creerScene(canvas, {
       bruit: (nom, decalage) => sons.jouer(nom, decalage),
-      surCaresse: () => annoncerTrophees(lesTrophees().caresse()),
+      surCaresse: () => { annoncerTrophees(lesTrophees().caresse()); caresse(); },
       surTrophees: ouvrirTrophees,
     });
     sceneCanvas = canvas;
@@ -652,6 +654,7 @@ function majBureaux() {
   const ag = S.etat.agents;
   scene.maj(ag.equipe || [], ag.distants || [], ag.bureaux || {}, { tour: S.etat.tour?.etat, mission: ag.mission || null, ...ambianceTour(S.etat) });
   if (!document.hidden && !S.veille) scene.demarrer(); else scene.arreter();
+  direBulletin(scene);
   taperDialogue(ag);
 }
 
@@ -688,7 +691,7 @@ function coinEcran(e, page) {
 }
 
 /** 1.0.71 : un bouton « Routines » de plus sur l'écran, seulement si une routine est marquée pour lui. */
-const avecRoutines = (b, e) => (b.boutons !== undefined ? { ...b, boutons: b.boutons + boutonEcran(e) } : b);
+const avecRoutines = (b, e) => (b.boutons !== undefined ? { ...b, boutons: b.boutons + boutonEcran(e) + boutonJeux(e) } : b);      // 1.0.72 : « Jouer »
 
 function rendreAffichage(e, tete) {
   const a = e.affichage || {};
@@ -720,7 +723,7 @@ function rendreAffichage(e, tete) {
     : liste[page] === "musique"
     ? pageMusique(e, MORCEAUX)
     : liste[page] === "invites"
-    ? pageInvites(e, favorisHtml(e))
+    ? pageInvites(e, favorisHtml(e), boutonJeux(e))
     : liste[page] === "courses"
     ? pageCourses(e)
     : liste[page] === "pomodoro"
@@ -729,12 +732,14 @@ function rendreAffichage(e, tete) {
     ? pageJeux(e)
     : liste[page] === "routines"
     ? pageRoutines(e)
+    : liste[page] === "detente"
+    ? pageDetente()
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
        ${bandeTableau(e, true, avecRoutines(bandeEcran(e), e))}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux", "routines"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux", "routines", "detente"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -822,6 +827,7 @@ export default {
     ${bandeJournee(e)}
     ${bandeTableau(e)}
     ${bandeRoutines(e)}
+    ${bandeScene(e)}
     ${bandeModes(e)}
     ${bandeParler()}
     ${bandeSuivi(e)}

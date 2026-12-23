@@ -160,7 +160,7 @@ export function calquesEcran() {
 export function pagesVivantes(base, e) {
   const v = vivant(e), seul = invites(e).restreint;
   const photos = e?.photos?.nombre > 0;
-  const permise = (p) => (p === "photos" ? photos : !seul || ["invites", "agents", "musique"].includes(p));
+  const permise = (p) => (p === "photos" ? photos : !seul || ["invites", "agents", "musique", "detente"].includes(p))      /* 1.0.72 : detente : les mini-jeux */;
   const nom = (p) => (seul && p === "accueil" ? "invites" : NOM_PAGE[p]);
   let l = base;
   if (v.carrousel.actif) {
@@ -309,13 +309,13 @@ export function pageMusique(e, morceaux) {
   </section>`;
 }
 /** Accueil du mode Invités : l'heure, la météo, et ce que tout le monde peut toucher. */
-export function pageInvites(e, favoris) {
+export function pageInvites(e, favoris, plus = "") {      // 1.0.72 : plus : « Jouer »
   const m = e.affichage?.meteo, i = invites(e), d = new Date(maintenantTour() * 1000);
   return `<section class="ev-invites" data-cle="p-invites">
     <div class="evi-haut"><div><p class="evi-jour">${esc(jourLong(d))}</p><time>${deux(d.getHours())}:${deux(d.getMinutes())}</time></div>
       ${m && m.temp != null ? `<div class="evi-meteo">${ic(m.icone)}<b>${esc(m.temp)}°</b><span>${esc(texte(m.texte, 40))}</span></div>` : ""}</div>
     <div class="evi-actions"><h2>Minuteurs</h2>${favoris}</div>
-    <div class="evi-boutons">${btn("ev-veilleuse", "Veilleuse", { icone: "lightbulb" })}${e.musique?.joue === true ? btn("ev-musique-pause", "Pause musique", { icone: "pause" }) : ""}
+    <div class="evi-boutons">${btn("ev-veilleuse", "Veilleuse", { icone: "lightbulb" })}${plus}${e.musique?.joue === true ? btn("ev-musique-pause", "Pause musique", { icone: "pause" }) : ""}
       <span class="evi-vide"></span><span class="ev-pastille">${ic("users")}Invités${i.fin ? ` jusqu'à ${heureDe(i.fin)}` : ""}</span>${btn("ev-invites-quitter", "Quitter", { icone: "lock", classe: "discret" })}</div>
   </section>`;
 }

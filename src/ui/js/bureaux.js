@@ -54,7 +54,7 @@
 
 import { propre, dureeLecture, PAROLES } from "./bureaux-paroles.js";
 import { TROPHEES } from "./bureaux-trophees.js";
-import { lireScene, decorDuJour, LUTINS_72, FLAMMES, TONS_FLAMME, POISSON, peindreFond, habillerChat } from "./bureaux-decors.js";
+import { lireScene, decorDuJour, LUTINS_72, FLAMMES, TONS_FLAMME, POISSON, peindreFond, givre, habillerChat } from "./bureaux-decors.js";
 
 const L = 1536, H = 1024;
 const VERSION_IMAGES = "4";                     // 1.0.55 : chat.png a deux cases de plus (il s'étire, sur le dos)
@@ -2205,7 +2205,8 @@ export function creerScene(hote, o = {}) {
     f.beginPath(); f.ellipse(ox + (HORLOGE.x - 0.5) * k, oy + HORLOGE.y * k, (HORLOGE.rx - 3.2) * k, (HORLOGE.ry - 4.5) * k, 0, 0, 7); f.fill();
     cielDuFond(f);
     if (amb.saison === "printemps") for (const [fx, fy, ton] of DECOR.fleurs) fleur(f, fx, fy, ton);      // (1.0.54) les plantes en fleurs
-    peindreFond((x, y, l, h, c) => pix(f, x, y, l, h, c), amb, VITRES);                                    // (1.0.72) givre, feuilles mortes, toile
+    if (amb.decor === "hiver") f.drawImage(calqueVitres((x) => givre((a, b, l, h, c) => pix(x, a, b, l, h, c), VITRES)), 0, 0);
+    peindreFond((x, y, l, h, c) => pix(f, x, y, l, h, c), amb);                                    // (1.0.72) givre, feuilles mortes, toile
     if (amb.tache) for (const [tx, tl] of [[838, 56], [902, 56]]) {                                       // une tache de soleil au sol, sous le coin préféré du chat
       f.fillStyle = "rgba(255,236,150,0.42)"; f.beginPath();
       f.moveTo(ex(tx), ey(462)); f.lineTo(ex(tx + tl), ey(462)); f.lineTo(ex(tx + tl - 22), ey(536)); f.lineTo(ex(tx - 22), ey(536)); f.closePath(); f.fill();
@@ -2375,7 +2376,7 @@ export function creerScene(hote, o = {}) {
       const lignes = p.assise > 0.5 ? borne(PL.gy - (y - (hautDossier + 9)) / s, 30, PL.ch) : PL.ch;
       tirer(ctx, p.sprite, img, X, ey(y), e, dir === "gauche", lignes, dy);
       if (amb.evenement === "avril" && p.equipe && dir === "haut" && p.assise === 1) {      // 1er avril : un poisson de papier dans le dos
-        const px = 2.6, x0 = p.x - POISSON[0].length * px / 2 - 2, y0 = y - 78 * s;
+        const px = 2.6, x0 = p.x - POISSON[0].length * px / 2 - 2, y0 = y - 70 * s;
         for (let ry = 0; ry < POISSON.length; ry++) for (let rx = 0; rx < 8; rx++) { const ch = POISSON[ry][rx]; if (ch !== ".") rect(ctx, x0 + rx * px, y0 + ry * px, px, px, ch === "k" ? "#4A6FA5" : "#F4F8FF"); }
       }
       return;
@@ -2707,7 +2708,7 @@ export function creerScene(hote, o = {}) {
     for (const p of liste) {
       const c = etiquette(p);
       const x = Math.round(ex(p.x) - c.width / 2);
-      let y = Math.round(ey(sommet(p) - (p.bulle ? hauteurBulle(p.bulle) : 6))) - c.height;
+      let y = Math.round(ey(sommet(p) - (p.bulle ? hauteurBulle(p.bulle) : p.equipe && fete() ? 28 : 6))) - c.height;
       for (let essai = 0; essai < 4; essai++) {                // une étiquette déjà posée au même endroit : on monte d'un cran
         const gene = poses.find((q) => x < q.x + q.l + 2 && x + c.width + 2 > q.x && y < q.y + q.h + 1 && y + c.height + 1 > q.y);
         if (!gene) break;
@@ -2831,12 +2832,12 @@ export function creerScene(hote, o = {}) {
       const v = t / 2.4 + b * 0.5, u2 = v % 1, g = Math.imul(Math.floor(v) * 31 + b * 17 + 5, 2654435761) >>> 0, [vx, vy, vl] = VITRES[b];
       const cx = vx + 50 + (g % (vl - 100)), cy = vy + 34 + ((g >>> 9) % 46), ray = 48 * Math.sqrt(u2), ton = TEINTES_GUIRLANDE[(g >>> 16) % 5];
       x.globalAlpha = Math.min(1, (1 - u2) * 1.8);
-      for (let i = 0; i < 14; i++) { const an = (i / 14) * Math.PI * 2, r1 = i % 2 ? ray : ray * 0.62; pix(x, cx + Math.cos(an) * r1 - 1.5, cy + Math.sin(an) * r1 + u2 * u2 * 14, 4, 4, i % 2 ? ton : "#FFF4C2"); }
+      for (let i = 0; i < 14; i++) { const an = (i / 14) * Math.PI * 2, r1 = i % 2 ? ray : ray * 0.62; pix(x, cx + Math.cos(an) * r1 - 3, cy + Math.sin(an) * r1 + u2 * u2 * 14, 6, 6, i % 2 ? ton : "#FFF4C2"); }
       x.globalAlpha = 1;
     }
     for (let i = 0; i < chauves; i++) {
       const [vx, vy, vl] = VITRES[i % 2], cx = vx + ((t * (0.05 + i * 0.012) + i * 0.4) % 1) * vl, cy = vy + 40 + i * 22 + Math.sin(t * 2 + i) * 9, haut = !fige && Math.floor(t * 5 + i) % 2 ? -4 : 3;
-      pix(x, cx - 4, cy, 8, 6, "#17141F"); pix(x, cx - 15, cy + haut, 11, 4, "#17141F"); pix(x, cx + 4, cy + haut, 11, 4, "#17141F");
+      pix(x, cx - 4, cy, 8, 6, "#8377B8"); pix(x, cx - 15, cy + haut, 11, 4, "#8377B8"); pix(x, cx + 4, cy + haut, 11, 4, "#8377B8");
     }
     x.globalCompositeOperation = "destination-in";
     x.drawImage(vitres, 0, 0);
@@ -2908,6 +2909,7 @@ export function creerScene(hote, o = {}) {
     const [x0, y0] = boiteLutin("poele", c.x + 6, c.y + 4), p = LUTINS_72.poele.px, f = FLAMMES[fige ? 0 : Math.floor(t * 2.5) % 2];
     for (let r = 0; r < f.length; r++) for (let q = 0; q < 5; q++) if (f[r][q] !== ".") pix(ctx, x0 + (5 + q) * p, y0 + (9 + r) * p, p, p, TONS_FLAMME[f[r][q]]);
   }
+  const fete = () => amb.evenement === "nouvel-an" || amb.evenement === "anniversaire";
   /** 1.0.72 — un petit chapeau pointu, les jours de fête, pour chaque agent. */
   function chapeauDeFete(p) {
     if (!p.equipe || p.alpha === 0) return;
@@ -3099,7 +3101,7 @@ export function creerScene(hote, o = {}) {
       ctx.drawImage(fond, lx, ly, ll, lh, lx, ly, ll, lh);
       break;
     }
-    if (a.evenement === "nouvel-an" || a.evenement === "anniversaire") for (const p of m.persos.values()) chapeauDeFete(p);
+    if (fete()) for (const p of m.persos.values()) chapeauDeFete(p);
     // les boules de papier lancées vers la poubelle : un petit vol en cloche
     for (const j of m.jets) {
       const u = borne((t - j.t0) / j.d, 0, 1);

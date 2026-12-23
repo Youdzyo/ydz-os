@@ -6,6 +6,7 @@
 //   ?tableau=0  tout vide         ?jourj=1  les vacances, c'est aujourd'hui
 //   ?tour=1     cette page est l'écran tactile de la tour (calques, vitrine), pas un téléphone
 
+import { sceneDemo } from "./demo-scene.js";      // 1.0.72
 const Q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 const t = () => Math.floor(Date.now() / 1000);
 const deux = (n) => String(n).padStart(2, "0");
@@ -132,8 +133,8 @@ export function reduireDemo(e) {
   return { ...e, tour: { ...e.tour, alertes: crit ? [{ noeud: "tour", niveau: "crit", texte: "Une alerte demande ton attention : ouvre l'appli sur ton téléphone." }] : [] }, noeuds: [], taches: [], appairage: [], maj_apps: [],
     minecraft: null, reseau_maison: null, pihole: null, sauvegarde: null, acces: null, visiteur: null, agenda: null, rappels: null, iphone: null, quotidien: null, maj_ydz: null, donnees: null, rapport: null, rapport_semaine: null,
     affichage: { ...e.affichage, page_fixe: "", matin: { actif: false, en_cours: false }, photo_jour: { actif: false, en_cours: false, id: null, annees: null }, services: [], pc: null, conso: null, meteo_ville: "" },
-    horloge: { ...e.horloge, reveils: [], repetition: null }, agents: { equipe: (e.agents?.equipe || []).map(({ id, nom, couleur, perso }) => ({ id, nom, couleur, perso })), distants: [], mission: null, bureaux: e.agents?.bureaux },
-    tableau: { ...e.tableau, notes: [], comptes: [] }, ecran_vivant: { ...e.ecran_vivant, file: [] }, labo: { nom: "", noms: {} } };
+    horloge: { ...e.horloge, reveils: [], repetition: null }, agents: { equipe: (e.agents?.equipe || []).map(({ id, nom, couleur, perso, bureau }) => ({ id, nom, couleur, perso, bureau })), distants: [], mission: null, bureaux: e.agents?.bureaux },
+    tableau: { ...e.tableau, notes: [], comptes: [] }, scene: sceneDemo(true), ecran_vivant: { ...e.ecran_vivant, file: [] }, labo: { nom: "", noms: {} } };
 }
 
 // --- carte Wi-Fi invités ---------------------------------------------------------------------------------------------

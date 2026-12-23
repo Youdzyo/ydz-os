@@ -66,17 +66,17 @@ export const FLAMMES = [["..j..", ".jo..", ".ojo.", "roojr"], ["...j.", "..oj.",
 export const TONS_FLAMME = { j: "#FFE08A", o: "#FF9F43", r: "#E5532D" };
 export const POISSON = ["..kkk..k", ".kwwwkkk", "kwkwwwwk", ".kwwwkkk", "..kkk..k"];
 
+/** Le givre de l'hiver, dans le bas et aux coins des vitres (peint une fois, sur un calque découpé aux vitres). */
+export function givre(p, vitres) {
+  for (const [vx, vy, vl, vh] of vitres) {
+    p(vx, vy + vh - 10, vl, 10, "rgba(240,248,255,0.5)");
+    for (let i = 0; i < 26; i++) p(vx + (i * 37) % vl, vy + vh - 12 - ((i * 13) % 14), 10 + (i * 7) % 14, 4, "rgba(240,248,255,0.45)");
+    for (let i = 0; i < 14; i++) { const u = 58 - i * 4; p(vx + 18, vy + vh - 14 - i * 4, u, 4, "rgba(240,248,255,0.5)"); p(vx + vl - 26 - u, vy + vh - 14 - i * 4, u, 4, "rgba(240,248,255,0.5)"); }
+  }
+}
 /** Ce qui se peint une seule fois dans le fond. p(x, y, l, h, couleur) : un carré, en pixels du décor. */
-export function peindreFond(p, dj, vitres) {
-  if (dj.decor === "hiver") {                                  // du givre aux coins des vitres, un peu de neige sur les rebords
-    for (const [vx, vy, vl, vh] of vitres) {
-      for (let i = 0; i < 9; i++) {
-        const u = 34 - i * 4;
-        if (u <= 0) break;
-        p(vx + 4, vy + vh - 8 - i * 4, u, 4, "rgba(240,248,255,0.62)"); p(vx + vl - 4 - u, vy + vh - 8 - i * 4, u, 4, "rgba(240,248,255,0.62)");
-      }
-    }
-  } else if (dj.decor === "automne") {                         // des feuilles mortes entrées avec le vent, le long des murs
+export function peindreFond(p, dj) {
+  if (dj.decor === "automne") {                         // des feuilles mortes entrées avec le vent, le long des murs
     const tons = ["#B4472A", "#D9812E", "#E9B23C", "#8A4B24"];
     [[196, 262], [414, 268], [640, 258], [884, 262], [1000, 270], [1150, 276], [1420, 318], [112, 640], [96, 588], [600, 786], [952, 788], [1390, 780], [1440, 742], [700, 962], [872, 978], [330, 962], [1100, 972]]
       .forEach(([x, y], i) => { const c = tons[i % 4]; p(x, y, 8, 4, c); p(x + 4, y - 4, 4, 4, c); p(x + 8, y + 3, 3, 2, "#6B3E1C"); });

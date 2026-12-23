@@ -10,6 +10,7 @@ import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviD
 import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesAgir, reduireDemo, wifiDemo as wifiCarteDemo, wifiQrDemo, wifiAgir } from "./demo-ecran.js";   // 1.0.68
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
+import { sceneDemo, sceneLire, sceneAgir, sceneRappels, bulletinDemo, anneeDemo } from "./demo-scene.js";      // 1.0.72
 import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
@@ -283,6 +284,7 @@ function etatComplet() {
     courses: coursesDemo(), pomodoro: pomodoroDemo(), ciel: cielDemo(), resume_soir: soirDemo(),   // 1.0.69
     jeux: jeuxDemo(inst, minecraftDemo(), app, horsLigne),   // 1.0.70
     routines: routinesDemo(),   // 1.0.71
+    scene: sceneDemo(),         // 1.0.72
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -995,6 +997,8 @@ const TYPES_NOTIFS = [
   ["jeux_lenteur", "Serveur de jeu lent", "Le serveur Minecraft n'arrive plus à suivre, si tu as allumé cette alerte (Serveurs de jeu). Une par heure au plus.", true],
   ["jeux_monde", "Archives des mondes", "L'archive programmée d'un monde Minecraft, ou celle d'avant une mise à jour, a échoué.", true],
   ["routine", "Routines", "Ce qu'une de tes routines t'envoie, ou une automatisation mise en pause (Routines).", true],
+  ["echeance", "Missions à finir", "La veille et le jour même, une mission avec une date limite (Scène et fun › Missions).", false],
+  ["bulletin", "Bulletin des agents", "Le soir à 19 h, ce que les agents ont vu dans la journée, si tu l'as allumé (Scène et fun › Bulletin).", true],
 ];
 const NOTIFS = {
   discord: "", discord_actif: false, ntfy_actif: true, ntfy_sujet: "ydz-kqbtmzrwhpaxvle", ntfy_serveur: "https://ntfy.sh",
@@ -1040,7 +1044,7 @@ function minecraftDemo() {
   const i = inst.forge.minecraft;
   if (!i) return null;
   if (i.etat !== "actif") return { en_ligne: false, joueurs: 0, max: 0, noms: [], version: null, motd: null, noeud: "forge", maj: maintenant() };
-  return { en_ligne: true, joueurs: 2, max: Number(i.reglages.JOUEURS || 10), noms: ["Justin", "Tibo"], version: "NeoForge 1.21.1", motd: i.reglages.MOTD || "Serveur YDZ", noeud: "forge", maj: maintenant() };
+  return { en_ligne: true, joueurs: 2, max: Number(i.reglages.JOUEURS || 10), noms: ["Alex_mine", "Pixel_31"], version: "NeoForge 1.21.1", motd: i.reglages.MOTD || "Serveur YDZ", noeud: "forge", maj: maintenant() };
 }
 
 // ============================================================================ apps et accès (1.0.12)
@@ -1993,6 +1997,16 @@ function router(methode, chemin, corps) {
     const l = [inst, minecraftDemo(), app, horsLigne];
     return G ? lu(jeuxLire(...l)) : jeuxAgir(corps, noterAction, ...l);
   }
+  if (voie.startsWith("/api/scene")) {                   // 1.0.72 : scène et fun (demo-scene.js)
+    const [v, q] = voie.split("?");
+    if (v === "/api/scene/bulletin") return lu(bulletinDemo(AGENTS, new URLSearchParams(q).get("jour")));
+    if (v === "/api/scene/annee") return lu(anneeDemo());
+    if (G) return lu(sceneLire());
+    setTimeout(() => diffuser("surEtat", etat()), 0);
+    if (corps?.action === "echeance_lancer") return lancerMission(sceneLire().echeances.find((e) => e.id === corps.id)?.tache || "Mission");
+    return sceneAgir(corps, noterAction);
+  }
+  if (P && voie === "/api/notifications" && corps?.types) sceneRappels(corps.types);
   if (["/api/routines", "/api/presence", "/api/pc-auto"].includes(voie)) {      // 1.0.71 : routines (demo-routines.js)
     const [voir, faire] = { "/api/routines": [routinesLire, routinesAgir], "/api/presence": [presenceLire, presenceAgir], "/api/pc-auto": [pcAutoLire, pcAutoAgir] }[voie];
     if (G) return lu(voir());
@@ -2335,6 +2349,16 @@ function router(methode, chemin, corps) {
       if (corps.bureau && typeof corps.bureau === "object") ag.bureau = { ...ag.bureau, ...corps.bureau };
       return ok({ agent: agentPublic(ag) });
     }
+    if (a === "apparence") {                             // 1.0.72
+      const i = AGENTS.findIndex((x) => x.id === corps.id), ag = AGENTS[i];
+      if (!ag) return err(404, "agent", "Agent inconnu.");
+      const l = AGENTS.map((x, k) => x.bureau?.place ?? k), place = corps.origine ? i : corps.place;
+      if (corps.origine) Object.assign(ag, { nom: ["Docteur", "Scout", "Pixel"][i] || `Agent ${i + 1}`, couleur: ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7"][i] });
+      if (corps.nom) ag.nom = String(corps.nom).slice(0, 16);
+      if (/^#[0-9A-Fa-f]{6}$/.test(corps.couleur || "")) ag.couleur = corps.couleur;
+      if (Number.isInteger(place)) { if (l.includes(place)) l[l.indexOf(place)] = l[i]; l[i] = place; AGENTS.forEach((x, k) => { x.bureau = { ...x.bureau, place: l[k] }; }); }
+      return ok({ agent: agentPublic(ag) });
+    }
     if (a === "supprimer") {
       if (enMissionAg(corps.id)) return err(409, "mission", "Cet agent est en mission d'équipe : annule la mission avant de le retirer.");
       AGENTS = AGENTS.filter((x) => x.id !== corps.id); delete AGENTS_MEMOIRE.agents[corps.id]; return ok();
@@ -2353,7 +2377,10 @@ function router(methode, chemin, corps) {
       return ok({ programmes: programmesPublics() });
     }
     if (a === "memoire_effacer") {
-      if (corps.tout === true) { AGENTS_MEMOIRE.agents = {}; AGENTS_MEMOIRE.equipe = []; }
+      if (Number.isInteger(corps.quand)) {               // 1.0.72 : un seul souvenir
+        const sans = (l) => (l || []).filter((e) => e.quand !== corps.quand);
+        if (corps.id) AGENTS_MEMOIRE.agents[corps.id] = sans(AGENTS_MEMOIRE.agents[corps.id]); else AGENTS_MEMOIRE.equipe = sans(AGENTS_MEMOIRE.equipe);
+      } else if (corps.tout === true) { AGENTS_MEMOIRE.agents = {}; AGENTS_MEMOIRE.equipe = []; }
       else if (corps.equipe === true) AGENTS_MEMOIRE.equipe = [];
       else if (typeof corps.id === "string") { if (!AGENTS.some((x) => x.id === corps.id)) return err(404, "agent", "Agent inconnu."); delete AGENTS_MEMOIRE.agents[corps.id]; }
       else return err(400, "memoire", "Dis quelle mémoire effacer.");
