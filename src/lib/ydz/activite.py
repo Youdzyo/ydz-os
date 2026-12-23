@@ -154,6 +154,15 @@ def libelle(node, path, b, d):
                 "liste_ajouter": "Liste blanche : joueur ajouté", "liste_retirer": "Liste blanche : joueur retiré",
                 "liste_activer": "Liste blanche allumée" if b.get("actif") is True else "Liste blanche éteinte",
                 "monde_archiver": "Archive du monde Minecraft lancée", "regler": "Serveurs de jeu : réglages"}.get(a69, "Serveurs de jeu")
+    if path == "/api/routines":                   # 1.0.71 : jamais un nom de routine
+        return {"lancer": "Routine lancée", "arreter": "Routine arrêtée", "suspendre": "Automatisations suspendues" if b.get("actif") is True else
+                "Automatisations reprises", "routine": "Routine modifiée" if "id" in b else "Routine créée", "routine_supprimer": "Routine supprimée",
+                "auto": "Automatisation modifiée" if "id" in b else "Automatisation créée", "auto_supprimer": "Automatisation supprimée",
+                "auto_reprendre": "Automatisation relancée", "journal_effacer": "Journal des routines effacé"}.get(a69, "Routines")
+    if path == "/api/presence":
+        return "Suivi du téléphone : historique effacé" if a69 == "effacer" else "Suivi du téléphone : réglages"
+    if path == "/api/pc-auto":
+        return "Archive des photos lancée" if a69 == "photos_lancer" else "Réveil, extinction et sauvegarde du PC : réglages"
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)

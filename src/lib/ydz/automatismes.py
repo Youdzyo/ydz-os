@@ -203,7 +203,7 @@ class Automatismes:
             faits = self.r.etat()["faits"] if faits is None else faits
             fait = faits.get(a["id"], 0)
             c = self.echeance(d)
-            if not g.due(c, fait) or d["type"] == "soleil" and 0 < c - fait < 6 * 3600:      # l'heure du soleil bouge d'un jour à l'autre
+            if not g.due(c, fait):
                 continue
             self.r.noter_etat("faits", a["id"], c)           # noté AVANT d'agir
             self._declencher(a, (), True)
@@ -374,6 +374,7 @@ class Automatismes:
         self.r.noter_etat("pauses", i, None)
         self.r.noter_etat("echecs", i, None)
         self._chaud.pop(i, None)
+        self._suites = {k: s for k, s in self._suites.items() if i not in s[1]}      # Justin la relance : ce qu'elle avait causé est oublié
         a = next((x for x in self.liste() if x["id"] == i), None)
         if a and a["declencheur"]["type"] in ("heure", "soleil"):
             self.r.noter_etat("faits", i, int(self.sys.now()))

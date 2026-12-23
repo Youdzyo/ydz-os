@@ -1839,6 +1839,54 @@ def h_jeux_set(n, r):
     return dict(n.hub.jeux.status(), ok=True, texte=texte)
 
 
+# --- routines et automatisations (1.0.71) : ydz/routines.py, automatismes.py, presence.py, pc_auto.py, archive_photos.py.
+#   /api/routines  lire : « lecture » (l'écran sans code n'a que les boutons marqués pour lui). Agir : « action » ; lancer une routine marquée,
+#                  arrêter et suspendre depuis l'écran ; tout le reste demande la preuve forte STRICTE (Routines.agir).
+#   /api/presence  lire ET régler : preuve forte stricte (allées et venues : personnel).
+#   /api/pc-auto   lire : « lecture » ; régler : preuve forte stricte.
+# Ni l'espace visiteurs, ni le mode Invités, ni les autres Pi n'y ont accès ; un jeton Siri n'a que /api/raccourci/routine.
+@route("GET", "/api/routines", "lecture", hub=True)
+def h_routines(n, r):
+    if ecran_seul(n, r.ctx):
+        b = n.hub.routines.boutons() or {"ecran": []}
+        return dict(b, reduit=True, suspendu=n.hub.routines.suspendu())
+    return dict(n.hub.routines.status(), **n.hub.automatismes.status())
+
+
+@route("POST", "/api/routines", "action", hub=True)
+def h_routines_set(n, r):
+    fort = not ecran_seul(n, r.ctx)
+    texte = n.hub.routines.agir(r.b, _client(r), lambda quoi: exiger_preuve_forte(n, r.ctx, quoi), fort, n.hub.automatismes)
+    n.hub.publier()
+    return dict(h_routines(n, r), ok=True, texte=texte)
+
+
+@route("GET", "/api/presence", "lecture", hub=True)
+def h_presence(n, r):
+    if ecran_seul(n, r.ctx):                              # lire ne repousse pas le verrou d'inactivité
+        exiger_preuve_forte(n, r.ctx, "voir les allées et venues de ton téléphone")
+    return n.hub.presence.status()
+
+
+@route("POST", "/api/presence", "action", hub=True)
+def h_presence_set(n, r):
+    exiger_preuve_forte(n, r.ctx, "régler le suivi de ton téléphone")
+    n.hub.presence.agir(r.b, client=_client(r))
+    return dict(n.hub.presence.status(), ok=True)
+
+
+@route("GET", "/api/pc-auto", "lecture", hub=True)
+def h_pc_auto(n, r):
+    return n.hub.pc_auto.status()
+
+
+@route("POST", "/api/pc-auto", "action", hub=True)
+def h_pc_auto_set(n, r):
+    exiger_preuve_forte(n, r.ctx, "régler ce que la tour fait de ton PC")
+    texte = n.hub.pc_auto.agir(r.b, client=_client(r))
+    return dict(n.hub.pc_auto.status(), ok=True, texte=texte)
+
+
 @route("GET", "/api/invites", "lecture", hub=True)
 def h_invites(n, r):
     return n.hub.invites.status()
@@ -2007,7 +2055,7 @@ def h_raccourcis_set(n, r):
 # Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
 # pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
 # Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
-RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|jeu_demarrer|parler"
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|jeu_demarrer|routine|parler"
 
 
 @route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)

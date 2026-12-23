@@ -44,6 +44,11 @@ from .pomodoro import Pomodoro
 from .ciel import Ciel
 from .resume_soir import ResumeSoir
 from .jeux import Jeux
+from .routines import Routines
+from .automatismes import Automatismes
+from .presence import Presence
+from .pc_auto import PcAuto
+from .archive_photos import ArchivePhotos
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
@@ -403,6 +408,12 @@ class Hub:
         self.agenda_tour = AgendaTour(self)           # 1.0.66 : « Ce que la tour va faire » (lecture seule)
         self.journal_service = JournalService(s)      # 1.0.66 : journal du service (sous code)
         self.jeux = Jeux(self)                        # 1.0.70 : serveurs de jeu (rien n'agit tant que Justin ne l'allume pas)
+        self.routines = Routines(self)                # 1.0.71 : routines, automatisations, présence, PC : rien n'agit par défaut
+        self.presence = Presence(self)
+        self.automatismes = Automatismes(self)        # après les modules dont il écoute les alertes (Hub.relais)
+        self.presence.sur_evenement = lambda quoi: self.automatismes.evenement("telephone", quoi)
+        self.archive_photos = ArchivePhotos(self)
+        self.pc_auto = PcAuto(self)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -428,6 +439,10 @@ class Hub:
         """Arrêt propre du démon : l'historique est écrit une dernière fois."""
         try:
             self.jeux.arreter()               # 1.0.70 : port du jeu rendu, temps de jeu écrit
+        except Exception:
+            pass
+        try:
+            self.routines.sauver(force=True)  # 1.0.71 : journal des routines
         except Exception:
             pass
         self.acces.stop.set()
@@ -594,6 +609,11 @@ class Hub:
             self.modes.tick()                 # 1.0.59 : fin de durée d'un mode, chaleur pendant Cinéma
         except Exception:
             pass
+        self.presence.tick()                  # 1.0.71 : aucun des cinq ne lève ni ne demande quoi que ce soit au réseau par défaut ;
+        self.routines.tick()                  # après modes.tick : une fin de mode est vue dans le même tour
+        self.automatismes.tick(own.get("temp"))
+        self.archive_photos.tick()
+        self.pc_auto.tick()
         try:
             self.rapport.tick(nodes)          # 1.0.60 : relevé par minute, écriture au plus une fois par jour
         except Exception:
@@ -898,7 +918,8 @@ class Hub:
                 "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
                 "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz(),
-                "jeux": self._bloc(lambda: self.jeux.resume(nodes))}            # 1.0.70 : serveurs de jeu, classement
+                "jeux": self._bloc(lambda: self.jeux.resume(nodes)),
+                "routines": self._bloc(self.routines.boutons)}            # 1.0.70 : serveurs de jeu, classement
 
     def pour_ecran(self, etat, ctx):
         """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages

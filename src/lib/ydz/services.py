@@ -71,6 +71,7 @@ class Wol:
     def __init__(self, sys, conf, state):
         self.sys, self.conf, self.state = sys, conf, state
         self._ping = {}
+        self.reveils = 0                   # 1.0.71 : compte les réveils envoyés (pc_auto.py : « quelqu'un d'autre l'a-t-il voulu allumé ? »)
 
     CLE = "/var/lib/ydz/cle-pc"            # clé SSH de forge pour éteindre les PC (Windows OpenSSH)
     HOTES = "/var/lib/ydz/hotes-pc"
@@ -109,6 +110,7 @@ class Wol:
         if not ok:
             raise ApiError(500, "Le paquet de réveil n'a pas pu être envoyé (réseau coupé ?).", "reseau")
         self._ping.pop(t.get("ip"), None)
+        self.reveils += 1
         return t
 
     # --- extinction à distance (SSH vers Windows) ---------------------------------------
@@ -138,6 +140,30 @@ class Wol:
                            (" (%s)" % detail[-1][:160] if detail else ""), "ssh")
         self._ping.pop(t.get("ip"), None)
         return t
+
+    # 1.0.71 : programmes dont la seule présence veut dire « ne pas éteindre » : une session Windows est ouverte (même verrouillée, même
+    # sans personne devant), ou une mise à jour ou une installation est en cours.
+    PAS_LIBRE = {"explorer.exe": "une session Windows est ouverte", "userinit.exe": "quelqu'un ouvre une session",
+                 "tiworker.exe": "Windows installe une mise à jour", "trustedinstaller.exe": "Windows installe une mise à jour",
+                 "msiexec.exe": "une installation est en cours", "wusa.exe": "Windows installe une mise à jour"}
+
+    def occupation(self, tid):
+        """1.0.71 : le PC est-il libre ? (« libre », « occupe » ou « inconnu », raison). L'extinction à la main ne vérifie rien : Justin
+        décide. Celle que la tour décide seule passe par ici, et seul « libre » l'autorise. Une commande FIXE, par la même clé SSH : la
+        liste des programmes. Une liste absente, coupée ou inhabituelle donne « inconnu »."""
+        t = next((x for x in self.targets() if x["id"] == tid), None)
+        if not t or not t.get("ip") or not self.sys.exists(self.CLE):
+            return "inconnu", "l'extinction à distance n'est pas configurée"
+        r = self.sys.run(["ssh", "-i", self.CLE, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+                          "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + self.HOTES,
+                          "%s@%s" % (t.get("utilisateur") or self.conf.get("wol_utilisateur"), t["ip"]), "tasklist /NH /FO CSV"], timeout=20)
+        noms = {m.group(1).lower() for m in re.finditer(r'^"([^"\r\n]{1,100})","\d+"', r.out or "", re.M)}
+        if not r.ok or len(noms) < 10 or not {"lsass.exe", "svchost.exe", "services.exe"} <= noms:
+            return "inconnu", "le PC n'a pas dit ce qui tourne"
+        for n, raison in self.PAS_LIBRE.items():
+            if n in noms:
+                return "occupe", raison
+        return "libre", None
 
     def add(self, nom, mac, diffusion, ip=""):
         if not isinstance(nom, str) or not 0 < len(nom.strip()) <= 40:

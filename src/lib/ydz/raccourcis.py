@@ -116,6 +116,7 @@ PERMISSIONS = (
      False),
     ("jeux", "Serveur Minecraft", "« Démarre le serveur Minecraft » : le démarrer, rien d'autre. Jamais l'arrêter ni lui donner une commande.",
      False),
+    ("routines", "Routines", "Lancer une de tes routines, si elle est marquée « par un raccourci ». Jamais en créer ni en changer.", False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
 )
@@ -124,21 +125,21 @@ NOMS_PERMISSIONS = {p[0]: p[1] for p in PERMISSIONS}
 # Route -> permission requise. LISTE FERMÉE (la même expression est dans node.py).
 ACTIONS = {"etat": "etat", "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
            "musique": "musique", "reveiller_pc": "reveiller_pc", "message": "message", "veilleuse": "ecran",
-           "courses": "courses", "jeu_demarrer": "jeux", "parler": "parler"}
+           "courses": "courses", "jeu_demarrer": "jeux", "routine": "routines", "parler": "parler"}
 CHAMPS = {"etat": set(), "mode": {"mode", "duree"}, "minuteur": {"minutes", "nom"}, "minuteur_arreter": set(),
           "musique": {"commande"}, "reveiller_pc": set(), "message": {"texte", "minutes"},
-          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "jeu_demarrer": set(), "parler": {"texte"}}
+          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "jeu_demarrer": set(), "routine": {"nom"}, "parler": {"texte"}}
 # Exemple de corps JSON pour le mode d'emploi (l'interface les affiche tels quels).
 EXEMPLES = {"etat": {}, "mode": {"mode": "cinema", "duree": "3h"}, "minuteur": {"minutes": 10, "nom": "Pâtes"},
             "minuteur_arreter": {}, "musique": {"commande": "pause"}, "reveiller_pc": {},
             "message": {"texte": "À table !", "minutes": 5}, "veilleuse": {"minutes": 30},
-            "courses": {"article": "Lait", "quantite": "2 litres"}, "jeu_demarrer": {},
+            "courses": {"article": "Lait", "quantite": "2 litres"}, "jeu_demarrer": {}, "routine": {"nom": "Bonne nuit"},
             "parler": {"texte": "mode cinéma pendant 3 heures"}}
 LIBELLES_ACTIONS = {"etat": "État de la tour", "mode": "Changer de mode", "minuteur": "Lancer un minuteur",
                     "minuteur_arreter": "Arrêter le minuteur", "musique": "Musique de la tour",
                     "reveiller_pc": "Réveiller le PC", "message": "Message sur l'écran",
                     "veilleuse": "Veilleuse de l'écran", "courses": "Ajouter à la liste de courses",
-                    "jeu_demarrer": "Démarrer le serveur Minecraft", "parler": "Parler à la tour"}
+                    "jeu_demarrer": "Démarrer le serveur Minecraft", "routine": "Lancer une routine", "parler": "Parler à la tour"}
 COMMANDES_MUSIQUE = ("lecture", "pause", "suivant")
 LIBELLES_CANAL = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
 
@@ -1075,6 +1076,13 @@ class Raccourcis:
             return self._courses([{"nom": b.get("article"), "quantite": b.get("quantite")}], client)
         if action == "jeu_demarrer":
             return self._jeu_demarrer(az)
+        if action == "routine":                                # 1.0.71 : seulement une routine marquée ; jamais par « Parler à la tour »
+            try:
+                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?")
+            except ApiError as ex:
+                raise erreur(ex.status, ex.message, ex.code)
+            self._publier()
+            return self._rep(texte, "routine lancée")
         raise erreur(404, "Action inconnue.", "inconnu")
 
     def _jeu_demarrer(self, az=None):

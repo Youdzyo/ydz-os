@@ -46,6 +46,8 @@ DONNEES_APPS = "/var/lib/ydz/donnees"
 EXCLUS = ("/var/lib/ydz/sauvegardes", "/var/lib/ydz/tmp", "/var/lib/ydz/cache",
           "/var/lib/ydz/jeton-local", "/var/lib/ydz/cle-pc", "/var/lib/ydz/cle-pc.pub",
           "/var/lib/ydz/cadre-photo",       # 1.0.60 (A60-01) : photos du cadre (jusqu'à 2 Go) : hors de la sauvegarde
+          "/var/lib/ydz/presence.json",     # 1.0.71 : « effacer l'historique » doit être vrai partout
+          "/var/lib/ydz/routines-journal.json",
           "/var/lib/ydz/mondes")            # 1.0.70 : archives des mondes (plusieurs Go) ; le monde lui-même : « données des apps »
 DOSSIERS_CACHE = ("cache", ".cache", "__pycache__")
 DOSSIER_PC = "C:\\YDZ-Sauvegardes"
