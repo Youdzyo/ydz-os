@@ -142,7 +142,7 @@ class Limiteur:
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
                "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
                "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6, "meteo": 3, "resume_soir": 2,
-               "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3, "routine": 6}
+               "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3, "routine": 6, "routine_alerte": 4}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -176,6 +176,8 @@ class Limiteur:
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("alimentation", "stockage", "integrite", "app_suivi", "meteo", "resume_soir"):      # 1.0.66 : chacune son budget, jamais pris aux autres
             return type_
+        if type_ == "routine" and niveau == "warn":      # 1.0.71 : « en pause », « tout est suspendu » : une routine bavarde ne les fait pas taire
+            return "routine_alerte"
         if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde", "routine"):      # 1.0.70 : idem
             return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):

@@ -494,7 +494,8 @@ class Hub:
             return False
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------
-    def alerte(self, type_, niveau, texte, ui=True, **details):
+    def alerte(self, type_, niveau, texte, ui=True, suivi=None, **details):
+        """`suivi` (1.0.71) : un dict où est noté ce qu'a répondu le relais des notifications (vrai, faux ou « non_voulu »)."""
         # 1.0.63 : mode Vacances : alertes renforcées (liste fermée, modes.renforcer) ; une alerte critique met la musique
         # de la tour en pause (réglage « pause_critique », reprise manuelle)
         modes = getattr(self, "modes", None)
@@ -517,6 +518,8 @@ class Hub:
             # canal, type décoché) : l'appelant sait alors s'il doit retenter plus tard (limiteur plein, mise en attente)
             if getattr(relais, "__self__", None) is getattr(self, "notifs", None):
                 r_notifs = r
+                if suivi is not None:
+                    suivi["envoi"] = r
                 if r in (True, "non_voulu"):
                     envoye = True
         # A63-09 : pause de la musique seulement pour une alerte critique matérielle, cochée, acceptée par le limiteur

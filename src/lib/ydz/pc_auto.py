@@ -3,9 +3,13 @@
 SAUVEGARDE DE LA NUIT. Pilote la sauvegarde qui existe (sauvegarde.py), n'en invente pas une autre :
   1. le PC répond ? sinon, réveil (Wake-on-LAN, l'adresse du PC enregistré doit être celle de la sauvegarde), 5 minutes au plus ;
   2. sauvegarde de la configuration, sa vérification, puis l'archive des photos si elle est allumée et en a une à envoyer ;
-  3. rééteindre, seulement si TOUT est vrai : la case est cochée, c'est CETTE sauvegarde qui a réveillé le PC, personne n'a demandé un
-     autre réveil depuis, plus rien n'est en cours, et le PC est « libre » deux fois à une minute d'écart (services.Wol.occupation).
-Un échec : une alerte douce, et plus rien avant le lendemain.
+  3. rééteindre, que la sauvegarde ait réussi ou raté, seulement si TOUT est vrai : la case est cochée, c'est CETTE sauvegarde qui a
+     réveillé le PC, personne d'autre ne l'a demandé allumé (bouton, routine, raccourci, réveil programmé), ni dans les 10 minutes
+     d'avant ni depuis, plus rien n'est en cours, et le PC est « libre » deux fois à une minute d'écart (services.Wol.occupation).
+Un échec : une seule alerte cette nuit-là, et plus rien avant le lendemain. Un PC qui refuse de s'éteindre n'est pas une sauvegarde ratée.
+PAS DE DOUBLE : une sauvegarde réussie depuis moins de 12 heures suffit ; celle de la nuit saute alors son tour (sans réveiller le PC), et
+l'horaire habituel saute le sien après elle (sauvegarde.planifier). Chacune le dit.
+CAUSE INTERNE : ce réveil et cette extinction ne sont pas « le PC s'allume », « le PC s'éteint » pour les automatisations (reveil_interne).
 
 EXTINCTION À HEURE FIXE : le même « libre » deux fois. L'extinction existante force la fermeture des programmes et ne vérifie rien : dans le
 doute (session ouverte, même verrouillée ; mise à jour de Windows ; réponse inhabituelle), le PC reste allumé, et la page dit pourquoi.
@@ -14,6 +18,7 @@ VACANCES : ni réveil ni sauvegarde de la nuit, sauf si leur case le dit. Une se
 rattrape 5 minutes au plus (routines.Garde). État gardé : la dernière échéance et le dernier résultat de chacune, une écriture par passage.
 """
 import threading
+import time
 
 from .core import ApiError
 from .ecran_vivant import Debit, champs
@@ -25,6 +30,9 @@ PC = "pc"                                  # le PC de ydz.conf, celui des sauveg
 REVEIL_S, RELANCES_S = 300, (60, 150)
 SAUVEGARDE_S, SUITES_S = 2 * 3600, 3 * 3600
 LIBRE_S = 60
+DEMANDE_S = 600                            # un allumage demandé depuis moins de 10 minutes : quelqu'un attend ce PC
+RECENTE_S = 12 * 3600
+APRES_S = 600                              # après la sauvegarde de la nuit, le temps que maison.py voie le PC s'éteindre
 DEFAUTS = {
     "sauvegarde": {"actif": False, "heure": "03:00", "jours": list(JOURS), "vacances": False, "reeteindre": False},
     "reveil": {"actif": False, "heure": "07:30", "jours": list(JOURS[:5]), "vacances": False},
@@ -35,11 +43,7 @@ ACTIONS = {"regler": set(DEFAUTS) | {"photos"}, "photos_lancer": set()}
 
 
 class Rate(Exception):
-    """`dite` : la sauvegarde elle-même a déjà prévenu, une seconde alerte n'apprendrait rien."""
-
-    def __init__(self, texte, dite=False):
-        Exception.__init__(self, texte)
-        self.dite = dite
+    pass
 
 
 class PcAuto:
@@ -49,6 +53,28 @@ class PcAuto:
         self.lock = threading.Lock()
         self.debit = Debit(self.sys.monotonic)
         self.en_cours, self.etape = None, None
+        self._nuit = None                                    # {"depuis", "jusqua"} : le PC a été réveillé par la sauvegarde de la nuit
+        self._alerte = None                                  # instant de la dernière alerte « sauvegarde » (une seule par nuit d'échec)
+        hub.relais.append(self._voir)
+
+    def _voir(self, a):
+        """Relais de Hub.alerte."""
+        if a.get("type") == "sauvegarde" and a.get("niveau") in ("warn", "crit"):
+            self._alerte = self.sys.monotonic()
+
+    def _voulu(self):
+        """Quelqu'un d'autre a-t-il demandé ce PC allumé, juste avant la sauvegarde de la nuit ou depuis ?"""
+        return self._nuit is not None and self.hub.wol.voulu_depuis(PC, self._nuit["depuis"] - DEMANDE_S)
+
+    def reveil_interne(self):
+        """Le PC est-il allumé (ou vient-il d'être éteint) par la sauvegarde de la nuit, pour elle seule ? (automatismes.py)"""
+        n = self._nuit
+        return n is not None and (n["jusqua"] is None or self.sys.monotonic() < n["jusqua"]) and not self._voulu()
+
+    def deja_faite(self):
+        """L'instant de la dernière sauvegarde réussie, si la sauvegarde de la nuit est allumée et qu'elle a moins de 12 heures ; sinon None."""
+        ok, now = (self.state.get("sauvegarde_etat") or {}).get("dernier_ok"), self.sys.now()
+        return ok if self.reglages()["sauvegarde"]["actif"] and entier(ok, 1, 2 ** 40) and 0 <= now - ok < RECENTE_S else None
 
     def reglages(self):
         d = self.state.get(CLE)
@@ -115,20 +141,27 @@ class PcAuto:
         fn = {"sauvegarde": self._sauvegarde, "extinction": self._extinction}[quoi]
 
         def job():
-            ok, texte, dite = False, "Erreur inattendue.", False
+            ok, texte, debut = False, "Erreur inattendue.", self.sys.monotonic()
             try:
                 ok, texte = True, fn()
             except Rate as ex:
-                texte, dite = str(ex), ex.dite
+                texte = str(ex)
             except ApiError as ex:
                 texte = ex.message
             except Exception as ex:                          # noqa: BLE001
                 print("ydzd : PC, %s : %r" % (quoi, ex), flush=True)
-            finally:
-                self.en_cours, self.etape = None, None
+            if quoi == "sauvegarde":
+                try:
+                    texte = self._rendre_pc(ok, texte)
+                except Exception as ex:                      # noqa: BLE001
+                    print("ydzd : PC, extinction : %r" % ex, flush=True)
+                if self._nuit is not None:
+                    self._nuit["jusqua"] = self.sys.monotonic() + APRES_S
+            self.en_cours, self.etape = None, None
             self._noter(quoi, t=int(self.sys.now()), ok=ok, texte=texte)
-            if not ok and not dite and quoi == "sauvegarde":              # douce : une information, une fois ; l'extinction manquée se lit dans la page
-                self.hub.alerte("sauvegarde", "info", "Sauvegarde de la nuit : %s" % texte)
+            # une information par nuit d'échec, pas deux : sauvegarde.py a pu prévenir ; l'extinction manquée se lit dans la page
+            if not ok and quoi == "sauvegarde" and (self._alerte is None or self._alerte < debut):
+                self.hub.alerte("sauvegarde", "info", "Sauvegarde de la nuit : %s" % texte, cle_limite=("sauvegarde", "nuit", int(debut)))
         if self.reel:
             threading.Thread(target=job, name="ydz-pc-" + quoi, daemon=True).start()
         else:
@@ -158,11 +191,14 @@ class PcAuto:
 
     def _sauvegarde(self):
         sv, wol = self.hub.sauvegarde, self.hub.wol
-        rs = sv.reglages()
+        rs, self._nuit, self._calme = sv.reglages(), None, False
         if not sv.configuree(rs):
             raise Rate("la sauvegarde vers le PC n'est pas allumée (Réglages › Sauvegarde).")
+        recente = self.deja_faite()
+        if recente:
+            return "Pas refaite : la sauvegarde de %s a moins de 12 heures." % time.strftime("%H:%M", time.localtime(recente))
         self.etape = "Le PC répond-il ?"
-        ip, reveille, reveils = rs["hote"], False, None
+        ip = rs["hote"]
         if not self._allume(ip):
             self.sys.sleep(12)                               # wol garde sa réponse 10 s : un second regard, pas la même réponse
         if not self._allume(ip):
@@ -171,27 +207,23 @@ class PcAuto:
                 raise Rate("le PC des sauvegardes n'est pas celui que la tour sait réveiller.")
             self.etape = "Réveil du PC"
             t0, relances = self.sys.monotonic(), list(RELANCES_S)
-            avant = wol.reveils
-            wol.wake(PC)
-            envoyes = 1
+            self._nuit = {"depuis": t0, "jusqua": None}
+            wol.wake(PC, nuit=True)
 
             def pret():
-                nonlocal envoyes
                 if relances and self.sys.monotonic() - t0 >= relances[0]:
                     relances.pop(0)
-                    wol.wake(PC)
-                    envoyes += 1
+                    wol.wake(PC, nuit=True)
                 return self._allume(ip) and self._partage(ip)
             if not self._attendre(pret, REVEIL_S):
                 raise Rate("le PC ne s'est pas réveillé en %d minutes." % (REVEIL_S // 60))
-            reveille, reveils = True, avant + envoyes
         self.etape = "Sauvegarde"
         debut = int(self.sys.now())
         if not sv.en_cours:                                  # « dès que le PC s'allume » a pu partir la première
             if sv.verif_en_cours and not self._attendre(lambda: not sv.verif_en_cours, SAUVEGARDE_S):
                 raise Rate("une vérification n'en finit pas.")
             if not sv._place_retrouvee(rs):
-                raise Rate("le disque du PC est plein.", dite=True)
+                raise Rate("le disque du PC est plein.")
             try:
                 sv.lancer(manuel=False)
             except ApiError as ex:
@@ -201,22 +233,34 @@ class PcAuto:
             raise Rate("la sauvegarde n'a pas fini à temps.")
         d = sv.derniere() or {}
         if not d.get("ok") or (d.get("t") or 0) < debut - 3600:
-            raise Rate("la sauvegarde a échoué (%s)." % str(d.get("erreur") or "raison inconnue")[:150].rstrip(". "), dite=True)
+            raise Rate("la sauvegarde a échoué (%s)." % str(d.get("erreur") or "raison inconnue")[:150].rstrip(". "))
         self.etape = "Vérification et photos"
         photos = self.hub.archive_photos
 
         def fini():
             photos.tick()
             return not (sv.en_cours or sv.verif_en_cours or photos.en_cours or photos.a_faire())
-        calme = self._attendre(fini, SUITES_S)
-        if not self.reglages()["sauvegarde"]["reeteindre"]:
-            return "Sauvegarde faite."
-        if not reveille:
-            return "Sauvegarde faite. Le PC était déjà allumé : il le reste."
-        if not calme:
-            return "Sauvegarde faite. Le PC reste allumé : quelque chose était encore en cours."
-        raison = self._eteindre_si_libre(lambda: wol.reveils == reveils)
-        return "Sauvegarde faite, PC rééteint." if raison is None else "Sauvegarde faite. Le PC reste allumé : %s." % raison
+        self._calme = self._attendre(fini, SUITES_S)
+        return "Sauvegarde faite."
+
+    def _rendre_pc(self, ok, texte):
+        """Après la sauvegarde de la nuit, réussie ou ratée : rend le texte complet, avec ce qu'est devenu le PC."""
+        if not self.reglages()["sauvegarde"]["reeteindre"] or texte.startswith("Pas refaite"):
+            return texte
+        if self._nuit is None:
+            return texte + " Le PC était déjà allumé : il le reste." if ok else texte
+        if not self._allume(self.hub.sauvegarde.reglages()["hote"]):
+            return texte                                     # il ne s'est jamais réveillé, ou plus là
+        reste = texte + " Le PC reste allumé : %s."
+        if ok and not self._calme:
+            return reste % "quelque chose était encore en cours"
+        try:
+            raison = self._eteindre_si_libre(lambda: not self._voulu())
+        except ApiError:
+            return texte + " Le PC n'a pas accepté de s'éteindre."
+        if raison:
+            return reste % raison
+        return "Sauvegarde faite, PC rééteint." if ok else texte + " Le PC est rééteint."
 
     def _partage(self, ip):
         """Le partage de fichiers répond (port 445) : Windows a fini de démarrer."""
@@ -240,11 +284,13 @@ class PcAuto:
                 return "tout est suspendu"
             if sv.en_cours or sv.verif_en_cours or photos.en_cours:
                 return "une sauvegarde est en cours"
+            if not encore():
+                return "quelqu'un l'a demandé allumé"
             etat, raison = wol.occupation(PC)
             if etat != "libre":
                 return raison
-            if not encore():
-                return "quelqu'un d'autre l'a réveillé entre-temps"
+        if not encore():                                     # demandé pendant la dernière question
+            return "quelqu'un l'a demandé allumé"
         wol.eteindre(PC)
         return None
 
@@ -252,7 +298,11 @@ class PcAuto:
     def _extinction_possible(self):
         return bool(self.sys.exists(self.hub.wol.CLE))
 
-    def status(self):
+    def status(self, reduit=False):
+        """`reduit` : l'écran sans code n'a que les horaires. Le dernier résultat (« une session est ouverte ») dirait qui est là."""
+        if reduit:
+            r = self.reglages()
+            return dict({q: {k: r[q][k] for k in ("actif", "heure", "jours")} for q in DEFAUTS}, reduit=True)
         r, e, now, off = self.reglages(), self.etat(), self.sys.now(), self.hub.routines.suspendu()
         out = {q: dict(r[q], prochaine=echeance(r[q]["heure"], r[q]["jours"], now, True) if r[q]["actif"] and not off else None,
                        dernier={"t": e[q]["t"], "ok": e[q]["ok"], "texte": e[q]["texte"]} if e[q]["t"] else None) for q in DEFAUTS}

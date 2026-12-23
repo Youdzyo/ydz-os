@@ -1041,7 +1041,8 @@ class Raccourcis:
                 raise erreur(403, "Le mode Vacances se quitte depuis l'interface de la tour : rien n'a été fait.",
                              "vacances_interface")
             try:
-                r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client)
+                r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client,
+                                   par=("ecran",) if az is None else ("jeton:" + ",".join(sorted(az.permissions)),))      # 1.0.71 (A71-15)
             except ApiError as ex:
                 raise erreur(ex.status, ex.message, ex.code)
             self._publier()
@@ -1078,7 +1079,7 @@ class Raccourcis:
             return self._jeu_demarrer(az)
         if action == "routine":                                # 1.0.71 : seulement une routine marquée ; jamais par « Parler à la tour »
             try:
-                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?")
+                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?", perms)
             except ApiError as ex:
                 raise erreur(ex.status, ex.message, ex.code)
             self._publier()

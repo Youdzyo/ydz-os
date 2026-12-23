@@ -71,7 +71,9 @@ class Pomodoro:
                 return
             fin = int(self.sys.now()) + duree_s + MARGE_S
             avant = {k: e[k] for k in ("id", "debut", "fin", "duree")}
-            m.imposer("travail", debut=None, fin=fin, duree="heure", plus={CLE_MODE: {"fin": fin, "avant": avant}})
+            # 1.0.71 : l'écran sans code peut lancer une séance ; un mode Cinéma repris garde aussi l'origine qu'il avait
+            par = (("ecran",) + tuple(e["par"])) if e["id"] != "normal" else ("ecran",)
+            m.imposer("travail", debut=None, fin=fin, duree="heure", plus={CLE_MODE: {"fin": fin, "avant": avant}}, par=par)
             self.pose = {"version": m.version, "avant": avant}
 
     def _rendre_mode(self):
@@ -90,9 +92,9 @@ class Pomodoro:
         now = int(self.sys.now())
         encore = avant["id"] == "cinema" and (avant["fin"] is None or avant["fin"] > now)
         if encore:
-            self.hub.modes.imposer("cinema", debut=avant["debut"], fin=avant["fin"], duree=avant["duree"], plus={CLE_MODE: None})
+            self.hub.modes.imposer("cinema", debut=avant["debut"], fin=avant["fin"], duree=avant["duree"], plus={CLE_MODE: None}, par=self.hub.modes.par)
         else:
-            self.hub.modes.imposer("normal", plus={CLE_MODE: None})
+            self.hub.modes.imposer("normal", plus={CLE_MODE: None}, par=self.hub.modes.par)
 
     def _apres_redemarrage(self):
         """Le démon a redémarré pendant une séance : elle est perdue, mais pas le mode d'avant."""

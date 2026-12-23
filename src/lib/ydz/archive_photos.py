@@ -9,6 +9,9 @@ SEULEMENT SI LES PHOTOS ONT CHANGÉ depuis la dernière envoyée (empreinte de l
 EN FLUX. Un tar est écrit directement dans l'entrée d'openssl (même méthode, même phrase que la sauvegarde) ; seul le fichier CHIFFRÉ
 touche le disque de la tour, dans le dossier de travail, le temps de l'envoi. Sa taille est comparée sur le PC après l'envoi.
 
+DES PHOTOS ILLISIBLES (disque qui fatigue, fichier abîmé) sont comptées et nommées ; l'archive part sans elles, la page et une information
+le disent, et ce jour-là aucune archive n'est retirée du PC : une plus complète y est peut-être.
+
 UN ÉCHEC attend la sauvegarde suivante : pas de nouvel essai en boucle. Un PC éteint n'est pas un échec. Pas de restauration en un clic : la
 page dit où sont les archives et comment les ouvrir.
 """
@@ -33,6 +36,7 @@ MARGE_PC = 2 * 10 ** 9                     # place à laisser sur le PC en plus 
 MARGE_CONF = 5                             # … ou 5 sauvegardes de la configuration, si c'est plus
 MARGE_TOUR = 10 ** 9
 ENVOI_S, CHIFFRER_S = 7200, 3600
+NOMS_MAX = 10                              # photos illisibles nommées dans la page
 REVOIR_S = 600                             # PC éteint : on regarde à nouveau dans 10 minutes, sans le noter comme un échec
 
 
@@ -70,7 +74,9 @@ class ArchivePhotos:
 
         def fiche(x):
             return {"t": x["t"], "fichier": str(x.get("fichier") or "")[:120], "taille": x["taille"] if entier(x.get("taille"), 0, 2 ** 50) else 0,
-                    "nombre": x["nombre"] if entier(x.get("nombre"), 0, 10 ** 6) else 0} if isinstance(x, dict) and entier(x.get("t"), 0, 2 ** 40) else None
+                    "nombre": x["nombre"] if entier(x.get("nombre"), 0, 10 ** 6) else 0,
+                    "illisibles": x["illisibles"] if entier(x.get("illisibles"), 0, 10 ** 6) else 0,
+                    "noms": [n[:60] for n in x["noms"][:NOMS_MAX] if isinstance(n, str)] if isinstance(x.get("noms"), list) else []} if isinstance(x, dict) and entier(x.get("t"), 0, 2 ** 40) else None
         e = d.get("erreur")
         return {"derniere": fiche(d.get("derniere")), "signature": d.get("signature") if isinstance(d.get("signature"), str) else None,
                 "erreur": {"t": e["t"], "texte": str(e.get("texte") or "")[:300]} if isinstance(e, dict) and entier(e.get("t"), 0, 2 ** 40) else None,
@@ -166,6 +172,9 @@ class ArchivePhotos:
         else:
             self.state.set(CLE_ETAT, {"derniere": fiche, "signature": signature, "erreur": None, "pour": pour})
             self.hub.activite.auto("Archive des photos envoyée sur le PC (%s)" % octets_fr(fiche["taille"]), categorie="sauvegarde")
+            if fiche["illisibles"]:
+                self.hub.alerte("sauvegarde", "info", "Archive des photos envoyée, sauf %d photo%s illisible%s sur la tour (détail dans Routines › PC)."
+                                % (fiche["illisibles"], "s" * (fiche["illisibles"] > 1), "s" * (fiche["illisibles"] > 1)))
 
     def _nom(self, t):
         return "ydz-photos-%s-%s.tar.enc" % (self.hub.node.name, time.strftime("%Y%m%d-%H%M%S", time.localtime(t)))
@@ -203,7 +212,7 @@ class ArchivePhotos:
                 raise Echec("La place libre sur le PC ne se lit pas." if libre is None else
                             "Pas assez de place sur le PC : il faut %s de libre, il reste %s." % (octets_fr(besoin), octets_fr(libre)))
             self.etape = "Chiffrement"
-            nombre = self._chiffrer(fd, index, albums, local, r["phrase"])
+            nombre, illisibles = self._chiffrer(fd, index, albums, local, r["phrase"])
         finally:
             os.close(fd)
         taille, nom = os.path.getsize(local), self._nom(t0)
@@ -223,11 +232,11 @@ class ArchivePhotos:
             trop = sorted(n for n in self._lister(sv, r, auth) if n != nom)
             garder = self.reglages()["garder"] - 1
             trop = trop[:-garder] if garder else trop
-            if trop:
+            if trop and not illisibles:
                 self._smb(sv, r, auth, "; ".join('del "%s"' % n for n in trop), 120)
         except Exception:                                    # noqa: BLE001
             pass                                             # le ménage raté n'annule pas une archive arrivée
-        return {"t": t0, "fichier": nom, "taille": taille, "nombre": nombre}
+        return {"t": t0, "fichier": nom, "taille": taille, "nombre": nombre, "illisibles": len(illisibles), "noms": illisibles[:NOMS_MAX]}
 
     def _lister(self, sv, r, auth):
         """{nom: taille} des archives de photos de cette tour sur le PC."""
@@ -236,14 +245,14 @@ class ArchivePhotos:
         return {m.group(1): int(m.group(2)) for m in re.finditer(r"^\s*(%s\d{8}-\d{6}\.tar\.enc)\s+[A-Za-z]*\s+(\d+)\s" % re.escape(prefixe), texte, re.M)}
 
     def _chiffrer(self, fd, index, albums, dest, phrase):
-        """tar -> openssl -> fichier chiffré. Rend le nombre de photos."""
+        """tar -> openssl -> fichier chiffré. Rend le nombre de photos et les noms de celles qui n'ont pas pu être lues."""
         os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
         p = self.sys.processus(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-salt", "-out", dest, "-pass", "env:YDZ_PHRASE"],
                                env={"YDZ_PHRASE": phrase}, entree=True)
         garde = threading.Timer(CHIFFRER_S, p.kill)          # un disque bloqué ne garde pas ce fil pour toujours
         garde.daemon = True
         garde.start()
-        n = 0
+        n, illisibles = 0, []
         try:
             with tarfile.open(fileobj=p.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tar:
                 def ajouter(nom, octets, t):
@@ -255,7 +264,9 @@ class ArchivePhotos:
                     ext = TYPES[v["type"]][0]
                     try:
                         octets = self.hub.photos._lire_fichier(fd, "%s.%s" % (k, ext), attendu=v["o"])
-                    except Exception:                        # noqa: BLE001 : une photo retirée ou abîmée entre-temps est sautée
+                    except Exception:                        # noqa: BLE001
+                        if k in (self.hub.photos.index or {}):      # sinon Justin vient de la retirer : rien ne manque
+                            illisibles.append("%s_%s.%s" % (v["d"], k[:8], ext))
                         continue
                     ajouter("photos/%s_%s.%s" % (v["d"], k, ext), octets, v["t"])
                     n += 1
@@ -272,7 +283,7 @@ class ArchivePhotos:
             raise Echec("Le chiffrement de l'archive a échoué (disque de la tour plein ?).")
         if not n:
             raise Echec("Aucune photo n'a pu être lue.")
-        return n
+        return n, illisibles
 
     # ------------------------------------------------------------------------------------- pour l'interface
     def regler(self, b):

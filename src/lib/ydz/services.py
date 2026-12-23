@@ -71,7 +71,7 @@ class Wol:
     def __init__(self, sys, conf, state):
         self.sys, self.conf, self.state = sys, conf, state
         self._ping = {}
-        self.reveils = 0                   # 1.0.71 : compte les réveils envoyés (pc_auto.py : « quelqu'un d'autre l'a-t-il voulu allumé ? »)
+        self.demandes = {}                 # 1.0.71 : adresse MAC -> dernier allumage demandé par QUELQU'UN (jamais par la sauvegarde de la nuit)
 
     CLE = "/var/lib/ydz/cle-pc"            # clé SSH de forge pour éteindre les PC (Windows OpenSSH)
     HOTES = "/var/lib/ydz/hotes-pc"
@@ -99,10 +99,14 @@ class Wol:
     def status(self):
         return {"cibles": [dict(t, en_ligne=self._online(t.get("ip"))) for t in self.targets()]}
 
-    def wake(self, tid):
+    def wake(self, tid, nuit=False):
+        """`nuit` (1.0.71) : c'est la sauvegarde de la nuit qui réveille le PC, pour elle seule. Tout le reste (bouton, routine, raccourci,
+        réveil programmé) veut dire « quelqu'un veut cette machine allumée », même si le paquet ne part pas."""
         t = next((x for x in self.targets() if x["id"] == tid), None)
         if not t:
             raise ApiError(404, "Machine inconnue.", "cible")
+        if not nuit:
+            self.demandes[self._cle(t)] = self.sys.monotonic()
         pkt = magic_packet(t["mac"])
         ok = False
         for _ in range(3):
@@ -110,8 +114,23 @@ class Wol:
         if not ok:
             raise ApiError(500, "Le paquet de réveil n'a pas pu être envoyé (réseau coupé ?).", "reseau")
         self._ping.pop(t.get("ip"), None)
-        self.reveils += 1
         return t
+
+    @staticmethod
+    def _cle(t):
+        return re.sub(r"[^0-9A-F]", "", t["mac"].upper())
+
+    def voulu_depuis(self, tid, mono):
+        """1.0.71 : quelqu'un a-t-il demandé cette machine allumée depuis l'instant (monotone) `mono` ?"""
+        t = next((x for x in self.targets() if x["id"] == tid), None)
+        d = self.demandes.get(self._cle(t)) if t else None
+        return d is not None and d >= mono
+
+    def _ssh(self, t, commande):
+        """Une commande FIXE sur un PC Windows, par la clé de la tour ; réponse bornée (sysapi.run_borne)."""
+        return self.sys.run_borne(["ssh", "-i", self.CLE, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
+                                   "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + self.HOTES,
+                                   "%s@%s" % (t.get("utilisateur") or self.conf.get("wol_utilisateur"), t["ip"]), commande], timeout=20)
 
     # --- extinction à distance (SSH vers Windows) ---------------------------------------
     def cle_publique(self):
@@ -130,10 +149,7 @@ class Wol:
             raise ApiError(400, "Il faut l'adresse IP de la machine pour l'éteindre.", "ip")
         if not self.sys.exists(self.CLE):
             raise ApiError(409, "L'extinction n'est pas encore configurée sur ce PC : ouvre « Configurer l'extinction ».", "non_configure")
-        user = t.get("utilisateur") or self.conf.get("wol_utilisateur")
-        r = self.sys.run(["ssh", "-i", self.CLE, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
-                          "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + self.HOTES,
-                          "%s@%s" % (user, t["ip"]), "shutdown /s /f /t 5"], timeout=20)
+        r = self._ssh(t, "shutdown /s /f /t 5")
         if not r.ok:
             detail = (r.err or r.out).strip().splitlines()
             raise ApiError(502, "Le PC n'a pas accepté l'ordre d'extinction%s." %
@@ -147,23 +163,63 @@ class Wol:
                  "tiworker.exe": "Windows installe une mise à jour", "trustedinstaller.exe": "Windows installe une mise à jour",
                  "msiexec.exe": "une installation est en cours", "wusa.exe": "Windows installe une mise à jour"}
 
+    PORTS_SERVIS = (22, 445, 3389)          # SSH, partage de fichiers, bureau à distance
+    RE_PROGRAMME = re.compile(r'"([^"]{1,100})","\d{1,10}","[^"]{0,60}","\d{1,10}","[^"]{0,40}"')
+    RE_CONNEXION = re.compile(r"TCP\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})\s+(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})\s+([A-Z_0-9]{4,20})")
+    ETATS_FINIS = {"TIME_WAIT", "CLOSE_WAIT", "FIN_WAIT_1", "FIN_WAIT_2", "LAST_ACK", "CLOSING", "CLOSED", "SYN_SENT", "LISTENING"}
+
     def occupation(self, tid):
         """1.0.71 : le PC est-il libre ? (« libre », « occupe » ou « inconnu », raison). L'extinction à la main ne vérifie rien : Justin
-        décide. Celle que la tour décide seule passe par ici, et seul « libre » l'autorise. Une commande FIXE, par la même clé SSH : la
-        liste des programmes. Une liste absente, coupée ou inhabituelle donne « inconnu »."""
+        décide. Celle que la tour décide seule passe par ici, et seul « libre » l'autorise. Deux commandes FIXES, par la même clé SSH :
+        la liste des programmes (une session Windows, une mise à jour), puis celle des connexions (un autre appareil s'en sert). Une
+        réponse absente, coupée, trop longue ou qu'on ne comprend pas EN ENTIER donne « inconnu »."""
         t = next((x for x in self.targets() if x["id"] == tid), None)
         if not t or not t.get("ip") or not self.sys.exists(self.CLE):
             return "inconnu", "l'extinction à distance n'est pas configurée"
-        r = self.sys.run(["ssh", "-i", self.CLE, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
-                          "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + self.HOTES,
-                          "%s@%s" % (t.get("utilisateur") or self.conf.get("wol_utilisateur"), t["ip"]), "tasklist /NH /FO CSV"], timeout=20)
-        noms = {m.group(1).lower() for m in re.finditer(r'^"([^"\r\n]{1,100})","\d+"', r.out or "", re.M)}
-        if not r.ok or len(noms) < 10 or not {"lsass.exe", "svchost.exe", "services.exe"} <= noms:
-            return "inconnu", "le PC n'a pas dit ce qui tourne"
+        muet = ("inconnu", "le PC n'a pas dit ce qui tourne")
+        r = self._ssh(t, "tasklist /NH /FO CSV")
+        if not r.ok or not (r.out or "").endswith("\n"):
+            return muet
+        noms = [self.RE_PROGRAMME.fullmatch(l.rstrip("\r")) for l in r.out.split("\n") if l.strip("\r")]
+        if not all(noms):                                    # une ligne de travers : peut-être justement celle qui compte
+            return muet
+        noms = {m.group(1).lower() for m in noms}
         for n, raison in self.PAS_LIBRE.items():
             if n in noms:
                 return "occupe", raison
-        return "libre", None
+        # « tasklist.exe » est le dernier programme lancé : s'il y est, la liste est allée au bout
+        if len(noms) < 10 or not {"lsass.exe", "svchost.exe", "services.exe", "tasklist.exe"} <= noms:
+            return muet
+        return self._connexions(t)
+
+    def _connexions(self, t):
+        """Un autre appareil que la tour se sert-il du PC (partage de fichiers, SSH, bureau à distance) ? IPv4 seulement."""
+        muet = ("inconnu", "le PC n'a pas dit qui s'en sert")
+        r = self._ssh(t, "netstat -n -p TCP")
+        if not r.ok or not (r.out or "").endswith("\n"):
+            return muet
+        lignes = [l.strip() for l in r.out.replace("\r", "").split("\n") if l.strip()]
+        moi, vue, autre = self.sys.ip_vers(t["ip"]), False, False
+        for l in lignes:
+            if not l.startswith("TCP"):
+                if re.search(r"\d:\d", l):                   # une connexion écrite autrement que prévu
+                    return muet
+                continue                                     # titres (« Connexions actives », « Proto Adresse locale… »)
+            m = self.RE_CONNEXION.fullmatch(l)
+            if not m:
+                return muet
+            ici, port, la, etat = m.group(1), int(m.group(2)), m.group(3), m.group(5)
+            if port not in self.PORTS_SERVIS or la == ici or la.startswith("127.") or etat in self.ETATS_FINIS:
+                continue
+            if etat != "ESTABLISHED":
+                return muet
+            if la == moi:
+                vue = vue or port == 22                      # notre propre connexion SSH : la preuve que la liste se lit bien
+            else:
+                autre = True
+        if autre:
+            return "occupe", "un autre appareil s'en sert (fichiers partagés, SSH ou bureau à distance)"
+        return ("libre", None) if vue else muet
 
     def add(self, nom, mac, diffusion, ip=""):
         if not isinstance(nom, str) or not 0 < len(nom.strip()) <= 40:
@@ -176,13 +232,16 @@ class Wol:
         cur = list(self.state.get("wol", []))
         if len(cur) >= 12:
             raise ApiError(409, "Trop de machines enregistrées.", "limite")
-        n = 1
-        while any(x["id"] == "m%d" % n for x in cur):
-            n += 1
+        n = self._dernier_num(cur) + 1       # 1.0.71 (A71-21) : jamais celui d'une machine supprimée, qu'une routine viserait encore
         t = {"id": "m%d" % n, "nom": nom.strip(), "mac": mac.upper().replace("-", ":"),
              "diffusion": diffusion, "ip": ip or ""}
-        self.state.set("wol", cur + [t])
+        self.state.set_plusieurs({"wol": cur + [t], "wol_num": n})
         return t
+
+    def _dernier_num(self, cur):
+        g = self.state.get("wol_num")
+        nums = [int(x["id"][1:]) for x in cur if re.fullmatch(r"m\d{1,9}", str(x.get("id")))]
+        return max([g if type(g) is int and 0 <= g < 10 ** 9 else 0] + nums)
 
     def remove(self, tid):
         cur = list(self.state.get("wol", []))
@@ -191,7 +250,7 @@ class Wol:
             raise ApiError(404 if tid != "pc" else 403,
                            "Machine inconnue." if tid != "pc" else
                            "Le PC par défaut se modifie dans /etc/ydz/ydz.conf (clés wol_*).", "cible")
-        self.state.set("wol", left)
+        self.state.set_plusieurs({"wol": left, "wol_num": self._dernier_num(cur)})
 
 
 # --- écran du CROWN (hub) --------------------------------------------------------

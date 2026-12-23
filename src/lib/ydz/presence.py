@@ -13,13 +13,17 @@ CE QUE ÇA NE SAIT PAS FAIRE. Un téléphone en veille peut ne pas répondre plu
   incertain   balayage raté, trop ancien, ou qui n'a vu aucun autre appareil (réseau en panne) : le compte repart de zéro, rien ne change ;
   la nuit     (plage réglable) un départ n'est jamais conclu : le téléphone dort.
 
-LE MODE. Au départ, seulement si la tour est en mode Normal : mode Absent, sans fin. Au retour : mode Normal, seulement si personne n'a changé
-de mode entre-temps (modes.version ; après un redémarrage, l'instant où ce mode a commencé). Nuit, Cinéma, Travail, Vacances et un Absent
-choisi à la main ne sont jamais touchés.
+N'IMPORTE QUEL APPAREIL DU RÉSEAU PEUT IMITER CE TÉLÉPHONE (son adresse se copie) : la présence règle du confort, jamais de la sécurité.
+Pour une automatisation, elle compte comme un déclencheur extérieur (automatismes.py).
+
+LE MODE. Au départ, seulement si la tour est en mode Normal : mode Absent, sans fin. Au retour : si la tour est en Absent et que ce mode
+vient de CE départ (posé ici, ou par une automatisation que le départ a lancée : modes.py, « par »), la tour reprend le mode d'avant le
+départ. Un mode choisi à la main entre-temps, même Absent, n'est jamais touché.
 
 HISTORIQUE. /var/lib/ydz/presence.json : 30 jours, 400 lignes au plus, écrit seulement quand quelque chose change, hors de la sauvegarde
 (sinon « effacer » ne serait pas vrai). Lu seulement avec une session (routes en preuve forte) ; ni l'écran seul, ni les visiteurs, ni un
-rapport, ni le diagnostic, ni le journal d'activité.
+rapport, ni le diagnostic, ni le journal d'activité. Case éteinte : aucune allée ni venue datée n'est écrite, ici ni dans le journal des
+routines (Routines.noter) ; « effacer » efface les deux, et la date gardée dans l'état.
 """
 import json
 import threading
@@ -50,7 +54,7 @@ class Presence:
         self._vu = None                                      # le dernier balayage traité
         self._balayage_m = None                              # monotone de ce balayage
         self._absent = None                                  # [monotone du premier balayage sans lui, nombre] ou None
-        self._pose = None                                    # modes.version juste après « Absent » posé ici
+        self._depuis = None                                  # l'instant de la dernière allée ou venue : en mémoire si l'historique est éteint
         self._jour = None
 
     def reglages(self):
@@ -117,7 +121,7 @@ class Presence:
             if e["present"]:
                 return None
             self._ecrire(True, now, r["historique"])
-            self._rendre_mode()
+            self._rendre_mode(now)
             return "arrivee"
         if not sur or e is None or not e["present"] or self._de_nuit(r):
             self._absent = None
@@ -128,6 +132,7 @@ class Presence:
         if mono - self._absent[0] < r["minutes"] * 60 or self._absent[1] < BALAYAGES_MIN:
             return None
         self._absent = None
+        self._retenir_mode()
         self._ecrire(False, now, r["historique"])
         if r["absent_auto"] and not self.hub.routines.suspendu():
             self._poser_mode(now)
@@ -138,32 +143,38 @@ class Presence:
         return dans_plage(t.tm_hour * 60 + t.tm_min, r["nuit_debut"], r["nuit_fin"])
 
     def _ecrire(self, present, now, historique=False):
-        self.state.set(CLE_ETAT, {"present": present, "depuis": now})
+        self._depuis = now
+        self.state.set(CLE_ETAT, {"present": present, "depuis": now if historique else 0})
         if historique:
             self._noter(present, now)
 
     # ------------------------------------------------------------------------------------- le mode de la tour
+    def _retenir_mode(self):
+        """Au départ : le mode de la tour, pour le retour."""
+        e = self.hub.modes.etat()
+        self.state.set(CLE_MODE, {"avant": {k: list(e[k]) if k == "par" else e[k] for k in ("id", "debut", "fin", "duree", "par")}})
+
     def _poser_mode(self, now):
         m = self.hub.modes
         with m.lock:
-            if m.actif() != "normal":
-                return
-            m.imposer("absent", debut=now, plus={CLE_MODE: {"debut": now}})
-            self._pose = m.version
+            if m.actif() == "normal":
+                m.imposer("absent", debut=now, par=("depart",))
 
-    def _rendre_mode(self):
+    def _rendre_mode(self, now):
         m, d = self.hub.modes, self.state.get(CLE_MODE)
-        if not isinstance(d, dict):
-            return
-        pose, self._pose = self._pose, None
         with m.lock:
             e = m.etat()
-            # après un redémarrage, modes.version est reparti de zéro : l'instant de début dit si c'est encore ce mode-là
-            meme = m.version == pose if pose is not None else e["debut"] == d.get("debut")
-            if meme and e["id"] == "absent" and not e["apres_vacances"]:
-                m.imposer("normal", plus={CLE_MODE: None})
+            if e["id"] != "absent" or e["apres_vacances"] or "depart" not in e["par"]:
+                if d is not None:
+                    self.state.set(CLE_MODE, None)
+                return
+            a = d.get("avant") if isinstance(d, dict) else None
+            a = a if isinstance(a, dict) else {}
+            t = {k: a[k] if entier(a.get(k), 0, 2 ** 40) else None for k in ("debut", "fin")}
+            if a.get("id") in ("nuit", "absent", "cinema", "travail") and (t["fin"] or a["id"] != "travail") and (t["fin"] is None or t["fin"] > now):
+                m.imposer(a["id"], debut=t["debut"], fin=t["fin"], duree=a.get("duree"), plus={CLE_MODE: None}, par=(m.origine_propre(a.get("par") or None) + ("arrivee",))[-8:])
             else:
-                self.state.set(CLE_MODE, None)
+                m.imposer("normal", plus={CLE_MODE: None}, par=("arrivee",))
 
     # ------------------------------------------------------------------------------------- historique
     def _lire(self):
@@ -196,6 +207,7 @@ class Presence:
         if jour == self._jour:
             return
         self._jour = jour
+        self.hub.routines.oublier_presence(self.sys.now() - JOURS_GARDES * 86400)
         with self.lock:
             l = self._lire()
             if l and self._garder(l) != l:
@@ -208,10 +220,21 @@ class Presence:
         a = next((x for x in l if x["mac"] == r["mac"]), None)
         with self.lock:
             e = self.etat() if r["actif"] else None
+            if e:
+                e["depuis"] = self._depuis or e["depuis"] or None      # None : la tour a redémarré, historique éteint
             hist = self._garder(self._lire())[::-1]
         return {"reglages": r, "minutes": list(MINUTES), "appareils": [{"mac": x["mac"], "nom": x["nom"] or "Appareil sans nom", "en_ligne": x["en_ligne"]} for x in l][:200],
                 "telephone": {"nom": a["nom"] or "Appareil sans nom", "derniere_vue": a["derniere_vue"]} if a else None,
-                "etat": e, "historique": hist, "jours": JOURS_GARDES, "mode_pose": isinstance(self.state.get(CLE_MODE), dict)}
+                "etat": e, "historique": hist, "jours": JOURS_GARDES, "mode_pose": (lambda m: m["id"] == "absent" and "depart" in m["par"])(self.hub.modes.etat())}
+
+    def _oublier(self):
+        """Toute allée ou venue datée : l'historique, les lignes du journal des routines qu'elles ont causées, la date de la dernière. Reste
+        seulement « le téléphone est parti » quand c'est le cas, sans date : sans lui, le retour ne serait pas vu et le mode Absent resterait."""
+        self._sauver([])
+        self._depuis = None
+        e = self.etat()
+        self.state.set(CLE_ETAT, {"present": False, "depuis": 0} if e and not e["present"] else None)
+        self.hub.routines.oublier_presence()
 
     def agir(self, b, client=None):
         """POST /api/presence."""
@@ -219,7 +242,7 @@ class Presence:
         with self.lock:
             self.debit.compter(client)
             if a == "effacer":
-                self._sauver([])
+                self._oublier()
                 return
             r = self.reglages()
             avant = dict(r)
@@ -248,9 +271,12 @@ class Presence:
             if r["actif"] and r["mac"] is None:
                 raise ApiError(400, "Désigne d'abord ton téléphone.", "mac")
             self.state.set(CLE, r)
+            if avant["historique"] and not r["historique"]:
+                self._oublier()                              # case éteinte : ce qui était gardé s'en va aussi
             if r["mac"] != avant["mac"] or r["actif"] != avant["actif"]:      # un autre téléphone, ou un suivi repris : tout est à revoir
                 self._absent = None
                 self._vu = self.hub.voisins.res
+                self._depuis = None
                 self.state.set(CLE_ETAT, None)
                 if self.state.get(CLE_MODE) is not None:
                     self.state.set(CLE_MODE, None)           # le mode Absent posé ici reste ; Justin est là, il choisit

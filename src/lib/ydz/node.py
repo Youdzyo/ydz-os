@@ -1843,7 +1843,7 @@ def h_jeux_set(n, r):
 #   /api/routines  lire : « lecture » (l'écran sans code n'a que les boutons marqués pour lui). Agir : « action » ; lancer une routine marquée,
 #                  arrêter et suspendre depuis l'écran ; tout le reste demande la preuve forte STRICTE (Routines.agir).
 #   /api/presence  lire ET régler : preuve forte stricte (allées et venues : personnel).
-#   /api/pc-auto   lire : « lecture » ; régler : preuve forte stricte.
+#   /api/pc-auto   lire : « lecture » (l'écran sans code n'a que les horaires) ; régler : preuve forte stricte.
 # Ni l'espace visiteurs, ni le mode Invités, ni les autres Pi n'y ont accès ; un jeton Siri n'a que /api/raccourci/routine.
 @route("GET", "/api/routines", "lecture", hub=True)
 def h_routines(n, r):
@@ -1877,7 +1877,7 @@ def h_presence_set(n, r):
 
 @route("GET", "/api/pc-auto", "lecture", hub=True)
 def h_pc_auto(n, r):
-    return n.hub.pc_auto.status()
+    return n.hub.pc_auto.status(reduit=ecran_seul(n, r.ctx))      # A71-16 : « une session est ouverte » dit si quelqu'un est là
 
 
 @route("POST", "/api/pc-auto", "action", hub=True)
@@ -1924,7 +1924,8 @@ def h_mode(n, r):
 def h_mode_set(n, r):
     """Niveau « action » : l'écran de la tour peut le faire sans code. Un mode ne touche aucun réglage protégé par la
     preuve forte (voir ydz/modes.py) ; nom de mode et durée pris dans des listes fermées ; débit par client."""
-    out = n.hub.modes.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
+    out = n.hub.modes.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"),
+                           par=("ecran",) if ecran_seul(n, r.ctx) else ())      # 1.0.71 (A71-15) : une automatisation saura d'où il vient
     if n.events.listeners:
         try:
             n.events.publish("etat", n.hub.snapshot(n.status()))

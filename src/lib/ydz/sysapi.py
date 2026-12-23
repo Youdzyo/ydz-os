@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -328,6 +329,36 @@ class System:
         except OSError as ex:
             return Res(126, "", str(ex))
 
+    def run_borne(self, argv, timeout=20, maxi=262144):
+        """1.0.71 (A71-05) : comme `run`, mais au plus `maxi` octets de sortie en mémoire : au-delà, la commande est arrêtée et le
+        code 125 est rendu. Pour une réponse qui vient d'une autre machine."""
+        try:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, LC_ALL="C", LANG="C"))
+        except OSError as ex:
+            return Res(127, "", str(ex))
+        delai, erreurs = threading.Event(), []
+        garde = threading.Timer(timeout, lambda: (delai.set(), p.kill()))
+        fil = threading.Thread(target=lambda: erreurs.append(p.stderr.read(4096)), daemon=True)
+        garde.daemon = True
+        garde.start()
+        fil.start()
+        try:
+            sortie = p.stdout.read(maxi + 1)                 # s'arrête à la borne, ou quand la commande se tait
+            if len(sortie) > maxi:
+                p.kill()
+                p.wait()
+                return Res(125, "", "réponse trop longue")
+            p.wait()
+        finally:
+            garde.cancel()
+            fil.join(2)
+            p.stdout.close()
+            if not fil.is_alive():
+                p.stderr.close()
+        if delai.is_set():
+            return Res(124, "", "délai dépassé")
+        return Res(p.returncode, sortie.decode("utf-8", "replace"), b"".join(erreurs).decode("utf-8", "replace"))
+
     def processus(self, argv, env=None, erreurs=False, entree=False):
         """1.0.58 : lance une commande SANS l'attendre : sa sortie (octets) se lit en flux (p.stdout), et l'appelant
         peut l'arrêter (p.kill). Liste d'arguments, jamais de shell, aucune entrée. `erreurs` : la sortie d'erreur est
@@ -390,6 +421,15 @@ class System:
     # --- réseau ----------------------------------------------------------
     def hostname(self):
         return socket.gethostname().split(".")[0]
+
+    def ip_vers(self, ip):
+        """1.0.71 : l'adresse de la tour que voit l'appareil `ip` (elle peut en avoir deux : câble et Wi-Fi). Aucun paquet n'est émis."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((ip, 9))
+                return s.getsockname()[0]
+            except OSError:
+                return ""
 
     def primary_ip(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -878,6 +918,10 @@ class FakeSystem(System):
             return r
         return Res(0, r or "", "")
 
+    def run_borne(self, argv, timeout=20, maxi=262144):
+        r = self.run(argv, timeout=timeout)
+        return r if len(r.out or "") <= maxi else Res(125, "", "réponse trop longue")
+
     def processus(self, argv, env=None, erreurs=False, entree=False):
         """Comme System.processus, d'après les mêmes réponses scriptées que run (sortie en octets)."""
         import io
@@ -913,6 +957,9 @@ class FakeSystem(System):
 
     def primary_ip(self):
         return self.ip
+
+    def ip_vers(self, ip):
+        return self.primary_ip()
 
     def resolve(self, host):
         return self.files.get("@dns:" + host)

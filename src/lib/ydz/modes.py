@@ -77,6 +77,9 @@ ECRITURE_RETENUES_S = 60                 # au plus une écriture de la file par 
 # sécurité. « sauvegarde » seulement pour un échec (warn ou crit), pas pour « sauvegarde réussie ».
 JAMAIS_RETENUS = ("nouvel_appareil", "cle_tailscale", "donnees", "maj_ydz", "pin", "raccourci", "integrite")   # 1.0.61
 RE_TYPE = re.compile(r"[a-z_]{1,24}")
+# 1.0.71 (A71-15) : d'où vient un mode, quand ce n'est pas une session avec code (routines.py : ORIGINES) ; gardé dans l'état, « par »
+RE_ORIGINE = re.compile(r"ecran|tiers|depart|arrivee|securite|jeton:[a-z_,]{0,200}")
+ORIGINES_MAX = 8
 DEBIT_FENETRE, DEBIT_MAX = 60, 20
 
 # mode -> réglages touchés (nom -> valeur posée). Liste FERMÉE ; « ecran », « notifs », « inconnus » sont des surcouches.
@@ -130,6 +133,7 @@ class Modes:
         self.state = hub.node.state
         self.lock = threading.RLock()
         self._debits = {}
+        self.par = self.etat()["par"]     # 1.0.71 : l'origine du dernier changement de mode (vide : une session avec code, ou un horaire)
         self.version = 0                 # 1.0.69 : +1 à chaque changement de mode (pomodoro.py : « quelqu'un l'a-t-il changé ? »)
         self.retenues = []               # Cinéma : alertes non critiques en attente (persistées : CLE_RETENUES)
         self.retenues_perdues = {"warn": 0, "info": 0}
@@ -150,7 +154,7 @@ class Modes:
         mid = e.get("id") if e.get("id") in MODES else "normal"
         if mid == "normal":
             return {"id": "normal", "debut": None, "fin": None, "duree": None, "avant": {}, "pose": {}, "chaleur": False,
-                    "touches": [], "debut_futur": False, "apres_vacances": False}
+                    "touches": [], "debut_futur": False, "apres_vacances": False, "par": ()}
         avant, pose = {}, {}
         a = e.get("avant") if isinstance(e.get("avant"), dict) else {}
         p = e.get("pose") if isinstance(e.get("pose"), dict) else {}
@@ -168,7 +172,16 @@ class Modes:
                 "avant": avant, "pose": pose, "chaleur": e.get("chaleur") is True,
                 "touches": sorted({k for k in t if k in pose}),
                 "debut_futur": entier(e.get("debut"), 0, 2 ** 40) and e["debut"] > now,
-                "apres_vacances": mid == "absent" and e.get("apres_vacances") is True}
+                "apres_vacances": mid == "absent" and e.get("apres_vacances") is True, "par": self.origine_propre(e.get("par"))}
+
+    @staticmethod
+    def origine_propre(l):
+        """1.0.71 : une origine relue ou reçue ; abîmée : la plus stricte."""
+        if l is None:
+            return ()
+        if not isinstance(l, (list, tuple)) or len(l) > ORIGINES_MAX or not all(isinstance(x, str) and RE_ORIGINE.fullmatch(x) for x in l):
+            return ("securite",)
+        return tuple(dict.fromkeys(l))
 
     @staticmethod
     def _valeur_ok(k, v):
@@ -270,8 +283,9 @@ class Modes:
             t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 7, 0, 0, 0, 0, -1))
         return int(t)
 
-    def agir(self, b, client=None):
-        """POST /api/mode : {mode, duree?}. Validation stricte, puis changement (une écriture)."""
+    def agir(self, b, client=None, par=()):
+        """POST /api/mode : {mode, duree?}. Validation stricte, puis changement (une écriture).
+        1.0.71 : `par` : qui le demande, si ce n'est pas une session avec code (routines.py : ORIGINES)."""
         if not isinstance(b, dict):
             raise ApiError(400, "Corps invalide.", "champ")
         en_trop = set(b) - {"mode", "duree", "jusqua", "retour"}
@@ -314,14 +328,14 @@ class Modes:
                 raise ApiError(400, "« jusqua » va seulement avec la durée « heure ».", "jusqua")
         with self.lock:
             self._debit(client)
-            return self.changer(mode, duree, jusqua=jusqua, retour=retour)
+            return self.changer(mode, duree, jusqua=jusqua, retour=retour, par=par)
 
-    def imposer(self, mode, debut=None, fin=None, duree=None, plus=None):
+    def imposer(self, mode, debut=None, fin=None, duree=None, plus=None, par=()):
         """1.0.69 (pomodoro.py, appel interne) : un mode avec une fin exacte (et, pour revenir au mode d'avant, son début).
         `plus` : clés d'état à écrire dans la même écriture."""
-        return self.changer(mode, duree, exact=(debut, fin), plus=plus)
+        return self.changer(mode, duree, exact=(debut, fin), plus=plus, par=par)
 
-    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None, exact=None, plus=None):
+    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None, exact=None, plus=None, par=()):
         """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change.
         A59-11 : le verrou de Donnees entoure la lecture et l'écriture de ses réglages (ordre : Modes, puis Donnees,
         puis State ; Donnees ne prend jamais celui de Modes)."""
@@ -345,6 +359,10 @@ class Modes:
                     self._poser(k, v, en_cours, apres)
                 debut, fin = exact if exact else (None, self.fin_pour(duree, now, jusqua, retour))
                 nouveau.update(debut=now if debut is None else debut, fin=fin, duree=duree, avant=avant, pose=pose, chaleur=False)
+            if origine != "auto":                     # 1.0.71 : une fin prévue garde l'origine du mode qui finit
+                self.par = self.origine_propre(par)
+                if self.par and mode != "normal":
+                    nouveau["par"] = list(self.par)
             en_cours[CLE] = nouveau
             en_cours.update(plus or {})
             sortie_cinema = cur["id"] in ("cinema", "travail")
@@ -414,6 +432,8 @@ class Modes:
                  "pose": {k: v for k, v in e["pose"].items() if k in REGLAGES["absent"]},
                  "touches": [k for k in e["touches"] if k in REGLAGES["absent"]], "chaleur": False,
                  "apres_vacances": True}
+            if e["par"]:
+                n["par"] = list(e["par"])
             self.state.set(CLE, n)
             self.version += 1
         self._appliquer_ecran()
