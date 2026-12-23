@@ -6,10 +6,10 @@ GET/POST /api/ecran-vivant.
 
 VOLATIL (jamais écrit sur la carte SD ; un redémarrage du démon oublie tout) :
   veille      « Mettre en veille » de la télécommande : jusqu'à un toucher, un ordre, une sonnerie, une alerte critique ou un
-              message de Justin ; au plus tard à la prochaine fin de nuit de l'écran, ou après 12 heures. Écran à
+              message de Justin ; au plus tard à la prochaine fin de la nuit RÉGLÉE de l'écran (jamais à la fin d'un mode), ou après 12 heures. Écran à
               rétroéclairage : il s'éteint. Autre écran (HDMI) : un calque noir de la page, la sortie vidéo n'est JAMAIS coupée
               (un écran tactile dont la sortie est coupée pourrait ne plus rendre les touchers) ;
-  messages    5 au plus, un seul affiché à la fois. D'un jeton Siri : 2 au plus, 15 minutes au plus, et ils laissent leur place
+  messages    5 au plus, un seul affiché à la fois. D'un jeton Siri : 2 au plus par jeton, 4 pour tous, 15 minutes au plus, et ils laissent leur place
               à un message de Justin, qui passe aussi devant ceux qui attendent. Un texte de 120 caractères, nettoyé, jamais exécuté, échappé par la page.
               1 à 60 minutes (5 par défaut), ou jusqu'à ce qu'on le touche. La durée commence quand l'écran PEUT le montrer :
               écran en veille, en nuit (réglage ou mode), alerte critique, carte Wi-Fi : il attend, 12 heures au plus. Passé ce
@@ -41,7 +41,7 @@ TEXTE_MAX, TEXTE_BRUT_MAX = 120, 1000
 MESSAGES_MAX = 5
 MINUTES_MESSAGE = (1, 60)
 MINUTES_DEFAUT = 5
-SIRI_MAX, SIRI_MINUTES = 2, 15            # messages venus d'un jeton : en tout, et durée
+SIRI_MAX, SIRI_TOTAL, SIRI_MINUTES = 2, 4, 15    # messages venus d'un jeton : par jeton, pour tous (B68-06), et durée
 ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a pas pu montrer : l'expéditeur l'apprend (`non_montres`)
 NON_MONTRES_MAX = 5
 VEILLE_MAX_S = 12 * 3600                  # veille posée par la télécommande : jamais plus longtemps
@@ -138,7 +138,7 @@ class EcranVivant:
         self.veilleuse = None             # {"id", "teinte", "intensite", "minutes", "fin": monotone}
         self.critique = False             # une alerte critique est en cours (vu par le dernier instantané du hub)
         self.veille = None                # fin (monotone) de la veille posée par la télécommande
-        self._de_nuit = False             # l'écran était dans sa nuit au dernier passage (pour voir le matin)
+        self._de_nuit = False             # la nuit RÉGLÉE était en cours au dernier passage (pour voir le matin)
         self.non_montres = []             # [{id, texte, quand}] : attente trop longue, à dire à l'expéditeur
         self._passage = self.sys.monotonic()
         self._vu = None                   # dernier signe de vie de l'écran (monotone)
@@ -198,6 +198,12 @@ class EcranVivant:
     def _nuit(self):
         try:
             return bool(self.hub.maison.nuit()["en_cours"])
+        except Exception:
+            return False
+
+    def _nuit_reglee(self):
+        try:
+            return bool(self.hub.maison.nuit(modes=False)["en_cours"])
         except Exception:
             return False
 
@@ -273,9 +279,8 @@ class EcranVivant:
         """(sous self.lock) Fait passer le temps : fins de message, d'éveil, de veilleuse ; message suivant."""
         t = self.sys.monotonic()
         ecoule, self._passage = t - self._passage, t
-        nuit, matin = self._nuit(), False
-        if nuit != self._de_nuit:
-            self._de_nuit, matin = nuit, not nuit
+        nuit, reglee = self._nuit(), self._nuit_reglee()
+        matin, self._de_nuit = self._de_nuit and not reglee, reglee       # B68-03 : la fin d'un mode n'est pas le matin
         if self.veille is not None:                          # A68-01
             if not self.hub.screen.asleep:
                 self.veille = None                           # un toucher, une sonnerie, une veilleuse l'a déjà rallumé
@@ -357,7 +362,7 @@ class EcranVivant:
                     "bornes": {"texte": TEXTE_MAX, "messages": MESSAGES_MAX}}
 
     # ------------------------------------------------------------------------------------- actions
-    def agir(self, b, client=None, reveil_permis=False, par="interface"):
+    def agir(self, b, client=None, reveil_permis=False, par="interface", jeton=None):
         """POST /api/ecran-vivant (et raccourcis.py). `reveil_permis` : l'appelant a une session PIN (vérifié par la route).
         Renvoie (état, détails de la réponse)."""
         a = champs(b, ACTIONS)
@@ -367,7 +372,7 @@ class EcranVivant:
                 self.debit.compter(client)
             self._maj()
             if a == "message":
-                plus = self._message(b, reveil_permis, par)
+                plus = self._message(b, reveil_permis, par, jeton)
             elif a == "message_fermer":
                 i = b.get("id")
                 if not isinstance(i, str) or not RE_ID.fullmatch(i):
@@ -392,7 +397,7 @@ class EcranVivant:
             etat = self.status()
         return etat, plus
 
-    def _message(self, b, reveil_permis, par):
+    def _message(self, b, reveil_permis, par, jeton=None):
         texte = nettoyer_texte(b.get("texte"), TEXTE_MAX)
         minutes = b.get("minutes", MINUTES_DEFAUT)
         if minutes is not None and not entier(minutes, *MINUTES_MESSAGE):
@@ -406,8 +411,10 @@ class EcranVivant:
         if par == "siri":                                    # A68-06
             if minutes is None or minutes > SIRI_MINUTES:
                 raise ApiError(400, "Par un raccourci, un message reste %d minutes au plus." % SIRI_MINUTES, "minutes")
-            if len(siri) >= SIRI_MAX:
-                raise ApiError(409, "Déjà %d messages de raccourcis en attente : attends qu'ils passent." % SIRI_MAX, "plein")
+            if sum(m["jeton"] == jeton for m in siri) >= SIRI_MAX:
+                raise ApiError(409, "Déjà %d messages de ce raccourci en attente : attends qu'ils passent." % SIRI_MAX, "plein")
+            if len(siri) >= SIRI_TOTAL:
+                raise ApiError(409, "Déjà %d messages de raccourcis en attente : attends qu'ils passent." % SIRI_TOTAL, "plein")
         elif len(self.file) >= MESSAGES_MAX and siri:
             self._retirer(siri[0])                           # un message de Justin prend la place du plus ancien d'un jeton
         if len(self.file) >= MESSAGES_MAX:
@@ -417,7 +424,7 @@ class EcranVivant:
         while i in ids:
             i = secrets.token_hex(4)
         m = {"id": i, "texte": texte, "minutes": minutes, "reveiller": reveiller, "essaye": False, "refus_eveil": False,
-             "par": "siri" if par == "siri" else "interface", "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None}
+             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None}
         rang = len(self.file)
         if par != "siri":                                    # devant ceux d'un jeton qui attendent, jamais devant celui qui s'affiche
             rang = next((k for k, x in enumerate(self.file) if x["par"] == "siri" and x["debut"] is None), rang)

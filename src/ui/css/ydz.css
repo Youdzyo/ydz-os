@@ -3358,14 +3358,16 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 17px; }
   .accueil-tete .appareils .ts-mots { display: none; }       /* A68-15 : le chiffre reste, les mots s'en vont */
   .accueil-tete .appareils .appareils-inconnus { margin-left: 0; }
-  .affichage .accueil-tete .horloge { font-size: 54px; }
+  .accueil-tete .horloge { font-size: 54px; }
   .affichage .accueil-tete .meteo-mini { margin-right: 0; }
 }
 
 @media (min-width: 761px) and (max-width: 1100px) {      /* petit écran tactile, interface complète */
-  .accueil-tete { gap: 10px; }
-  .accueil-tete .salut > div { max-width: 246px; }
-  .accueil-tete .horloge { font-size: 48px; }
+  .accueil-tete { gap: 8px; }
+  .accueil-tete .salut > div { max-width: 226px; }
+  .accueil-tete .appareils { padding: 8px 10px; gap: 6px; }
+  .accueil-tete .appareils .appareils-ts { padding-left: 6px; }
+  .accueil-tete .horloge { font-size: 40px; }              /* « 20:08 » est bien plus large que « 11:11 » */
   .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
 }
 /* page « Écran de la tour » */

@@ -626,8 +626,12 @@ class WifiInvite:
                 pass
 
     def note_vue(self):
-        self.state.set(CLE_NOTE, "vue")
-        return self.status()
+        """« Compris » (session exigée par la route). Vrai si la note était à lire : une seule écriture, une seule ligne au journal."""
+        with self.lock:
+            if self.state.get(CLE_NOTE) != "a_lire":
+                return False
+            self.state.set(CLE_NOTE, "vue")
+            return True
 
     def _reglages(self):
         r = self.state.get("wifi_invite")

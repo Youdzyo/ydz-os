@@ -560,7 +560,7 @@ class Hub:
             pass
         try:
             # A68-01 : l'écran en veille coupe son flux, donc l'instantané : l'alerte critique se lit ici
-            self.ecran_vivant.critique = any(x.get("en_ligne") and x.get("etat") == "crit" for x in nodes)
+            self.ecran_vivant.critique = any(x.get("en_ligne") and self._etat_sur(x) == "crit" for x in nodes)
             self.ecran_vivant.tick()          # 1.0.68 : messages, veilleuse (aucune écriture)
             self.invites.tick()               # 1.0.68 : fin du mode Invités (une écriture)
         except Exception:
@@ -827,6 +827,13 @@ class Hub:
             pass
         return out
 
+    @staticmethod
+    def _etat_sur(n):
+        """B68-04 : l'état d'un nœud pour l'état de la TOUR. Un pair qui n'a pas prouvé qu'il a la clé peut se dire « critique » :
+        cela reste un avertissement (alerte lisible), jamais l'alerte critique qui prend l'écran ou lève sa veille."""
+        e = n.get("etat")
+        return "warn" if e == "crit" and not n.get("verifie") else e
+
     def snapshot(self, own):
         nodes = self.nodes(own)
         alerts, level, tasks = [], "ok", []
@@ -838,9 +845,9 @@ class Hub:
                 level = "warn" if level == "ok" else level
                 continue
             for a in n.get("alertes", []):
-                alerts.append({"noeud": n["nom"], "niveau": n.get("etat", "warn"), "texte": a})
-            if n.get("etat") == "crit" or (n.get("etat") == "warn" and level == "ok"):
-                level = n["etat"]
+                alerts.append({"noeud": n["nom"], "niveau": self._etat_sur(n) or "warn", "texte": a})
+            if self._etat_sur(n) == "crit" or (self._etat_sur(n) == "warn" and level == "ok"):
+                level = self._etat_sur(n)
             if n["cle_invalide"]:
                 alerts.append({"noeud": n["nom"], "niveau": "warn",
                                "texte": "%s ne prouve pas qu'il a la clé de la tour : lance « sudo ydz appairer » dessus"

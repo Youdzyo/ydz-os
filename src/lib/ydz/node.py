@@ -1563,7 +1563,10 @@ def h_wifi_invite_set(n, r):
     if a == "cacher" and set(r.b) == {"action"}:
         out = w.cacher()
     elif a == "note_vue" and set(r.b) == {"action"}:
-        out = w.note_vue()
+        exiger_preuve_forte(n, r.ctx, "fermer cette note")   # B68-05 : ni l'écran seul, ni un jeton
+        if not w.note_vue():
+            r.ctx["pas_de_journal"] = True                   # déjà lue : rien à écrire
+        out = w.status()
     elif a == "montrer" and set(r.b) <= {"action", "clair"}:
         exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
         clair = r.b.get("clair", False)
