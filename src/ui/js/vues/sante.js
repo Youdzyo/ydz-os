@@ -276,7 +276,7 @@ function montrerIntegrite(r, noeud, apres) {
     rendu: () => `${enteteDialogue("Fichiers de YDZ OS", { icone: "file-search", sous: `${pl(nb, "différence", "différences")} depuis l'installation de la version ${esc(r.version || "en place")}` })}
       <div class="dlg-corps">${bloc("Modifiés", r.modifies)}${bloc("Ajoutés", r.ajoutes)}${bloc("Disparus", r.disparus)}
         ${nb ? "" : `<p class="bandeau ok">${ic("circle-check")}Plus aucune différence.</p>`}
-        <p class="note-fine">${ic("info")}« systemd: » : un réglage de service. Si tu reconnais ces changements, « J'ai fait ce changement » les note comme normaux. Sinon, installer la prochaine version remet les bons fichiers.</p></div>
+        <p class="note-fine sa-aide">${ic("info")}${r.unites ? "« systemd: » : un réglage de service. " : ""}Si tu reconnais ces changements, « J'ai fait ce changement » les note comme normaux. Sinon, installer la prochaine version remet les bons fichiers.</p></div>
       <footer class="dlg-pied">${nb && r.sig ? btn("sa-accepter", "J'ai fait ce changement", { icone: "check" }) : ""}${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
     actions: {
       async "sa-accepter"() {

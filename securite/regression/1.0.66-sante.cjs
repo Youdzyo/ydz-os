@@ -256,7 +256,7 @@ const DEBORDE = (largeur) => ({
       // une seule image longue : le téléphone, avec une page assez haute pour montrer les quatre cartes
       await p.setViewportSize({ width: 390, height: 2300 });
       await versCarte(p, 'sa-grille');
-      await pause(5200);                       // les messages en bas ont disparu
+      await pause(9000);                       // les messages en bas ont disparu
       await capture(p, '03-materiel-alimentation-stockage-telephone.png');
       await p.setViewportSize({ width: 390, height: 844 });
     }

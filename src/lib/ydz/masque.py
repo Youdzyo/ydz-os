@@ -15,20 +15,22 @@ RE_CONTROLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-
 # Mots qui annoncent un secret : la valeur qui suit « = », « : » ou un espace après « -- » est masquée.
 MOTS = (r"(?:mot[ _-]?de[ _-]?passe|mdp|pass(?:word|wd|phrase)|secret|token|jeton|api[ _-]?key|private[ _-]?key|auth[ _-]?key|"
         r"authorization|credential[s]?|(?<![a-zà-ÿ])(?:pass|pwd|phrase|billet|cl[eé](?:[ _-][a-z]+)?|cookie|set-cookie|psk|pin|"
-        r"code[ _-]?pin|signature|x-ydz-sig|sujet|topic))")
+        r"code[ _-]?pin|signature|x-ydz-[a-z]+|sujet|topic))")
 LIGNE_MAX = 1000                       # rien n'est cherché au-delà : le coût reste proportionnel à la longueur (A66-11)
 MOTIFS = (
     (re.compile(r"-----BEGIN [^-]{0,40}-----.*", re.S), M),
     (re.compile(r"\bydzr_[A-Za-z0-9_-]+"), "ydzr_" + M),
     (re.compile(r"(?i)\b(bearer|basic|digest)\s+[A-Za-z0-9+/=._~-]{4,}"), r"\1 " + M),
     (re.compile(r"\b(?:tskey|sk|ghp|gho|ghs|github_pat|xox[abp]|glpat|AKIA)[-_A-Za-z0-9]{8,}"), M),
+    (re.compile(r"(?i)\bbot\d{5,12}:[A-Za-z0-9_-]{20,}"), "bot" + M),
+    (re.compile(r"(?i)((?:token|jeton|key|pass\w*|secret)%3D)[^\s&%]+"), r"\1" + M),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*){0,2}"), M),                        # JWT
     (re.compile(r"(?i)\b(https?://[^\s/]*discord(?:app)?\.com/api/webhooks/)\S+"), r"\1" + M),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,12}://)[^\s/@]+@"), r"\1" + M + "@"),               # identifiants dans une adresse
     (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{1,12}://[^\s?#]+)\?\S+"), r"\1?" + M),                # paramètres d'une adresse
     (re.compile(r"\bydz-[a-z]{12,}\b"), "ydz-" + M),                                              # sujet ntfy tiré au hasard
     # mot de passe, phrase : la valeur peut contenir des espaces, on masque jusqu'à la fin de la ligne
-    (re.compile(r"(?i)(\b(?:mot[ _-]?de[ _-]?passe|pass(?:word|wd|phrase)|phrase)[\"']?\s*[=:]\s*).+"), r"\1" + M),
+    (re.compile(r"(?i)(\b(?:mot[ _-]?de[ _-]?passe|pass(?:word|wd|phrase)|phrase|psk)[\"']?\s*[=:]\s*).+"), r"\1" + M),
     # identifiants sans schéma (nom:secret@hôte), puis outils en ligne de commande
     (re.compile(r"(?<![\w.:@/-])([\w.+-]{1,64}):([^\s:@/]{1,128})@(?=[\w.-])"), r"\1:" + M + "@"),
     (re.compile(r"(?i)(\bsshpass\b[^\n]{0,40}?\s-p\s*)(\"[^\"]*\"?|'[^']*'?|\S+)"), r"\1" + M),

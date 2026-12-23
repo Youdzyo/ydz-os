@@ -991,7 +991,7 @@ try:
     verifier("A66-10", r["etat"] == "info" and "courant" not in r["phrase"] and "power_reset (non interprétée) : 2" in t10, "cause : seulement la marque de YDZ ; la puce en nombre brut dans le fichier", (r, t10[-900:]))
     # A66-11
     CAS = ["rsync justin:MonSecret1@nas.exemple.org:/x", 'nmcli password "MonSecret1 long"', "sshpass -p MonSecret1 ssh x", "curl -s -u justin:MonSecret1 http://x", "ADMIN_PW=MonSecret1",
-           "DB_PASS: MonSecret1", "API_KEY='MonSecret1 x'", "passwd MonSecret1", "MA_TOKEN=MonSecret1", "nom justin.x@MonSecret1.com", "nom forge.MonSecret1.ts.net", "x_SECRET=MonSecret1"]
+           "DB_PASS: MonSecret1", "API_KEY='MonSecret1 x'", "passwd MonSecret1", "MA_TOKEN=MonSecret1", "nom justin.x@MonSecret1.com", "nom forge.MonSecret1.ts.net", "x_SECRET=MonSecret1", "psk=ma phrase MonSecret1", "X-YDZ-Local: MonSecret1", "GET /x?jeton%3DMonSecret1", "bot123456:AAH-abcdefghMonSecret1xyz"]
     f11 = [c_ for c_ in CAS if "MonSecret1" in masquer(c_)]
     t0 = time.time()
     for x in ("1.2.3." * 1400, "a:" * 4000, "a@" * 4000, "A_" * 4000 + "KEY", "curl " * 1600, "a." * 4000 + "ts.ne", "sshpass " * 1000):

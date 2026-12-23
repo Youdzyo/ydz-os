@@ -2996,6 +2996,7 @@ a.puce-mois { display: inline-flex; align-items: center; }
 .sa-boots small { color: var(--texte-3); font-size: 15px; text-align: right; }
 .sa-fichier { border-radius: 14px; max-height: 60vh; }
 .sa-fichiers { display: grid; gap: 6px; font: 14px/1.5 var(--mono); color: var(--texte-2); }
+.sa-fichiers + .sa-aide { margin-top: 18px; }
 .sa-fichiers li { overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .sa-diag-tete { grid-template-columns: auto minmax(0, 1fr); } .sa-diag-tete .actions { grid-column: 1 / -1; justify-content: stretch; } }
 @media (max-width: 900px) { .sa-grille { grid-template-columns: minmax(0, 1fr); } }
