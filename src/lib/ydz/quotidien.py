@@ -345,7 +345,20 @@ class Quotidien:
             return any(c["son"] and 0 <= now - c["depuis"] < SON_S for c in self._lire()["cartes"])
 
     # =========================================================================================== état publié
-    def status(self):
+    def dates(self):
+        """1.0.69 : les anniversaires et dates qui reviennent, du plus proche au plus lointain."""
+        jour = jour_local(self.sys.now())
+        with self.lock:
+            l = [r for r in self._lire()["rappels"] if r["frequence"] == "annee"]
+        out = []
+        for r in l:
+            fete = prochaine_fete(r, jour)
+            out.append(dict({k: r[k] for k in ("id", "genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier",
+                                               "actif")}, prochain=fete.isoformat(), jours=(fete - jour).days, age=age_le(r, fete)))
+        return sorted(out, key=lambda x: (x["jours"], x["nom"]))
+
+    def status(self, complet=True):
+        """`complet` faux : l'état envoyé toutes les 2 s (A69-13), sans les dates."""
         now = self.sys.now()
         with self.lock:
             d = self._lire()
@@ -363,14 +376,8 @@ class Quotidien:
                 fete = self._fete_de_la_carte(r, next(x["cle"] for x in d["cartes"] if x["id"] == c["id"]), jour)
                 c["anniversaire"] = {"genre": r["genre"], "jours": (fete - jour).days, "age": age_le(r, fete)}
         auj = jour.isoformat()
-        anniv = []
-        for r in d["rappels"]:
-            if r["frequence"] == "annee":
-                fete = prochaine_fete(r, jour)
-                anniv.append(dict({k: r[k] for k in ("id", "genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier",
-                                                     "actif")}, prochain=fete.isoformat(), jours=(fete - jour).days,
-                                  age=age_le(r, fete)))
-        return {"anniversaires": sorted(anniv, key=lambda x: (x["jours"], x["nom"])),
+        plus = {"anniversaires": self.dates()} if complet else {}
+        return dict(plus, **{
                 "rappels": [{"id": r["id"], "nom": r["nom"], "heure": r["heure"], "icone": r["icone"],
                              "frequence": r["frequence"], "jours": list(r["jours"]), "jour_mois": r["jour_mois"],
                              "date": r["date"], "depart": r["depart"], "annonce": r["annonce"], "notifier": r["notifier"],
@@ -378,8 +385,8 @@ class Quotidien:
                              "passe": r["frequence"] == "date" and (r["id"] in d["faits"] or r["date"] < auj)}
                             for r in d["rappels"] if r["frequence"] != "annee"],
                 "cartes": cartes, "attente_matin": nuit and bool(cartes), "muet": self.muet(), "heure": int(now),
-                "bornes": {"rappels": MAX_RAPPELS, "anniversaires": MAX_ANNIV, "avances": list(AVANCES), "nom": NOM_MAX, "rattrapage_h": RATTRAPAGE_S // 3600,
-                           "date_jours": DATE_MAX_JOURS}}
+                "bornes": {"rappels": MAX_RAPPELS, "nom": NOM_MAX, "rattrapage_h": RATTRAPAGE_S // 3600,
+                           "date_jours": DATE_MAX_JOURS}})
 
     @staticmethod
     def _fete_de_la_carte(r, cle, jour):

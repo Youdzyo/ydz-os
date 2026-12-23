@@ -46,7 +46,7 @@ from .resume_soir import ResumeSoir
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
-from . import paquet
+from . import journee, paquet
 
 from . import auth as authmod
 from . import config
@@ -877,13 +877,12 @@ class Hub:
                 "ecran_vivant": self._bloc(self.ecran_vivant.status),       # 1.0.68
                 "tableau": self._bloc(self.tableau.status),                 # 1.0.68 : post-it, comptes à rebours, favoris
                 "invites": self._bloc(self.invites.status),                 # 1.0.68
-                "courses": self._bloc(self.courses.status), "pomodoro": self._bloc(self.pomodoro.status),      # 1.0.69
-                "ciel": self._bloc(self.ciel.status), "resume_soir": self._bloc(self.resume_soir.status),      # 1.0.69
+                "journee": self._bloc(lambda: journee.etat(self)),          # 1.0.69 : compteurs et révisions, jamais de liste
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
                 "horloge": self._bloc(self.horloge.status),        # 1.0.57 : minuteurs, réveils, sonnerie en cours
-                "quotidien": self._bloc(self.quotidien.status),    # 1.0.63 : rappels, cartes à l'écran
+                "quotidien": self._bloc(lambda: self.quotidien.status(complet=False)),    # 1.0.63 : rappels, cartes à l'écran
                 "terminal": self._bloc(self.terminal.snapshot),
                 "donnees": self._bloc(self.donnees.resume),       # 1.0.59 : données 4G (résumé)
                 "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)

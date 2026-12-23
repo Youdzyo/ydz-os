@@ -20,7 +20,7 @@ from .horloge import RE_ID
 
 CLE = "courses"
 ARTICLES_MAX, NOM_MAX, QUANTITE_MAX = 60, 60, 20
-DICTES_MAX = 5                            # articles dans une seule phrase
+DICTES_MAX = 8                            # articles dans une seule phrase
 ACTIONS = {
     "ajouter": {"nom", "quantite"},
     "modifier": {"id", "nom", "quantite"},
@@ -146,9 +146,8 @@ NOMBRES = {"un": "1", "une": "1", "deux": "2", "trois": "3", "quatre": "4", "cin
 RE_COMPTE = re.compile(r"^(\d{1,4}(?:[.,]\d{1,2})?|%s)\s+(\S.*)$" % "|".join(NOMBRES), re.I | re.S)
 RE_MESURE = re.compile(r"^(litres?|l|cl|ml|kilos?|kg|grammes?|g|paquets?|bo[iî]tes?|bouteilles?|packs?|sachets?|pots?|tranches?|"
                        r"barquettes?|briques?|tubes?|rouleaux?)\s+(?:de\s+|d\s*['’]\s*)(\S.*)$", re.I | re.S)
-# La suite d'un « et » ou d'une virgule n'est un autre article que si elle commence comme un article (« et du pain », « et 2 … ») :
-# « sel et poivre » reste d'un seul tenant.
-RE_SEPARATEUR = re.compile(r"\s*(?:(?<!\d),\s*(?:et\s+)?|\s+et\s+)(?=%s|\d|(?:%s)\s)" % (ARTICLE, "|".join(NOMBRES)), re.I)
+# « lait, pain et œufs » : trois articles. Une virgule entre deux chiffres (« 1,5 kg ») n'est pas une séparation.
+RE_SEPARATEUR = re.compile(r"\s*(?:(?:,(?=\s)|(?<!\d),|,(?!\d))\s*(?:et\s+)?|\s+et\s+)", re.I)
 LECTURES = {tuple(x.split()) for x in (
     "liste de courses", "lis la liste de courses", "lis ma liste de courses", "lis moi la liste de courses",
     "lis moi ma liste de courses", "quelle est la liste de courses", "quelle est ma liste de courses",

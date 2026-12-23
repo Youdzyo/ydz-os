@@ -306,7 +306,7 @@ class EcranVivant:
                                   "fin": int(round(now + v["fin"] - t))} if v else None,
                     "carrousel": r["carrousel"], "economiseur": r["economiseur"],
                     "ecran": {"present": self.present(), "en_veille": sc.asleep, "nuit": self._nuit(),
-                              "luminosite": sc.luminosite() if sc.path and sc.max else None},
+                              "luminosite": sc.voulue() if sc.path and sc.max else None},
                     "bornes": {"texte": TEXTE_MAX, "messages": MESSAGES_MAX}}
 
     # ------------------------------------------------------------------------------------- actions

@@ -364,7 +364,7 @@ POLITESSE_FIN = (("s", "il", "te", "plait"), ("s", "il", "vous", "plait"), ("stp
 # Ce qui ressemble à une action : sans forme complète reconnue, la phrase n'est pas comprise (rien n'est fait).
 MOTS_ACTION = {"mode", "minuteur", "minuterie", "timer", "musique", "chanson", "morceau", "pause", "suivant", "suivante",
                "pc", "ordi", "ordinateur", "sonnerie", "alarme", "veilleuse", "affiche", "afficher", "affichez", "ecris",
-               "ecrire", "ecrivez", "cinema", "absent", "nuit", "travail", "vacances", "courses"}
+               "ecrire", "ecrivez", "cinema", "absent", "nuit", "travail", "vacances"}
 V_MODE = {"mets", "met", "mettre", "passe", "passer", "active", "activer", "lance", "lancer", "enclenche", "repasse",
           "reviens", "remets", "declenche"}
 V_STOP_MODE = {"arrete", "arreter", "stoppe", "stopper", "coupe", "couper", "desactive", "desactiver", "quitte",
@@ -587,7 +587,7 @@ def sans_debut_poli(t):
 
 
 # 1.0.69 : des mots qui, dans un article dicté, annoncent une autre demande ou une phrase rapportée : rien n'est ajouté
-INTERDITS_COURSES = (MOTS_RAPPORTES | MOTS_ACTION | {"liste", "lance", "active", "eteins", "allume", "arrete", "supprime", "retire",
+INTERDITS_COURSES = (MOTS_RAPPORTES | MOTS_ACTION | {"liste", "courses", "lance", "active", "eteins", "allume", "arrete", "supprime", "retire",
                                                      "enleve"}) - {"nuit", "travail", "vacances", "alarme"}
 
 
@@ -608,7 +608,7 @@ def _action_message(texte):
     if not mots or not dit or len(dit) > 120:
         return None
     tous = set(mots)
-    if tous & (MOTS_RAPPORTES | VERBES_ACTION | (MOTS_ACTION - {"vacances", "travail", "nuit", "absent", "courses"})):
+    if tous & (MOTS_RAPPORTES | VERBES_ACTION | (MOTS_ACTION - {"vacances", "travail", "nuit", "absent"})):
         return None
     if not explicite and (len(mots) == 1 and mots[0] in MOTS_PRONOMS or mots[0] in ("moi", "nous", "lui", "leur", "que", "qu")
                           or tous & MOTS_TOUR):

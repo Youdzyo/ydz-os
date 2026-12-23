@@ -4,16 +4,20 @@ Soleil et lune : calculés ici, sans réseau (maison.lever_coucher pour le solei
 moins d'une heure près sur l'instant d'une phase).
 
 « Luminosité de l'écran selon le soleil » (éteinte au départ ; seulement si l'écran a un rétroéclairage) : baisse doucement au
-coucher (30 min), remonte au lever. C'est une COUCHE en mémoire au-dessus du réglage de Justin (services.Screen.soleil), qui n'est
-jamais réécrit. Elle ne fait que baisser, et s'efface devant :
+coucher (30 min), remonte au lever. C'est une COUCHE en mémoire au-dessus de la luminosité choisie par Justin, réglages ou télécommande
+(services.Screen.soleil), qui n'est jamais réécrite. L'écran montre la plus basse des deux, et la couche s'efface devant :
   - un réglage fait à la main (curseur des réglages ou télécommande) : il garde la main jusqu'au lever du soleil suivant ;
   - une sonnerie, le lever de soleil d'un réveil, la veilleuse ;
   - la nuit de l'écran et le mode Nuit : pendant ce temps, elle ne remonte jamais la luminosité.
+Un écran éteint ou en veille ne reçoit aucune commande : la valeur est appliquée quand il se rallume.
 
 Alertes météo (éteintes au départ) : elles lisent la météo DÉJÀ relevée par maison.py, jamais une requête de plus.
   gel        le minimum prévu entre 20 h et 9 h descend au seuil ; dite entre 16 h et 23 h ;
   pluie      « dans l'heure » (probabilité de l'heure en cours ou de la suivante, entre 7 h et 22 h) ou « demain » (18 h - 22 h) ;
   canicule   le maximum du jour atteint le seuil (dite entre 8 h et 12 h), ou celui de demain (18 h - 22 h).
+Heures et jours sont ceux de la VILLE (A69-05 : décalage rendu par le service dans la même réponse) ; décalage inconnu : ni « dans
+l'heure », ni « la nuit prochaine ». Rien non plus entre 23 h et 7 h à l'heure de la tour. « Dans l'heure » se périme : retenue plus
+d'une heure par un mode, elle est abandonnée (A69-06).
 Une par jour et par type au plus (gardé sur le disque), type de notification « meteo » (budget à part), niveau « info » : les modes
 Cinéma et Travail les retiennent comme les autres. Rien ne part en mode Nuit, ni sur un relevé de plus de 4 heures.
 """
@@ -94,6 +98,7 @@ class Ciel:
         self.debit = Debit(self.sys.monotonic)
         self._cache = None                 # ((demi-heure, lat, lon), {"soleil", "lune"})
         self._minute = None
+        self._en_retard = False            # luminosité changée pendant que l'écran était éteint : à appliquer quand il se rallume
         self._manuel = None                # dernier réglage de luminosité fait à la main (télécommande : en mémoire seulement)
         hub.screen.sur_manuel = self._regle_a_la_main
 
@@ -172,7 +177,15 @@ class Ciel:
         l = r["luminosite"]
         return dict(self.astres(), alertes={k: r[k] for k in SEUILS},
                     luminosite={"actif": l["actif"], "soir": l["soir"], "possible": bool(sc.path and sc.max),
-                                "baissee": sc.soleil is not None, "a_la_main": l["actif"] and self._tenu(self.sys.now(), l)})
+                                "baissee": sc.soleil is not None, "a_la_main": l["actif"] and self._tenu(self.sys.now(), l)},
+                    meteo=self._meteo())
+
+    def _meteo(self):
+        """Les sept jours (l'état, lui, n'en porte que trois) ; `fuseau` faux : le décalage de la ville n'est pas connu."""
+        m = self.hub.maison
+        if not isinstance(m.meteo, dict):
+            return None
+        return {"jours": m.meteo.get("jours") or [], "maj": m.meteo.get("maj"), "fuseau": m.decalage is not None}
 
     # ------------------------------------------------------------------------------------- luminosité
     def _regle_a_la_main(self, durable):
@@ -190,7 +203,7 @@ class Ciel:
 
     def _tenu(self, now, l):
         """Un réglage à la main garde la main jusqu'au lever du soleil suivant."""
-        m = max(self._manuel or 0, l["manuel"] or 0)
+        m = min(int(now), max(self._manuel or 0, l["manuel"] or 0))
         if not m:
             return False
         lieu = self._lieu()
@@ -202,50 +215,64 @@ class Ciel:
 
     def _luminosite(self, now):
         """(sous self.lock) Pose, change ou enlève la couche du soleil."""
-        sc, l = self.hub.screen, self.reglages()["luminosite"]
+        sc, r = self.hub.screen, self.reglages()
+        l = r["luminosite"]
         if not (sc.path and sc.max):
             sc.soleil = None
             return
+        if l["actif"] and max(self._manuel or 0, l["manuel"] or 0) > now + 60:
+            # A69-08c : réglée à la main pendant que l'horloge avançait : cela compte pour maintenant (une écriture, une fois)
+            if self._manuel is not None:
+                self._manuel = min(self._manuel, int(now))
+            if l["manuel"] is not None:
+                l["manuel"] = min(l["manuel"], int(now))
+                self.state.set(CLE, r)
         h = self.hub.horloge
         libre = not l["actif"] or h.sonnerie is not None or h.aube is not None or self.hub.ecran_vivant.veilleuse is not None \
             or self._tenu(now, l)
         s = None if libre else soleil(now, *self._lieu())
-        cible = None
+        cible, avant = None, sc.luminosite()
         if s is not None:
-            if self._manuel is not None:                     # le soleil s'est levé depuis : la télécommande a rendu la main
-                self._manuel = sc._lum = None
-            jour = sc.reglee()
+            jour = sc.voulue()
             baisse = min(1.0, max(0.0, (now - s["coucher"]) / RAMPE_S)) if now >= s["lever"] else 1.0
             if s["lever"] <= now < s["lever"] + RAMPE_S:
                 baisse = max(baisse, 1 - (now - s["lever"]) / RAMPE_S)
             if baisse > 0 and l["soir"] < jour:
                 cible = int(round(jour + (l["soir"] - jour) * baisse))
             if self.hub.maison.nuit()["en_cours"] and sc.soleil is not None and (cible is None or cible > sc.soleil):
-                return                                       # la nuit de l'écran ne remonte jamais la luminosité
-        if cible != sc.soleil:
-            sc.soleil = cible
-            if not sc.asleep:
-                sc._apply()
+                cible = sc.soleil                            # la nuit de l'écran ne remonte jamais la luminosité
+        sc.soleil = cible
+        self._en_retard = self._en_retard or sc.luminosite() != avant
+        if self._en_retard and sc.asleep:
+            self._en_retard = False                          # au réveil, l'écran prend de lui-même la bonne valeur
+        elif self._en_retard and self.hub.maison.sortie() != "eteint":
+            self._en_retard = False
+            sc._apply()
 
     # ------------------------------------------------------------------------------------- alertes
+    def _heure_ville(self, t):
+        """L'heure de la ville de la météo (celle de la tour tant que le décalage n'est pas connu)."""
+        z = self.hub.maison.decalage
+        return time.localtime(t) if z is None else time.gmtime(t + z)
+
     def _candidates(self, r, now):
         """[(type, texte)] des alertes à donner maintenant."""
         m = self.hub.maison
         if not isinstance(m.meteo, dict) or not 0 <= now - (m.meteo.get("maj") or 0) <= FRAICHE_S:
             return []
-        lt = time.localtime(now)
+        lt, connu = self._heure_ville(now), m.decalage is not None
         h, auj = lt.tm_hour, _dt.date(*lt[:3])
         demain = (auj + _dt.timedelta(days=1)).isoformat()
         jours = {j["date"]: j for j in m.meteo.get("jours") or []}
         out = []
-        if r["gel"]["actif"] and 16 <= h < 23:
+        if r["gel"]["actif"] and connu and 16 <= h < 23:
             t = [x[1] for x in m.previsions if auj.isoformat() + "T20" <= x[0] <= demain + "T09" and x[1] is not None]
             if t and min(t) <= r["gel"]["seuil"]:
                 out.append(("gel", "Gel possible la nuit prochaine : %s °C au plus froid." % _signe(min(t))))
         if r["pluie"]["actif"]:
-            if r["pluie"]["quand"] == "heure" and 7 <= h < 22:
+            if r["pluie"]["quand"] == "heure" and connu and 7 <= h < 22:
                 ici = time.strftime("%Y-%m-%dT%H", lt)
-                suite = time.strftime("%Y-%m-%dT%H", time.localtime(now + 3600))
+                suite = time.strftime("%Y-%m-%dT%H", self._heure_ville(now + 3600))
                 p = [x[2] for x in m.previsions if x[0] in (ici, suite) and x[2] is not None]
                 if p and max(p) >= r["pluie"]["seuil"]:
                     out.append(("pluie", "Pluie probable dans l'heure (%d %%)." % max(p)))
@@ -262,9 +289,10 @@ class Ciel:
 
     def _alerter(self, now):
         r = self.reglages()
-        if not any(r[k]["actif"] for k in SEUILS) or self.hub.modes.actif() == "nuit":
+        if not any(r[k]["actif"] for k in SEUILS) or self.hub.modes.actif() == "nuit" \
+                or not 7 <= time.localtime(now).tm_hour < 23:
             return
-        auj = time.strftime("%Y-%m-%d", time.localtime(now))
+        auj = time.strftime("%Y-%m-%d", self._heure_ville(now))
         for k, texte in self._candidates(r, now):
             with self.lock:
                 r = self.reglages()
@@ -272,7 +300,8 @@ class Ciel:
                     continue
                 r["faits"][k] = auj
                 self.state.set(CLE, r)                       # noté AVANT l'envoi : jamais deux fois
-            self.hub.alerte("meteo", "info", texte, cle_limite=("meteo", k, auj))
+            self.hub.alerte("meteo", "info", texte, cle_limite=("meteo", k, auj),
+                            **({"expire": int(now) + 3600} if k == "pluie" and r["pluie"]["quand"] == "heure" else {}))
 
     def tick(self):
         """Boucle du hub (toutes les 2 s) ; les alertes : une fois par minute. Ne lève jamais."""

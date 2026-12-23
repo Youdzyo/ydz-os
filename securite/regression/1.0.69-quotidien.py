@@ -7,7 +7,7 @@ Démon simulé EN MÉMOIRE (horloges murale et monotone fausses, port libre de 1
   C  courses : bornes, textes hostiles, doublons, écritures, état abîmé ;  V  voix : permission décochée, phrases refusées ;
   A  anniversaires : jour J, N jours avant, 29 février, âge, agenda, bornes ;  P  Pomodoro : déroulé, mode d'avant, changement à la
   main, Nuit/Absent/Vacances, redémarrage ;  M  météo : une seule requête, taille, alertes, une par jour ;  L  soleil, lune,
-  luminosité ;  I  .ics : échappement, pliage, répétitions ;  R  résumé du soir ;  K  calculs ;  N  rien d'allumé au départ, routes.
+  luminosité ;  Z  un cas par constat d'audit A69 corrigé ;  I  .ics : échappement, pliage, répétitions ;  R  résumé du soir ;  K  calculs ;  N  rien d'allumé au départ, routes.
 """
 import json
 import os
@@ -182,7 +182,7 @@ try:
     verifier("V3", "3 articles" in lu and "Lait (2 bouteilles)" in lu, "la lire à voix haute", lu)
     rien = ["ajoute du lait", "n'ajoute pas de lait à la liste de courses", "il m'a dit d'ajouter du lait à la liste de courses", "ajoute du lait à la liste de courses et lance le minuteur",
             "ajoute un minuteur à la liste de courses", "supprime le lait de la liste de courses", "est-ce que tu ajoutes du lait à la liste de courses ?", "vide la liste de courses",
-            "ajoute à la liste de courses", "ajoute " + "du lait, " * 7 + "du sel à la liste de courses", "ajoute " + "x" * 90 + " à la liste de courses"]
+            "ajoute à la liste de courses", "ajoute " + "du lait, " * 8 + "du sel à la liste de courses", "ajoute " + "x" * 90 + " à la liste de courses"]
     trop = [q for q in rien if any(k[0] == "courses" for k in intentions(q))]
     verifier("V4", not trop, "%d phrases douteuses n'ajoutent rien" % len(rien), trop)
     verifier("V5", intentions("rajoute 1,5 kg de farine à la liste de courses")[0][1]["articles"] == [{"nom": "Farine", "quantite": "1,5 kg"}], "« 1,5 kg » n'est pas coupé à la virgule",
@@ -220,6 +220,19 @@ try:
     s.t = heure(2028, 2, 1)
     p28 = next(x for x in q.status()["anniversaires"] if x["nom"] == "Bissextile")["prochain"]
     verifier("A6", (p27, p28) == ("2027-02-28", "2028-02-29"), "29 février : le 28 les années ordinaires", (p27, p28))
+    s.t = heure(2027, 2, 27)
+    g(id=next(x for x in q.status()["anniversaires"] if x["nom"] == "Bissextile")["id"], actif=False)
+    g(id=next(x for x in q.status()["anniversaires"] if x["nom"] == "Bissextile")["id"], actif=True)
+    l = {}
+    for a, mo, j in ((2027, 2, 28), (2027, 3, 1), (2028, 2, 28), (2028, 2, 29)):
+        s.t = heure(a, mo, j, 9, 0) + 5
+        q._tick(force=True)
+        c = [x for x in q.status()["cartes"] if x["nom"] == "Bissextile"]
+        l[(a, mo, j)] = bool(c)
+        if c:
+            q.agir({"action": "fait", "id": c[0]["id"]})
+    verifier("A6b", l == {(2027, 2, 28): True, (2027, 3, 1): False, (2028, 2, 28): False, (2028, 2, 29): True}, "la CARTE du 29 février : le 28 en 2027, le 29 en 2028", l)
+    verifier("A6c", {(x["notifier"], x["annonce"], x["avance"], x["heure"]) for x in q.status()["anniversaires"] if x["nom"] == "Bissextile"} == {(False, "visuel", 0, "09:00")}, "au départ : ni notification, ni sonnerie")
     refus = [erreur(g, **dict({"nom": "a", "jour": 1, "mois": 1}, **x)) for x in ({"nom": " "}, {"nom": 3}, {"jour": 0}, {"jour": 31, "mois": 4}, {"jour": 30, "mois": 2}, {"mois": 13}, {"mois": True}, {"annee": 1899},
              {"annee": 2050}, {"annee": "1990"}, {"annee": 2023, "jour": 29, "mois": 2}, {"avance": 4}, {"avance": True}, {"heure": "9:00"}, {"annonce": "x"}, {"notifier": 1}, {"genre": "x"}, {"genre": []}, {"icone": "x"})]
     verifier("A7", None not in refus and "interne" not in refus, "bornes : tout refusé", refus)
@@ -262,21 +275,36 @@ try:
     verifier("P2", pm.status()["jour"]["n"] == 0, "le compteur repart à zéro le lendemain")
     from ydz.pomodoro import phases
     verifier("P3", [x[0] for x in phases({"travail": 25, "pause": 5, "longue": 15, "cycles": 6})][7] == "longue", "pause longue après la quatrième phase")
-    s, n, pm = pomo(mode={"mode": "cinema", "duree": "3h"})
-    fin0 = n.hub.modes.etat()["fin"]
+    s, n, pm = pomo()
     n0 = etat_ecrit(s)
     pm.agir({"action": "demarrer"})
-    mil = n.hub.modes.actif()
+    for _ in range(300):
+        passe(s, 2)
+        n.hub.modes.tick()
+        pm.tick()
+    n1 = etat_ecrit(s)
+    pm.agir({"action": "arreter"})
+    verifier("P4", (n1 - n0, etat_ecrit(s) - n1) == (1, 1) and n.hub.modes.actif() == "normal" and n.state.get("pomodoro_mode") is None, "une écriture au départ, aucune pendant, une à l'arrêt ; retour à Normal", (n1 - n0, etat_ecrit(s) - n1))
+    # A69-03 : pendant un film
+    s, n, pm = pomo(mode={"mode": "cinema", "duree": "3h"})
+    env = alertes(n)
+    n.hub.alerte("app", "warn", "retenue par le film")
+    avant = dict(n.state.get("mode"))
+    pm.agir({"action": "demarrer"})
+    pendant = pm.status()["mode_pose"], n.hub.modes.ecran_force(), n.state.get("mode") == avant, len(env), n.state.get("pomodoro_mode")
     passe(s, 600)
     pm.agir({"action": "arreter"})
-    e = n.hub.modes.etat()
-    verifier("P4", mil == "travail" and (e["id"], e["fin"], e["duree"]) == ("cinema", fin0, "3h") and n.state.get("pomodoro_mode") is None, "arrêt : retour au mode Cinéma, avec la fin qu'il avait", e)
-    verifier("P5", etat_ecrit(s) - n0 <= 4, "peu d'écritures sur la carte", etat_ecrit(s) - n0)
-    s, n, pm = pomo(mode={"mode": "cinema", "duree": "1h"})
+    verifier("P5", pendant == (False, "eteint", True, 0, None) and n.state.get("mode") == avant and not env, "A69-03 : pendant Cinéma, la séance compte seulement ; écran éteint, notifications toujours retenues", (pendant, env))
+    # le mode Travail tient jusqu'au bout de la séance, minute par minute
+    s, n, pm = pomo(cycles=1)
     pm.agir({"action": "demarrer"})
-    passe(s, 3700)
-    pm.agir({"action": "arreter"})
-    verifier("P6", n.hub.modes.actif() == "normal", "le Cinéma qui aurait fini entre-temps ne revient pas")
+    l = []
+    for _ in range(25 * 60 // 20 - 1):
+        passe(s, 20)
+        n.hub.modes.tick()
+        pm.tick()
+        l.append((pm.status()["actif"], n.hub.modes.actif()))
+    verifier("P6", set(l) == {(True, "travail")}, "le mode Travail ne finit jamais avant la séance", set(l))
     for change in ({"mode": "normal"}, {"mode": "nuit"}, {"mode": "travail", "duree": "4h"}, {"mode": "absent"}):
         s, n, pm = pomo()
         pm.agir({"action": "demarrer"})
@@ -296,14 +324,42 @@ try:
         a = n.state.get("mode") == avant, pm.status()["mode_pose"]
         pm.agir({"action": "arreter"})
         verifier("P8", a == (True, False) and n.state.get("mode") == avant, "en mode %s : la tour y reste" % m0["mode"], a)
-    s, n, pm = pomo(mode={"mode": "cinema", "duree": "3h"})
-    fin0 = n.hub.modes.etat()["fin"]
+    s, n, pm = pomo()
     pm.agir({"action": "demarrer"})
     passe(s, 300)
     n2 = nouveau(s=s)[1]
     av = n2.hub.modes.actif()
     n2.hub.pomodoro.tick()
-    verifier("P9", av == "travail" and n2.hub.modes.etat()["fin"] == fin0 and n2.hub.modes.actif() == "cinema" and not n2.hub.pomodoro.status()["actif"], "redémarrage : la séance est perdue, le mode d'avant revient")
+    verifier("P9", av == "travail" and n2.hub.modes.actif() == "normal" and not n2.hub.pomodoro.status()["actif"] and n2.state.get("pomodoro_mode") is None, "redémarrage : la séance est perdue, le mode Normal revient")
+    s, n, pm = pomo()
+    refus = [erreur(n.hub.modes.agir, dict({"mode": "travail", "duree": "1h"}, **{k: 1})) for k in ("exact", "plus", "fin", "fin_exacte", "origine", "debut")]
+    verifier("P9a", None not in refus and n.hub.modes.actif() == "normal", "les réglages internes d'un mode ne se donnent pas par la route", refus)
+    # A69-04 : une demande avant le premier tour de boucle
+    s, n, pm = pomo()
+    pm.agir({"action": "demarrer"})
+    n2 = nouveau(s=s)[1]
+    p2 = n2.hub.pomodoro
+    p2.agir({"action": "demarrer"})
+    a = p2.status()["mode_pose"], n2.hub.modes.actif()
+    p2.agir({"action": "arreter"})
+    verifier("P9b", a == (True, "travail") and n2.hub.modes.actif() == "normal" and n2.state.get("pomodoro_mode") is None, "A69-04 : redémarrage puis « démarrer » aussitôt : pas de clé orpheline, retour à Normal", a)
+    for saut in (400 * 86400, 7200, -86400):
+        s, n, pm = pomo()
+        pm.agir({"action": "demarrer"})
+        passe(s, 60)
+        s.t += saut
+        l = []
+        for _ in range(23):
+            n.hub.modes.tick()
+            pm.tick()
+            l.append((pm.status()["phase"], n.hub.modes.actif(), pm.status()["mode_pose"]))
+            passe(s, 60)
+        env = alertes(n)
+        n.hub.alerte("app", "warn", "ordinaire")
+        reste = n.hub.modes.etat()["fin"] - s.t
+        pm.agir({"action": "arreter"})
+        verifier("P9c", set(l) == {("travail", "travail", True)} and [a_["texte"] for a_ in env] in ([], ["ordinaire"]) and 0 < reste < 6 * 3600 and n.hub.modes.actif() == "normal",
+                 "A69-04 : l'heure saute de %d s : le mode suit la séance" % saut, (set(l), reste))
     s, n, pm = pomo()
     pm.agir({"action": "demarrer"})
     n.hub.modes.agir({"mode": "travail", "duree": "4h"})
@@ -333,7 +389,7 @@ try:
     def reponse(tmin=-3, tmax=4, proba=10, demain=10):
         h0 = int(s.t // 3600) * 3600
         iso = lambda t, f_="%Y-%m-%dT%H:00": time.strftime(f_, time.localtime(t))        # noqa: E731
-        return {"current": {"time": iso(s.t, "%Y-%m-%dT%H:%M"), "temperature_2m": 3.2, "apparent_temperature": 1, "weather_code": 3, "is_day": 0, "wind_speed_10m": 9, "relative_humidity_2m": 80},
+        return {"utc_offset_seconds": 3600, "current": {"time": iso(s.t, "%Y-%m-%dT%H:%M"), "temperature_2m": 3.2, "apparent_temperature": 1, "weather_code": 3, "is_day": 0, "wind_speed_10m": 9, "relative_humidity_2m": 80},
                 "hourly": {"time": [iso(h0 + 3600 * k) for k in range(36)], "temperature_2m": [tmin if time.localtime(h0 + 3600 * k).tm_hour == 5 else 3 for k in range(36)],
                            "weather_code": [3] * 36, "is_day": [0] * 36, "precipitation_probability": [proba] * 36},
                 "daily": {"time": [iso(s.t + 86400 * k, "%Y-%m-%d") for k in range(7)], "temperature_2m_min": [tmin] * 7, "temperature_2m_max": [tmax] * 7, "weather_code": [61] * 7,
@@ -360,10 +416,10 @@ try:
             passe(s, 60)
             ci.tick()
     n1 = len(urls)
-    tours(10)
+    tours(100)
     verifier("M4", [a_["texte"] for a_ in env] == ["Gel possible la nuit prochaine : −3 °C au plus froid."] and env[0]["niveau"] == "info" and len(urls) == n1, "gel : une seule fois, sans requête de plus", env)
     n2 = nouveau(s=s)[1]
-    n2.hub.maison.meteo, n2.hub.maison.previsions = m.meteo, m.previsions
+    n2.hub.maison.meteo, n2.hub.maison.previsions, n2.hub.maison.decalage = m.meteo, m.previsions, m.decalage
     env2 = alertes(n2)
     n2.hub.ciel.tick()
     verifier("M5", not env2, "un redémarrage ne la répète pas")
@@ -401,6 +457,53 @@ try:
     avant = dict(r_, hourly={k: (v_ * 2)[:72] for k, v_ in r_["hourly"].items()}, daily={k: v_[:3] for k, v_ in r_["daily"].items() if "precip" not in k})
     ta, tm = len(json.dumps(avant, separators=(",", ":"))), len(json.dumps(r_, separators=(",", ":")))
     verifier("M10", tm < ta, "la réponse est plus petite qu'avant", "%d -> %d octets" % (ta, tm))
+
+    # A69-05 : le fuseau de la ville ; fenêtres ; A69-06 : « dans l'heure » se périme
+    def meteo(t, z, prob=lambda k: 0, froid=None, demain=0, pluie_=None, **reg):
+        """Une ville à `z` secondes d'UTC ; prob(k) : probabilité dans k heures."""
+        s, n = nouveau(t)
+        env = alertes(n)
+        n.hub.ciel.agir(dict({"action": "alertes"}, **dict(reg, **({"pluie": pluie_} if pluie_ else {}))))
+        iso = lambda x, f_="%Y-%m-%dT%H:00": time.strftime(f_, time.gmtime(x + (3600 if z is None else z)))      # noqa: E731
+        h0 = int(t // 3600) * 3600
+        d = {"current": {"time": iso(t, "%Y-%m-%dT%H:%M"), "temperature_2m": 9, "weather_code": 3, "is_day": 1},
+             "hourly": {"time": [iso(h0 + 3600 * k) for k in range(36)], "temperature_2m": [froid if froid is not None else 9] * 36, "weather_code": [3] * 36, "is_day": [1] * 36,
+                        "precipitation_probability": [prob(k) for k in range(36)]},
+             "daily": {"time": [iso(t + 86400 * k, "%Y-%m-%d") for k in range(7)], "temperature_2m_min": [1] * 7, "temperature_2m_max": [9] * 7, "weather_code": [3] * 7,
+                       "precipitation_sum": [0] * 7, "precipitation_probability_max": [demain] * 7}}
+        if z is not None:
+            d["utc_offset_seconds"] = z
+        s.http = lambda *a, **k: (200, d)
+        n.hub.maison._meteo_maj()
+        n.hub.ciel._minute = None
+        n.hub.ciel.tick()
+        return s, n, [a_["texte"] for a_ in env], env
+    P = {"pluie": {"actif": True, "seuil": 70, "quand": "heure"}}
+    T14 = heure(2027, 3, 10, 14)
+    l = {z: (len(meteo(T14, z * 3600, lambda k: 100 if k < 2 else 0, **P)[2]), len(meteo(T14, z * 3600, lambda k: 100 if k == 6 else 0, **P)[2])) for z in (1, -5, 7, 0, 5)}
+    verifier("Z5", set(l.values()) == {(1, 0)}, "A69-05 : ville à New York, à l'est, en UTC… : la pluie de l'heure qui vient est dite, celle de dans 6 heures non", l)
+    n = meteo(heure(2027, 3, 10, 18), None, lambda k: 100, None, 100, **P)
+    verifier("Z5b", n[2] == [] and n[1].hub.ciel.status()["meteo"]["fuseau"] is False and meteo(T14, 3600, **P)[1].hub.ciel.status()["meteo"]["fuseau"] is True, "A69-05 : décalage inconnu : pas d'alerte « dans l'heure », et la page le sait", n[2])
+    G = lambda h_, z=3600: len(meteo(heure(2027, 1, 12, h_), z, froid=-4, **{"gel": {"actif": True, "seuil": 0}})[2])      # noqa: E731
+    D = lambda h_: len(meteo(heure(2027, 3, 10, h_), 3600, demain=100, pluie_={"actif": True, "seuil": 70, "quand": "demain"})[2])      # noqa: E731
+    verifier("Z5c", [G(h_) for h_ in (9, 15, 16, 22, 23, 3)] == [0, 0, 1, 1, 0, 0] and G(18, None) == 0, "gel : seulement de 16 h à 23 h, et jamais sans décalage connu", [G(h_) for h_ in (9, 15, 16, 22, 23, 3)])
+    verifier("Z5d", [D(h_) for h_ in (9, 17, 18, 21, 22, 2)] == [0, 0, 1, 1, 0, 0], "pluie « demain » : seulement de 18 h à 22 h", [D(h_) for h_ in (9, 17, 18, 21, 22, 2)])
+    l = {}
+    for attente in (1800, 3700, 3 * 3600):
+        s, n = nouveau(T14)
+        n.hub.modes.agir({"mode": "cinema", "duree": "7h"})
+        env = alertes(n)
+        n.hub.ciel.agir(dict({"action": "alertes"}, **P))
+        n.hub.maison.meteo, n.hub.maison.decalage = {"maj": int(s.t), "jours": []}, 3600
+        n.hub.maison.previsions = [(time.strftime("%Y-%m-%dT%H", time.localtime(s.t)), 9, 100)]
+        n.hub.ciel.tick()
+        tenue = len(n.hub.modes.retenues)
+        n.hub.modes.sauver_retenues(force=True)
+        n.hub.modes._charger_retenues()                      # comme après un redémarrage
+        passe(s, attente)
+        n.hub.modes.agir({"mode": "normal"})
+        l[attente] = (tenue, [a_["texte"] for a_ in env])
+    verifier("Z6", l == {1800: (1, ["Pluie probable dans l'heure (100 %)."]), 3700: (1, []), 10800: (1, [])}, "A69-06 : « dans l'heure » retenue plus d'une heure : abandonnée, même après un redémarrage", l)
 
     # ============================================================================================ L. soleil, lune, luminosité
     utc = lambda *a_: calendar.timegm(a_ + (0,) * (6 - len(a_)))                        # noqa: E731
@@ -471,6 +574,50 @@ try:
     n.hub.modes.agir({"mode": "normal"})
     ci.tick()
     verifier("L9", (nuit_, sc.luminosite()) == (30, 80), "mode Nuit : jamais remontée avant sa fin", (nuit_, sc.luminosite()))
+    # A69-07 : jamais plus clair que sans l'option
+    s, n, sc, ci = ecran(False)
+    a_(s, ci, COUCHER + 3600)
+    sc.eclairer(15)
+    ci.agir({"action": "luminosite", "actif": True, "soir": 30})
+    x = [sc.luminosite()]
+    for t in (COUCHER + 7200, LEVER + 900, LEVER + 7200, COUCHER + 86400 + 3600):
+        a_(s, ci, t)
+        x.append(sc.luminosite())
+    verifier("Z7", x == [15] * 5, "A69-07 : 15 % à la télécommande, option allumée ensuite à 30 % : toujours 15 %", x)
+    s, n, sc, ci = ecran()
+    ecrits = []
+    vrai = s.write_sys
+    s.write_sys = lambda p_, *a, **k: (ecrits.append(p_), vrai(p_, *a, **k))[1]
+    a_(s, ci, COUCHER + 3600)
+    st = sc.status()
+    k0 = len(ecrits)
+    for _ in range(200):
+        a_(s, ci, s.t + 2)
+    verifier("Z8", (st["luminosite"], st["soleil"], n.hub.ecran_vivant.status()["ecran"]["luminosite"]) == (80, 30, 80) and k0 == 2 and len(ecrits) == k0,
+             "A69-08a : les curseurs gardent 80, l'écran dit 30 ; une commande par changement, aucune ensuite", (st, k0, len(ecrits)))
+    sc.asleep = True
+    ecrits.clear()
+    a_(s, ci, LEVER + 7200)
+    dort = len(ecrits)
+    sc.activity()
+    verifier("Z8b", dort == 0 and sc.luminosite() == 80 and len(ecrits) == 2, "écran en veille : aucune commande, la bonne valeur au réveil", (dort, ecrits))
+    n.hub.modes.agir({"mode": "cinema", "duree": "7h"})
+    ecrits.clear()
+    for k in range(60):
+        a_(s, ci, COUCHER + 86400 + 60 * k)
+    film = len(ecrits)
+    n.hub.modes.agir({"mode": "normal"})
+    ci.tick()
+    verifier("Z8c", film == 0 and sc.luminosite() == 30 and len(ecrits) == 2, "A69-08b : écran éteint par un film : aucune commande ; appliquée quand il se rallume", (film, ecrits))
+    s, n, sc, ci = ecran()
+    s.t += 400 * 86400
+    sc.set(luminosite=60)
+    s.t -= 400 * 86400
+    a_(s, ci, COUCHER + 3600)
+    soir1 = sc.luminosite()
+    n0 = etat_ecrit(s)
+    a_(s, ci, COUCHER + 86400 + 3600)
+    verifier("Z8d", (soir1, sc.luminosite()) == (60, 30) and etat_ecrit(s) == n0, "A69-08c : réglée avec une horloge en avance : elle tient ce soir, plus demain", (soir1, sc.luminosite()))
     verifier("L10", None not in [erreur(ci.agir, dict({"action": "luminosite"}, **x)) for x in ({}, {"soir": 31}, {"soir": True}, {"actif": 1}, {"manuel": 0})], "bornes")
 
     # ============================================================================================ I. .ics
@@ -479,6 +626,7 @@ try:
     r = lambda **k: q.agir(dict({"action": "regler", "heure": "19:30"}, **k))            # noqa: E731
     r(nom="Poubelle; jaune, \\n é" + "é" * 30, frequence="2semaines", jours=["mar"], depart="2027-03-10")
     r(nom="Loyer", frequence="mois", jour_mois=31)
+    q.agir({"action": "anniversaire", "nom": "Alice " + "é" * 34, "jour": 5, "mois": 5, "annee": 1990})
     r(nom="Passé", frequence="date", date="2027-03-10", heure="13:00")
     r(nom="En pause", frequence="jour", actif=False)
     q.agir({"action": "anniversaire", "nom": "Zoé", "jour": 29, "mois": 2, "annee": 2004, "avance": 1})
@@ -489,11 +637,13 @@ try:
     t = brut.decode()
     plat = t.replace("\r\n ", "")
     lignes = plat.split("\r\n")
-    verifier("I1", t.endswith("END:VCALENDAR\r\n") and "\n" not in t.replace("\r\n", "") and all(len(x.encode()) <= 75 for x in t.split("\r\n")), "lignes CRLF, 75 octets au plus")
-    verifier("I2", lignes.count("BEGIN:VEVENT") == lignes.count("END:VEVENT") == 4 and not any(x in plat for x in ("Passé", "En pause", "Une fois")), "rappels actifs, réveils répétés, anniversaires ; ni passé, ni en pause", lignes.count("BEGIN:VEVENT"))
+    verifier("I1", t.endswith("END:VCALENDAR\r\n") and "\n" not in t.replace("\r\n", "") and all(len(x.encode()) <= 75 for x in t.split("\r\n")) and any(len(x.encode()) > 80 for x in plat.split("\r\n")) and "\r\n " in t and plat.count("é" * 34) >= 1, "lignes CRLF, 75 octets au plus")
+    verifier("I2", lignes.count("BEGIN:VEVENT") == lignes.count("END:VEVENT") == 5 and not any(x in plat for x in ("Passé", "En pause", "Une fois")), "rappels actifs, réveils répétés, anniversaires ; ni passé, ni en pause", lignes.count("BEGIN:VEVENT"))
     verifier("I3", "RRULE:FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=TU" in lignes and "DTSTART:20270323T193000" in lignes and "RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1" in lignes and "DTSTART:20270331T193000" in lignes
              and "RRULE:FREQ=WEEKLY;WKST=MO;BYDAY=MO,FR" in lignes and "DTSTART:20270312T070000" in lignes and "DTSTART;VALUE=DATE:20280229" in lignes and "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" in lignes,
              "répétitions et premières dates justes", [x for x in lignes if x.startswith(("RRULE", "DTSTART"))])
+    verifier("I5", "SUMMARY:Anniversaire de Zoé" in lignes and any(x.startswith("SUMMARY:Anniversaire d'Alice") or x.startswith("SUMMARY:Anniversaire d’Alice") for x in lignes) and "2004" not in plat and "1990" not in plat,
+             "A69-16 : « Anniversaire de Zoé », ni âge ni année de naissance", [x for x in lignes if x.startswith("SUMMARY")])
     pire = "a\r\nEND:VEVENT\r\nBEGIN:VEVENT\nX:1;b,c\\d\r\u2028e\x00\x85"
     faux = ics.composer([{"id": "0" * 8, "nom": pire, "heure": "08:00", "frequence": "jour", "actif": True}], [], s.t).decode().replace("\r\n ", "").split("\r\n")
     verifier("I4", faux.count("BEGIN:VEVENT") == 1 and "SUMMARY:a\\nEND:VEVENT\\nBEGIN:VEVENT\\nX:1\\;b\\,c\\\\d\\ne" in faux, "un nom hostile (même entré autrement que par la route) ne crée ni ligne ni propriété", [x for x in faux if x.startswith("SUMMARY")])
@@ -509,6 +659,7 @@ try:
         rs.tick()
         rs.tick()
     n.hub.alerte("presence", "info", "Téléphone arrivé")
+    n.hub.alerte("minecraft", "warn", "Secret-décoché rejoint le serveur")          # type décoché au départ
     n.hub.alerte("sauvegarde", "warn", "Sauvegarde ratée [lien](http://x.fr) @everyone")
     env.clear()
     soir(heure(2027, 3, 10, 21, 1))
@@ -517,11 +668,13 @@ try:
     rs.agir({"actif": True, "heure": "21:00"})
     n.hub.alerte("disque", "crit", "Disque plein")
     immediate = [a["type"] for a in env]
-    soir(heure(2027, 3, 10, 21, 1))
+    for k in range(180):                                     # de minute en minute, jusqu'à minuit
+        soir(heure(2027, 3, 10, 21, 0) + 60 * k)
     res = [a for a in env if a["type"] == "resume_soir"]
     x = res[0]["texte_envoi"] if res else ""
     verifier("R2", immediate == ["disque"] and len(res) == 1 and x.startswith("3 alertes aujourd'hui : 1 critique, 1 avertissement, 1 information.") and "Disque plein" in x and res[0]["texte"] == "Résumé du soir",
              "l'alerte importante part tout de suite ; un seul résumé le soir", (immediate, x))
+    verifier("Z9", "Secret" not in x and "Minecraft" not in x and x.endswith("Et 1 autre dans le journal."), "A69-09 : un type décoché n'est que compté", x)
     ap = rs._texte([{"type": "sauvegarde", "niveau": "warn", "texte": "ratée [lien](http://x.fr) @everyone"}])
     verifier("R3", "http" not in ap and "@" not in ap and "[" not in ap, "ni lien, ni mention, ni balisage", ap)
     env.clear()
@@ -549,6 +702,31 @@ try:
     n.hub.alerte("app", "warn", "App en panne, absent")
     soir(heure(2027, 3, 14, 20, 1))
     verifier("R7", pendant == 0 and [a["type"] for a in env].count("resume_soir") == 2, "Travail le retient jusqu'à sa fin ; Absent le laisse passer", (pendant, [a["type"] for a in env]))
+    s, n = nouveau(heure(2027, 4, 1, 12))
+    env = alertes(n)
+    rs = n.hub.resume_soir
+    rs.agir({"actif": True, "heure": "21:00"})
+    n.hub.alerte("minecraft", "warn", "Secret-décoché")
+    soir(heure(2027, 4, 1, 21, 1))
+    seul = list(env)
+    n.state.set("resume_soir", dict(n.state.get("resume_soir"), fait="2027-09-01"))
+    l = []
+    for j in range(2, 5):
+        soir(heure(2027, 4, j, 12))                          # la boucle tourne dans la journée
+        n.hub.alerte("disque", "warn", "Disque %d" % j)
+        env.clear()
+        soir(heure(2027, 4, j, 21, 1))
+        l.append([a["type"] for a in env])
+    verifier("Z10", not seul and l == [["resume_soir"]] * 3, "rien que des types décochés : pas de message ; A69-10 : une date future ne rend pas muet", (seul, l))
+    n.state.set("resume_soir", dict(n.state.get("resume_soir"), fait=""))
+    n.hub.modes.agir({"mode": "nuit"})
+    n.hub.alerte("app", "warn", "ordinaire")
+    env.clear()
+    s.m += 4000
+    n.hub.alerte("app", "warn", "ordinaire, pendant la nuit")
+    ordinaire = len(env)
+    soir(heure(2027, 4, 4, 21, 5))
+    verifier("Z9b", (ordinaire, [a["type"] for a in env].count("resume_soir")) == (1, 1), "mode Nuit : même règle qu'une notification ordinaire (elle part)", (ordinaire, [a["type"] for a in env]))
     verifier("R8", None not in [erreur(rs.agir, x) for x in ({}, [], {"heure": "21:30"}, {"heure": 21}, {"actif": 1}, {"x": 1})], "bornes")
 
     # ============================================================================================ K. calculs
@@ -556,11 +734,12 @@ try:
     bons = {"combien font 12 fois 7": "12 × 7 = 84.", "20 % de 85": "20" + NB + "% de 85 = 17.", "250 grammes en onces": "250 grammes font environ 8,82 onces.", "3 plus 4 fois 2": "3 + 4 × 2 = 11.",
             "85 moins 20 %": "85 − 20" + NB + "% = 68.", "100 divisé par 3": "100 ÷ 3 ≈ 33,3333.", "180 degrés en fahrenheit": "180 degrés Celsius font 356 degrés Fahrenheit.",
             "Dis Siri, combien font deux mille trois cents plus quatre-vingt-dix-sept s'il te plaît ?": "2" + NB + "300 + 97 = 2" + NB + "397.", "2 cuillères à soupe en ml": "2 cuillères à soupe font 30 millilitres.",
-            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "5 divisé par zéro": "On ne peut pas diviser par zéro."}
+            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "1 livre en grammes": "1 livre anglaise (453,6 g) fait environ 453,59 grammes.", "0,12345 fois 1": "0,1235 × 1 ≈ 0,1235.", "moins 0,12345 fois 1": "−0,1235 × 1 ≈ −0,1235.",
+            "0.125 fois 8": "0,125 × 8 = 1.", "5 divisé par zéro": "On ne peut pas diviser par zéro."}
     lus = {q_: (calculs.repondre(q_) or {}).get("texte") for q_ in bons}
     verifier("K1", lus == bons, "%d calculs et conversions justes" % len(bons), {k: v_ for k, v_ in lus.items() if v_ != bons[k]})
-    faux = ["12", "20 %", "2 puissance 9999", "2**99999", "9^9", "5² + 3", "(3+4)", "1,2,3 + 4", "12/05/2026", "14:30 + 2", "12 fois", "fois 12", "3 plus 4 et lance le minuteur", "250 grammes en litres", "10 euros en dollars",
-            "-300 celsius en kelvin", "-5 grammes en kg", "__import__('os')", "exec 3 + 4", "9" * 13 + " + 1", "999999999999 * 999999999999", "+".join("1" * 60), "mille " * 30, "1e9 + 1", "0xff + 1", "nan + 1", "x + 1",
+    faux = ["12", "20 %", "2 puissance 9999", "2**99999", "9^9", "5² + 3", "(3+4)", "1,2,3 + 4", "12/05/2026", "24/12/2026", "3-4-2026", "14:30 + 2", "12 fois", "fois 12", "3 plus 4 et lance le minuteur", "250 grammes en litres", "10 euros en dollars",
+            "-300 celsius en kelvin", "-5 grammes en kg", "__import__('os')", "exec 3 + 4", "9" * 13 + " + 1", "999999999999 * 999999999999", "+".join("1" * 60), "mille " * 30, "1e9 + 1", "0xff + 1", "0x10 plus 1", "0x10", "5e3 + 1", "10g en onces", "12x7", "12/05", "05/12", "007 plus 1", "1.000 plus 1", "1,000 plus 1", "12.500 fois 2", "nan + 1", "x + 1",
             "٣ + ٤", "3 \u00d7", "", " ", "combien", "combien de données", "minuteur de 10 minutes"]
     compris = [q_ for q_ in faux if calculs.repondre(q_) is not None]
     verifier("K2", not compris and calculs.repondre(None) is None and calculs.repondre("1+" * 5000 + "1") is None, "%d phrases douteuses : pas comprises" % len(faux), compris)
@@ -578,6 +757,16 @@ try:
     o = n.hub.raccourcis.parler("combien font 12 fois 7", ("parler",), "t")
     o2 = n.hub.raccourcis.parler("combien font 12 puissance 7", ("parler", "mode"), "t")
     verifier("K5", o["ok"] and o["texte"] == "12 × 7 = 84." and o["_journal"] == "calcul" and not o2["ok"], "par « Parler à la tour » ; sinon, rien n'est fait", (o, o2))
+    verifier("K2b", calculs.repondre("1 plus 1" + " " * 20) and calculs.repondre("1 plus 1" + " " * 200) is None, "une phrase trop longue n'est pas un calcul")
+    # A69-01 : les lectures d'avant qui parlent de courses
+    avant68 = {"la météo pour les courses": "meteo", "donne la météo pour les courses": "meteo", "comment va la tour pour les courses": "etat", "courses données": "donnees", "affiche pense aux courses": "message"}
+    verifier("Z1", {q_: (intentions(q_) or [("rien",)])[0][0] for q_ in avant68} == avant68 and all(not intentions(q_) for q_ in ("les courses", "je pars faire les courses", "supprime le lait de la liste de courses")),
+             "A69-01 : ces phrases retrouvent leur réponse de la 1.0.68", {q_: intentions(q_) for q_ in avant68})
+    noms = lambda q_: [a["nom"] for k in intentions(q_) if k[0] == "courses" for a in k[1]["articles"]]      # noqa: E731
+    l = {"ajoute lait, pain et œufs à la liste de courses": ["Lait", "Pain", "Œufs"], "mets sel et poivre sur la liste de courses": ["Sel", "Poivre"], "ajoute 1,5 kg de farine, 2 citrons à la liste de courses": ["Farine", "Citrons"],
+         "ajoute " + ", ".join("truc" for _ in range(8)) + " à la liste de courses": ["Truc"] * 8, "ajoute " + ", ".join("truc" for _ in range(9)) + " à la liste de courses": [],
+         "ajoute du café sans sucre à la liste de courses": [], "ajoute plus de lait à la liste de courses": [], "évite d'ajouter du lait à la liste de courses": []}
+    verifier("Z11", {q_: noms(q_) for q_ in l} == l and intentions("ajoute du café sans sucre à la liste de courses") == [("negation", {})], "A69-11 : virgules et « et » séparent, 8 articles au plus ; un mot de refus arrête tout", {q_: noms(q_) for q_ in l if noms(q_) != l[q_]})
     anciennes = {"mode cinéma pendant 3 heures": "mode", "minuteur de 10 minutes pour les pâtes": "minuteur", "comment va la tour": "etat", "affiche pense aux courses": "message", "combien de données": "donnees", "demande à l'équipe combien font 2 plus 2": "agents"}
     verifier("K6", all(intentions(q_)[0][0] == i_ for q_, i_ in anciennes.items()), "les phrases d'avant marchent comme avant", {q_: intentions(q_) for q_ in anciennes})
 
@@ -587,6 +776,38 @@ try:
     bloc = page[page.index("export const CHOIX = {"):page.index("export const PHASES")]
     lus = {k: json.loads(v_) for k, v_ in re.findall(r"(\w+): (\[[^\]]*\])", bloc)}
     verifier("K7", lus == {k: list(v_) for k, v_ in dict(PO.CHOIX, **ciel.SEUILS, soir=ciel.SOIRS, heures=RS.HEURES).items()}, "les choix de la page sont exactement ceux du démon", lus)
+
+    # A69-13 : l'état ne porte que des compteurs et des révisions
+    s, n = nouveau()
+    hub = n.hub
+    iso = lambda k: time.strftime("%Y-%m-%d", time.localtime(s.t + 86400 * k))          # noqa: E731
+    hub.maison.meteo = {"ville": "Toulouse", "temp": 6, "ressenti": 3, "texte": "Couvert", "icone": "cloud", "vent": 12, "humidite": 80, "maj": int(s.t), "heures": [],
+                        "jours": [{"date": iso(k), "min": 1, "max": 8, "icone": "sun", "texte": "Ciel dégagé", "pluie": 10, "mm": 0.5} for k in range(7)]}
+    poids = lambda x: len(json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode())      # noqa: E731
+
+    def ajout():
+        """Ce que la 1.0.69 ajoute à l'état : le bloc « journee » (avec sa clé), et rien ailleurs."""
+        e = hub.snapshot(n.status())
+        assert not {"courses", "pomodoro", "ciel", "resume_soir"} & set(e) and "anniversaires" not in e["quotidien"]
+        assert len(e["affichage"]["meteo"]["jours"]) == 3 and set(e["affichage"]["meteo"]["jours"][0]) == {"date", "min", "max", "icone"}
+        return poids({"journee": e["journee"]}) - 1, e["journee"]
+    vide, e0 = ajout()
+    for k in range(60):
+        s.m += 2
+        hub.courses.agir({"action": "ajouter", "nom": "%02d" % k + "W" * 58, "quantite": "W" * 20})
+    for k in range(40):
+        s.m += 2
+        hub.quotidien.agir({"action": "anniversaire", "nom": "%02d" % k + "W" * 38, "jour": 1 + k % 28, "mois": 5, "annee": 1950 + k})
+    hub.pomodoro.agir({"action": "demarrer"})
+    hub.ciel.agir({"action": "alertes", "gel": {"actif": True}})
+    hub.resume_soir.agir({"actif": True})
+    plein, e1 = ajout()
+    verifier("Z13", vide <= 400 and plein <= 400 and all(e0[b_]["r"] != e1[b_]["r"] for b_ in e0) and e1["courses"]["total"] == 60, "A69-13 : au plus 400 octets de plus, listes vides ou pleines ; chaque bloc change de révision", (vide, plein, e1))
+    passe(s, 60)
+    e2 = ajout()[1]
+    from ydz import journee as JO
+    rep = {"courses": JO.courses(hub), "dates": JO.dates(hub), "pomodoro": JO.pomodoro(hub), "ciel": JO.ciel(hub), "soir": JO.soir(hub)}
+    verifier("Z13b", all(e2[b_]["r"] == e1[b_]["r"] == rep[b_]["revision"] for b_ in rep) and rep["ciel"]["meteo"]["jours"][6]["pluie"] == 10, "une minute plus tard, rien n'a changé : mêmes révisions, celles des routes", (e1, e2))
 
     # ============================================================================================ N. rien d'allumé, routes
     s, n = nouveau(heure(2027, 1, 12, 5))
@@ -599,6 +820,7 @@ try:
     for _ in range(24 * 12):
         passe(s, 300)
         m.previsions = [(time.strftime("%Y-%m-%dT%H", time.localtime(s.t + 3600 * k)), -8, 100) for k in range(36)]
+        m.decalage = 3600
         m.meteo = {"maj": int(s.t), "jours": [{"date": time.strftime("%Y-%m-%d", time.localtime(s.t + 86400 * k)), "max": 45, "min": -8, "pluie": 100} for k in range(7)]}
         for x in (n.hub.quotidien, n.hub.pomodoro, n.hub.ciel, n.hub.resume_soir):
             x.tick()
@@ -648,11 +870,12 @@ try:
     verifier("N6", h_["Content-Type"].startswith("text/calendar") and h_["Content-Disposition"] == 'attachment; filename="ydz-rappels.ics"' and h_["Cache-Control"] == "no-store" and "Témoin-A1" in t_, "le fichier .ics se télécharge, sans rester en cache", dict(h_))
     pub = json.dumps(visiteur.etat_public(hub), ensure_ascii=False)
     plein = http("GET", "/api/etat", None, ECRAN)[1]
+    lue = http("GET", "/api/courses", None, ECRAN)[1]
     js("POST", "/api/invites", {"duree": "2h"}, ECRAN)
     inv = codes(ECRAN)
     red = http("GET", "/api/etat", None, ECRAN)[1]
     tele = js("POST", "/api/ecran-vivant", {"action": "tele", "commande": "page", "page": "courses"}, J)[1].get("code")
-    verifier("N7", "Témoin" not in pub and "Témoin-C1" in plein and "Témoin-A1" in plein and "Témoin" not in red and not any(k_ in json.loads(red) for k_ in ("courses", "pomodoro", "ciel", "resume_soir", "quotidien"))
+    verifier("N7", "Témoin" not in pub and "Témoin-A1" in plein and "Témoin-C1" not in plein and "Témoin-C1" in lue and "Témoin" not in red and not any(k_ in json.loads(red) for k_ in ("journee", "quotidien"))
              and inv == {403} and tele == "invites", "espace visiteurs et mode Invités : rien de nouveau n'y est lu ni fait", (inv, tele))
     jo = json.dumps(hub.activite.liste(400), ensure_ascii=False)
     verifier("N8", "Témoin" not in jo and "Liste de courses" in jo and "Anniversaire ajouté" in jo, "journal d'activité : libellés fixes, aucun nom")

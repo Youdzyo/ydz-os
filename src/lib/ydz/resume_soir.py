@@ -2,8 +2,10 @@
 
 Il s'ajoute aux alertes, il ne remplace, ne retient ni ne retarde aucune d'elles : il lit seulement le journal des alertes
 (journal_alertes.py), après coup. Pas d'envoi si la journée est vide. Type « resume_soir », niveau « info », budget à part ; il
-passe par Hub.alerte comme le reste : retenu par Cinéma et Travail jusqu'à leur fin, envoyé pendant Absent et Vacances (la
-logique existante). Une fois par jour (gardé sur le disque) ; tour éteinte à l'heure dite : envoyé au retour, 2 heures plus tard
+ne parle que des types COCHÉS dans Notifications : les autres n'y sont que comptés, sans nom ni texte (« et 2 autres dans le
+journal »), et ne font pas partir de message à eux seuls (A69-09). Il passe par Hub.alerte comme le reste :
+retenu par les modes qui retiennent une notification ordinaire (Cinéma, Travail), envoyé dans les autres. Une fois par jour (gardé sur le disque ; une date dans le futur, laissée par une
+horloge fausse, est oubliée : A69-10) ; tour éteinte à l'heure dite : envoyé au retour, 2 heures plus tard
 au plus, sinon oublié.
 """
 import threading
@@ -54,7 +56,7 @@ class ResumeSoir:
 
     def apercu(self):
         """Ce que le message dirait maintenant (GET /api/resume-soir), ou None si la journée est vide."""
-        return self._texte(self._entrees(self.sys.now()))
+        return self._message(self.sys.now())
 
     def agir(self, b, client=None):
         """POST /api/resume-soir : {actif?, heure?}."""
@@ -83,6 +85,15 @@ class ResumeSoir:
         j = self.hub.journal_alertes
         with j.lock:
             return [dict(e) for e in j.lignes if debut <= e["t"] <= now and e["type"] not in SANS]
+
+    def _message(self, now):
+        coches = self.hub.notifs.reglages()["types"]
+        l = self._entrees(now)
+        dits = [e for e in l if coches.get(e["type"]) is True]
+        t, n = self._texte(dits), len(l) - len(dits)
+        if t and n:
+            t += "\nEt %d autre%s dans le journal." % (n, "s" * (n > 1))
+        return t
 
     @staticmethod
     def _texte(l):
@@ -124,10 +135,13 @@ class ResumeSoir:
                 r = self.reglages()
                 auj = time.strftime("%Y-%m-%d", time.localtime(now))
                 cible = cible_locale(now, r["heure"])
+                if r["fait"] > auj:                          # avant l'heure du soir : rien n'est fait ; après : on ne redit pas
+                    r["fait"] = auj if now >= cible else ""
+                    self.state.set(CLE, r)
                 if not r["actif"] or now < cible or r["fait"] >= auj:
                     return
                 self.state.set(CLE, dict(r, fait=auj))       # noté AVANT l'envoi : jamais deux fois
-            texte = self._texte(self._entrees(now)) if now - cible < RETARD_MAX_S else None
+            texte = self._message(now) if now - cible < RETARD_MAX_S else None
             if texte:
                 self.hub.alerte("resume_soir", "info", LIBELLE, ui=False, texte_envoi=texte, cle_limite=("resume_soir", auj))
         except Exception:                                    # noqa: BLE001

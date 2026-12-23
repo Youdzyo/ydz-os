@@ -451,7 +451,7 @@ class Agenda:
             if debut_jour <= e < fin_jour:
                 aujourdhui.append({"debut": e, "heure": "" if jd else _hhmm(e), "titre": ev["titre"] or "(sans titre)",
                                    "lieu": ev["lieu"] or None, "journee_entiere": bool(jd),
-                                   "local": bool(ev.get("local"))})
+                                   "local": bool(ev.get("local")), **({"fete": True} if ev.get("fete") else {})})
             elif e >= now:
                 suivants += 1
             # prochain = première occurrence encore à venir (y compris aujourd'hui), non journée entière passée

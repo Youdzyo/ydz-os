@@ -8,7 +8,7 @@ continue comme avant, et répond « je n'ai pas compris » s'il ne la connaît p
   Unités      longueur, masse, volume (cuisine comprise), température : UNITES, liste fermée.
   Bornes      120 caractères, 40 mots, 8 nombres de 12 chiffres au plus, résultat de moins d'un million de milliards. Les
               nombres sont des fractions exactes : le travail est borné par ces tailles.
-  Doutes      une date (« 12/05/2026 »), une heure, un nombre à deux virgules, des unités qui ne vont pas ensemble : None.
+  Doutes      une date (« 12/05/2026 », « 12/05 »), une heure, une écriture ambiguë (« 0x10 », « 10g », « 007 », « 1.000 »), un nombre à deux virgules, des unités qui ne vont pas ensemble : None.
 La réponse est recomposée à partir des nombres lus : le texte dicté n'y est jamais recopié.
 """
 import re
@@ -23,6 +23,9 @@ RESULTAT_MAX = 10 ** 15
 ESPACE = "\u00a0"
 
 RE_JETON = re.compile(r"\s*(?:(\d{1,3}(?: \d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?![.,]?\d)|([a-z]+)|([-+*/%°\u00d7\u00f7\u2212\u2013]))", re.A)
+# Écritures ambiguës (A69-02) : une lettre collée à un chiffre (« 0x10 », « 5e3 »), un zéro en tête (« 12/05 », « 007 »), un point ou
+# des zéros qui peuvent séparer des milliers (« 1.000 », « 1,000 »)
+RE_AMBIGU = re.compile(r"\d[a-z]|[a-z]\d|(?<![\d.,])0\d|(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3}(?!\d)|,000(?!\d))", re.A)
 RE_DATE = re.compile(r"\d\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d", re.A)
 OPERATEURS = ((("multiplie", "par"), "*"), (("divise", "par"), "/"), (("plus",), "+"), (("moins",), "-"), (("fois",), "*"),
               (("x",), "*"), (("+",), "+"), (("-",), "-"), (("\u2212",), "-"), (("\u2013",), "-"), (("*",), "*"),
@@ -139,7 +142,7 @@ def _jetons(texte):
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)                    # « vingt-cinq »
     t = re.sub(r"(?<=[a-z]),(?=\s)", " ", t)                       # « dis Siri, combien… »
     t = re.sub(r"[\s=?!.]+$", "", re.sub(r"\s+", " ", t)).strip()
-    if RE_DATE.search(t):
+    if RE_DATE.search(t) or RE_AMBIGU.search(t):
         return None
     out, i = [], 0
     while i < len(t):
@@ -186,7 +189,7 @@ def dire(v, decimales=4):
     if v and abs(v) < 1:
         while n < 12 and abs(v) * 10 ** n < 1000:
             n += 1
-    r = Fraction(round(v * 10 ** n), 10 ** n)
+    r = Fraction(int(abs(v) * 10 ** n + Fraction(1, 2)), 10 ** n) * (-1 if v < 0 else 1)      # le demi s'arrondit vers le haut
     entiere, reste = divmod(abs(r), 1)
     t = "{:,}".format(int(entiere)).replace(",", ESPACE)
     if reste:

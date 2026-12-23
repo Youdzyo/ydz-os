@@ -316,12 +316,17 @@ class Modes:
             self._debit(client)
             return self.changer(mode, duree, jusqua=jusqua, retour=retour)
 
-    def imposer(self, mode, debut=None, fin=None, duree=None, plus=None):
-        """1.0.69 (pomodoro.py, appel interne) : un mode avec une fin exacte (et, pour revenir au mode d'avant, son début).
+    def imposer(self, mode, fin=None, duree=None, plus=None):
+        """1.0.69 (pomodoro.py, appel interne) : un mode avec une fin exacte.
         `plus` : clés d'état à écrire dans la même écriture."""
-        return self.changer(mode, duree, exact=(debut, fin), plus=plus)
+        return self.changer(mode, duree, fin_exacte=fin, plus=plus)
 
-    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None, exact=None, plus=None):
+    def deplacer_fin(self, fin, plus):
+        """1.0.69 (pomodoro.py) : la fin du mode actif, après un saut d'horloge ; ce n'est pas un changement de mode."""
+        with self.lock:
+            self.state.set_plusieurs(dict(plus, **{CLE: dict(self.state.get(CLE), debut=int(self.sys.now()), fin=fin)}))
+
+    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None, fin_exacte=None, plus=None):
         """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change.
         A59-11 : le verrou de Donnees entoure la lecture et l'écriture de ses réglages (ordre : Modes, puis Donnees,
         puis State ; Donnees ne prend jamais celui de Modes)."""
@@ -343,8 +348,8 @@ class Modes:
                     avant[k] = self._lire(k, en_cours)
                     pose[k] = v
                     self._poser(k, v, en_cours, apres)
-                debut, fin = exact if exact else (None, self.fin_pour(duree, now, jusqua, retour))
-                nouveau.update(debut=now if debut is None else debut, fin=fin, duree=duree, avant=avant, pose=pose, chaleur=False)
+                fin = self.fin_pour(duree, now, jusqua, retour) if fin_exacte is None else fin_exacte
+                nouveau.update(debut=now, fin=fin, duree=duree, avant=avant, pose=pose, chaleur=False)
             en_cours[CLE] = nouveau
             en_cours.update(plus or {})
             sortie_cinema = cur["id"] in ("cinema", "travail")
@@ -378,6 +383,9 @@ class Modes:
     # =========================================================================================== boucle
     def tick(self):
         """Boucle du hub : fin de durée, chaleur pendant Cinéma, fin des 3 h de notifications en attente."""
+        pomodoro = getattr(self.hub, "pomodoro", None)
+        if pomodoro is not None:
+            pomodoro.recaler()                # 1.0.69 (A69-04) : l'heure a sauté : la fin du mode suit celle de la séance
         e = self.etat()
         now = self.sys.now()
         if e["id"] != "normal" and (e["debut_futur"] or not self._touches <= set(e["touches"])):
@@ -484,6 +492,8 @@ class Modes:
                "heure": a["heure"] if entier(a.get("heure"), 0, 2 ** 40) else 0}
         if isinstance(a.get("texte_envoi"), str):
             out["texte_envoi"] = a["texte_envoi"][:2000]
+        if entier(a.get("expire"), 0, 2 ** 40):          # 1.0.69 (A69-06) : après cet instant, elle ne veut plus rien dire
+            out["expire"] = a["expire"]
         c = a.get("cle_limite")
         if isinstance(c, (list, tuple)) and len(c) <= 10 and all(isinstance(x, (str, int)) and not isinstance(x, bool)
                                                                   for x in c):
@@ -607,6 +617,8 @@ class Modes:
         self.sauver_retenues(force=True)              # file vidée sur le disque AVANT les envois
         notifs = getattr(self.hub, "notifs", None)
         for a in l:
+            if a.get("expire") is not None and self.sys.now() >= a["expire"]:
+                continue                              # A69-06 : « dans l'heure », retenue plus d'une heure : abandonnée
             a = dict(a)
             if isinstance(a.get("cle_limite"), list):
                 a["cle_limite"] = tuple(a["cle_limite"])

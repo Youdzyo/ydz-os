@@ -50,7 +50,7 @@ function blocTele(v, i) {
       ${btn("ec-cmd", "Revenir à la normale", { icone: "rotate-ccw", d: { c: "auto" }, off: !v.tele.page && !v.tele.decal })}
       ${btn("ec-cmd", "", { icone: "chevron-right", classe: "rond", d: { c: "suivante" }, titre: "Page suivante" })}</div>
     <div class="ev-tele-rang deux">${btn("ec-cmd", "Mettre en veille", { icone: "moon", d: { c: "veille" } })}${btn("ec-cmd", "Rallumer", { icone: "sun", d: { c: "allumer" } })}</div>
-    ${l === null ? "" : `<label class="ev-lum"><span>${ic("sun")}Luminosité</span><input type="range" min="5" max="100" step="5" value="${l}" data-fin="ec-lum" aria-label="Luminosité de l'écran"><b>${l} %</b></label>`}`);
+    ${l === null ? "" : `<label class="ev-lum"><span>${ic("sun")}Luminosité</span><input type="range" min="5" max="100" step="5" value="${l}" data-fin="ec-lum" aria-label="Luminosité de l'écran"><b>${l} %</b></label>`}${Number.isInteger(S.etat.ecran?.soleil) ? `<p class="note-fine">${ic("sunset")}Baissée à ${S.etat.ecran.soleil} % par le coucher du soleil.</p>` : ""}`);
 }
 
 function blocVeilleuse(vue, v) {
