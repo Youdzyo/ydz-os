@@ -501,7 +501,9 @@ class Quotidien:
             except Exception:
                 pass
         self._compter("rappels_affiches", len(nouvelles))
-        self._compter("rappels_manques", oubliees + remplacees)
+        # A64-12 : « manqués » = des cartes AFFICHÉES et jamais faites (remplacées). Un rappel jamais affiché (tour éteinte
+        # plus de 12 h) n'y entre pas : les trois nombres parlent des mêmes cartes. Il reste écrit au journal d'activité.
+        self._compter("rappels_manques", remplacees)
         for r, son in nouvelles:
             self._annoncer(r, now, son)
         self._notifier([r for r, _ in nouvelles if r["notifier"]], now)

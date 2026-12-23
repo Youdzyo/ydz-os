@@ -2731,6 +2731,9 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .al-type { display: flex; align-items: center; gap: 8px; flex: 0 1 260px; color: var(--texte-3); font-size: 13.5px; }
 .al-type .champ { min-height: 50px; font-size: 16px; padding: 0 12px; color-scheme: dark; }
 .al-seg button { min-height: 44px; padding: 0 14px; font-size: 15px; }
+.al-erreur { display: flex; flex-direction: column; align-items: center; padding-bottom: 28px; }
+.al-erreur .vide { padding-bottom: 18px; }
+.al-erreur .btn { min-height: 48px; }
 .al-compte { color: var(--texte-2); font-size: 14.5px; padding-left: 4px; }
 .al-liste { padding: 4px 0; }
 .al-ligne { display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--trait); }
