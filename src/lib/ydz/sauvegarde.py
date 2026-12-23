@@ -22,18 +22,8 @@ vérifie que l'archive se déchiffre (openssl, la phrase par l'environnement) et
 sortie d'openssl : rien n'est extrait, aucun chemin de l'archive n'est écrit ni montré, taille et durée bornées). En tâche
 de fond, annulable, jamais deux à la fois, jamais pendant une sauvegarde, pas si le PC s'est rendormi. Résultat gardé
 avec la sauvegarde : verifiee = oui / non / impossible (PC éteint), date, raison en phrase fixe.
-
-1.0.65 : photos du cadre, sur demande (« Inclure les photos du cadre », éteint par défaut, code PIN pour l'allumer). Le
-dossier des photos reste dans EXCLUS (jamais parcouru) : photos.pour_sauvegarde() donne les photos de l'index une par
-une, revérifiées, plus l'index et les albums ; l'archive porte aussi le dossier lui-même (0700, root) pour qu'une
-restauration le recrée avec ses droits. Adapté à une grosse archive (2 Go) : compression légère (des photos ne se
-compressent pas), délai du chiffrement selon la taille, place libre vérifiée AVANT (archive en clair + chiffrée) : s'il en
-manque, la configuration part quand même, sans les photos, et c'est dit. Envoi (1 h), relecture (1 h, bornée par
-prlimit à la taille envoyée), déchiffrement et liste (30 min) : les bornes d'origine suffisent.
 """
 import hashlib
-import io
-import ipaddress
 import json
 import os
 import re
@@ -56,9 +46,6 @@ DONNEES_APPS = "/var/lib/ydz/donnees"
 EXCLUS = ("/var/lib/ydz/sauvegardes", "/var/lib/ydz/tmp", "/var/lib/ydz/cache",
           "/var/lib/ydz/jeton-local", "/var/lib/ydz/cle-pc", "/var/lib/ydz/cle-pc.pub",
           "/var/lib/ydz/cadre-photo")       # 1.0.60 (A60-01) : photos du cadre (jusqu'à 2 Go) : hors de la sauvegarde
-PHOTOS_ARCHIVE = "var/lib/ydz/cadre-photo"      # 1.0.65 : place des photos dans l'archive (celle d'origine)
-MARGE_PHOTOS = 10**9                    # 1.0.65 : à laisser libre sur la tour, en plus de l'archive en clair et chiffrée
-CHIFFREMENT_S, CHIFFREMENT_DEBIT = 600, 5 * 10**6       # délai d'openssl : 10 min, plus 1 s par tranche de 5 Mo
 DOSSIERS_CACHE = ("cache", ".cache", "__pycache__")
 DOSSIER_PC = "C:\\YDZ-Sauvegardes"
 REGLE_PC = "YDZ-SMB-forge"
@@ -90,7 +77,6 @@ CONTROLES_GARDES = 10                   # 1.0.62 : comptes rendus des 10 dernier
 # A62-11 : AAAAMMJJ-HHMMSS depuis la 1.0.62 (deux sauvegardes dans la même minute n'ont plus le même nom) ; l'ancien
 # format AAAAMMJJ-HHMM reste reconnu (relecture, ménage)
 RE_FICHIER = re.compile(r"^ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}(?:\d{2})?\.tar\.gz\.enc$")    # seul nom relu sur le PC
-RE_RESTE = re.compile(r"ydz-[a-z0-9-]{1,40}-\d{8}-\d{4}(?:\d{2})?\.tar\.gz(?:\.enc)?")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
 FICHIER_VERIF = "verif.tar.gz.enc"      # copie relue (dossier de travail, effacée après)
 DUREE_RELECTURE_MAX = 3600              # relecture sur le PC : 1 h au plus
@@ -315,7 +301,7 @@ def lister_tar(lecteur):
 
 DEFAUTS = {"actif": False, "hote": None, "partage": "YDZ-Sauvegardes", "utilisateur": "ydz-sauvegarde",
            "mot_de_passe": None, "heure": "04:00", "garder": 7, "inclure_donnees_apps": False,
-           "inclure_photos": False, "mode": "pc_allume", "intervalle_h": 20, "alerte_jours": SEUIL_RETARD_DEFAUT}
+           "mode": "pc_allume", "intervalle_h": 20, "alerte_jours": SEUIL_RETARD_DEFAUT}
 
 
 class ErreurSauvegarde(Exception):
@@ -360,50 +346,13 @@ def exclu(chemin, inclure_donnees=False):
     return any(p in DOSSIERS_CACHE for p in chemin.split("/"))
 
 
-def chemin_reseau(hote, ip_tour):
-    """1.0.65 : par où passe l'envoi, d'après l'adresse du PC : (genre, phrase). smbclient parle directement à cette
-    adresse (SMB3) : la tour ne choisit pas la route, on ne dit donc que ce que l'adresse permet d'affirmer."""
-    try:
-        ip = ipaddress.IPv4Address(hote)
-    except ValueError:
-        return "inconnu", "L'adresse du PC n'est pas encore réglée."
-    if ip in ipaddress.IPv4Network("100.64.0.0/10"):
-        return "tailscale", ("Attention : %s est une adresse Tailscale. L'envoi peut passer par Internet, donc par ta 4G." % ip)
-    if not any(ip in ipaddress.IPv4Network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
-        return "internet", "Attention : %s n'est pas une adresse de la maison. L'envoi passerait par Internet, donc par ta 4G." % ip
-    try:
-        meme = ip in ipaddress.IPv4Network("%s/24" % ip_tour, strict=False)
-    except ValueError:
-        meme = False
-    if meme:
-        return "maison", ("La tour envoie directement au PC (%s), sur le même réseau qu'elle : ça reste dans la maison et "
-                          "n'use pas la 4G." % ip)
-    return "autre", ("Le PC (%s) n'est pas sur le même réseau que la tour : selon ta box, l'envoi peut sortir de la "
-                     "maison." % ip)
-
-
-def ajouter_photos(tar, photos):
-    """1.0.65 : le dossier du cadre (0700) puis ses fichiers (0600), à leur place d'origine. `photos` : itérable de
-    (nom, octets, date). Retourne le nombre de fichiers ajoutés."""
-    n = 0
-    d = tarfile.TarInfo(PHOTOS_ARCHIVE)
-    d.type, d.mode, d.mtime = tarfile.DIRTYPE, 0o700, int(time.time())
-    tar.addfile(d)                                  # propriétaire : root (0:0), valeur par défaut de TarInfo
-    for nom, donnees, t in photos:
-        ti = tarfile.TarInfo(PHOTOS_ARCHIVE + "/" + nom)
-        ti.size, ti.mtime, ti.mode = len(donnees), int(t), 0o600
-        tar.addfile(ti, io.BytesIO(donnees))
-        n += 1
-    return n
-
-
-def construire_archive(dest, sources, exclure, extra=None, photos=None):
+def construire_archive(dest, sources, exclure, extra=None):
     """tar.gz de `sources` (chemins absolus) moins ce que `exclure(chemin)` refuse, plus `extra`
-    ({nom: octets}) et, sur demande, les photos du cadre (`photos` : voir ajouter_photos). Un fichier qui disparaît ou change pendant la lecture est sauté, pas fatal.
+    ({nom: octets}). Un fichier qui disparaît ou change pendant la lecture est sauté, pas fatal.
     Retourne (nombre de fichiers, liste des sautés)."""
     n, sautes = 0, []
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with tarfile.open(dest, "w:gz", compresslevel=6 if photos is None else 1) as tar:
+    with tarfile.open(dest, "w:gz", compresslevel=6) as tar:
         for src in sources:
             if not os.path.isdir(src) or exclure(src):
                 continue
@@ -420,9 +369,8 @@ def construire_archive(dest, sources, exclure, extra=None, photos=None):
                         n += 1
                     except OSError:
                         sautes.append(p)
-        if photos is not None:
-            n += ajouter_photos(tar, photos)
         for nom, data in (extra or {}).items():
+            import io
             ti = tarfile.TarInfo(nom)
             ti.size, ti.mtime, ti.mode = len(data), int(time.time()), 0o600
             tar.addfile(ti, io.BytesIO(data))
@@ -556,8 +504,7 @@ class Sauvegarde:
         try:
             if os.path.isdir(self.dossier_tmp):
                 for f in os.listdir(self.dossier_tmp):
-                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth", "smb-auth-sonde", "smb-auth-menage") \
-                            or RE_RESTE.fullmatch(f):    # 1.0.65 : archive d'un envoi coupé (courant) : photos comprises
+                    if f.startswith("verif.") or f in ("smb-auth-verif", "smb-auth", "smb-auth-sonde", "smb-auth-menage"):
                         try:
                             os.remove(os.path.join(self.dossier_tmp, f))
                         except OSError:
@@ -577,6 +524,7 @@ class Sauvegarde:
     def reglages(self):
         r = dict(DEFAUTS)
         r.update(self.state.get("sauvegarde") or {})
+        r.pop("inclure_photos", None)           # 1.0.65 : option pas encore disponible : un état qui la porterait est ignoré
         if r.get("mode") not in MODES:          # réglages d'avant 1.0.12 : le nouveau mode par défaut
             r["mode"] = DEFAUTS["mode"]
         if r.get("alerte_jours") not in SEUILS_RETARD or isinstance(r.get("alerte_jours"), bool):
@@ -605,9 +553,6 @@ class Sauvegarde:
         out["verifiee_le"] = d.get("verifiee_le") if v else None
         out["verif_raison"] = d.get("verif_raison") if v in ("non", "impossible") and d.get("verif_raison") in RAISONS.values() else None
         out["verifiable"] = self._verifiable(d)
-        # 1.0.65 : photos du cadre dans cette sauvegarde (nombre), ou pourquoi elles n'y sont pas
-        out["photos"] = d["photos"] if type(d.get("photos")) is int and d["photos"] >= 0 else None
-        out["photos_absentes"] = d.get("photos_absentes") if d.get("photos_absentes") in ("place", "illisible") else None
         return out
 
     def configuree(self, r=None):
@@ -676,12 +621,11 @@ class Sauvegarde:
                  "retard": self.retard(r, e), "degrade": self.degrade_public(e)}
         if complet:
             extra["controles"] = self.controles()
-            extra["photos_cadre"] = self.photos_cadre(r)
         return dict(extra, **{"actif": r["actif"], "heure": r["heure"], "garder": r["garder"], "mode": r["mode"],
                 "intervalle_h": r["intervalle_h"], "fait_aujourdhui": bool(ok) and time.strftime(
                     "%Y-%m-%d", time.localtime(ok)) == time.strftime("%Y-%m-%d", time.localtime(self.sys.now())),
                 "pc_en_ligne_depuis": self._pc_depuis,
-                "inclure_donnees_apps": r["inclure_donnees_apps"], "inclure_photos": r["inclure_photos"] is True, "hote": r["hote"], "partage": r["partage"],
+                "inclure_donnees_apps": r["inclure_donnees_apps"], "hote": r["hote"], "partage": r["partage"],
                 "utilisateur": r["utilisateur"], "mot_de_passe_defini": bool(r["mot_de_passe"]),
                 "derniere": self.derniere_publique(), "verif_etape": self.verif_etape if self.verif_en_cours else None,
                 "dernier_succes": (self.state.get("sauvegarde_etat") or {}).get("dernier_ok"),
@@ -689,29 +633,14 @@ class Sauvegarde:
                 "phrase_definie": bool(r.get("phrase")), "chiffree": True,
                 "smbclient": bool(self.sys.which("smbclient")), "openssl": bool(self.sys.which("openssl"))})
 
-    def photos_cadre(self, r=None):
-        """1.0.65 : ce qu'inclure les photos du cadre veut dire, annoncé AVANT d'activer : nombre, taille, place sur le PC
-        avec le nombre de sauvegardes gardées, place qui manque sur la tour, chemin réseau."""
-        r = r or self.reglages()
-        try:
-            nombre, octets = self.hub.photos.poids()
-        except Exception:
-            return None                          # dossier des photos refusé : la page du cadre le dit
-        genre, phrase = chemin_reseau(r.get("hote"), self.sys.primary_ip())
-        return {"nombre": nombre, "octets": octets, "garder": r["garder"], "octets_pc": octets * r["garder"],
-                "place_ok": self._place_photos(octets), "chemin": genre, "chemin_texte": phrase}
-
-    def _place_photos(self, octets):
-        """L'archive en clair PUIS la chiffrée tiennent-elles ensemble dans le dossier de travail, avec une marge ?"""
-        libre = self.sys.statvfs(self.dossier_tmp) or self.sys.statvfs(os.path.dirname(self.dossier_tmp))
-        return not libre or libre[1] >= 2 * octets + MARGE_PHOTOS
-
     def regler(self, b):
+        if "inclure_photos" in b:               # 1.0.65 (A65-01) : les photos du cadre auront leur propre archive, plus tard
+            raise ApiError(400, "Inclure les photos du cadre dans la sauvegarde : pas encore disponible.", "inclure_photos")
         r = self.reglages()
         avant_actif = r["actif"]
         avant_conf = self.configuree(r)
         avant_garder = r["garder"]
-        for k in ("actif", "inclure_donnees_apps", "inclure_photos"):
+        for k in ("actif", "inclure_donnees_apps"):
             if k in b:
                 if not isinstance(b[k], bool):
                     raise ApiError(400, "Champ « %s » invalide." % k, k)
@@ -1034,7 +963,7 @@ class Sauvegarde:
                                    "(sudo apt install openssl).")
         res = self.sys.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-salt",
                             "-in", src, "-out", dest, "-pass", "env:YDZ_PHRASE"],
-                           timeout=CHIFFREMENT_S + os.path.getsize(src) // CHIFFREMENT_DEBIT, env={"YDZ_PHRASE": phrase})
+                           timeout=600, env={"YDZ_PHRASE": phrase})
         if not res.ok:
             raise ErreurSauvegarde("chiffrement impossible (openssl) : %s" % (res.err or res.out or "").strip()[:120])
         return True
@@ -1048,43 +977,16 @@ class Sauvegarde:
         auth = os.path.join(self.dossier_tmp, "smb-auth")
         taille, err, sha, taille_envoi = None, None, None, None
         plein = False
-        nb_photos, absentes = None, None         # 1.0.65 : photos du cadre dans cette archive, ou pourquoi pas
         try:
             if not self._mac_pc_ok(r):
                 raise ErreurSauvegarde("L'adresse du PC répond avec une autre carte réseau que prévu : "
                                        "sauvegarde annulée (usurpation d'adresse ?).")
-            photos, suivi = None, {"photos": 0, "rate": False}
-
-            def suivre(lot):
-                """Compte les photos vraiment mises ; une erreur entre deux photos arrête les photos, pas la sauvegarde."""
-                try:
-                    for f in lot:
-                        suivi["photos"] += not f[0].endswith(".json")
-                        yield f
-                except Exception:
-                    suivi["rate"] = True
-            if r["inclure_photos"] is True:
-                try:
-                    nb_photos, poids = self.hub.photos.poids()
-                    if not self._place_photos(poids):
-                        absentes = "place"
-                    else:
-                        photos = suivre(self.hub.photos.pour_sauvegarde())
-                except Exception:                # dossier des photos refusé : la configuration part quand même
-                    absentes = "illisible"
-                if absentes:
-                    nb_photos = None
-            resume = dict(self._resume(r, t0), photos_cadre=nb_photos or 0)
-            extra = {"ydz-sauvegarde.json": json.dumps(resume, ensure_ascii=False, indent=1).encode("utf-8")}
+            extra = {"ydz-sauvegarde.json": json.dumps(self._resume(r, t0), ensure_ascii=False, indent=1).encode("utf-8")}
             incl = r["inclure_donnees_apps"]
             self._dossier()                    # A58-10 : dossier de travail en 0700
             try:
-                construire_archive(archive, self.sources, lambda p: exclu(p, incl), extra, photos)
+                construire_archive(archive, self.sources, lambda p: exclu(p, incl), extra)
                 taille = os.path.getsize(archive)
-                if photos is not None:
-                    nb_photos = suivi["photos"]
-                    if suivi["rate"]:
-                        absentes = "illisible"
             except OSError as ex:
                 raise ErreurSauvegarde("Archive impossible à créer : %s" % ex)
             self.etape = "Chiffrement"
@@ -1139,13 +1041,8 @@ class Sauvegarde:
                 except OSError:
                     pass
             self.en_cours, self.etape = False, None
-        deja_absentes = (self.derniere() or {}).get("photos_absentes")
         self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0), sha256=sha,
-                          taille_envoi=taille_envoi, plein=plein, photos=nb_photos, absentes=absentes)
-        if err is None and absentes and absentes != deja_absentes:      # une alerte au changement, pas à chaque sauvegarde
-            self.hub.alerte("sauvegarde", "warn", "Sauvegarde faite sans %sles photos du cadre : %s." % (
-                "toutes " if nb_photos else "", "pas assez de place libre sur la tour pour préparer l'archive" if absentes == "place"
-                else "le dossier des photos n'a pas pu être lu"))
+                          taille_envoi=taille_envoi, plein=plein)
         if plein:
             if not self._deja_plein:
                 self.hub.alerte("sauvegarde", "warn", "Sauvegarde impossible : le disque du PC est plein. Les sauvegardes "
@@ -1198,7 +1095,7 @@ class Sauvegarde:
                              % nom_archive(self.hub.node.name, t)}
 
     def _enregistrer(self, ok, taille=None, erreur=None, fichier=None, t=None, sha256=None, taille_envoi=None,
-                     plein=False, photos=None, absentes=None):
+                     plein=False):
         e = dict(self.state.get("sauvegarde_etat") or {})
         self._deja_plein = bool(self.pc_plein(e))
         if plein:                                       # 1.0.62 : mode dégradé « disque du PC plein »
@@ -1212,10 +1109,6 @@ class Sauvegarde:
         elif ok:
             e.pop("pc_plein", None)                     # une sauvegarde est passée : fin du mode dégradé
         e["derniere"] = {"t": int(t or self.sys.now()), "ok": ok, "taille": taille, "erreur": erreur, "fichier": fichier}
-        if photos is not None:
-            e["derniere"]["photos"] = photos
-        if absentes:
-            e["derniere"]["photos_absentes"] = absentes
         if ok and sha256:
             e["derniere"].update(sha256=sha256, taille_envoi=taille_envoi)
             if not e.get("non_verifiee_depuis"):          # A58-06 : depuis quand aucune vérification n'a abouti

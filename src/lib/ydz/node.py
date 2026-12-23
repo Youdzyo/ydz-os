@@ -612,7 +612,8 @@ def a_sante_paquets(n, r):
 # =============================================================================
 @route("GET", "/api/etat", "lecture", hub=True)
 def h_etat(n, r):
-    return n.hub.snapshot(n.status())
+    etat = n.hub.snapshot(n.status())
+    return n.hub.photos.pour_ecran(etat) if ecran_seul(n, r.ctx) else etat       # 1.0.65 (A65-03f)
 
 
 @route("GET", "/api/noeuds", "lecture", hub=True)
@@ -1073,6 +1074,11 @@ def h_affichage(n, r):
 
 @route("POST", "/api/affichage", "action", hub=True)
 def h_affichage_set(n, r):
+    # 1.0.65 (A65-03) : ce que l'écran sans code peut voir des photos dépend de ces deux réglages : quelqu'un devant l'écran
+    # ne doit pas pouvoir élargir lui-même ce qu'il voit. Code PIN dès qu'il est choisi, seulement si la valeur change.
+    actuels = n.hub.maison.reglages()
+    if any(k in r.b and r.b[k] != actuels[k] for k in ("galerie_ecran", "cadre_source")):
+        exiger_preuve_forte_si_pin(n, r.ctx, "changer les photos que l'écran de la tour montre")
     if "curseur" in r.b:                  # 1.0.12 : écrit dans ydz.conf, comme la rotation, puis relance le kiosque
         n.hub.screen.set_curseur(r.b["curseur"])
     n.hub.maison.regler({k: v for k, v in r.b.items() if k != "curseur"})
@@ -1263,9 +1269,6 @@ def h_sauvegarde_set(n, r):
     # de la tour : code PIN pour l'activer (le couper reste libre).
     if r.b.get("inclure_donnees_apps") is True:
         exiger_preuve_forte(n, r.ctx, "inclure les données des apps dans la sauvegarde")
-    # 1.0.65 : les photos du cadre sont personnelles : même règle pour les faire sortir de la tour.
-    if r.b.get("inclure_photos") is True:
-        exiger_preuve_forte(n, r.ctx, "inclure les photos du cadre dans la sauvegarde")
     return dict(n.hub.sauvegarde.regler(r.b), ok=True)
 
 
@@ -1593,15 +1596,47 @@ def h_mode_set(n, r):
 # Lecture : « lecture » (session PIN, écran de la tour, ou hub signé) : jamais anonyme, jamais l'espace visiteurs (il a
 # son propre serveur, qui ne connaît pas ces routes). Écrire ou effacer des fichiers sur la tour : « action » ET la preuve
 # forte dès qu'un code PIN est choisi (l'écran seul ne suffit plus alors).
+def ecran_seul(n, ctx):
+    """1.0.65 (A65-03) : l'appelant lit seulement parce qu'il est l'écran de la tour (pas de session PIN) : il ne voit des
+    photos que ce que le réglage « Galerie sur l'écran de la tour » permet. Lire ne repousse pas le verrou d'inactivité."""
+    return not preuve_forte(n, ctx, activite=False)
+
+
 @route("GET", "/api/photos", "lecture", hub=True)
 def h_photos(n, r):
-    return n.hub.photos.liste()
+    return n.hub.photos.liste(ecran=ecran_seul(n, r.ctx))
 
 
 @route("GET", "/api/photos/(?P<id>[0-9a-f]{32})", "lecture", hub=True)
 def h_photo(n, r):
     """Le fichier lui-même (server.py l'envoie tel quel : type d'après l'analyse faite à l'ajout, nosniff, inline)."""
-    return n.hub.photos.lire(r.p["id"])
+    return n.hub.photos.lire(r.p["id"], ecran=ecran_seul(n, r.ctx))
+
+
+@route("GET", "/api/photos/(?P<id>[0-9a-f]{32})/vignette", "lecture", hub=True)
+def h_photo_vignette(n, r):
+    """1.0.65 (A65-05) : la petite image d'une photo (JPEG de 360 px au plus) : même niveau et même filtre que la photo."""
+    return n.hub.photos.lire_vignette(r.p["id"], ecran=ecran_seul(n, r.ctx))
+
+
+def autoriser_vignette(n, ctx):
+    """Écrire une vignette : la même preuve qu'ajouter une photo, mais SANS repousser le verrou d'inactivité : la page
+    Réglages les fabrique en tâche de fond, et une tâche de fond ne doit pas garder une session ouverte. Fait par server.py
+    avant de lire le corps, puis redit par la route."""
+    if n.hub.auth.pin_set and not preuve_forte(n, ctx, activite=False):
+        exiger_preuve_forte(n, ctx, "ajouter des photos sur la tour")
+
+
+@route("POST", "/api/photos/(?P<id>[0-9a-f]{32})/vignette", "lecture", hub=True)
+def h_photo_vignette_ajouter(n, r):
+    """Corps : le JPEG brut fabriqué par le navigateur (60 Ko au plus). Niveau « lecture » ET autoriser_vignette : voir
+    ci-dessus. Pas de ligne au journal d'activité (une par photo : il serait noyé)."""
+    r.ctx["pas_de_journal"] = True
+    autoriser_vignette(n, r.ctx)
+    brut = r.b.get("_brut")
+    if not isinstance(brut, (bytes, bytearray)) or not brut:
+        raise ApiError(400, "Envoie la vignette telle quelle.", "photo_vide")
+    return dict(n.hub.photos.ajouter_vignette(r.p["id"], brut), ok=True)
 
 
 def autoriser_envoi_photo(n, ctx):

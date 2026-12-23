@@ -12,7 +12,7 @@ import { lire } from "../api.js";
 const PAR_PAGE = 25;
 const RELIRE_MS = 30000;
 const GRAVITES = [["tout", "Toutes"], ["crit", "Critiques"], ["warn", "Attention"], ["info", "Info"]];
-const PERIODES = [["jour", "Aujourd'hui"], ["7j", "7 jours"], ["30j", "30 jours"]];
+const PERIODES = [["jour", "Aujourd'hui"], ["7j", "7 jours"], ["30j", "30 jours"], ["tout", "90 jours"]];   // « tout » : 90 jours gardés
 const NIVEAU = { crit: ["octagon-alert", "critique"], warn: ["triangle-alert", "attention"], info: ["info", "info"], ok: ["circle-check", "retour à la normale"] };
 const MODES = { cinema: "Cinéma", travail: "Travail" };
 const RE_ID = /^[a-z_]{1,24}$/;
@@ -28,22 +28,30 @@ function quand(t) {
 
 const vue = {
   donnees: { type: "tout", gravite: "tout", periode: "7j", q: "", page: 0 },
-  r: null, erreur: null, cle: null, lu: 0, minuterie: null, qLu: "",
+  r: null, erreur: null, cle: null, cleErreur: null, enVol: null, lu: 0, minuterie: null, qLu: "",
   requete() {
     const d = this.donnees;
     const q = String(d.q || "").slice(0, 60);
     return `/api/alertes?type=${encodeURIComponent(d.type)}&gravite=${encodeURIComponent(d.gravite)}&periode=${encodeURIComponent(d.periode)}`
       + `&q=${encodeURIComponent(q)}&limite=${PAR_PAGE}&decalage=${d.page * PAR_PAGE}`;
   },
-  async charger(force = false) {
+  /** main.js appelle charger(arguments de la route) toutes les 5 s : seul `true` force la relecture. */
+  async charger(force) {
     const cle = this.requete();
     const qDemande = String(this.donnees.q || "");
-    if (!force && this.cle === cle && this.r && Date.now() - this.lu < RELIRE_MS) return;
+    // `cleErreur` : la dernière requête ratée. Elle n'est pas refaite avant 30 s (sauf bouton « Réessayer » ou filtre changé)
+    if (force !== true && Date.now() - this.lu < RELIRE_MS && ((this.cle === cle && this.r) || this.cleErreur === cle)) return;
+    if (this.enVol === cle) return;                  // la même demande est déjà partie : sa réponse servira
+    this.enVol = cle;
     try {
       const r = await lire(cle);
       if (cle !== this.requete()) return;            // un filtre a changé pendant la lecture : la suivante compte
-      this.r = r; this.cle = cle; this.lu = Date.now(); this.erreur = null; this.qLu = qDemande;
-    } catch (e) { this.erreur = e.message; }
+      this.r = r; this.cle = cle; this.cleErreur = null; this.lu = Date.now(); this.erreur = null; this.qLu = qDemande;
+    } catch (e) {
+      if (cle !== this.requete()) return;
+      // A64-08 : une recherche ratée est notée comme essayée (qLu) : rendu() ne la relance pas en boucle
+      this.erreur = e.message; this.cle = null; this.cleErreur = cle; this.lu = Date.now(); this.qLu = qDemande;
+    } finally { if (this.enVol === cle) this.enVol = null; }
   },
   relire() {
     clearTimeout(this.minuterie);
@@ -52,7 +60,7 @@ const vue = {
   rendu() {
     const d = this.donnees;
     // la recherche est relue un quart de seconde après la dernière touche
-    if (this.r && String(d.q || "") !== String(this.qLu ?? "") && !this.minuterie) {
+    if ((this.r || this.erreur) && String(d.q || "") !== String(this.qLu ?? "") && !this.minuterie && this.enVol !== this.requete()) {
       this.donnees.page = 0;
       this.relire();
     }
@@ -66,11 +74,15 @@ const vue = {
       <label class="al-type"><span>Type</span><select class="champ" data-fin="al-type" aria-label="Type d'alerte">
         <option value="tout"${d.type === "tout" ? " selected" : ""}>Tous les types</option>
         ${types.map((t) => `<option value="${esc(t.id)}"${d.type === t.id ? " selected" : ""}>${esc(t.nom)}</option>`).join("")}
+        <option value="autre"${d.type === "autre" ? " selected" : ""}>Autre (Internet, agenda, modes…)</option>
       </select></label>
       <div class="segments al-seg" role="group" aria-label="Gravité">${GRAVITES.map(([v, n]) => `<button type="button" class="${d.gravite === v ? "actif" : ""}" data-action="al-gravite" data-v="${v}" aria-pressed="${d.gravite === v}">${n}</button>`).join("")}</div>
       <div class="segments al-seg" role="group" aria-label="Période">${PERIODES.map(([v, n]) => `<button type="button" class="${d.periode === v ? "actif" : ""}" data-action="al-periode" data-v="${v}" aria-pressed="${d.periode === v}">${n}</button>`).join("")}</div>
     </section>`;
-    if (!r) return `${tete}${filtres}${this.erreur ? vide("bell", "Journal indisponible", esc(this.erreur)) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`}`;
+    // lecture ratée : le message et « Réessayer » à la place de la liste (l'ancienne ne correspond plus aux filtres)
+    if (this.erreur) return `${tete}${filtres}<section class="al-erreur" role="alert" data-cle="al-erreur">${vide("bell", "Journal indisponible", esc(this.erreur))}
+      <button type="button" class="btn" data-action="al-reessayer">${ic("refresh-cw")}<span>Réessayer</span></button></section>`;
+    if (!r) return `${tete}${filtres}<div class="attente">${ic("loader-circle", "tourne")}</div>`;
     const l = Array.isArray(r.entrees) ? r.entrees : [];
     const total = Number.isInteger(r.total) ? r.total : l.length;
     const debut = Number.isInteger(r.decalage) ? r.decalage : 0;
@@ -99,6 +111,7 @@ const vue = {
     "al-gravite"({ v }) { if (GRAVITES.some((g) => g[0] === v)) { this.donnees.gravite = v; this.donnees.page = 0; this.relire(); rendre(); } },
     "al-periode"({ v }) { if (PERIODES.some((p) => p[0] === v)) { this.donnees.periode = v; this.donnees.page = 0; this.relire(); rendre(); } },
     "al-type"({ valeur }) { if (valeur === "tout" || RE_ID.test(valeur || "")) { this.donnees.type = valeur; this.donnees.page = 0; this.relire(); } },
+    "al-reessayer"() { this.relire(); },
     "al-page"({ p }) {
       const n = Math.max(0, Math.min(20, this.donnees.page + (p === "1" ? 1 : -1)));
       if (n !== this.donnees.page) { this.donnees.page = n; this.relire(); }

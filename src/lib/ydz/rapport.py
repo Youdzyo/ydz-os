@@ -20,7 +20,7 @@ Tout vient de ce que le démon voit DÉJÀ ; seulement des nombres et des libell
     l'arrêt du démon. Un démon tué perd au plus la journée en
     cours des compteurs (pas le mois).
 
-Alerte : le 1er du mois, à partir de 09:00, « Le rapport de novembre est prêt » (type « rapport », niveau info, une
+Alerte : le 1er du mois, à partir de 09:00 (1.0.64 : jusqu'au 3 si la tour était éteinte), « Le rapport de novembre est prêt » (type « rapport », niveau info, une
 fois : le mois annoncé est noté ; budget de notifications à part, voir notifs.Limiteur). Le même jour, /api/etat porte
 un aperçu (bloc du rapport du matin).
 
@@ -39,6 +39,20 @@ ne passe pas retombe à zéro, un mois illisible est oublié. Rien n'est jamais 
     semaine archivée n'est jamais écrasée). Le lundi à partir de 08:00 : « Le rapport de la semaine est prêt » (type
     « rapport_semaine », cochée par défaut comme celle du mois, même budget de notifications) et un aperçu dans le
     rapport du matin du lundi (bloc « rapport_semaine » de /api/etat). Lu par GET /api/rapport/semaine (lecture).
+  - Annonces : notées SUR LE DISQUE avant d'être envoyées (A64-01 : une coupure de courant ne les rejoue pas ; une
+    écriture de plus par semaine et par mois). Tour éteinte le lundi (ou le 1er) : l'annonce part au premier tour de
+    boucle jusqu'au mercredi inclus (jusqu'au 3 du mois), une seule fois (A64-06).
+  - Rappels manqués : seulement des cartes AFFICHÉES puis remplacées sans « Fait » (A64-12). Un rappel jamais affiché
+    (tour éteinte plus de 12 h) n'est dans aucun des trois nombres ; le journal d'activité le dit.
+
+Horloge qui saute, ce qui est corrigé et ce qui ne l'est pas (A64-05) :
+  - saut bref en avant : l'archive la plus vieille, écartée pendant le saut, est gardée de côté en mémoire et reprend sa
+    place au retour (perdue seulement si le démon redémarre PENDANT le saut) ; une annonce faite trop tôt est oubliée,
+    donc refaite au vrai moment, sur la période complète ;
+  - LIMITE CONNUE, recul bref dans la période d'avant : les compteurs de la période en cours passent dans le rapport de la
+    période d'avant (même déjà annoncé) et la période en cours repart de zéro. Le code ne peut pas distinguer ce recul
+    d'un saut en avant qui vient d'être corrigé, où ce report est juste. Rien n'est perdu, mais c'est rangé une période
+    trop tôt ; si l'on est encore dans les jours d'annonce, ce rapport, qui a changé, est annoncé de nouveau.
 """
 import datetime
 import re
@@ -52,6 +66,9 @@ MOIS_GARDES = 13                  # 1.0.64 : 13 (le même mois de l'an dernier) 
 MOIS_AFFICHES = 12                # /api/rapport : les 12 derniers mois finis (le 13e sert à la comparaison)
 SEMAINES_GARDEES = 8              # 1.0.64 : rapport de la semaine
 HEURE_ANNONCE_SEMAINE = 8         # le lundi, à partir de 08:00
+JOUR_MAX_ANNONCE = 3              # A64-06 : tour éteinte le 1er : annonce possible jusqu'au 3 du mois inclus
+JOUR_MAX_ANNONCE_SEMAINE = 2      # A64-06 : tour éteinte le lundi : jusqu'au mercredi inclus (tm_wday, lundi = 0)
+RESERVE_MAX = 4                   # A64-05 : archives écartées gardées de côté (mémoire), par type de période
 RELEVE_S = 60                     # un relevé par minute
 ECART_MAX_S = 120                 # écart compté au plus entre deux relevés (démon suspendu, horloge qui saute)
 HEURE_ANNONCE = 9
@@ -156,16 +173,16 @@ def jours_semaine(cle):
 class Periode:
     """Ce qui distingue un mois d'une semaine : le reste (cumuls, horloge qui ment, rangement) est commun."""
 
-    def __init__(self, champ, cle_de, debut, fin, garde, mini, compteurs, valide, jours, courant, archives):
+    def __init__(self, champ, cle_de, debut, fin, garde, mini, compteurs, valide, jours, courant, archives, annonce):
         self.champ, self.cle_de, self.debut, self.fin = champ, cle_de, debut, fin
         self.garde, self.mini, self.compteurs, self.valide = garde, mini, compteurs, valide
-        self.jours, self.courant, self.archives = jours, courant, archives
+        self.jours, self.courant, self.archives, self.annonce = jours, courant, archives, annonce
 
 
 MOIS = Periode("mois", mois_de, debut_mois, fin_mois, MOIS_GARDES, MOIS_MIN, COMPTEURS,
-               lambda c: isinstance(c, str) and bool(RE_MOIS.fullmatch(c)), 32, "courant", "mois")
+               lambda c: isinstance(c, str) and bool(RE_MOIS.fullmatch(c)), 32, "courant", "mois", "annonce")
 SEMAINE = Periode("semaine", semaine_de, debut_semaine, fin_semaine, SEMAINES_GARDEES, SEMAINE_MIN, COMPTEURS_SEMAINE,
-                  semaine_valide, 8, "semaine", "semaines")
+                  semaine_valide, 8, "semaine", "semaines", "annonce_semaine")
 
 
 def _entier(v, lo=0, hi=MAX_COMPTEUR):
@@ -193,13 +210,21 @@ def nouveau_mois(cle, debut):
     return nouvelle_periode(MOIS, cle, debut)
 
 
+def ajouter_temp(rec, p, somme, n):
+    """A64-04 : `n` relevés de température (de somme `somme`) ajoutés à `rec`. Plafond de relevés atteint : la somme ne
+    monte plus non plus (sinon la moyenne dépasserait le maximum). Ce qui ne tient qu'en partie est pris au prorata."""
+    pris = min(n, max(0, p.jours * 1440 - rec["temp_n"]))
+    if pris > 0:
+        rec["temp_s"] += somme if pris == n else somme * pris / n
+        rec["temp_n"] += pris
+
+
 def fusionner(rec, autre, p=MOIS):
     """B60-08 : ajoute les compteurs de `autre` (une période tenue par erreur) à `rec`, bornés."""
     for k in p.compteurs:
         rec[k] = min(MAX_COMPTEUR, rec.get(k, 0) + autre.get(k, 0))
     rec["vu_s"] = min(p.jours * 86400, rec["vu_s"] + autre.get("vu_s", 0))
-    rec["temp_s"] += autre.get("temp_s", 0.0)
-    rec["temp_n"] = min(p.jours * 1440, rec["temp_n"] + autre.get("temp_n", 0))
+    ajouter_temp(rec, p, autre.get("temp_s", 0.0), autre.get("temp_n", 0))
     if autre.get("temp_max") is not None:
         rec["temp_max"] = autre["temp_max"] if rec["temp_max"] is None else max(rec["temp_max"], autre["temp_max"])
     return rec
@@ -237,6 +262,7 @@ class Rapport:
         self.ecritures = 0                 # écritures de l'état (essais)
         self._releve = None                # horloge monotone du dernier relevé
         self._sale = False
+        self._reserve = {MOIS.archives: {}, SEMAINE.archives: {}}   # A64-05 : archives écartées, reprises après un saut
         self._demarre = self.sys.monotonic()   # première écriture au plus tôt une heure après le démarrage (sauf l'arrêt)
         self.d = self._charger()
         now = self.sys.now()
@@ -317,6 +343,12 @@ class Rapport:
         arch = self.d[p.archives]
         if ancienne < p.mini or ancienne > cle:
             base = arch.pop(cle, None)
+            if base:
+                # A64-05 : l'archive rouverte n'était pas finie. Si elle a déjà été annoncée, elle le sera au vrai moment ;
+                # et la plus vieille archive, écartée pour lui faire de la place, revient
+                if self.d[p.annonce] == cle:
+                    self.d[p.annonce] = None
+                self._reprendre(p, arch)
             rec = nouvelle_periode(p, cle, max(p.debut(cle), min(int(now), p.fin(cle))))
             if base:
                 rec.update({k: v for k, v in base.items() if k in rec})
@@ -329,10 +361,27 @@ class Rapport:
             fini = dict(c)
             fini.update(self._donnees(ancienne) if p is MOIS else self._donnees_semaine(ancienne))
             arch[ancienne] = fini
-            self.d[p.archives] = dict(sorted(arch.items())[-p.garde:])
+            self._elaguer(p, arch)
         self.d[p.courant] = nouvelle_periode(p, cle, max(p.debut(cle), min(int(now), p.fin(cle))))
         self._sale = True
         return True
+
+    def _elaguer(self, p, arch):
+        """(sous self.lock) Garde les `p.garde` archives les plus récentes. A64-05 : celles qui partent restent de côté en
+        mémoire (jamais sur le disque) : si ce changement de période venait d'un saut d'horloge, _reprendre les rend."""
+        tri = sorted(arch.items())
+        reserve = self._reserve[p.archives]
+        reserve.update(tri[:-p.garde])
+        self._reserve[p.archives] = dict(sorted(reserve.items())[-RESERVE_MAX:])
+        self.d[p.archives] = dict(tri[-p.garde:])
+
+    def _reprendre(self, p, arch):
+        """(sous self.lock) Après un retour en arrière : les archives écartées reprennent les places libres (les plus
+        récentes d'abord)."""
+        reserve = self._reserve[p.archives]
+        while reserve and len(arch) < p.garde:
+            k = max(reserve)
+            arch.setdefault(k, reserve.pop(k))
 
     def _donnees(self, cle):
         """Octets du mois (compteur de données 4G, reçus + envoyés) et forfait réglé à ce moment."""
@@ -375,14 +424,18 @@ class Rapport:
                 c[cle] = min(MAX_COMPTEUR, c.get(cle, 0) + n)
         self._sale = True
 
-    def sauver(self, force=False):
-        """Au plus une écriture par jour (le premier relevé d'un nouveau jour), plus l'arrêt du démon (force)."""
+    def sauver(self, force=False, en_plus=False):
+        """Au plus une écriture par jour (le premier relevé d'un nouveau jour), plus l'arrêt du démon (force).
+        `en_plus` (annonce, A64-01) : cette écriture ne remplace pas celle du jour, qui aura lieu à son heure : un démon
+        tué ne perd jamais plus de compteurs à cause d'elle."""
         with self.lock:
             if not self._sale:
                 return False
             jour = time.strftime("%Y-%m-%d", time.localtime(self.sys.now()))
             if not force and (self.d["jour_ecrit"] == jour or self.sys.monotonic() - self._demarre < 3600):
                 return False
+            if en_plus:
+                jour = self.d["jour_ecrit"]
             self.d["jour_ecrit"] = jour
             out = {"v": 2, "courant": dict(self.d["courant"]), "mois": {k: dict(v) for k, v in self.d["mois"].items()},
                    "semaine": dict(self.d["semaine"]),
@@ -419,7 +472,7 @@ class Rapport:
 
     def tick(self, nodes=None):
         """Boucle du hub (toutes les 2 s) : changement de mois et de semaine, un relevé par minute, écriture du jour,
-        annonce du 1er (mois) et du lundi (semaine)."""
+        annonce du 1er (mois) et du lundi (semaine), notée sur le disque avant d'être envoyée."""
         now = self.sys.now()
         mono = self.sys.monotonic()
         annonce = annonce_s = None
@@ -437,16 +490,21 @@ class Rapport:
                 self._relever(nodes or [])
             lt = time.localtime(now)
             prec = mois_precedent(self.d["courant"]["mois"])
-            if lt.tm_mday == 1 and lt.tm_hour >= HEURE_ANNONCE and prec in self.d["mois"] \
-                    and self.d["annonce"] != prec:
+            # A64-06 : le 1er à partir de 09:00 ; tour éteinte ce jour-là : au premier tour de boucle, jusqu'au 3
+            quand = lt.tm_hour >= HEURE_ANNONCE if lt.tm_mday == 1 else lt.tm_mday <= JOUR_MAX_ANNONCE
+            if quand and prec in self.d["mois"] and self.d["annonce"] != prec:
                 self.d["annonce"], self._sale = prec, True
                 annonce = prec
             cs = self.d["semaine"]["semaine"]
             prec_s = semaine_precedente(cs) if semaine_valide(cs) else None
-            if lt.tm_wday == 0 and lt.tm_hour >= HEURE_ANNONCE_SEMAINE and cs == semaine_de(now) \
-                    and prec_s in self.d["semaines"] and self.d["annonce_semaine"] != prec_s:
+            quand = lt.tm_hour >= HEURE_ANNONCE_SEMAINE if lt.tm_wday == 0 else lt.tm_wday <= JOUR_MAX_ANNONCE_SEMAINE
+            if quand and cs == semaine_de(now) and prec_s in self.d["semaines"] and self.d["annonce_semaine"] != prec_s:
                 self.d["annonce_semaine"], self._sale = prec_s, True
                 annonce_s = prec_s
+            if annonce or annonce_s:
+                # A64-01 : sur le disque AVANT l'envoi. Démon tué entre les deux : au pire une annonce non envoyée,
+                # jamais la même à chaque redémarrage
+                self.sauver(force=True, en_plus=True)
         if annonce:
             try:
                 self.hub.alerte("rapport", "info", "Le rapport de %s est prêt" % nom_mois(annonce),
@@ -469,8 +527,7 @@ class Rapport:
             t = max(temps)
             for p in (MOIS, SEMAINE):
                 c = self.d[p.courant]
-                c["temp_s"] += t
-                c["temp_n"] = min(p.jours * 1440, c["temp_n"] + 1)
+                ajouter_temp(c, p, t, 1)
                 c["temp_max"] = t if c["temp_max"] is None else max(c["temp_max"], t)
             self._sale = True
         for n in nodes[:16]:

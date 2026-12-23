@@ -3,6 +3,7 @@
 import DONNEES from "./demo-donnees.js";
 import CATALOGUE_COMPLET from "./demo-catalogue.js";
 import { PHOTOS_DEMO, ALBUMS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
+import { photosDe } from "./albums.js";                                                               // 1.0.65
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
@@ -283,12 +284,14 @@ function etat() {
 }
 
 // 1.0.60 : cadre photo (démonstration). ?cadre=1 : le cadre est dans la rotation ; ?cadre=seul : l'écran ne montre que lui.
-// ?photos=0 : aucun fichier (états vides)
-const PHOTOS = new URLSearchParams(location.search).get("photos") === "0" ? [] : PHOTOS_DEMO.map(({ scene, ...p }) => p);
+// ?photos=0 : aucun fichier (états vides) ; ?vignettes=0 : une photo sur deux n'a pas encore sa vignette (1.0.65)
+const PHOTOS = new URLSearchParams(location.search).get("photos") === "0" ? [] : PHOTOS_DEMO.map(({ scene, ...p }, i) => ({ ...p, vignette: new URLSearchParams(location.search).get("vignettes") !== "0" || i % 2 === 0 }));
 const ALBUMS = PHOTOS.length ? ALBUMS_DEMO.map((a) => ({ ...a, photos: a.photos.slice() })) : [];
 let photosTour = 0;                                 // 1.0.65 : change à chaque ajout, retrait ou album modifié
+const photosVersion = () => `demo${photosTour}${DEMO_REG.galerie_ecran}${DEMO_REG.cadre_source}`;
 function photosResume() {
-  return { nombre: PHOTOS.length, version: `demo${photosTour}` };
+  const l = DEMO_Q.get("affichage") === "1" ? photosListe() : null;       // l'écran sans code : le nombre de sa sélection
+  return { nombre: l ? (l.cadre || l.photos).length : PHOTOS.length, version: photosVersion() };
 }
 const albumsPublics = () => ALBUMS.map((a) => ({ id: a.id, nom: a.nom, photos: a.photos.slice(), nombre: a.photos.length })).sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
 /** POST /api/photos/albums (même contrat que photos.regler_album). */
@@ -312,7 +315,9 @@ function albumsAgir(b) {
   }
   photosTour += 1;
   noterAction("creer" in b ? "Album du cadre créé" : b.supprimer ? "Album du cadre supprimé" : "Album du cadre modifié");
-  return ok({ album: a.id, albums: albumsPublics() });
+  const rejoue = b.supprimer === true && DEMO_REG.cadre_source === `album:${a.id}`;
+  if (rejoue) DEMO_REG.cadre_source = "tout";
+  return ok({ album: a.id, albums: albumsPublics(), ...(rejoue ? { cadre_source: "tout" } : {}) });
 }
 function photoJourDemo() {
   const auj = new Date(), md = `-${String(auj.getMonth() + 1).padStart(2, "0")}-${String(auj.getDate()).padStart(2, "0")}`;
@@ -321,10 +326,26 @@ function photoJourDemo() {
   const actif = DEMO_REG.photo_jour === true, visible = actif && Boolean(p) && matinDemo().en_cours;
   return { actif, en_cours: visible, id: visible ? p.id : null, annees: visible && passees.length ? auj.getFullYear() - Number(p.date.slice(0, 4)) : null };
 }
+/** L'écran de la tour (?affichage=1) ne reçoit que ce que « Galerie sur l'écran de la tour » permet (photos.py, liste). */
 function photosListe() {
+  const tout = photosListeEntiere(), R = DEMO_REG, galerie = R.galerie_ecran;
+  if (DEMO_Q.get("affichage") !== "1" || galerie === "tout" || (galerie === "cadre" && R.cadre_source === "tout")) return { ...tout, galerie, restreinte: false };
+  const choisies = photosDe(R.cadre_source, tout.photos, tout.albums), jouees = choisies.length || R.cadre_source.startsWith("album:") ? choisies : tout.photos;
+  const ids = new Set(jouees.map((p) => p.id)), eteinte = galerie === "eteinte";
+  const photos = eteinte ? [] : tout.photos.filter((p) => ids.has(p.id));
+  return { ...tout, galerie, restreinte: true, photos, nombre: photos.length, octets: photos.reduce((t, p) => t + p.octets, 0),
+    albums: eteinte || !choisies.length ? [] : tout.albums.filter((a) => `album:${a.id}` === R.cadre_source), ...(eteinte ? { cadre: [...ids] } : {}) };
+}
+/** Même règle que photos.py (cadre_vide) ; ?joue=album:00000000 : un album introuvable. */
+function cadreVideDemo(source) {
+  if (!source.startsWith("album:")) return null;
+  const a = ALBUMS.find((x) => `album:${x.id}` === source);
+  return !a ? "supprime" : a.photos.length ? null : "vide";
+}
+function photosListeEntiere() {
   const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);
   return { photos: PHOTOS.slice().sort((a, b) => b.ajout - a.ajout), nombre: PHOTOS.length, octets, max_photos: 500, max_octets: 2e9,
-    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"],
+    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosVersion(), types: ["JPEG", "PNG", "WebP"],
     albums: albumsPublics(), max_albums: 20 };
 }
 function photoAjouter(fichier) {
@@ -332,7 +353,7 @@ function photoAjouter(fichier) {
   if (!/^image\/(jpeg|png|webp)$/.test(fichier.type)) return err(415, "photo_type", "Ce fichier n'est pas une photo JPEG, PNG ou WebP.");
   if (PHOTOS.length >= 500) return err(409, "plein", "Le cadre est plein : 500 photos au plus. Retire-en d'abord.");
   const id = Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-  const p = { id, type: fichier.type.slice(6), octets: fichier.size, largeur: 1600, hauteur: 1200, ajout: maintenant(), date: new Date().toISOString().slice(0, 10), date_source: "ajout" };
+  const p = { id, type: fichier.type.slice(6), octets: fichier.size, largeur: 1600, hauteur: 1200, ajout: maintenant(), date: new Date().toISOString().slice(0, 10), date_source: "ajout", vignette: false };
   PHOTOS.unshift(p);
   photosTour += 1;
   const r = new FileReader();
@@ -392,8 +413,9 @@ function affichageDemo(noeuds) {
     nuit: nuitDemo(R, nuit),
     matin: matinDemo(),
     cadre: cadreDemo(),
-    cadre_source: R.cadre_source.startsWith("album:") && !ALBUMS.some((a) => `album:${a.id}` === R.cadre_source) ? "tout" : R.cadre_source,
+    cadre_source: R.cadre_source, cadre_vide: cadreVideDemo(R.cadre_source),
     photo_jour: photoJourDemo(),                    // 1.0.65
+    galerie_ecran: R.galerie_ecran,                 // 1.0.65 (?galerie=tout|eteinte, ?joue=album:a1b2c3d4)
     fond_anime: R.fond_anime,                       // 1.0.65 (?fond=1, avec ?ciel=aube|jour|crepuscule|nuit et ?meteo=…)
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
@@ -425,7 +447,8 @@ Object.assign(DEMO_REG, { cadre_actif: ["1", "seul"].includes(DEMO_Q.get("cadre"
   cadre_duree_s: Number(DEMO_Q.get("cadre_s")) || 30, cadre_ordre: "aleatoire", cadre_plage: false, cadre_debut: "08:00", cadre_fin: "22:00",
   cadre_horloge: DEMO_Q.get("horloge_cadre") || "bas-droite",
   // 1.0.65 : ?photo_jour=1 (avec ?matin=1 pour la fenêtre du matin), ?fond=1
-  cadre_source: "tout", photo_jour: DEMO_Q.get("photo_jour") === "1", fond_anime: DEMO_Q.get("fond") === "1" });
+  galerie_ecran: ["tout", "eteinte"].includes(DEMO_Q.get("galerie")) ? DEMO_Q.get("galerie") : "cadre",
+  cadre_source: /^(ce-mois|album:[0-9a-f]{8})$/.test(DEMO_Q.get("joue") || "") ? DEMO_Q.get("joue") : "tout", photo_jour: DEMO_Q.get("photo_jour") === "1", fond_anime: DEMO_Q.get("fond") === "1" });
 
 // 1.0.57 : minuteur et réveil (démonstration). Même contrat que ydz/horloge.py : un minuteur « Pâtes » en cours, deux
 // réveils ; ?sonnerie=1 : le réveil sonne dès l'ouverture (et ?sonnerie=minuteur : un minuteur).
@@ -852,7 +875,7 @@ function histoDemo() {
   });
 }
 const SAUV = {
-  actif: true, mode: "pc_allume", intervalle_h: 20, heure: "04:00", garder: 7, inclure_donnees_apps: false, inclure_photos: DEMO_Q.get("sauvegarde_photos") === "1", hote: "192.168.1.23", partage: "YDZ-Sauvegardes",
+  actif: true, mode: "pc_allume", intervalle_h: 20, heure: "04:00", garder: 7, inclure_donnees_apps: false, hote: "192.168.1.23", partage: "YDZ-Sauvegardes",
   utilisateur: "ydz-sauvegarde", mot_de_passe: "k3QzR8mWv2LpX7nTa9Ye",
   derniere: DEMO_Q.get("sauvegarde") === "plein"      // 1.0.62 : disque du PC plein (mode dégradé)
     ? { t: DEMO_DEBUT - 6 * 24 * H, ok: false, taille: 3_480_000, erreur: "Le disque du PC est plein.", fichier: null }
@@ -937,11 +960,12 @@ function verifierSauvegardeDemo() {
 }
 function reglerSauvegarde(c) {
   if (c.heure !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(c.heure)) return err(400, "heure", "Heure invalide (forme attendue : 04:00).");
+  if (c.inclure_photos !== undefined) return err(400, "inclure_photos", "Inclure les photos du cadre dans la sauvegarde : pas encore disponible.");
   if (c.garder !== undefined && !(c.garder >= 1 && c.garder <= 60)) return err(400, "garder", "Garde de 1 à 60 sauvegardes sur le PC.");
   if (c.mode !== undefined && !["pc_allume", "heure"].includes(c.mode)) return err(400, "mode", "Mode inconnu.");
   if (c.intervalle_h !== undefined && !(c.intervalle_h >= 6 && c.intervalle_h <= 72)) return err(400, "intervalle_h", "Écart entre deux sauvegardes : de 6 à 72 heures.");
   if (c.alerte_jours !== undefined && ![3, 7, 14, 30, 0].includes(c.alerte_jours)) return err(400, "alerte_jours", "Alerte après 3, 7, 14 ou 30 jours sans sauvegarde, ou jamais (0).");
-  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "inclure_photos", "mode", "intervalle_h", "alerte_jours"]) if (c[k] !== undefined) SAUV[k] = c[k];
+  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "mode", "intervalle_h", "alerte_jours"]) if (c[k] !== undefined) SAUV[k] = c[k];
   return ok(sauvegardeDemo());
 }
 const TYPES_NOTIFS = [
@@ -1955,6 +1979,12 @@ function router(methode, chemin, corps) {
   if (P && voie === "/api/mode") return modeAgir(corps);
   if (G && voie === "/api/photos") return lu(photosListe());          // 1.0.60 : cadre photo
   if (P && voie === "/api/photos") return photoAjouter(corps);
+  if (P && /^\/api\/photos\/[0-9a-f]{32}\/vignette$/.test(voie)) {        // 1.0.65
+    const p = PHOTOS.find((x) => voie.includes(x.id));
+    if (!p) return err(404, "photo", "Photo introuvable.");
+    const deja = p.vignette; p.vignette = true;
+    return ok({ id: p.id, deja });
+  }
   if (P && voie === "/api/photos/supprimer") return photoRetirer(corps);
   if (P && voie === "/api/photos/albums") return albumsAgir(corps);   // 1.0.65
   if (G && voie === "/api/rapport") return lu(rapportDemo());          // 1.0.60 : rapport du mois
@@ -2241,12 +2271,7 @@ function router(methode, chemin, corps) {
     HISTO.find((y) => y.id === x.id).annulee = maintenant();
     return ok({ sauvegarde: x.id, nom: x.nom, version_avant: x.version_avant, restaures: x.remplaces, effaces: x.nouveaux, refuses: [], complet: x.complet });
   }
-  if (G && voie === "/api/sauvegarde") {
-    const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);      // 1.0.65 : ce que les photos du cadre ajoutent
-    return lu({ ...sauvegardeDemo(), controles: controlesDemo(DEMO_DEBUT),
-      photos_cadre: { nombre: PHOTOS.length, octets, garder: SAUV.garder, octets_pc: octets * SAUV.garder, place_ok: true, chemin: "maison",
-        chemin_texte: "La tour envoie directement au PC (192.168.1.23), sur le même réseau qu'elle : ça reste dans la maison et n'use pas la 4G." } });
-  }
+  if (G && voie === "/api/sauvegarde") return lu({ ...sauvegardeDemo(), controles: controlesDemo(DEMO_DEBUT) });   // 1.0.62
   if (G && voie === "/api/processus") {                                                                     // 1.0.62
     const nom = q.get("noeud") || "forge";
     if (!N[nom]) return err(404, "noeud", "Nœud inconnu.");

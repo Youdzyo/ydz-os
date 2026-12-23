@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.63 — Vie quotidienne",
-  "version": "1.0.63",
-  "description": "Rappels récurrents sur l'écran de la tour (poubelles une semaine sur deux, plantes, rendez-vous), réveil avec lever de soleil, modes Vacances et Travail, musique en pause sur alerte critique, volume de nuit en option, morceau en cours sur l'écran. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.65 — Écran et cadre photo",
+  "version": "1.0.65",
+  "description": "Albums pour le cadre photo (par mois, par année, et ceux que tu ranges toi-même), galerie tactile pour feuilleter les photos, photo du jour le matin avec la météo, ciel animé selon l'heure et la météo sur l'écran de la tour, vraies vignettes qui épargnent la 4G. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

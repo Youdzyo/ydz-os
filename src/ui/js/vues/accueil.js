@@ -212,7 +212,7 @@ const PAGES = ["tour", "maison", "reseau", "agents"];
 // 1.0.60 : le cadre photo, dans sa plage horaire et s'il a des photos : une page de plus (en dernier), ou la seule page
 // (« seulement le cadre photo »). Une sonnerie ou une alerte critique passe par-dessus (voir rendreAffichage).
 export function pagesAffichees(e) {
-  const cadre = e?.affichage?.cadre?.en_cours === true && e?.photos?.nombre > 0;
+  const cadre = e?.affichage?.cadre?.en_cours === true && (e?.photos?.nombre > 0 || Boolean(e.affichage.cadre_vide));   // 1.0.65 : un album vide se dit
   // 1.0.65 : la photo du jour, juste après le rapport du matin (même fenêtre) : une page de plus, jamais à sa place
   const jourP = photoDuJourVisible(e) ? ["photo-jour"] : [];
   if (cadre && e.affichage.cadre.seul === true) return [...jourP, "photos"];

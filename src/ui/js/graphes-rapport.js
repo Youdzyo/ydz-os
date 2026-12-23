@@ -148,11 +148,13 @@ export function graphesMois(liste, points = {}, choisiCle = null) {
 }
 
 // ------------------------------------------------------------------------------------------------- export CSV
-/** Une cellule sûre : jamais interprétée comme une formule, guillemets doublés, entourée si besoin. */
+const RE_NOMBRE = /^-?\d+(?:[.,]\d+)?$/;
+/** Une cellule sûre : jamais interprétée comme une formule, guillemets doublés, entourée si besoin.
+ *  A64-12 : si TOUTE la cellule est un nombre (« -5 », « -2,5 »), elle reste un nombre, sans apostrophe. */
 export function celluleCsv(v) {
   let t = v == null ? "" : typeof v === "number" ? (Number.isFinite(v) ? String(v).replace(".", ",") : "") : String(v);
   t = t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  if (/^[=+\-@\t\r]/.test(t) && !RE_NOMBRE.test(t)) t = `'${t}`;
   return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 export const ligneCsv = (cells) => cells.map(celluleCsv).join(";");
