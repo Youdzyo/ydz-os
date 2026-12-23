@@ -42,6 +42,10 @@
 //     touché dit où il en est ; le tableau d'honneur (des trophées gagnés selon des faits réels, voir bureaux-trophees.js) est
 //     accroché au mur de devant, un appui l'ouvre. Les bruitages (bureaux-sons.js) sont signalés à l'hôte par bruit() : la
 //     scène ne crée aucun son elle-même.
+//   - 1.0.72 : le chat a ses accessoires et son humeur (la pluie à la fenêtre, une tache de soleil, l'inquiétude d'une alerte, la gamelle
+//     qu'on remplit) ; décors d'hiver et d'automne, événements datés (bureaux-decors.js) ; chaque agent peut changer de bureau ; les
+//     joueurs Minecraft connectés entrent en visite (quatre au plus) ; la plaque du niveau de la tour ; le bulletin du soir, dit à voix haute.
+//     Sans contexte.scene (démon plus ancien, essais d'avant) : rien de tout cela, la scène fait comme en 1.0.71.
 //
 // Perf (Pi 5) : le décor est mis à l'échelle UNE fois dans un canvas hors écran et recopié tel quel ; ~30 images/s
 // quand quelqu'un bouge, ~12 sinon ; en pause quand la page n'est pas affichée. prefers-reduced-motion : image fixe.
@@ -50,6 +54,7 @@
 
 import { propre, dureeLecture, PAROLES } from "./bureaux-paroles.js";
 import { TROPHEES } from "./bureaux-trophees.js";
+import { lireScene, decorDuJour, LUTINS_72, FLAMMES, TONS_FLAMME, POISSON, peindreFond, habillerChat } from "./bureaux-decors.js";
 
 const L = 1536, H = 1024;
 const VERSION_IMAGES = "4";                     // 1.0.55 : chat.png a deux cases de plus (il s'étire, sur le dos)
@@ -82,6 +87,16 @@ export function personnageDe(perso, rang = 0) {
   return Number.isInteger(n) && n >= 0 && n < PERSOS.length && n !== PATRON.sprite ? n : PAR_DEFAUT[Math.abs(Math.trunc(rang) || 0) % PAR_DEFAUT.length];
 }
 /**
+ * 1.0.72 — le bureau (0 à 5) de chaque agent, dans l'ordre de l'équipe : celui qu'il a choisi (bureau.place), sinon celui de son rang, sinon le
+ * premier libre ; toujours tous différents. La même règle que places_bureaux dans ydz/agents.py.
+ */
+export function placesBureaux(equipe) {
+  const out = [], prises = new Set(), l = equipe.slice(0, 6);
+  l.forEach((a, i) => { const p = a?.bureau?.place; if (Number.isInteger(p) && p >= 0 && p < 6 && !prises.has(p)) { out[i] = p; prises.add(p); } });
+  l.forEach((a, i) => { if (out[i] === undefined) { out[i] = !prises.has(i) ? i : [0, 1, 2, 3, 4, 5].find((k) => !prises.has(k)); prises.add(out[i]); } });
+  return out;
+}
+/**
  * Entraide : quel agent est coincé — une erreur d'abord, sinon une question ? C'est lui que le patron vient aider.
  * Renvoie son rang dans l'équipe (-1 = personne). La boîte de dialogue de l'accueil s'en sert pour faire parler le patron.
  */
@@ -104,9 +119,15 @@ const PANIER = { x: 1468, y: 772 };              // son panier : dans le coin en
 // pixels CSS (44 px de côté au moins, même sur un téléphone où le chat ne fait qu'une vingtaine de pixels).
 const CARESSE = { fenetre: 6, dos: 3, vexe: 5, boude: 60, zone: 22, coeurs: 14 };
 // 1.0.55 — le tableau d'honneur : un cadre de bois accroché au mur de devant, entre la plante de droite et la poubelle du
-// décor (le mur est libre là, personne n'y passe). Deux étagères de quatre trophées, dans l'ordre de TROPHEES. Les dessins
+// décor (le mur est libre là, personne n'y passe). Deux étagères de trophées, dans l'ordre de TROPHEES. Les dessins
 // (originaux, en « pixels » de px) : K trait, Y couleur du trophée, y son ombre, W reflet, B socle, R ruban.
-const HONNEUR = { x: 1012, y: 838, l: 200, h: 82, bord: 5, px: 3, cols: 4 };
+// 1.0.72 — la plaque du niveau de la tour, au mur de devant, entre la petite étagère du décor et la plante.
+const PLAQUE = { x: 296, y: 846, l: 214, h: 62 };
+// 1.0.72 — les joueurs Minecraft en visite : quatre places au sol, loin des allées et des coins du chat ; des visiteurs un peu plus petits.
+const JOUEURS = { max: 4, taille: 0.8, couleur: "#7FBF8E", places: ["joueur0", "joueur1", "joueur2", "joueur3"], mots: ["GG !", "On construit quoi ?", "Quelqu'un a du bois ?", "Jolis bureaux !", "J'y retourne !"] };
+const RE_PSEUDO = /^[A-Za-z0-9_]{3,16}$/;
+const REBORD = { x: 1318, y: 181 };              // le rebord de la fenêtre de droite, d'où le chat regarde la pluie
+const HONNEUR = { x: 1012, y: 838, l: 200, h: 82, bord: 5, px: 2.6, cols: 6 };      // 1.0.72 : douze trophées, deux étagères de six
 const DESSINS_TROPHEE = {
   coupe: ["..KKKKKKK..", "KKKYWYYYKKK", "K.KYWYYyK.K", "KKKYYYYyKKK", "..KYYYYyK..", "...KYYyK...", "....KyK....", "...KKKKK...", "..KBBBBBK..", "..KKKKKKK.."],
   medaille: [".KKK.KKK.", ".KRRKRRK.", "..KRRRK..", "...KRK...", "..KKKKK..", ".KYYWYYK.", "KYYWYYYyK", "KYYYYYYyK", ".KYYYYyK.", "..KKKKK.."],
@@ -257,7 +278,7 @@ const AMPOULES = DECOR.guirlande.troncons.flatMap(([a, b]) => {
   return out;
 });
 /** Le rectangle qu'un lutin occupe dans le décor, posé par le milieu de sa base en (x, y) : [x0, y0, x1, y1]. */
-const boiteLutin = (nom, x, y) => { const s = LUTINS[nom], l = s.grille[0].length * s.px, h = s.grille.length * s.px; return [x - l / 2, y - h, x + l / 2, y]; };
+const boiteLutin = (nom, x, y) => { const s = LUTINS[nom] || LUTINS_72[nom], l = s.grille[0].length * s.px, h = s.grille.length * s.px; return [x - l / 2, y - h, x + l / 2, y]; };
 // La porte du patron : le panneau gris du mur de droite, sous l'horloge (mesuré sur le dessin : ses pixels gris). Le
 // mur est vu de biais, c'est donc un quadrilatère — haut, coin droit, bas, coin gauche ; son bord bas-gauche est le
 // seuil, au pied du mur. « glisse » : le long du pied du mur (le battant coulisse dans le mur, comme la porte vitrée).
@@ -329,6 +350,8 @@ const G = (() => {
   N("chat-croq", 1386, 282); lier("h-fenD", "chat-croq");
   [["chat-a", 662, 506, "c1", "c2"], ["chat-b", 880, 506, "c1", "c2"], ["chat-c", 662, 684, "c2", "c3"], ["chat-d", 880, 684, "c2", "c3"]]
     .forEach(([nom, x, y, a, b]) => { N(nom, x, y); lier(nom, a); lier(nom, b); });
+  // 1.0.72 — là où se tiennent les joueurs en visite (loin du colis, des coins du chat et des chaises)
+  [["joueur0", 640, 772, "c3"], ["joueur1", 876, 772, "c3"], ["joueur2", 640, 600, "c2"], ["joueur3", 900, 600, "c2"]].forEach(([nom, x, y, a]) => { N(nom, x, y); lier(nom, a); });
   return { noeuds, idx };
 })();
 // 1.0.43 — les agents de l'appli Claude (« distants ») travaillent DANS le bureau du patron, derrière sa porte (demande de
@@ -514,7 +537,10 @@ const monde = { persos: new Map(), t: 0, amorce: false, occupe: {}, postits: [],
   commandes: [], poubelle: [], seuil: 5, jets: [], eclats: [], menageApres: 0,
   eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, mission: null, grand: null, reunionVue: -1,
   ciel: null, signes: null, gouttes: null, nuees: null, eclairA: -99, eclairApres: 0, eclairX: 0, chaudDit: 0, dessine: null,
-  coeurs: [], caresses: 0, honneur: null, frappeApres: 0, pluieApres: 0, bruits: 0 };
+  coeurs: [], caresses: 0, honneur: null, frappeApres: 0, pluieApres: 0, bruits: 0,
+  scene: null, humeurApres: 0, joueurs: [], annonces: [], annonceApres: 0 };
+// 1.0.72 — scene : le bloc « scene » de l'état, nettoyé (lireScene ; null : comme avant) ; humeurApres : pas de nouvelle humeur du chat
+// avant ; joueurs : les pseudos en visite ; annonces : les phrases du bulletin qui restent à dire.
 // 1.0.55 — coeurs : les petits cœurs qui montent quand on caresse le chat (bornés) ; caresses : celles qu'il a acceptées ;
 // honneur : le tableau d'honneur (masque des trophées gagnés, fêtes à venir) ; frappeApres, pluieApres : pas de bruit de
 // clavier ni de pluie avant ; bruits : combien de bruitages la scène a signalés (essais).
@@ -526,7 +552,7 @@ const honneurVide = () => ({ masque: 0, file: [], feteA: -99, rang: -1, prochain
 const cielVide = () => ({ meteo: "", vent: 0, lever: null, coucher: null });
 const signesVides = () => ({ chaud: false, maj: false, sauvegarde: false });
 const dessineVide = () => ({ meteo: "", mode: "", gouttes: 0, flocons: 0, nuages: 0, eclair: false, brouillard: false, soleil: false, lune: false,
-  etoiles: false, saison: "", accessoires: "", guirlande: 0, colis: false, voyant: false, lueur: false, pales: -1 });
+  etoiles: false, saison: "", accessoires: "", guirlande: 0, colis: false, voyant: false, lueur: false, pales: -1, decor: "", evenement: "", feux: 0, joueurs: 0 });
 monde.ciel = cielVide(); monde.signes = signesVides(); monde.dessine = dessineVide(); monde.honneur = honneurVide();
 // 1.0.55 — les bruitages : la scène dit ce qui se passe (« plop », « miaou »…), l'hôte joue le son (bureaux-sons.js) — ou rien.
 let bruiteur = null;
@@ -549,7 +575,7 @@ function nouveauPerso(o) {
     tache: "", resultat: "", etape: "", etapeDite: "", nRep: 0, repA: 0, parleA: -99,
     sur: -1, dodo: false, vol: null, haut: 0, frotte: null, cote: "droite", contentA: -99, prochain: 0, fuite: false,
     pi: null, piT0: 0, piCouleur: "#5AA9E6", tient: null, missionN: null, reunion: false, menage: false, outil: null, ie: 0, eclatA: 0, eclatT: 0, frotteA: 0, cible: null, mange: 0, visite: false, cabinet: false, sort: false, ditApres: 0, ditQuoi: 0,
-    posture: null, postureFin: 0, boudeJusqua: 0, tapes: [], ...o };
+    posture: null, postureFin: 0, boudeJusqua: 0, tapes: [], perche: false, joueur: false, taille: 1, ...o };
 }
 const siegeDe = (p) => SIEGES[p.bureau];
 const auSiege = (p) => p.bureau >= 0 && !p.chemin && p.noeud === G.idx["siege" + p.bureau];
@@ -591,7 +617,7 @@ function contexte() {
   const m = monde, a = ambiance(m.reglages);
   return { nuit: a.mode === "nuit", neige: a.neige, meteo: a.meteo, chaud: m.signes.chaud, postits: m.postits.length, tour: m.contexte.tour, poubelle: m.poubelle.length, sale: m.saletes.length,
     mission: Boolean(m.grand && m.grand.etape === "tableau"),
-    distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.menage && !q.fini && q.alpha !== 0).length };
+    distants: [...m.persos.values()].filter((q) => !q.equipe && !q.patron && !q.chat && !q.menage && !q.joueur && !q.fini && q.alpha !== 0).length };
 }
 
 function executer(p, t) {
@@ -1140,6 +1166,39 @@ function descendre(p) {
   return [A.sauter(n.x, n.y, 22)];
 }
 /**
+ * 1.0.72 — l'humeur du chat, d'après ce que la scène sait déjà : « inquiet » (la tour a une alerte, ou un agent est coincé), « pluie »
+ * (il la regarde tomber), « soleil » (il se met dans la tache de lumière), "" sinon. La nuit, il dort : rien ne change ses habitudes.
+ */
+function humeurChat() {
+  const m = monde;
+  if (!m.scene) return "";
+  if (m.contexte.tour === "warn" || m.contexte.tour === "crit" || m.bloque !== null) return "inquiet";
+  if (m.nuit) return "";
+  if (GOUTTES[m.ciel.meteo]) return "pluie";
+  return m.ciel.meteo === "clair" ? "soleil" : "";
+}
+/** Ce que le chat fait de son humeur : sa file d'actions, ou null (la place est prise, personne à consoler). */
+function suivreHumeur(humeur, fin) {
+  const m = monde;
+  if (humeur === "inquiet") {                                  // il va s'asseoir à côté de l'agent concerné : celui qui est coincé, sinon le premier
+    const agents = [...m.persos.values()].filter((q) => q.equipe && !q.part && q.bureau >= 0);
+    const q = (m.bloque !== null && titulaireDe(m.bloque)) || agents[0];
+    if (!q || !libre("aide" + q.bureau)) return null;
+    return [A.fn((c) => { occuper(c, "aide" + q.bureau); dire(c, "!", 1.6); }), A.aller("aide" + q.bureau, 1.2), A.fn((c) => { c.pose = "assis"; }), A.pause(0.8),
+      A.fn((c) => { parler(c, auHasard(["Miaou… ?", "Mrrr… ça va ?", "Miaou !"]), 2.4); bruit("miaou"); }), A.pause(hasard(6, 10)), A.fn((c) => { c.pose = "debout"; quitter(c); }), fin];
+  }
+  if (humeur === "pluie") {
+    if (!libre("fenetreD")) return null;
+    const n = G.noeuds[G.idx.fenetreD];
+    return [A.fn((c) => occuper(c, "fenetreD")), A.aller("fenetreD", 0.9), A.pause(0.3), A.sauter(REBORD.x, REBORD.y, 30, 0.5), A.fn((c) => { c.perche = true; c.pose = "assis"; }), A.pause(1.2),
+      A.fn((c) => parler(c, auHasard(["Ploc… ploc…", "Mrrr… la pluie.", "Prrr…"]), 2.6)), A.pause(hasard(9, 16)),
+      A.fn((c) => { c.pose = "debout"; c.perche = false; }), A.sauter(n.x, n.y, 18, 0.5), A.fn(quitter), fin];
+  }
+  return [A.aller("chat-b", 0.85), A.fn((c, tt) => { c.pose = "assis"; c.contentA = tt + 20; }), A.pause(1), A.fn((c) => { parler(c, "Prrr… au soleil.", 2.6); bruit("ronron"); }),
+    A.pause(3), A.fn((c, tt) => { c.pose = "debout"; c.posture = "dos"; c.postureFin = tt + 5; }), A.pause(5), A.fn((c) => { c.posture = null; c.pose = "assis"; }),
+    A.pause(hasard(3, 6)), A.fn((c, tt) => { c.pose = "debout"; c.contentA = tt; }), fin];
+}
+/**
  * Le chat du bureau. Il dort dans son panier (surtout la nuit), se promène et s'assoit dans un coin tranquille, saute
  * sur le bureau d'un agent assis pour se faire caresser, vient se frotter aux jambes de quelqu'un, puis retourne dormir.
  * Il suit les mêmes allées que tout le monde ; seuls ses bonds (panier, bureau) sortent du réseau.
@@ -1155,7 +1214,7 @@ function piloterChat(p, t) {
   if (balai && OUTILS_SOL.includes(balai.outil) && !p.dodo && p.sur < 0 && !p.vol && !p.fuite && Math.hypot(balai.x - p.x, balai.y - p.y) < (balai.outil === "aspirateur" ? 250 : 190)) {
     interrompre(p);
     if (p.frotte) { p.x = p.frotte.x0; p.y = p.frotte.y0; p.frotte = null; }
-    p.pose = "debout"; p.fuite = true; p.mange = 0; quitter(p); dire(p, "!", 1.2);
+    p.pose = "debout"; p.fuite = true; p.mange = 0; p.perche = false; quitter(p); dire(p, "!", 1.2);
     // 1.0.47 — le balai arrive à l'instant où il vient de se poser sur un bureau (pas encore installé) : il saute
     // d'abord par terre, là d'où il venait, au lieu de partir à pied à travers le plateau.
     const sol = p.noeud >= 0 ? G.noeuds[p.noeud] : null;
@@ -1177,14 +1236,21 @@ function piloterChat(p, t) {
   // plateau, sans y être « installé » : il redescend d'un bond là d'où il venait, au lieu de traverser le bureau à pied.
   if (p.sur < 0 && p.noeud >= 0) {
     const n = G.noeuds[p.noeud];
-    if (Math.hypot(p.x - n.x, p.y - n.y) > 3) { p.pose = "debout"; p.file = [A.sauter(n.x, n.y, 22), A.pause(0.3)]; return; }
+    if (Math.hypot(p.x - n.x, p.y - n.y) > 3) { p.pose = "debout"; p.perche = false; p.file = [A.sauter(n.x, n.y, 22), A.pause(0.3)]; return; }
   }
   const fin = A.fn((c, tt) => { c.prochain = tt + hasard(1.5, 5); });
   const assis = [...m.persos.values()].filter((q) => q.equipe && !q.part && q.pose === "assis" && q.assise === 1 && !q.file.length && !q.discute && !q.tourne
     && q.etat !== "besoin_aide" && q.etat !== "erreur" && libre("aide" + q.bureau) && libre("patron" + q.bureau));
   const debout = [...m.persos.values()].filter((q) => !q.chat && !q.menage && q.alpha !== 0 && !q.chemin && !q.part && !q.fini && q.assise === 0 && q.noeud >= 0 && !G.noeuds[q.noeud].impasse
     && G.noeuds[q.noeud].nom !== "patron-seuil" && q.y > 260 && q.y < 790);
+  // 1.0.72 — son humeur d'abord, plus d'une fois sur deux, et pas plus souvent que toutes les 25 à 60 s : il garde sa vie de chat
+  const humeur = m.envie || t < m.humeurApres ? "" : humeurChat();
+  if (humeur && Math.random() < 0.7) {
+    const f = suivreHumeur(humeur, fin);
+    if (f) { m.humeurApres = t + hasard(25, 60); p.file = f; return; }
+  }
   const choix = ["balade", "balade", m.nuit ? "panier" : "balade", "panier"];
+  if (m.scene && m.nuit) choix.push("panier", "panier", "panier");      // la nuit, un chat dort
   if (assis.length) choix.push("bureau", "bureau", "bureau");
   if (debout.length) choix.push("frotte", "frotte");
   // 1.0.41 — il a faim ou soif : pas plus d'un repas par minute ou deux ; devant une gamelle vide, il réclame
@@ -1243,11 +1309,18 @@ function surPlace(p) {
   interrompre(p);
   p.chemin = null; p.mange = 0; p.posture = null;
 }
+/** 1.0.72 — il saute du rebord de la fenêtre, là d'où il y était monté. */
+function duRebord(c) {
+  const n = G.noeuds[c.noeud];
+  c.perche = false; c.pose = "debout";
+  return [A.sauter(n.x, n.y, 18, 0.5)];
+}
 /** La fin d'une réaction : perché sur un bureau, il en redescend d'un bond ; arrêté entre deux points des allées, il rejoint
  *  à pas lents le dernier point passé (jamais à travers un meuble : c'est le tronçon qu'il suivait) ; puis il reprend sa vie. */
 function apresReaction() {
   return A.fn((c, tt) => {
     if (c.sur >= 0) { c.file = descendre(c).concat(A.fn((q, t2) => { q.prochain = t2 + hasard(1.5, 4); })); return "stop"; }
+    if (c.perche) { c.file = [...duRebord(c), A.fn((q, t2) => { q.prochain = t2 + hasard(1.5, 4); })]; return "stop"; }      // (1.0.72)
     const n = c.noeud >= 0 ? G.noeuds[c.noeud] : null;
     if (n && Math.hypot(c.x - n.x, c.y - n.y) > 3) { c.chemin = [{ x: n.x, y: n.y, n: c.noeud }]; c.ic = 0; c.allure = 0.8; }
     c.prochain = tt + hasard(2, 5);
@@ -1260,7 +1333,7 @@ function bouder(p, t) {
   surPlace(p);
   const coin = ["chat-a", "chat-b", "chat-c", "chat-d"].map((nom) => [nom, G.noeuds[G.idx[nom]]]).sort((a, b) => Math.hypot(b[1].x - p.x, b[1].y - p.y) - Math.hypot(a[1].x - p.x, a[1].y - p.y))[0][0];
   const sortir = dodo ? [A.fn((c) => { c.dodo = false; c.pose = "debout"; c.cote = "gauche"; }), A.sauter(G.noeuds[G.idx["chat-panier"]].x, G.noeuds[G.idx["chat-panier"]].y, 18)]
-    : perche ? descendre(p) : [apresReaction()];
+    : perche ? descendre(p) : p.perche ? duRebord(p) : [apresReaction()];
   p.file = [A.fn((c) => { c.pose = "debout"; parler(c, auHasard(["Hmpf !", "Ça suffit !", "Pfff… je m'en vais."]), 1.9); bruit("miaou"); }), A.pause(0.5), ...sortir,
     A.aller(coin, 1.25), A.fn((c) => { c.pose = "assis"; }), A.pause(hasard(10, 16)), A.fn((c, tt) => { c.pose = "debout"; c.prochain = tt + hasard(3, 8); })];
 }
@@ -1343,6 +1416,19 @@ function piloterHonneur(t) {
     if (qui.length) parler(auHasard(qui), PAROLES.trophee(nom, alea()), 3.2);
   }
   return t - h.feteA < 3;
+}
+
+/** 1.0.72 — le bulletin du soir : chacun dit sa phrase, un à la fois, quand il est à son bureau et n'a rien d'autre à dire. Au bout de deux
+ *  minutes, ce qui n'a pas été dit est laissé de côté (la page « Bulletin » garde tout). */
+function piloterBulletin(t) {
+  const m = monde;
+  if (t < m.annonceApres) return;
+  m.annonces = m.annonces.filter((a) => t - a.t0 < 120);
+  const i = m.annonces.findIndex((a) => { const p = m.persos.get(a.id); return p && !p.part && auSiege(p) && p.assise === 1 && !p.file.length && !p.bulle && !p.discute && !p.reunion; });
+  if (i < 0) { m.annonceApres = t + 1; return; }
+  const [a] = m.annonces.splice(i, 1);
+  parler(m.persos.get(a.id), a.texte, Math.max(4, dureeLecture(a.texte)));
+  m.annonceApres = t + Math.max(4, dureeLecture(a.texte)) + 0.8;
 }
 
 /** Où le patron se tient pour aider l'agent du bureau i : à sa droite, devant le bureau. */
@@ -1434,6 +1520,12 @@ function piloter(p, t) {
   if (p.chat) { piloterChat(p, t); return; }
   if (p.menage) { piloterMenage(p, t); return; }
   if (p.part) return;
+  if (p.joueur) {                                             // 1.0.72 — un joueur en visite : il regarde autour de lui, dit un mot de temps en temps
+    if (p.file.length || p.chemin) return;
+    p.dir = (t + p.frappe * 5) % 17 > 14 ? "droite" : (t + p.frappe * 5) % 23 > 20 ? "gauche" : "bas";
+    if (!p.bulle && t >= p.ditApres) { if (p.ditApres) parler(p, auHasard(JOUEURS.mots), 2.6); p.ditApres = t + hasard(50, 110); }
+    return;
+  }
   if (!p.equipe) {                                            // un agent de l'appli, dans le bureau du patron : sa bulle sort de la porte
     if (p.cabinet && !p.file.length && !p.fini && !p.bulle && t >= p.ditApres && t >= m.portePris) {
       const ph = p.ditQuoi++ % 2 ? PAROLES.distant(p) : null;      // une fois « Travail en cours… », une fois ce qu'il fait
@@ -1616,9 +1708,10 @@ function synchroniser(equipe, distants, anime = true) {
   }
   vus.add(CHAT.id);
   equipe = objets(equipe).slice(0, 6);
+  const places = placesBureaux(equipe);                       // (1.0.72)
   distants = objets(distants).slice(0, 8);
   equipe.forEach((a, i) => {
-    const id = cleEquipe(a, i);
+    const id = cleEquipe(a, i), b = places[i];
     if (vus.has(id)) return;
     vus.add(id);
     let p = m.persos.get(id);
@@ -1627,13 +1720,13 @@ function synchroniser(equipe, distants, anime = true) {
     const missionN = Number.isSafeInteger(a.run?.mission) && a.run.mission >= 0 ? a.run.mission : null;
     if (!p) {
       if (m.persos.size >= MAX_PERSOS) return;
-      p = nouveauPerso({ id, equipe: true, bureau: i, etat, etatVu: etat, missionN, prochainTour: t + hasard(5, 14) + i * hasard(5, 9) });
+      p = nouveauPerso({ id, equipe: true, bureau: b, etat, etatVu: etat, missionN, prochainTour: t + hasard(5, 14) + i * hasard(5, 9) });
       m.persos.set(id, p);
       if (direct) {                                           // à l'ouverture : chacun déjà à sa place
-        poser(p, "siege" + i);
+        poser(p, "siege" + b);
         if ((etat === "besoin_aide" || etat === "erreur") && !enMission(p)) { p.pose = "debout"; p.dir = "bas"; } else { p.pose = "assis"; p.assise = 1; p.dir = "haut"; }
-      } else { poser(p, "dehors"); p.file = [A.aller("siege" + i), A.asseoir()]; }      // une recrue : elle entre par la porte
-    } else if (p.bureau !== i) { p.bureau = i; rentrer(p); }
+      } else { poser(p, "dehors"); p.file = [A.aller("siege" + b), A.asseoir()]; }      // une recrue : elle entre par la porte
+    } else if (p.bureau !== b) { p.bureau = b; rentrer(p); }
     if (p.part) { p.part = false; p.alpha = 1; rentrer(p); }
     p.nom = texte(a.nom, 24, "Agent"); p.couleur = couleurSure(a.couleur);
     p.sprite = personnageDe(a.perso, i); p.etat = etat; p.missionN = missionN; p.prog = borne(Number(a.run?.progression) || 0, 0, 100);
@@ -1677,6 +1770,22 @@ function synchroniser(equipe, distants, anime = true) {
       p.file = [...(p.cabinet ? sortirDuCabinet() : [A.fn((q) => { q.alpha = 1; q.sort = false; })]),
         A.tourner("bas"), A.fn((q, tt) => { q.saut = tt; parler(q, PAROLES.fini(q), 2.6); }), A.pause(2.2), A.aller("dehors"), A.fn((q) => { q.part = true; q.alpha = 0; })];
     }
+  });
+  // 1.0.72 — les joueurs Minecraft connectés : de petits visiteurs qui entrent par la porte vitrée et se tiennent à l'une des quatre places
+  m.joueurs.forEach((nom) => {
+    const id = "j:" + nom;
+    vus.add(id);
+    let p = m.persos.get(id);
+    if (p && p.part) { interrompre(p); p.part = false; p.alpha = 1; p.file = [A.aller(p.slot, 1), A.tourner("bas")]; return; }      // il revient déjà
+    if (p || m.persos.size >= MAX_PERSOS) return;
+    const prises = new Set([...m.persos.values()].filter((q) => q.joueur && !(q.part && q.alpha === 0)).map((q) => q.slot)), slot = JOUEURS.places.find((x) => !prises.has(x));
+    if (!slot) return;
+    let sprite = hacher(id) % PERSOS.length;
+    for (let k = 0; k < PERSOS.length && (sprite === PATRON.sprite || [...m.persos.values()].some((q) => !q.chat && q.sprite === sprite)); k++) sprite = (sprite + 7) % PERSOS.length;
+    p = nouveauPerso({ id, nom, couleur: JOUEURS.couleur, equipe: false, joueur: true, taille: JOUEURS.taille, sprite, slot });
+    m.persos.set(id, p);
+    if (direct) { poser(p, slot); p.dir = "bas"; }
+    else { poser(p, "dehors"); p.file = [A.aller(slot, 1), A.tourner("bas"), A.fn((q) => parler(q, "Salut !", 2.2)), A.pause(2.2)]; }
   });
   for (const [id, p] of m.persos) {
     if (vus.has(id)) continue;
@@ -1723,7 +1832,7 @@ function remettreEnPlace(fige = false) {
     p.tient = null; p.outil = null;
     if (p.chat) {                                             // dans son panier
       poser(p, "chat-panier"); p.x = PANIER.x; p.y = PANIER.y - 6;
-      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, fuite: false, pose: "debout", prochain: m.t + hasard(4, 14), posture: null, mange: 0 });
+      Object.assign(p, { dodo: true, sur: -1, vol: null, haut: 0, frotte: null, fuite: false, pose: "debout", prochain: m.t + hasard(4, 14), posture: null, mange: 0, perche: false });
     } else if (p.patron) {                                    // dans son bureau ; s'il y a quelqu'un à aider, il en ressort
       const cible = fige === true && m.bloque !== null ? posteAide(m.bloque) : null;
       if (cible) { poser(p, cible); occuper(p, cible); p.mission = cible; p.alpha = 1; p.dir = "gauche"; }
@@ -1734,9 +1843,10 @@ function remettreEnPlace(fige = false) {
       p.pose = bloque ? "debout" : "assis"; p.assise = bloque ? 0 : 1; p.dir = bloque ? "bas" : "haut";
       p.prochainTour = m.t + hasard(6, 30);
     } else if (p.visite) { poser(p, "patron-dedans"); p.alpha = 0; p.cabinet = true; p.sort = false; }      // dans le bureau du patron
+    else if (p.joueur) { poser(p, p.slot); p.dir = "bas"; }      // (1.0.72)
     else if (p.slot) { poser(p, p.slot); p.dir = regard(p.slot); occuper(p, p.slot); }
   }
-  m.confettis = []; m.porte = 0; m.porteP = 0; m.coeurs = [];
+  m.confettis = []; m.porte = 0; m.porteP = 0; m.coeurs = []; m.annonces = [];
   m.honneur.file.length = 0; m.honneur.feteA = -99;           // (1.0.55) une fête manquée n'est pas rejouée
   m.postits = []; m.commandes = []; m.eclats = []; atterrirTout();
   reglerMission();                                            // (1.0.48) le grand post-it d'une mission en cours : au tableau
@@ -1858,6 +1968,7 @@ function avancer(dt) {
   const chat = m.persos.get(CHAT.id);
   if (chat && chat.posture) { bouge = true; if (t >= chat.postureFin + 0.5) chat.posture = null; }
   if (piloterHonneur(t)) bouge = true;
+  if (m.annonces.length) piloterBulletin(t);
   return bouge;
 }
 
@@ -1875,7 +1986,14 @@ function ambiance(reglages, ciel = monde.ciel, d = new Date()) {
   } else mode = h >= 20 || h < 6.5 ? "nuit" : h < 8.5 ? "aube" : h >= 18 ? "soir" : "jour";
   if (theme === "jour") mode = "jour"; else if (theme === "nuit") mode = "nuit";
   const meteo = ciel && METEOS.includes(ciel.meteo) ? ciel.meteo : "";
-  return { mode, neige: meteo ? meteo === "neige" : d.getMonth() === 11, meteo, saison: saison(reglages, d) };
+  const a = { mode, neige: meteo ? meteo === "neige" : d.getMonth() === 11, meteo, saison: saison(reglages, d), decor: "", evenement: "", nombre: 0, tache: false };
+  if (monde.scene) {                                          // 1.0.72 : le réglage « décors et événements », les saisons et les fêtes en plus
+    const dj = decorDuJour(monde.scene, saison, d);
+    if (monde.scene.decor === "eteint") a.neige = meteo === "neige";
+    else if (typeof reglages?.saison === "string" && SAISONS.includes(reglages.saison)) dj.saison = reglages.saison, dj.decor = "";      // (démonstration)
+    Object.assign(a, dj, { tache: meteo === "clair" && mode === "jour" });
+  }
+  return a;
 }
 /** La saison des décors : Noël (décembre), Halloween (15 octobre – 2 novembre), printemps (20 mars – 20 juin), été
  *  (21 juin – 22 septembre) ; "" le reste de l'année. reglages.saison (liste fermée) la force. */
@@ -1982,7 +2100,8 @@ export function creerScene(hote, o = {}) {
   const rappel = (nom, ...args) => { const f = o && typeof o[nom] === "function" ? o[nom] : null; if (f) { try { f(...args); } catch { /* l'hôte se débrouille */ } } };
   if (o && typeof o.bruit === "function") bruiteur = o.bruit;
   const lutins = new Map(), fondVu = { soleil: false, lune: false, etoiles: false, brouillard: false };
-  const cleDe = (a) => `${a.mode}|${a.meteo}|${a.saison === "printemps" ? "fleurs" : ""}`;
+  const cleDe = (a) => `${a.mode}|${a.meteo}|${a.saison === "printemps" ? "fleurs" : ""}|${a.decor}|${a.evenement}|${a.nombre}|${a.tache ? 1 : 0}`;
+  let chatVu = null, chatCle = "", plaqueImg = null, plaqueCle = "";            // (1.0.72) la planche du chat habillé, la plaque du niveau
   let finesse = 1, lentes = 0;                                // 1 = un pixel de canvas par pixel d'écran
   const etiquettes = new Map();
   const police = () => (typeof getComputedStyle === "function" && getComputedStyle(canvas).fontFamily) || "system-ui, sans-serif";
@@ -2005,7 +2124,7 @@ export function creerScene(hote, o = {}) {
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== Ht) canvas.height = Ht;
     cam = c;
-    if (change) { fond = avant = voile = vitres = lueur = null; etiquettes.clear(); phrases.clear(); lutins.clear(); honneurMasque = -1; }
+    if (change) { fond = avant = voile = vitres = lueur = null; etiquettes.clear(); phrases.clear(); lutins.clear(); honneurMasque = -1; plaqueCle = ""; }
     const section = hote.closest?.(".bureaux");
     if (section) {
       const sr = section.getBoundingClientRect(), px = (v) => Math.round(v) + "px";
@@ -2086,9 +2205,30 @@ export function creerScene(hote, o = {}) {
     f.beginPath(); f.ellipse(ox + (HORLOGE.x - 0.5) * k, oy + HORLOGE.y * k, (HORLOGE.rx - 3.2) * k, (HORLOGE.ry - 4.5) * k, 0, 0, 7); f.fill();
     cielDuFond(f);
     if (amb.saison === "printemps") for (const [fx, fy, ton] of DECOR.fleurs) fleur(f, fx, fy, ton);      // (1.0.54) les plantes en fleurs
+    peindreFond((x, y, l, h, c) => pix(f, x, y, l, h, c), amb, VITRES);                                    // (1.0.72) givre, feuilles mortes, toile
+    if (amb.tache) for (const [tx, tl] of [[838, 56], [902, 56]]) {                                       // une tache de soleil au sol, sous le coin préféré du chat
+      f.fillStyle = "rgba(255,236,150,0.42)"; f.beginPath();
+      f.moveTo(ex(tx), ey(462)); f.lineTo(ex(tx + tl), ey(462)); f.lineTo(ex(tx + tl - 22), ey(536)); f.lineTo(ex(tx - 22), ey(536)); f.closePath(); f.fill();
+    }
+    if (amb.evenement === "nouvel-an" || (amb.evenement === "anniversaire")) fanions(f);
     cleFond = cleDe(amb);
   }
 
+  /** 1.0.72 — une guirlande de fanions sur le mur, au-dessus du tableau : l'année qui commence, ou l'âge de la tour. */
+  function fanions(c) {
+    const mots = amb.evenement === "nouvel-an" ? String(amb.nombre) : amb.nombre > 0 ? `${amb.nombre} AN${amb.nombre > 1 ? "S" : ""}` : "FÊTE";
+    const l = [...`* ${mots} *`], pas = 34, x0 = 770 - (l.length * pas) / 2;
+    c.strokeStyle = "#3A2A1E"; c.lineWidth = Math.max(1, 1.6 * cam.k);
+    c.beginPath(); c.moveTo(ex(x0 - 14), ey(8)); c.quadraticCurveTo(ex(770), ey(20), ex(x0 + l.length * pas + 14), ey(8)); c.stroke();
+    c.textAlign = "center"; c.textBaseline = "middle"; c.font = `700 ${Math.max(6, Math.round(19 * cam.k))}px ${police()}`;
+    l.forEach((ch, i) => {
+      const x = x0 + (i + 0.5) * pas, y = 9 + 5 * Math.sin(((i + 0.5) / l.length) * Math.PI);
+      c.fillStyle = TEINTES_GUIRLANDE[i % TEINTES_GUIRLANDE.length];
+      c.beginPath(); c.moveTo(ex(x - 14), ey(y)); c.lineTo(ex(x + 14), ey(y)); c.lineTo(ex(x + 14), ey(y + 24)); c.lineTo(ex(x), ey(y + 34)); c.lineTo(ex(x - 14), ey(y + 24)); c.closePath(); c.fill();
+      c.fillStyle = "#17171D"; if (ch !== " ") c.fillText(ch === "*" ? "★" : ch, ex(x), ey(y + 14));
+    });
+    c.textAlign = "start";
+  }
   /** Un calque de la taille des vitres : dessin(x) y peint, puis on ne garde que ce qui tombe dans les vitres. */
   function calqueVitres(dessin) {
     const v = toile(cam.W, vitres.height), x = v.getContext("2d");
@@ -2216,7 +2356,7 @@ export function creerScene(hote, o = {}) {
 
   /** Un personnage, selon sa pose : assis de dos derrière le dossier, debout, ou en marche. */
   function corps(p, t) {
-    const s = ECHELLE * persp(p.y), e = s * cam.k;
+    const s = ECHELLE * persp(p.y) * p.taille, e = s * cam.k;
     let dir = p.dir, img = IMAGE[dir], dy = 0, dx = 0, souffle = 0;
     const X = ex(p.x);
     if (p.assise > 0.02 && p.bureau >= 0 && !p.chemin) {
@@ -2234,6 +2374,10 @@ export function creerScene(hote, o = {}) {
       }
       const lignes = p.assise > 0.5 ? borne(PL.gy - (y - (hautDossier + 9)) / s, 30, PL.ch) : PL.ch;
       tirer(ctx, p.sprite, img, X, ey(y), e, dir === "gauche", lignes, dy);
+      if (amb.evenement === "avril" && p.equipe && dir === "haut" && p.assise === 1) {      // 1er avril : un poisson de papier dans le dos
+        const px = 2.6, x0 = p.x - POISSON[0].length * px / 2 - 2, y0 = y - 78 * s;
+        for (let ry = 0; ry < POISSON.length; ry++) for (let rx = 0; rx < 8; rx++) { const ch = POISSON[ry][rx]; if (ch !== ".") rect(ctx, x0 + rx * px, y0 + ry * px, px, px, ch === "k" ? "#4A6FA5" : "#F4F8FF"); }
+      }
       return;
     }
     if (p.chemin && !p.cede) {                                 // marche : pas, arrêt, pas, arrêt — le corps rebondit
@@ -2403,12 +2547,26 @@ export function creerScene(hote, o = {}) {
   }
 
   // ---- le chat et son panier
+  /** 1.0.72 — la planche du chat avec ses accessoires, peinte une fois (et à chaque changement) ; sans accessoire : la planche d'origine. */
+  function plancheChat() {
+    const sc = monde.scene, cle = sc ? `${sc.acc}|${sc.panier}` : "|";
+    if (cle === "|") return IM.chat;
+    if (cle !== chatCle || !chatVu) {
+      chatVu = toile(IM.chat.naturalWidth || 1280, IM.chat.naturalHeight || 80);
+      const c = chatVu.getContext("2d", { willReadFrequently: true });
+      c.imageSmoothingEnabled = false; c.drawImage(IM.chat, 0, 0);
+      habillerChat(c, sc.acc, sc.panier);
+      chatCle = cle;
+    }
+    return chatVu;
+  }
   /** Une case de la planche du chat, posée par le bas : (X, Y) = le milieu de ses pattes, en pixels d'écran. */
   function caseChat(img, X, Y, e, miroir = false) {
     if (!IM.chat) return;
+    const src = plancheChat();
     const l = Math.round(CHAT.cw * e), h = Math.round(CHAT.ch * e), x = Math.round(X - l / 2), y = Math.round(Y) - h;
-    if (miroir) { ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1); ctx.drawImage(IM.chat, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, 0, y, l, h); ctx.restore(); }
-    else ctx.drawImage(IM.chat, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, x, y, l, h);
+    if (miroir) { ctx.save(); ctx.translate(x + l, 0); ctx.scale(-1, 1); ctx.drawImage(src, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, 0, y, l, h); ctx.restore(); }
+    else ctx.drawImage(src, img * CHAT.cw, 0, CHAT.cw, CHAT.ch, x, y, l, h);
   }
   function panier(t) {
     const e = CHAT.echelle * persp(PANIER.y) * cam.k, X = ex(PANIER.x), Y = ey(PANIER.y);
@@ -2436,7 +2594,7 @@ export function creerScene(hote, o = {}) {
   /** Sommet du personnage (pour poser bulle et étiquette), en pixels du décor. */
   function sommet(p) {
     if (p.chat) return p.y - p.haut - (p.dodo ? 46 : p.posture === "dos" ? 44 : p.posture === "etire" ? 56 : p.pose === "assis" && !p.chemin ? 64 : 68) * CHAT.echelle * persp(p.y);
-    const s = ECHELLE * persp(p.y);
+    const s = ECHELLE * persp(p.y) * p.taille;
     if (p.assise > 0.5 && p.bureau >= 0 && !p.chemin) { const sg = SIEGES[p.bureau]; return sg.y - 27 * persp(sg.y) - PERSOS[p.sprite][regardAssis(p, monde.t) === "haut" ? 3 : 4] * s; }
     return p.y - PERSOS[p.sprite][p.dir === "bas" ? 2 : p.dir === "haut" ? 3 : 4] * s;
   }
@@ -2557,7 +2715,7 @@ export function creerScene(hote, o = {}) {
       }
       poses.push({ x, y, l: c.width, h: c.height });
       ctx.drawImage(c, x, y);
-      if (!p.equipe && !p.fini && !p.patron && !p.menage) {    // un agent de l'appli Claude : sa progression sous le nom
+      if (!p.equipe && !p.fini && !p.patron && !p.menage && !p.joueur) {    // un agent de l'appli Claude : sa progression sous le nom
         const l = c.width - 12, h = Math.max(2, Math.round(2.5 * cam.dpr));
         ctx.fillStyle = "rgba(16,18,26,0.80)"; ctx.fillRect(x + 5, y + c.height + 1, l + 2, h + 2);
         ctx.fillStyle = p.couleur; ctx.fillRect(x + 6, y + c.height + 2, Math.round(l * p.prog / 100), h);
@@ -2626,7 +2784,10 @@ export function creerScene(hote, o = {}) {
     const nGouttes = GOUTTES[me] || 0, nNuees = NUEES[me] || 0, flocons = amb.neige;
     const u = t - m.eclairA, eclair = me === "orage" && !fige && (u < 0.12 || (u > 0.2 && u < 0.34));
     D.gouttes = nGouttes; D.nuages = nNuees; D.flocons = flocons ? 46 : 0; D.eclair = eclair;
-    if (!nGouttes && !nNuees && !flocons) return;
+    // 1.0.72 : la nuit du Nouvel An, deux feux d'artifice à la fois ; la nuit d'Halloween, trois chauves-souris. Tout se calcule à partir de t.
+    const feux = amb.evenement === "nouvel-an" && amb.mode === "nuit" && !fige ? 2 : 0, chauves = amb.evenement === "halloween" && amb.mode !== "jour" ? 3 : 0;
+    D.feux = feux;
+    if (!nGouttes && !nNuees && !flocons && !feux && !chauves) return;
     const k = cam.k, h = vitres.height;
     if (!voile || voile.width !== cam.W || voile.height !== h) voile = toile(cam.W, h);
     const x = voile.getContext("2d");
@@ -2666,6 +2827,17 @@ export function creerScene(hote, o = {}) {
         pix(x, gx, gy, lg, long / 2, ton); pix(x, gx + pente * 0.3, gy + long / 2, lg, long / 2, ton);
       }
     }
+    for (let b = 0; b < feux; b++) {
+      const v = t / 2.4 + b * 0.5, u2 = v % 1, g = Math.imul(Math.floor(v) * 31 + b * 17 + 5, 2654435761) >>> 0, [vx, vy, vl] = VITRES[b];
+      const cx = vx + 50 + (g % (vl - 100)), cy = vy + 34 + ((g >>> 9) % 46), ray = 48 * Math.sqrt(u2), ton = TEINTES_GUIRLANDE[(g >>> 16) % 5];
+      x.globalAlpha = Math.min(1, (1 - u2) * 1.8);
+      for (let i = 0; i < 14; i++) { const an = (i / 14) * Math.PI * 2, r1 = i % 2 ? ray : ray * 0.62; pix(x, cx + Math.cos(an) * r1 - 1.5, cy + Math.sin(an) * r1 + u2 * u2 * 14, 4, 4, i % 2 ? ton : "#FFF4C2"); }
+      x.globalAlpha = 1;
+    }
+    for (let i = 0; i < chauves; i++) {
+      const [vx, vy, vl] = VITRES[i % 2], cx = vx + ((t * (0.05 + i * 0.012) + i * 0.4) % 1) * vl, cy = vy + 40 + i * 22 + Math.sin(t * 2 + i) * 9, haut = !fige && Math.floor(t * 5 + i) % 2 ? -4 : 3;
+      pix(x, cx - 4, cy, 8, 6, "#17141F"); pix(x, cx - 15, cy + haut, 11, 4, "#17141F"); pix(x, cx + 4, cy + haut, 11, 4, "#17141F");
+    }
     x.globalCompositeOperation = "destination-in";
     x.drawImage(vitres, 0, 0);
     ctx.drawImage(voile, 0, 0);
@@ -2695,7 +2867,7 @@ export function creerScene(hote, o = {}) {
   function lutin(nom) {
     let c = lutins.get(nom);
     if (c) return c;
-    const s = LUTINS[nom], p = s.px * cam.k, l = s.grille[0].length, h = s.grille.length;
+    const s = LUTINS[nom] || LUTINS_72[nom], p = s.px * cam.k, l = s.grille[0].length, h = s.grille.length;
     c = toile(Math.ceil(l * p), Math.ceil(h * p));
     const x = c.getContext("2d");
     for (let r = 0; r < h; r++) for (let q = 0; q < l; q++) {
@@ -2727,6 +2899,36 @@ export function creerScene(hote, o = {}) {
       for (const [dx, dy] of PALES[img]) pix(ctx, x0 + (mx + dx) * p, y0 + (my + dy) * p, p, p, "#7FB7D9");
       pix(ctx, x0 + mx * p, y0 + my * p, p, p, "#3A3F4A");
     }
+  }
+  /** 1.0.72 — le coin, l'hiver et l'automne : le poêle (sa flamme change de forme deux fois par seconde) ou le tas de feuilles. */
+  function coin72(t) {
+    const c = DECOR.coin;
+    if (amb.decor === "automne") { poserLutin("feuilles", c.x + 6, c.y + 4); return; }
+    poserLutin("poele", c.x + 6, c.y + 4);
+    const [x0, y0] = boiteLutin("poele", c.x + 6, c.y + 4), p = LUTINS_72.poele.px, f = FLAMMES[fige ? 0 : Math.floor(t * 2.5) % 2];
+    for (let r = 0; r < f.length; r++) for (let q = 0; q < 5; q++) if (f[r][q] !== ".") pix(ctx, x0 + (5 + q) * p, y0 + (9 + r) * p, p, p, TONS_FLAMME[f[r][q]]);
+  }
+  /** 1.0.72 — un petit chapeau pointu, les jours de fête, pour chaque agent. */
+  function chapeauDeFete(p) {
+    if (!p.equipe || p.alpha === 0) return;
+    const x = p.x - (p.assise > 0.5 && !p.chemin ? 1 : 0), y = sommet(p) + 5, c = couleurSure(p.couleur);
+    for (let i = 0; i < 5; i++) rect(ctx, x - 8 + i * 1.6, y - i * 4, 16 - i * 3.2, 4.4, i % 2 ? "#FFF4C2" : c);
+    rect(ctx, x - 2.5, y - 22, 5, 5, "#F6D34A");
+  }
+  /** 1.0.72 — la plaque du niveau de la tour, rendue une fois (et quand elle change). */
+  function plaque() {
+    const sc = monde.scene, P = PLAQUE, k = cam.k, cle = `${sc.niv}|${sc.calme}|${k}`;
+    if (cle !== plaqueCle) {
+      plaqueImg = toile(Math.ceil(P.l * k) + 1, Math.ceil(P.h * k) + 1);
+      const c = plaqueImg.getContext("2d"), r = (x, y, l, h, ton) => { c.fillStyle = ton; c.fillRect(Math.round(x * k), Math.round(y * k), Math.round(l * k), Math.round(h * k)); };
+      r(0, 0, P.l, P.h, "#2A1A0E"); r(2, 2, P.l - 4, P.h - 4, "#C9973A"); r(2, 2, P.l - 4, 2, "#F0CB77"); r(6, 6, P.l - 12, P.h - 12, "#8A5A2B");
+      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#FFF4D8"; c.font = `700 ${Math.max(7, Math.round(22 * k))}px ${police()}`;
+      c.fillText(`Niveau ${sc.niv}`, P.l * k / 2, P.h * k * 0.36);
+      c.fillStyle = "#F0CB77"; c.font = `600 ${Math.max(6, Math.round(14.5 * k))}px ${police()}`;
+      c.fillText(sc.calme ? `${sc.calme} jour${sc.calme > 1 ? "s" : ""} sans alerte critique` : "La tour veille", P.l * k / 2, P.h * k * 0.72, (P.l - 14) * k);
+      plaqueCle = cle;
+    }
+    ctx.drawImage(plaqueImg, Math.round(ex(P.x)), Math.round(ey(P.y)));
   }
   /** La guirlande lumineuse, le long du haut du mur de devant : un fil qui pend en festons, des ampoules qui s'allument et
    *  s'éteignent doucement, par moitié (toutes allumées en mouvement réduit). Renvoie le nombre d'ampoules bien allumées. */
@@ -2818,6 +3020,7 @@ export function creerScene(hote, o = {}) {
     const D = m.dessine, sg = m.signes;                          // (1.0.54) ce que montre cette image, pour les essais
     D.meteo = a.meteo; D.mode = a.mode; D.saison = a.saison; D.accessoires = ACCESSOIRES[a.saison] || "";
     D.soleil = fondVu.soleil; D.lune = fondVu.lune; D.etoiles = fondVu.etoiles; D.brouillard = fondVu.brouillard;
+    D.decor = a.decor; D.evenement = a.evenement; D.joueurs = 0; D.feux = 0;
     D.colis = sg.maj; D.lueur = sg.chaud; D.voyant = false; D.guirlande = 0; D.pales = -1;
     const X = cam.ox, Y = cam.oy, LW = Math.round(L * k), LH = Math.round(H * k);
     ctx.save();
@@ -2875,8 +3078,13 @@ export function creerScene(hote, o = {}) {
       // profondeur : assis, juste devant sa chaise ; le chat sur un bureau ou en plein bond, juste devant le meuble
       const prof = p.chat ? (p.sur >= 0 ? BUREAUX[p.sur].boite[3] + 0.5 : p.vol ? Math.max(p.vol.y0, p.vol.y1) + 0.5 : p.y)
         : p.assise > 0.02 && !p.chemin && p.bureau >= 0 ? SIEGES[p.bureau].y - 1 : p.y;
+      if (p.joueur) D.joueurs++;
       liste.push({ y: prof, f: () => perso(p, t) });
     }
+    if (a.decor) liste.push({ y: DECOR.coin.y, f: () => coin72(t) });      // (1.0.72) le poêle, les feuilles ; les cadeaux, le gâteau ; la plaque
+    if (a.evenement === "noel") liste.push({ y: DECOR.coin.y + 6, f: () => poserLutin("cadeaux", DECOR.coin.x + 66, DECOR.coin.y + 8) });
+    if (a.evenement === "anniversaire") liste.push({ y: 860, f: () => poserLutin("gateau", 212, 858) });
+    if (m.scene && m.scene.niv) liste.push({ y: PLAQUE.y + PLAQUE.h, f: plaque });
     liste.push({ y: PANIER.y - 0.5, f: () => panier(t) });       // le panier du chat
     liste.push({ y: HONNEUR.y + HONNEUR.h, f: tableauHonneur });  // (1.0.55) le tableau d'honneur, au mur de devant
     if (a.saison === "noel" || a.saison === "halloween" || a.saison === "ete") liste.push({ y: DECOR.coin.y, f: () => coin(t) });      // (1.0.54)
@@ -2891,6 +3099,7 @@ export function creerScene(hote, o = {}) {
       ctx.drawImage(fond, lx, ly, ll, lh, lx, ly, ll, lh);
       break;
     }
+    if (a.evenement === "nouvel-an" || a.evenement === "anniversaire") for (const p of m.persos.values()) chapeauDeFete(p);
     // les boules de papier lancées vers la poubelle : un petit vol en cloche
     for (const j of m.jets) {
       const u = borne((t - j.t0) / j.d, 0, 1);
@@ -3089,6 +3298,11 @@ export function creerScene(hote, o = {}) {
       // 1.0.54 — la météo, le soleil et l'état de la tour (chaleur, mise à jour en attente, sauvegarde en cours), nettoyés
       monde.ciel = lireCiel(contexte);
       monde.signes = lireSignes(contexte, monde.signes, monde.contexte.tour);
+      // 1.0.72 — le bloc « scene » (accessoires, décor, niveau) et les joueurs connectés, revérifiés ; une gamelle qu'on vient de remplir
+      const sc = lireScene(contexte?.scene);
+      if (sc && monde.scene?.faim === true && sc.faim === false) { monde.croq = 1; monde.envie = "repas"; monde.envieRepas = "croq"; monde.repasApres = 0; }
+      monde.scene = sc;
+      monde.joueurs = [...new Set((Array.isArray(contexte?.joueurs) ? contexte.joueurs.slice(0, 64) : []).filter((n) => typeof n === "string" && RE_PSEUDO.test(n)))].slice(0, JOUEURS.max);
       synchroniser(equipe, distants, actif && !sansMouvement());
       disposer();
       if (pret && sansMouvement()) fixe();
@@ -3120,6 +3334,11 @@ export function creerScene(hote, o = {}) {
     trophee(rang, nom) {
       if (!actif || sansMouvement()) { if (Number.isInteger(rang) && rang >= 0 && rang < TROPHEES.length) monde.honneur.masque |= 1 << rang; if (pret) dessiner(); return; }
       feterTrophee(rang, nom);
+    },
+    /** 1.0.72 — le bulletin du soir : [{ id (d'un agent), texte }] ; chacun dit sa phrase, un à la fois (rien si la scène ne tourne pas). */
+    bulletin(phrases) {
+      if (!actif || sansMouvement()) return;
+      monde.annonces = objets(phrases).slice(0, 6).map((x) => ({ id: "e:" + String(x.id).slice(0, 48), texte: propre(x.texte, 160), t0: monde.t })).filter((a) => a.texte);
     },
     /** 1.0.55 — un appui en (x, y), pixels du décor (essais ; le canvas reçoit lui-même les vrais appuis). */
     toucher(x, y, zone) { return toucher(x, y, zone); },
@@ -3190,6 +3409,7 @@ export const _banc = {
   GRAND, REUNION, SIEGES, boiteGrand, lireMission,
   ambiance, saison, lireCiel, lireSignes, DECOR, LUTINS, PALES, AMPOULES, VITRES, boiteLutin,
   CARESSE, HONNEUR, caresserChat, feterTrophee, caseHonneur,
+  PLAQUE, JOUEURS, REBORD, humeurChat,
   /** 1.0.55 — écouter les bruitages que la scène signale (sans scène, sans son). */
   ecouter(fn) { bruiteur = typeof fn === "function" ? fn : null; },
   vider() {
@@ -3197,7 +3417,8 @@ export const _banc = {
       commandes: [], poubelle: [], seuil: nouveauSeuil(), jets: [], eclats: [], menageApres: 0,
       eau: 1, croq: 1, repasApres: 25, saletes: [], salirApres: 45, portePris: 0, envieRepas: null, mission: null, grand: null, reunionVue: -1,
       ciel: cielVide(), signes: signesVides(), eclairA: -99, eclairApres: 0, chaudDit: 0, dessine: dessineVide(),
-      coeurs: [], caresses: 0, honneur: honneurVide(), frappeApres: 0, pluieApres: 0, bruits: 0 });
+      coeurs: [], caresses: 0, honneur: honneurVide(), frappeApres: 0, pluieApres: 0, bruits: 0,
+      scene: null, humeurApres: 0, joueurs: [], annonces: [], annonceApres: 0 });
     monde.persos.clear();
   },
 };
