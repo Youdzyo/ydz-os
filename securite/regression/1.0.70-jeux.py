@@ -768,6 +768,14 @@ try:
     tour(n, 5, 3)
     verifier("E19b", v1 is None and n.j.ecoute is None and n.j._etat()["arret_prevu"] is None and not n.j._etat()["arret_auto"], "arrêt prévu qui n'a pas eu lieu, ou arrêt à la main ensuite : la marque ne sert pas", v1)
     s, n = endormi()
+    n.apps.start("minecraft")
+    tour(n, 5, 2)
+    n.apps.stop("minecraft")
+    s.d.cmds.clear()
+    n.j._demande = "Tibo"                 # une demande restée en l'air, alors que l'arrêt est venu de Justin
+    tour(n, 5, 4)
+    verifier("E19c", not s.d.verbes() and etat_app(n) == "arrete" and not n.j._etat()["reveils"], "sans la marque « arrêté par moi », une demande ne démarre rien", s.d.verbes())
+    s, n = endormi()
     v1 = n.j.ecoute is not None
     next(iter(s.d.c.values()))["etat"] = "created"
     tour(n, 5, 1)

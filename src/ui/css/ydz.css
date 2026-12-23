@@ -3603,6 +3603,21 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .meteo-jours b, .meteo-heures b { font-size: 13px; letter-spacing: -0.03em; }
   .meteo-heures small { font-size: 11px; } .meteo-heures small .ic { display: none; }
 }
+/* une fête du jour dans la carte « Aujourd'hui » de l'écran ; à 1024 px, « Services » (illisible à quatre colonnes) lui laisse sa place */
+.agenda-liste li.fete .agenda-t { overflow-wrap: anywhere; font-weight: 600; }
+.agenda-liste li.fete .ic { width: 20px; height: 20px; margin-right: 8px; vertical-align: -3px; color: var(--accent-clair); }
+@media (max-width: 1100px) {
+  .maison.maison4 { grid-template-columns: 1.25fr 1.1fr 1fr; } .maison.maison4 > .services { display: none; }
+  .maison4 .pc .tuile-corps { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .maison4 .conso-chiffres dd { font-size: 17px; }
+}
+@media (max-width: 760px) {      /* la quantité passe sous le nom de l'article */
+  .jn-cocher { display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 12px; row-gap: 0; align-content: center; }
+  .jn-cocher .ic { grid-row: 1 / span 2; align-self: center; } .jn-cocher span:last-child { grid-row: 1 / span 2; }
+  .jn-cocher b { grid-column: 2; max-width: none; font-size: 14.5px; }
+}
+
+/* ======================================================================================================================
    1.0.70 — serveurs de jeu (vues/jeux.js, jeux.js). Les onglets, cartes et segments sont ceux de la page « Quotidien ».
    ====================================================================================================================== */
 .ju-col { display: grid; gap: 16px; min-width: 0; align-content: start; }
@@ -3713,19 +3728,4 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .vue-jeux .hz-jours { gap: 4px; margin: 0 -8px; }        /* sept cibles de 44 px dans 390 px */
   .ju-qui .segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .ju-qui .segments button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-=======
-/* une fête du jour dans la carte « Aujourd'hui » de l'écran ; à 1024 px, « Services » (illisible à quatre colonnes) lui laisse sa place */
-.agenda-liste li.fete .agenda-t { overflow-wrap: anywhere; font-weight: 600; }
-.agenda-liste li.fete .ic { width: 20px; height: 20px; margin-right: 8px; vertical-align: -3px; color: var(--accent-clair); }
-@media (max-width: 1100px) {
-  .maison.maison4 { grid-template-columns: 1.25fr 1.1fr 1fr; } .maison.maison4 > .services { display: none; }
-  .maison4 .pc .tuile-corps { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .maison4 .conso-chiffres dd { font-size: 17px; }
 }
-@media (max-width: 760px) {      /* la quantité passe sous le nom de l'article */
-  .jn-cocher { display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 12px; row-gap: 0; align-content: center; }
-  .jn-cocher .ic { grid-row: 1 / span 2; align-self: center; } .jn-cocher span:last-child { grid-row: 1 / span 2; }
-  .jn-cocher b { grid-column: 2; max-width: none; font-size: 14.5px; }
-}
-
-/* ===============================================================================================================}

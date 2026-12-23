@@ -125,6 +125,7 @@ const DEFAUTS = (racine) => {
   const dans = [...document.querySelectorAll(`${racine} *`)].filter(vu);
   return {
     vus: dans.length,
+    colles: dans.filter((e) => e.classList.contains('carte') && e.nextElementSibling?.classList.contains('carte') && e.nextElementSibling.getBoundingClientRect().top >= e.getBoundingClientRect().bottom - 1 && e.nextElementSibling.getBoundingClientRect().top - e.getBoundingClientRect().bottom < 8).map((e) => e.dataset.cle).slice(0, 6),
     large: document.documentElement.scrollWidth > innerWidth ? document.documentElement.scrollWidth : 0,
     hors: dans.filter((e) => !e.closest('svg') && (e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1)).map((e) => e.className || e.tagName).slice(0, 6),
     coupes: dans.filter((e) => e.children.length === 0 && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis' && !e.classList.contains('visuel-cache')).map((e) => `${e.parentElement.className}>${e.className || e.tagName}:${e.textContent.trim().slice(0, 24)}`).slice(0, 6),
@@ -132,7 +133,7 @@ const DEFAUTS = (racine) => {
     petits: innerWidth > 500 ? [] : dans.filter((e) => e.tagName === 'BUTTON' && !e.classList.contains('inter') && (e.offsetHeight < 43 || e.offsetWidth < 43)).map((e) => `${e.textContent.trim().slice(0, 20)} ${e.offsetWidth}x${e.offsetHeight}`).slice(0, 6),
   };
 };
-const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.length && !d.boutons.length && !d.petits.length;
+const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.length && !d.coupes.length && !d.boutons.length && !d.petits.length;
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ydz-jeux70-'));
