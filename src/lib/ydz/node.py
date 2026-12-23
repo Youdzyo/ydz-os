@@ -1606,6 +1606,8 @@ def h_agents_action(n, r):
         return dict(agent=ag.configurer(r.str("id"), r.b), ok=True)
     if a == "supprimer":
         return dict(ag.supprimer(r.str("id")), ok=True)
+    if a == "apparence":                              # 1.0.72 : nom affiché, couleur, bureau (listes fermées), ou « remettre d'origine »
+        return dict(agent=ag.apparence(r.b), ok=True)
     if a == "tache":
         return dict(ag.assigner(r.str("id"), r.str("tache")), ok=True)
     if a == "annuler":
@@ -1885,6 +1887,42 @@ def h_pc_auto_set(n, r):
     exiger_preuve_forte(n, r.ctx, "régler ce que la tour fait de ton PC")
     texte = n.hub.pc_auto.agir(r.b, client=_client(r))
     return dict(n.hub.pc_auto.status(), ok=True, texte=texte)
+
+
+# --- scène, jeux et progression (1.0.72) : ydz/scene.py. Lire : « lecture » ; agir : « action » (l'écran de la tour ou une session PIN), sans
+# preuve forte : des choix dans des listes fermées, des nombres bornés, un texte affiché. Le mode Invités n'a aucune de ces routes ; ni
+# l'espace visiteurs, ni un jeton Siri, ni un autre Pi du labo (sa signature ne suffit pas ici).
+def _scene(n, r):
+    if r.ctx.get("sig") and not r.ctx.get("local") and not n.hub.auth.valid(r.ctx.get("token")):
+        raise ApiError(403, "Cette page est réservée à l'écran de la tour et à tes appareils.", "pairs")
+    return n.hub.scene
+
+
+@route("GET", "/api/scene", "lecture", hub=True)
+def h_scene(n, r):
+    return _scene(n, r).status()
+
+
+@route("POST", "/api/scene", "action", hub=True)
+def h_scene_set(n, r):
+    from .scene import SANS_JOURNAL as muettes
+    s, a = _scene(n, r), r.b.get("action")
+    if isinstance(a, str) and a in muettes:
+        r.ctx["pas_de_journal"] = True                 # du jeu : pas une ligne au journal d'activité
+    etat, texte = s.agir(r.b, client=_client(r))
+    if a not in ("caresse", "record"):
+        n.hub.publier()
+    return dict(etat, ok=True, texte=texte)
+
+
+@route("GET", "/api/scene/bulletin", "lecture", hub=True)
+def h_scene_bulletin(n, r):
+    return _scene(n, r).bulletin(r.q.get("jour"))
+
+
+@route("GET", "/api/scene/annee", "lecture", hub=True)
+def h_scene_annee(n, r):
+    return _scene(n, r).annee(r.q.get("annee"))
 
 
 @route("GET", "/api/invites", "lecture", hub=True)

@@ -17,7 +17,7 @@ CLE = "resume_soir"
 HEURES = ("18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
 DEFAUT_HEURE = "21:00"
 RETARD_MAX_S = 2 * 3600
-SANS = ("resume_soir", "rapport", "rapport_semaine")          # le résumé ne se résume pas lui-même
+SANS = ("resume_soir", "rapport", "rapport_semaine", "bulletin", "echeance")          # le résumé ne se résume pas lui-même
 LIBELLE = "Résumé du soir"
 
 

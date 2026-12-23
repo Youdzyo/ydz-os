@@ -113,6 +113,11 @@ RE_CTRL = re.compile("[" + "".join("%s-%s" % (re.escape(chr(de)), re.escape(chr(
 ETATS = ("en_attente", "travaille", "besoin_aide", "erreur", "termine")
 PALETTE = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7"]
 ACCESSOIRES = ("aucun", "lunettes", "casquette", "casque")
+# 1.0.72 : l'apparence d'un agent, dans des listes fermées : douze couleurs, six places, un nom de 1 à 16 caractères. Les fiches d'avant
+# (nom plus long, autre couleur) sont gardées telles quelles tant qu'on ne les change pas.
+COULEURS_AGENT = ("#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F", "#F6C445", "#D9713F", "#6C7FE8", "#A9B0BE")
+NOM_AFFICHE_MAX = 16
+NOMS_DEFAUT = ("Docteur", "Scout", "Pixel")
 # 1.0.40 : les agents sont joués à l'écran par l'un des 24 personnages dessinés (planche ui/img/bureaux/agents.png).
 # « perso.sprite » = son numéro dans la planche : un entier de 0 à 23, rien d'autre n'est accepté. Le n° 20
 # (« Chapeau ») est celui du patron — Claude — à l'écran : il est réservé, aucun agent ne peut le prendre.
@@ -139,6 +144,25 @@ def personnage_libre(pris, rang):
         if n not in pris and n != PERSONNAGE_PATRON:
             return n
     return PERSONNAGES_DEFAUT[rang]
+
+
+def places_bureaux(fiches):
+    """1.0.72 : le bureau (0 à 5) de chaque agent, dans l'ordre de l'équipe : celui qu'il a choisi (« bureau.place »), sinon celui de son
+    rang, sinon le premier libre. Toujours tous différents. La même règle que placesBureaux dans ui/js/bureaux.js."""
+    def voulue(a):
+        p = a["bureau"].get("place") if isinstance(a.get("bureau"), dict) else None
+        return p if type(p) is int and 0 <= p < MAX_AGENTS else None
+    out, prises = [None] * len(fiches), set()
+    for i, a in enumerate(fiches):
+        p = voulue(a)
+        if p is not None and p not in prises:
+            out[i] = p
+            prises.add(p)
+    for i in range(len(fiches)):
+        if out[i] is None:
+            out[i] = i if i not in prises and i < MAX_AGENTS else next((p for p in range(MAX_AGENTS) if p not in prises), 0)
+            prises.add(out[i])
+    return out
 
 
 def _sprite(agent):
@@ -899,6 +923,48 @@ class Agents:
             self.state.set("agents", liste)
             return a
 
+    def apparence(self, b):
+        """1.0.72 : POST {action: "apparence", id, nom?, couleur?, place?} ou {…, origine: true}. Un bureau déjà pris : on échange."""
+        en_trop = set(b) - {"action", "id", "nom", "couleur", "place", "origine"}
+        if en_trop or ("origine" in b and (b["origine"] is not True or len(b) != 3)):
+            raise ApiError(400, "Indique un nom, une couleur ou un bureau, ou seulement « origine ».", "champ")
+        with self.verrou_equipe:
+            liste = [dict(x) for x in self.roster()]
+            rang = next((i for i, x in enumerate(liste) if x["id"] == b.get("id")), None)
+            if rang is None:
+                raise ApiError(404, "Agent inconnu.", "agent")
+            a = liste[rang]
+            nom, couleur, place = b.get("nom"), b.get("couleur"), b.get("place")
+            if b.get("origine"):
+                d = self._defaut(rang, NOMS_DEFAUT[rang] if rang < len(NOMS_DEFAUT) else "Agent %d" % (rang + 1))
+                nom, couleur, place = d["nom"], d["couleur"], rang
+                pris = {_sprite(x) for x in liste if x is not a}
+                a["perso"] = dict(a["perso"] if isinstance(a.get("perso"), dict) else {}, sprite=personnage_libre(pris, rang))
+            if nom is not None:
+                if not isinstance(nom, str) or len(nom) > 200:
+                    raise ApiError(400, "Un nom de 1 à %d caractères." % NOM_AFFICHE_MAX, "nom")
+                n = " ".join(nettoyer(nom, 200).split())
+                if n != a.get("nom"):
+                    if not 1 <= len(n) <= NOM_AFFICHE_MAX:
+                        raise ApiError(400, "Un nom de 1 à %d caractères." % NOM_AFFICHE_MAX, "nom")
+                    a["nom"] = n
+            if couleur is not None and couleur != a.get("couleur"):
+                if not isinstance(couleur, str) or couleur not in COULEURS_AGENT:
+                    raise ApiError(400, "Choisis une des couleurs proposées.", "couleur")
+                a["couleur"] = couleur
+            if place is not None:
+                if type(place) is not int or not 0 <= place < MAX_AGENTS:
+                    raise ApiError(400, "« place » : un bureau de 0 à %d." % (MAX_AGENTS - 1), "place")
+                places = places_bureaux(liste)
+                if places[rang] != place:
+                    if place in places:                      # quelqu'un y est : ils échangent
+                        places[places.index(place)] = places[rang]
+                    places[rang] = place
+                    for x, p in zip(liste, places):
+                        x["bureau"] = dict(x["bureau"] if isinstance(x.get("bureau"), dict) else {}, place=p)
+            self.state.set("agents", liste)
+            return a
+
     def supprimer(self, agent_id):
         with self.lock:
             if self._en_mission(agent_id):
@@ -1123,7 +1189,7 @@ class Agents:
                 self.runs[aid] = {"etat": "en_attente", "tache": None, "progression": 0, "resultat": None,
                                   "etapes": [], "outils": [], "fin": None}
 
-    def lancer_mission(self, tache, cerveau=None, programme=None, notifier=False, question=None):
+    def lancer_mission(self, tache, cerveau=None, programme=None, notifier=False, question=None, echeance=None):
         """POST /api/agents {action: "mission", tache}. Enrôle les agents libres, partage le travail, lance la mission.
         Sur le vrai système (ou en simulation avec un faux modèle) dans UN fil ; sinon tout de suite (essais).
         1.0.56 : `programme` = (id du programme, moment du passage) quand c'est une mission programmée.
@@ -1171,6 +1237,8 @@ class Agents:
                 m["_passage"] = programme[1]
             if notifier:
                 m["_notifier"] = True                       # 1.0.61 : clé privée (jamais publiée)
+            if echeance:                                    # 1.0.72 : (id, date limite) d'une mission de scene.py ; clé publique : la date
+                m["echeance"], m["_echeance"] = echeance[1], echeance[0]
             if question:
                 m["_question"] = neutraliser(nettoyer(question, 300))   # A61-03 : clé privée, jamais publiée
             self.mission = m
@@ -1232,6 +1300,8 @@ class Agents:
             self.memoriser(None, m["tache"], resultat, etat)
             if etat == "termine":
                 self._compter_rapport("missions")
+                if m.get("_echeance"):                       # 1.0.72 : la mission à échéance est faite
+                    self.hub.scene.mission_finie(m["_echeance"], resultat)
             if m.get("programme"):
                 self._passage_fini(m, etat, resultat)
             elif m.get("_notifier"):
@@ -1505,7 +1575,8 @@ class Agents:
             return ""
 
     def effacer_memoire(self, b):
-        """POST {action: "memoire_effacer", id} (un agent), {equipe: true} (l'équipe) ou {tout: true}."""
+        """POST {action: "memoire_effacer", id} (un agent), {equipe: true} (l'équipe) ou {tout: true}. 1.0.72 : avec « quand »
+        (et id ou equipe), une seule entrée : celle de ce moment-là."""
         ident = b.get("id")
         if ident is not None and not isinstance(ident, str):
             raise ApiError(400, "Champ « id » invalide.", "id")
@@ -1513,9 +1584,24 @@ class Agents:
             raise ApiError(400, "Dis quelle mémoire effacer : un agent (id), l'équipe (equipe) ou tout (tout).", "memoire")
         if ident is not None and ident not in self._ids_equipe():
             raise ApiError(404, "Agent inconnu.", "agent")
+        quand = b.get("quand")
+        if quand is not None and (type(quand) is not int or b.get("tout") is True):
+            raise ApiError(400, "« quand » : le moment d'une entrée, avec un agent ou l'équipe.", "quand")
         with self.verrou_memoire:
             mem = self._memoire()
-            if b.get("tout") is True:
+            if quand is not None:
+                l = mem["equipe"] if ident is None else mem["agents"].get(ident, [])
+                reste = [e for e in l if e["quand"] != quand]
+                if len(reste) == len(l):
+                    raise ApiError(404, "Ce souvenir est déjà oublié.", "inconnu_id")
+                change = True
+                if ident is None:
+                    mem["equipe"] = reste
+                elif reste:
+                    mem["agents"][ident] = reste
+                else:
+                    del mem["agents"][ident]
+            elif b.get("tout") is True:
                 change = bool(mem["agents"] or mem["equipe"])
                 mem["agents"], mem["equipe"] = {}, []
             elif ident is not None:

@@ -161,6 +161,11 @@ def libelle(node, path, b, d):
                 "auto_reprendre": "Automatisation relancée", "journal_effacer": "Journal des routines effacé"}.get(a69, "Routines")
     if path == "/api/presence":
         return "Suivi du téléphone : historique effacé" if a69 == "effacer" else "Suivi du téléphone : réglages"
+    if path == "/api/scene":                      # 1.0.72 : jamais le texte d'une mission
+        return {"regler": "Scène et fun : réglages", "records_effacer": "Records des mini-jeux effacés",
+                "echeance": "Mission à échéance modifiée" if "id" in b else "Mission à échéance ajoutée", "echeance_faite": "Mission à échéance cochée"
+                if b.get("faite") is True else "Mission à échéance rouverte", "echeance_supprimer": "Mission à échéance supprimée",
+                "echeance_lancer": "Mission à échéance confiée aux agents"}.get(a69, "Scène et fun")
     if path == "/api/pc-auto":
         return "Archive des photos lancée" if a69 == "photos_lancer" else "Réveil, extinction et sauvegarde du PC : réglages"
     if path == "/api/invites":                    # 1.0.68
@@ -330,6 +335,7 @@ def libelle(node, path, b, d):
                 # 1.0.56
                 "programme_regler": "Mission programmée enregistrée", "programme_supprimer": "Mission programmée supprimée",
                 "memoire_effacer": "Mémoire des agents effacée", "memoire_regler": "Réglage de la mémoire des agents",
+                "apparence": "Apparence d'un agent",                       # 1.0.72
                 }.get(a, "Action agents")
     return "Action %s" % path[len("/api/"):][:60]
 

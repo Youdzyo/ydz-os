@@ -221,10 +221,11 @@ class Invites:
                               photo_jour={"actif": False, "en_cours": False, "id": None, "annees": None}, services=[], pc=None),
             "auth": e.get("auth"), "labo": {"nom": "", "noms": {}}, "minecraft": None, "reseau_maison": None,
             # la scène des Bureaux : les personnages, sans leurs tâches ni leurs résultats
-            "agents": {"equipe": [prendre(a, "id", "nom", "couleur", "perso") for a in ag.get("equipe") or [] if isinstance(a, dict)],
+            "agents": {"equipe": [prendre(a, "id", "nom", "couleur", "perso", "bureau") for a in ag.get("equipe") or [] if isinstance(a, dict)],
                        "distants": [], "mission": None, "bureaux": ag.get("bureaux")},
             "musique": e.get("musique"), "horloge": self.horloge(e.get("horloge")),
             "mode": prendre(e.get("mode"), "actif", "nom", "icone", "fin", "reste_s"), "photos": photos,
             "ecran_vivant": self.vivant(e.get("ecran_vivant")), "tableau": self.tableau(e.get("tableau")),
             "wifi_invite": {"carte": wifi.get("carte")},
+            "scene": self.hub._bloc(self.hub.scene.resume_invites),        # 1.0.72 : le décor et le chat, rien d'autre
             "invites": dict(e.get("invites") or {}, restreint=True)}

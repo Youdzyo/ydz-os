@@ -47,6 +47,7 @@ from .jeux import Jeux
 from .routines import Routines
 from .automatismes import Automatismes
 from .presence import Presence
+from .scene import Scene
 from .pc_auto import PcAuto
 from .archive_photos import ArchivePhotos
 from .journal_service import JournalService
@@ -414,6 +415,7 @@ class Hub:
         self.presence.sur_evenement = lambda quoi: self.automatismes.evenement("telephone", quoi)
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
+        self.scene = Scene(self)                      # 1.0.72 : chat, décors, records, échéances, niveau, bulletin, récap
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -443,6 +445,10 @@ class Hub:
             pass
         try:
             self.routines.sauver(force=True)  # 1.0.71 : journal des routines
+        except Exception:
+            pass
+        try:
+            self.scene.arreter()              # 1.0.72 : caresses en attente
         except Exception:
             pass
         self.acces.stop.set()
@@ -614,6 +620,7 @@ class Hub:
         self.automatismes.tick(own.get("temp"))
         self.archive_photos.tick()
         self.pc_auto.tick()
+        self.scene.tick()                     # 1.0.72 : une fois par minute ; n'écrit rien au repos
         try:
             self.rapport.tick(nodes)          # 1.0.60 : relevé par minute, écriture au plus une fois par jour
         except Exception:
@@ -919,7 +926,8 @@ class Hub:
                 "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz(),
                 "jeux": self._bloc(lambda: self.jeux.resume(nodes)),
-                "routines": self._bloc(self.routines.boutons)}            # 1.0.70 : serveurs de jeu, classement
+                "routines": self._bloc(self.routines.boutons),            # 1.0.70 : serveurs de jeu, classement
+                "scene": self._bloc(self.scene.resume)}                   # 1.0.72 : moins de 300 octets
 
     def pour_ecran(self, etat, ctx):
         """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages
