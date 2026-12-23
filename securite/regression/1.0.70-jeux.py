@@ -7,7 +7,9 @@ Démon simulé EN MÉMOIRE (horloges fausses, faux Docker, ports libres de 127.0
 temporaires, l'écoute du port du jeu de vraies prises sur un port libre. Sections :
   D rien par défaut ;  C commandes ;  B liste blanche ;  A arrêt quand c'est vide ;  E écoute et réveil ;  P protocole hostile ;
   R redémarrage programmé ;  M archives des mondes ;  U avant une mise à jour ;  T temps de jeu ;  L lenteur ;  X plantage ;
-  S Siri ;  N routes, niveaux, visiteurs, Invités, pairs ;  O autre Pi.
+  S Siri ;  N routes, niveaux, visiteurs, Invités, pairs ;  O autre Pi ;  V version figée ou LATEST.
+Les écoutes ne s'ouvrent que sur 127.0.0.1. Les cas ajoutés après l'audit A70 : A7-A10, C13-C14, E13-E20, V, P5b, P8, R7-R14, M10b, M13-M15,
+U6-U9, O4-O5.
 """
 import gzip
 import json
@@ -116,6 +118,8 @@ class Docker:
                 return "There are %d of a max of 10 players online: %s\n" % (len(self.joueurs), ", ".join(self.joueurs))
             if cmd.startswith("tellraw"):
                 return "" if self.joueurs else "No player was found\n"
+            if cmd == "save-on":
+                return "Automatic saving is now enabled\n"
             return "Fait\n"
         if argv[1] != "compose" or "-p" not in argv:
             return ""
@@ -141,7 +145,7 @@ class Docker:
 num = [0]
 
 
-def nouveau(t=None, s=None, apps=("minecraft",), role="forge", monde=True):
+def nouveau(t=None, s=None, apps=("minecraft",), role="forge", monde=True, version="1.21.1"):
     if s is None:
         num[0] += 1
         s = SimSystem("forge", BASE)
@@ -162,7 +166,7 @@ def nouveau(t=None, s=None, apps=("minecraft",), role="forge", monde=True):
         st = json.loads(s.files["/var/lib/ydz/etat.json"])
         st["apps"] = {}
         for a in apps:
-            st["apps"][a] = {"reglages": {"TYPE": "PAPER"} if a == "minecraft" else {}, "donnees": s.donnees + "/" + a, "installe_le": int(s.t) - 86400}
+            st["apps"][a] = {"reglages": {"TYPE": "PAPER", "VERSION": version} if a == "minecraft" else {}, "donnees": s.donnees + "/" + a, "installe_le": int(s.t) - 86400}
             s.files["/var/lib/ydz/apps/%s/compose.yml" % a] = open("%s/apps/%s/compose.yml" % (BASE, a)).read()
             s.files["/var/lib/ydz/apps/%s/.env" % a] = "YDZ_DATA='x'\n"
             s.d.cree(a, a)
@@ -179,6 +183,7 @@ def nouveau(t=None, s=None, apps=("minecraft",), role="forge", monde=True):
         n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=False, matin_actif=False))
         n.j = n.hub.jeux
         n.j.pinger = lambda *a, **k: statut(s)
+        n.j.hotes = ("127.0.0.1",)       # jamais d'écoute hors de la machine
     tour(n, 0)
     s.d.cmds.clear()
     s.ecrits.clear()
@@ -231,6 +236,7 @@ def non(quoi):
 def agir(n, action, exiger=oui, client=None, **k):
     if client is None:                   # le débit a son propre cas (C11)
         n.j.debit_total.vus.clear()
+        n.j.debit_sauver.vus.clear()
     return n.j.agir(dict(k, action=action), client, exiger)
 
 
@@ -332,7 +338,7 @@ try:
     # ================================================================================================ C. commandes
     s, n = nouveau()
     j = n.j
-    s.d.joueurs = ["Tibo", "Manon_31"]
+    s.d.joueurs = ["Tibo", "Pixel_31"]
     tour(n)
     s.d.cmds.clear()
     agir(n, "dire", texte="On mange à 20 h !")
@@ -350,9 +356,9 @@ try:
     refus = [err(agir, n, "dire", texte=x) for x in ("", "   ", "\n", "x" * 121, "x" * 9999, None, 3, ["a"], "§a", "///")]
     verifier("C3", set(refus) == {"texte"}, "message vide, trop long ou d'un autre type : refusé", refus)
     s.d.rcon.clear()
-    for a, k in (("heure", {"valeur": "nuit"}), ("meteo", {"valeur": "clair"}), ("expulser", {"joueur": "Manon_31"}), ("sauver", {}), ("joueurs", {})):
+    for a, k in (("heure", {"valeur": "nuit"}), ("meteo", {"valeur": "clair"}), ("expulser", {"joueur": "Pixel_31"}), ("sauver", {}), ("joueurs", {})):
         agir(n, a, **k)
-    verifier("C4", s.d.rcon == ["time set night", "weather clear", "kick Manon_31", "save-all", "list"], "boutons : exactement les commandes prévues", s.d.rcon)
+    verifier("C4", s.d.rcon == ["time set night", "weather clear", "kick Pixel_31", "save-all", "list"], "boutons : exactement les commandes prévues", s.d.rcon)
     s.d.rcon.clear()
     MAUVAIS = ["@a", "@e[type=!player]", "ab", "a" * 17, "Tibo\n", "Tibo;op", "Tibo Tibo", "../x", "Tïbo", "", None, 5, ["Tibo"], {"a": 1}, "Tibo\u200b", "-h"]
     refus = [err(agir, n, a, joueur=x) for a in ("expulser", "liste_ajouter", "liste_retirer") for x in MAUVAIS]
@@ -362,9 +368,9 @@ try:
     verifier("C6", all(x in ("action", "champ") for x in refus) and not s.d.rcon, "action inconnue ou champ en trop : refusé", refus)
     refus = [err(j.console, c) for c in ("stop", "op Tibo", "list\nstop", "say @a", "kick @a", "whitelist add Tibo Tibo", "tellraw @a {\"text\":\"x\"}", "time set day ", "save-all flush\n")]
     verifier("C7", set(refus) == {"commande"} and not s.d.rcon, "dernier rempart : la console refuse tout ce qui n'est pas dans la liste fermée", refus)
-    s.d.reponses["list"] = "\x1b[32mThere are 3 of a max of 20 players online: Tibo, <script>x</script>, §cManon_31\x1b[0m\n"
+    s.d.reponses["list"] = "\x1b[32mThere are 3 of a max of 20 players online: Tibo, <script>x</script>, §cPixel_31\x1b[0m\n"
     t = agir(n, "joueurs")
-    verifier("C8", t == "3 joueurs sur 20 : Manon_31, Tibo.", "réponse hostile de la console : seuls de vrais pseudos sont repris", t)
+    verifier("C8", t == "3 joueurs sur 20 : Pixel_31, Tibo.", "réponse hostile de la console : seuls de vrais pseudos sont repris", t)
     s.d.reponses["list"] = "A" * 10 ** 6
     verifier("C9", err(agir, n, "joueurs") == "reponse", "réponse énorme ou inattendue : lue en partie, dite clairement")
     s.d.reponses.clear()
@@ -390,23 +396,41 @@ try:
     verifier("C11", r1.count(None) == 10 and r1[10:] == ["trop_vite"] * 2 and r2.count(None) == 20, "débit : 10 commandes par minute et par client, 30 en tout", (r1.count(None), r2.count(None)))
     s.d.rcon.clear()
     refus = {a: err(agir, n, a, non, **k) for a, k in (("heure", {"valeur": "jour"}), ("meteo", {"valeur": "clair"}), ("expulser", {"joueur": "Tibo"}), ("liste_ajouter", {"joueur": "Tibo"}),
-             ("liste_retirer", {"joueur": "Tibo"}), ("liste_activer", {"actif": True}), ("monde_archiver", {}), ("regler", {"alertes": {"lenteur": True}}))}
+             ("liste_retirer", {"joueur": "Tibo"}), ("liste_activer", {"actif": True}), ("monde_archiver", {}), ("figer", {"version": "1.21.1"}), ("regler", {"alertes": {"lenteur": True}}))}
     verifier("C12", set(refus.values()) == {"pin_requis"} and set(refus) == set(JX.FORTES) and not s.d.rcon and n.state.get("jeux") is None, "tout ce qui change le serveur demande la preuve forte", refus)
+
+    s, n = nouveau()
+    d0 = s.d.c.pop("ydz-minecraft-minecraft-1")
+    s.d.c["ydz-minecraft-autre-1"] = {"id": "%064x" % 0xbad, "app": "minecraft", "etat": "running", "redem": 0}
+    s.d.c["ydz-minecraft-minecraft-1"] = d0
+    s.d.c["ydz-crafty-crafty-1"] = {"id": "%064x" % 0xbad2, "app": "crafty", "etat": "running", "redem": 0}
+    tour(n)
+    s.d.cmds.clear()
+    agir(n, "joueurs")
+    v = [c[2] for c in s.d.cmds if c[1] == "exec"]
+    d0["etat"] = "exited"
+    tour(n)
+    s.d.cmds.clear()
+    e1 = err(agir, n, "joueurs")
+    verifier("C13", v == [d0["id"]] and e1 == "conteneur" and not [c for c in s.d.cmds if c[1] == "exec"], "la commande va au conteneur du service « minecraft », jamais à un autre", (v, e1))
+    s, n = nouveau()
+    r = [err(n.j.agir, {"action": "sauver"}, "c%d" % k, oui) for k in range(3)]
+    verifier("C14", r == [None, "trop_vite", "trop_vite"], "« Enregistrer le monde » : une fois par minute", r)
 
     # ================================================================================================ B. liste blanche
     s, n = nouveau()
     d = s.donnees + "/minecraft/data"
     lb = n.j.liste_blanche()
     verifier("B1", lb == {"active": False, "noms": ["Tibo"]} and "Témoin-RCON" not in json.dumps(n.j.status(), ensure_ascii=False), "liste lue dans le fichier du serveur, entrées hostiles écartées ; mot de passe RCON jamais rendu", lb)
-    agir(n, "liste_ajouter", joueur="Manon_31")
+    agir(n, "liste_ajouter", joueur="Pixel_31")
     agir(n, "liste_retirer", joueur="Tibo")
     agir(n, "liste_activer", actif=True)
     agir(n, "liste_activer", actif=False)
-    verifier("B2", s.d.rcon == ["whitelist add Manon_31", "whitelist remove Tibo", "whitelist on", "whitelist off"], "ajouter, retirer, allumer, éteindre", s.d.rcon)
+    verifier("B2", s.d.rcon == ["whitelist add Pixel_31", "whitelist remove Tibo", "whitelist on", "whitelist off"], "ajouter, retirer, allumer, éteindre", s.d.rcon)
     s.d.reponses["whitelist add"] = "That player does not exist\n"
     e1 = err(agir, n, "liste_ajouter", joueur="Personne99")
     s.d.reponses["whitelist remove"] = "Player is not whitelisted\n"
-    e2 = err(agir, n, "liste_retirer", joueur="Manon_31")
+    e2 = err(agir, n, "liste_retirer", joueur="Pixel_31")
     open(d + "/whitelist.json", "w").write("[]")
     s.d.rcon.clear()
     e3 = err(agir, n, "liste_activer", actif=True)
@@ -464,6 +488,48 @@ try:
             tour(n, 60, 5)
             tour(n, 60, 30, releve=False)
         verifier("A4" + cas[0], not s.d.verbes() and etat_app(n) == "actif", "dans le doute, le serveur reste allumé (%s)" % cas, s.d.verbes())
+    def reponse(s, brut):
+        s.d.joueurs = ["Tibo"]
+        return lambda *a, **k: brut
+    BRUTS = {"sans bloc": {"version": {"name": "Paper 1.21.1"}}, "sans compte": {"players": {"max": 10}}, "texte": {"players": {"online": "3", "max": 10}}, "négatif": {"players": {"online": -1, "max": 10}},
+             "vrai": {"players": {"online": True}}, "virgule": {"players": {"online": 0.0}}, "liste": [], "noms": {"players": {"online": 0, "max": 10, "sample": [{"name": "Tibo"}]}}}
+    v = {}
+    for nom, brut in BRUTS.items():
+        s, n = nouveau()
+        agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+        n.j.pinger = reponse(s, brut)
+        for _ in range(16):
+            s.t, s.m = s.t + 60, s.m + 60
+            n.collector.refresh_docker()
+            n.hub.minecraft.mesurer(n.j.pinger)
+            n.tick()
+        v[nom] = (s.d.verbes(), n.j._vide)
+    verifier("A7", all(x == ([], None) for x in v.values()), "compte de joueurs illisible ou absent : ce n'est pas « zéro », le serveur reste allumé", v)
+    v = {}
+    for nom, prep in (("ping raté", lambda s, n: setattr(n.j, "pinger", lambda *a, **k: (_ for _ in ()).throw(OSError("refusé")))),
+                      ("ping sans compte", lambda s, n: setattr(n.j, "pinger", lambda *a, **k: {"players": {}})),
+                      ("console : un joueur", lambda s, n: s.d.reponses.update({"list": "There are 1 of a max of 10 players online: Tibo\n"})),
+                      ("console muette", lambda s, n: s.d.reponses.update({"list": Res(1, "", "Failed to connect to RCON server")})),
+                      ("console étrange", lambda s, n: s.d.reponses.update({"list": "Bonjour\n"}))):
+        s, n = nouveau()
+        agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+        prep(s, n)
+        tour(n, 60, 16)
+        v[nom] = (s.d.verbes(), bool(n.j.status()["arret_refus"]))
+    verifier("A8", all(x == ([], True) for x in v.values()), "dernier contrôle par deux sources (statut et console) : au moindre doute, pas d'arrêt, et la page dit pourquoi", v)
+    s, n = nouveau()
+    agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+    vrai_mesurer = n.hub.minecraft.mesurer
+    n.hub.minecraft.installation = lambda: ("vault", "192.168.1.21", "actif")      # le serveur relevé, vide, est celui d'un autre Pi
+    tour(n, 60, 30)
+    verifier("A9", not s.d.verbes() and n.j._vide is None and n.j._joueurs() is None, "le serveur vide est celui d'un autre Pi : celui de la tour n'est pas arrêté", s.d.verbes())
+    s, n = nouveau()
+    agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+    tour(n, 60, 2)
+    tour(n, 60, 9, releve=False)
+    tour(n, 60, 1)
+    verifier("A10", not s.d.verbes(), "un trou dans les relevés remet le compte à zéro", s.d.verbes())
+
     s, n = nouveau()
     tour(n, 60, 60)
     agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
@@ -497,7 +563,7 @@ try:
         k = socket.socket()
         try:
             k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            k.bind(("0.0.0.0", p))
+            k.bind(("127.0.0.1", p))
             k.listen(1)
             pris.append(True)
         except OSError as ex:
@@ -507,7 +573,7 @@ try:
     s.d.pendant["up"] = libre_au_demarrage
     ph = phrase(parler(p, poignee(2) + login("Tibo")))
     tour(n, 5, 2)
-    verifier("E3", ph == {"text": "Le serveur démarre, reviens dans une minute."} and s.d.verbes()[-1] == "up -d" and etat_app(n) == "actif", "vraie connexion : phrase propre, puis démarrage", (ph, s.d.verbes()))
+    verifier("E3", ph == {"text": JX.PHRASE_VEILLE} and s.d.verbes()[-1] == "up -d" and etat_app(n) == "actif", "vraie connexion : phrase propre, puis démarrage", (ph, s.d.verbes()))
     verifier("E4", pris == [True] and n.j.ecoute is None and parler(p, b"") is None, "le port est rendu AVANT que Docker démarre l'app", pris)
     tour(n, 60, 3)
     verifier("E5", s.d.verbes().count("up -d") == 1 and n.j.ecoute is None and any("connexion de Tibo (pseudo non vérifié)" in x for x in auto(n)), "un seul démarrage, l'écoute ne revient pas tant que le serveur tourne, noté au journal", auto(n))
@@ -553,7 +619,7 @@ try:
     k = socket.socket()
     n.j._fermer_ecoute()
     k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    k.bind(("0.0.0.0", n.j.port_jeu))
+    k.bind(("127.0.0.1", n.j.port_jeu))
     k.listen(1)
     tour(n, 5, 2)
     st = n.j.status()["ecoute"]
@@ -566,7 +632,7 @@ try:
     v = s.d.verbes().count("up -d")
     r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("tibo")))
     tour(n, 5, 2)
-    verifier("E11", "Demande à son propriétaire" in r1["text"] and v == 0 and "démarre" in r2["text"] and s.d.verbes().count("up -d") == 1, "« liste blanche seulement » : un inconnu ne réveille pas, un ami oui", (r1, r2))
+    verifier("E11", r1 == r2 and v == 0 and s.d.verbes().count("up -d") == 1, "« liste blanche seulement » : un inconnu ne réveille pas, un ami oui, et la réponse est la même (rien à deviner)", (r1, r2))
     s, n = endormi()
     s.d.echec.add("up")
     n.apps.controler_montages = lambda *a, **k: (_ for _ in ()).throw(ApiError(409, "Dossier refusé.", "dossier_interdit"))
@@ -578,11 +644,176 @@ try:
     parler(n.j.port_jeu, poignee(2) + login("Tibo"))
     tour(n, 5, 40)
     verifier("E12b", types(n).count("jeux_serveur") == 1 and etat_app(n) == "arrete" and s.d.verbes().count("up -d") == 1, "Docker refuse le démarrage : une alerte aussi, pas d'essais en boucle", (types(n), s.d.verbes()))
+    # ---------------------------------------------------------------- réveils comptés sur disque, plafond, pauses
+    def frapper(n, nom="Robot_1"):
+        """Un inconnu frappe ; vrai si le serveur a démarré."""
+        v_ = n.sys.d.verbes().count("up -d")
+        if n.j.ecoute is not None:
+            n.j.ecoute.debits = RJ.Debits()                    # son horloge est la vraie : ici, une minute dure un instant
+        r_ = phrase(parler(n.j.port_jeu, poignee(2) + login(nom))) if n.j.ecoute is not None else None
+        tour(n, 5, 2)
+        assert r_ in (None, {"text": JX.PHRASE_VEILLE}), r_
+        return n.sys.d.verbes().count("up -d") > v_
+
+    def journee(n, heures, pas=60):
+        """Un robot frappe à chaque minute où le port est tenu. Rend les instants de réveil."""
+        out, fin = [], n.sys.t + heures * 3600
+        while n.sys.t < fin:
+            if n.j.ecoute is not None and frapper(n):
+                out.append(n.sys.t)
+            tour(n, pas)
+        return out
     s, n = endormi()
-    n.j._reveils = [s.m] * JX.REVEILS_JOUR
-    r = phrase(parler(n.j.port_jeu, poignee(2) + login("Tibo")))
+    t0 = s.t
+    l = journee(n, 24)
+    ecarts = [round((b - a) / 60) for a, b in zip([t0] + l, l)]
+    al = [a for a in n.alertes if a["type"] == "jeux_serveur"]
+    verifier("E13", len(l) <= JX.REVEILS_JOUR and all(b > a + 5 for a, b in zip(ecarts[1:], ecarts[2:4])) and n.j.status()["reveils"]["rien"] == len(l) and len([a for a in al if "sans que personne n'entre" in a["texte"]]) == 1
+             and all(a["niveau"] == "info" for a in al), "un robot frappe sans arrêt pendant 24 h : 6 réveils au plus, des pauses de plus en plus longues, une alerte douce au 3e pour rien", (ecarts, [a["texte"] for a in al]))
+    s, n = endormi()
+    now = int(s.t)
+    n.state.set("jeux_etat", dict(n.state.get("jeux_etat"), reveils=[now - 3000 - k for k in range(JX.REVEILS_JOUR - 1)]))
+    v1 = frapper(n)
+    al = [a["texte"] for a in n.alertes if a["type"] == "jeux_serveur"]
+    n.j.arreter()
+    s, n = nouveau(s=s)
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    s.d.joueurs = ["Tibo"]
+    tour(n, 60, 2)
+    s.d.joueurs = []
+    tour(n, 60, 14)
+    v2, ec_ = frapper(n), n.j.ecoute is not None
+    st = n.j.status()["reveils"]
+    s.t += 86400
+    s.m += 86400
     tour(n, 5, 2)
-    verifier("E13", "trop souvent" in r["text"] and "up -d" not in s.d.verbes(), "20 réveils par jour au plus", r)
+    v3 = frapper(n)
+    verifier("E13b", v1 and len(al) == 1 and "c'est le maximum" in al[0] and ec_ and not v2 and st["n"] == st["max"] == JX.REVEILS_JOUR == 6 and v3, "plafond : une alerte douce, compte gardé après un redémarrage du démon, remis à zéro 24 h plus tard", (v1, al, v2, st, v3))
+    s, n = endormi()
+    frapper(n)
+    s.d.joueurs = ["Tibo"]
+    tour(n, 60, 12)
+    r1 = n.j.status()["reveils"]
+    s.d.joueurs = []
+    tour(n, 60, 13)
+    v1 = n.j._pause_fin(n.j._etat())
+    frapper(n)
+    n.j.arreter()
+    s, n = nouveau(s=s)                   # le démon redémarre avant que les 10 minutes soient passées
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    tour(n, 60, 14)
+    r2 = n.j.status()["reveils"]
+    v2 = frapper(n)
+    n.state.set("jeux_etat", dict(n.state.get("jeux_etat"), pause_fin=int(s.t) + 400 * 86400))
+    v3 = frapper(n)
+    verifier("E13c", r1["rien"] == 0 and v1 is None and r2["rien"] == 1 and r2["pause_fin"] and not v2 and v3, "quelqu'un est venu : pas de pause ; personne : une pause, même si le démon a redémarré ; une date absurde ne bloque pas pour toujours", (r1, v1, r2, v2, v3))
+    # ---------------------------------------------------------------- d'où peut-on réveiller ?
+    MAISON = {"192.168.1.5": True, "10.0.0.8": True, "172.20.0.1": True, "100.101.102.103": True, "127.0.0.1": True, "::ffff:192.168.1.5": True, "fd7a:115c:a1e0::1": True, "fe80::1%eth0": True, "::1": True,
+              "8.8.8.8": False, "100.128.0.1": False, "172.32.0.1": False, "192.169.0.1": False, "::ffff:8.8.8.8": False, "2001:db8::1": False, "": False, "x": False, None: False}
+    s, n = endormi()
+    v1 = {ip: RJ.maison(ip) for ip in MAISON}
+    v2 = {n.j._accepter(ip) for ip, ok in MAISON.items() if not ok}
+    n.j.ecoute.accepter = lambda ip: False
+    r1 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    r1b = parler(n.j.port_jeu, [poignee(1), MC.paquet(0)], garder=True)
+    e1 = err(agir, n, "regler", non, reveil={"internet": True})
+    d0 = JX.DEFAUTS["reveil"]["internet"]
+    agir(n, "regler", reveil={"internet": True})
+    v3 = n.j._accepter("8.8.8.8")
+    ec = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
+    defaut_sur = ec.accepter is RJ.maison
+    ec.fermer()
+    verifier("E17", v1 == MAISON and v2 == {False} and r1 in (b"", b"coupe") and r1b == b"" and n.j._demande is None and e1 == "pin_requis" and d0 is False and v3 is True and defaut_sur,
+             "réveil depuis la maison et Tailscale ; ailleurs, fermé sans un mot ; Internet : une case à part, sous code", (v1, v2, r1, r1b, e1, v3))
+    # ---------------------------------------------------------------- l'écoute suit l'arrêt automatique
+    s, n = endormi()
+    p = n.j.port_jeu
+    v1 = n.j.ecoute is not None
+    n.j._demande = "Tibo"                 # une demande arrivée juste avant
+    agir(n, "regler", arret_vide={"actif": False})
+    v2 = n.j.ecoute is None and parler(p, b"") is None
+    tour(n, 60, 30)
+    verifier("E18", v1 and v2 and n.j.ecoute is None and "up -d" not in s.d.verbes(), "arrêt automatique éteint : le port est rendu tout de suite, plus de réveil", (v1, v2, s.d.verbes()))
+    # ---------------------------------------------------------------- marque écrite avant l'arrêt
+    s, n = nouveau()
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    agir(n, "regler", **TOUT)
+    vu = []
+
+    def tue():                            # le démon meurt pendant « compose stop » : l'arrêt, lui, va au bout
+        vu.append(json.loads(s.files["/var/lib/ydz/etat.json"])["jeux_etat"]["arret_prevu"])
+        next(iter(s.d.c.values()))["etat"] = "exited"
+        raise SystemExit
+    s.d.pendant["stop"] = tue
+    try:
+        tour(n, 60, 13)
+    except SystemExit:
+        vu.append("tué")
+    s.d.pendant.clear()
+    s, n = nouveau(s=s)
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    tour(n, 5, 3)
+    v1 = n.j.ecoute is not None and n.j.status()["arret_auto"]
+    v2 = frapper(n, "Tibo")
+    verifier("E19", len(vu) == 2 and vu[0] and v1 and v2, "démon tué pendant l'arrêt : la marque était déjà écrite, le serveur garde son réveil", (vu, v1, v2))
+    s, n = nouveau()
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    agir(n, "regler", **TOUT)
+    n.state.set("jeux_etat", {"arret_prevu": int(s.t)})
+    s.d.joueurs = ["Tibo"]
+    tour(n, 60, 12)
+    v1 = n.j._etat()["arret_prevu"]
+    n.state.set("jeux_etat", {"arret_prevu": int(s.t)})
+    n.apps.stop("minecraft")
+    tour(n, 5, 3)
+    verifier("E19b", v1 is None and n.j.ecoute is None and n.j._etat()["arret_prevu"] is None and not n.j._etat()["arret_auto"], "arrêt prévu qui n'a pas eu lieu, ou arrêt à la main ensuite : la marque ne sert pas", v1)
+    s, n = endormi()
+    v1 = n.j.ecoute is not None
+    next(iter(s.d.c.values()))["etat"] = "created"
+    tour(n, 5, 1)
+    verifier("E20", v1 and n.j.ecoute is None, "conteneur recréé par un autre outil : le port est rendu")
+    # ---------------------------------------------------------------- VERSION=LATEST
+    s, n = nouveau(version="LATEST")
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    e = [err(agir, n, "regler", **x) for x in (TOUT, {"redemarrage": {"actif": True}}, {"arret_vide": {"actif": True, "minutes": 10}}, {"reveil": {"actif": True}}, {"arret_vide": {"actif": False}})]
+    verifier("V1", e == ["version", "version", None, "version", None] and not n.j.reglages()["reveil"]["actif"], "LATEST : ni réveil ni redémarrage programmé ; l'arrêt seul reste permis, éteindre aussi", e)
+    agir(n, "regler", mondes={"avant_demarrage": True}, **TOUT)
+    e1 = err(agir, n, "regler", mondes={"avant_demarrage": False})
+    tour(n, 60, 13)
+    shutil.rmtree(MO.DOSSIER, ignore_errors=True)
+    ordre = []
+    s.d.pendant["up"] = lambda: ordre.append([a["raison"] for a in MO.lister(n.j.dossier_mondes)])
+    v1 = frapper(n, "Tibo")
+    verifier("V2", e1 == "version" and v1 and ordre == [["demar"]], "archive avant chaque démarrage automatique : permis, et le monde est archivé AVANT le démarrage ; on ne peut pas l'éteindre seule", (e1, v1, ordre))
+    tour(n, 60, 40)
+    n.alertes.clear()
+    s.vfs["/"] = (32 * 10 ** 9, 10 ** 8)
+    v1 = frapper(n, "Tibo")
+    verifier("V3", not v1 and n.j.ecoute is not None and [x for x in types(n) if x.startswith("jeux")] == ["jeux_monde", "jeux_serveur"], "archive impossible : pas de démarrage, une alerte, l'écoute continue", (v1, types(n)))
+    s, n = nouveau()
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    agir(n, "regler", redemarrage={"actif": True}, **TOUT)
+    ap = n.state.get("apps")
+    ap["minecraft"]["reglages"]["VERSION"] = "LATEST"
+    n.state.set("apps", ap)
+    tour(n, 60, 30)
+    v1, st = s.d.verbes(), n.j.status()["version"]
+    e1 = err(agir, n, "regler", redemarrage={"actif": False})
+    verifier("V4", not v1 and st["risques"] == ["redemarrage", "reveil"] and not st["figee"] and e1 is None, "version remise sur LATEST après coup : plus d'arrêt ni de réveil, dit sur la page, et on peut éteindre", (v1, st, e1))
+    s, n = nouveau(version="LATEST")
+    s.d.joueurs = ["Tibo"]
+    tour(n)
+    st = n.j.status()["version"]
+    e = [err(agir, n, "figer", version=x) for x in ("1.20.4", "LATEST", None, 3, "1.21.1; x")]
+    agir(n, "figer", version="1.21.1")
+    ap = n.state.get("apps")["minecraft"]["reglages"]
+    s2, n2 = nouveau(version="LATEST")
+    s2.d.muet = True
+    tour(n2)
+    e2 = err(agir, n2, "figer", version="1.21.1")
+    verifier("V5", st == {"reglee": "LATEST", "figee": False, "actuelle": "1.21.1", "risques": []} and set(e) == {"version"} and ap["VERSION"] == "1.21.1" and ap["TYPE"] == "PAPER" and e2 == "version" and n.j.status()["version"]["figee"],
+             "figer à la version actuelle : celle que le serveur annonce, rien d'autre", (st, e, ap, e2))
+    s, n = endormi()
     p = n.j.port_jeu
     n.j.arreter()
     libre = parler(p, b"") is None
@@ -613,26 +844,77 @@ try:
     o = poignee(2) + login("Tibo")
     r = parler(ec.port, [o[i:i + 1] for i in range(len(o))])
     verifier("P2", demandes == ["Tibo"] and phrase(r) == {"text": "ok"}, "paquets reçus octet par octet : compris quand même", (demandes, r))
-    r = [parler(ec.port, poignee(1) + MC.paquet(0), garder=True) for _ in range(14)]
-    verifier("P3", sum(1 for x in r if x and b"veille" in x) == RJ.PAR_ADRESSE - 1, "12 connexions par minute et par adresse", sum(1 for x in r if x and b"veille" in x))
-    ec.debits = RJ.Debits()
-    ouverts = [socket.create_connection(("127.0.0.1", ec.port), timeout=9) for _ in range(RJ.SIMULTANEES)]
+    r = [parler(ec.port, poignee(1) + MC.paquet(0), garder=True) for _ in range(20)]
+    r2 = [phrase(parler(ec.port, poignee(2) + login("Tibo"))) for _ in range(14)]
+    verifier("P3", all(b"veille" in x for x in r) and [bool(x) for x in r2] == [True] * (RJ.PAR_ADRESSE - 1) + [False] * 3, "20 simples pings d'une adresse partagée ne bloquent pas un vrai joueur ; 12 connexions par minute et par adresse", (len(r), r2))
+    ec.debits, demandes[:] = RJ.Debits(), ["Tibo"]
+    ouverts = [socket.create_connection(("127.0.0.1", ec.port), timeout=9) for _ in range(RJ.SIMULTANEES_ADRESSE)]
     time.sleep(0.2)
-    en_trop = parler(ec.port, poignee(2) + login("Tibo"))
+    passe = phrase(parler(ec.port, poignee(2) + login("Tibo")))
     t0 = time.monotonic()
     fins = [c.recv(10) for c in ouverts]
     duree = time.monotonic() - t0
     [c.close() for c in ouverts]
-    verifier("P4", en_trop in (b"", b"coupe") and fins == [b""] * RJ.SIMULTANEES and duree < 7 and demandes == ["Tibo"], "8 connexions à la fois ; une connexion muette est coupée au bout de 5 s", (en_trop, fins, duree))
+    ec.debits = RJ.Debits()
+    ouverts = [socket.create_connection(("127.0.0.1", ec.port), timeout=9) for _ in range(RJ.SIMULTANEES_ADRESSE)]
+    [c.sendall(b"\x10") for c in ouverts]
+    time.sleep(0.2)
+    en_trop = parler(ec.port, poignee(2) + login("Tibo"))
+    t0 = time.monotonic()
+    fins2 = [c.recv(10) for c in ouverts]
+    duree2 = time.monotonic() - t0
+    [c.close() for c in ouverts]
+    verifier("P4", passe == {"text": "ok"} and fins == [b""] * 5 and duree < 3.5 and en_trop in (b"", b"coupe") and fins2 == [b""] * 5 and 3 < duree2 < 7,
+             "connexions muettes : elles cèdent leur place et tombent au bout de 2 s ; commencées : 5 par adresse, 5 s au plus", (passe, fins, duree, en_trop, fins2, duree2))
+    # « accept » qui échoue : une pause, pas une boucle folle ; puis tout repart
+    class Prise:
+        def __init__(self, vraie):
+            self.vraie, self.essais, self.panne = vraie, 0, True
+
+        def accept(self):
+            self.essais += 1
+            if self.panne:
+                raise OSError(24, "Too many open files")
+            return self.vraie.accept()
+
+        def __getattr__(self, k):
+            return getattr(self.vraie, k)
+    vraie_ouvrir = RJ.Ecoute._ouvrir
+    RJ.Ecoute._ouvrir = lambda self, h: (vraie_ouvrir(self, h), self.prises.append(Prise(self.prises.pop())))[0]
+    ec2 = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
+    RJ.Ecoute._ouvrir = vraie_ouvrir
+    faux = ec2.prises[0]
+    c = socket.create_connection(("127.0.0.1", ec2.port), timeout=5)
+    c.sendall(poignee(2) + login("Tibo"))
+    time.sleep(2.3)
+    essais, faux.panne = faux.essais, False
+    r = c.recv(4096)
+    c.close()
+    t0 = time.monotonic()
+    ec2.fermer()
+    verifier("P8", 2 <= essais <= 4 and b"ok" in r and time.monotonic() - t0 < 1, "« accept » en échec : une pause d'une seconde entre deux essais, puis le joueur est servi", (essais, r))
     db = RJ.Debits(lambda: 0.0)
     ok = [db.permis("10.0.%d.%d" % (k // 250, k % 250)) for k in range(300)]
     db2 = RJ.Debits(lambda: 0.0)
     six = [db2.permis("2001:db8:1:2::%x" % k) for k in range(20)]
-    verifier("P5", ok.count(True) == RJ.EN_TOUT and len(db.vus) <= RJ.ADRESSES_MAX and six.count(True) == RJ.PAR_ADRESSE and RJ.cle_adresse("::ffff:1.2.3.4") == "1.2.3.4", "débit total et table d'adresses bornés ; un préfixe IPv6 compte pour un", (ok.count(True), six.count(True)))
+    verifier("P5", sum(map(bool, ok)) == RJ.EN_TOUT and len(db.vus) <= RJ.ADRESSES_MAX and sum(map(bool, six)) == RJ.PAR_ADRESSE and RJ.cle_adresse("::ffff:1.2.3.4") == "1.2.3.4", "débit total et table d'adresses bornés ; un préfixe IPv6 compte pour un", (sum(map(bool, ok)), sum(map(bool, six))))
+    db3 = RJ.Debits(lambda: 0.0)
+    brut = [db3.permis("10.0.0.1") for _ in range(80)]
+    for x in brut:
+        if x:
+            x[1] = False
+    brut = []
+    db3 = RJ.Debits(lambda: 0.0)
+    for k in range(500):
+        x = db3.permis("10.0.%d.1" % (k // 100))
+        if x:
+            x[1] = False
+        brut.append(bool(x))
+    verifier("P5b", sum(brut[:100]) == RJ.BRUT_ADRESSE and sum(brut) == RJ.BRUT_TOUT, "simples pings : bornés aussi, plus haut", (sum(brut[:100]), sum(brut)))
     t0 = time.monotonic()
     ec.fermer()
     verifier("P6", time.monotonic() - t0 < 2 and not ec.fil.is_alive() and parler(ec.port, b"") is None, "fermeture immédiate, port libre au retour")
-    ec = RJ.Ecoute(port_libre(), lambda nom: "ok")
+    ec = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
     alea = __import__("random").Random(70)
     for _ in range(250):
         ec.debits = RJ.Debits()
@@ -646,7 +928,7 @@ try:
     verifier("P7", vivante, "250 connexions abîmées au hasard : l'écoute tient")
 
     # ================================================================================================ R. redémarrage programmé
-    s, n = nouveau(heure(2026, 12, 23, 4, 50))
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
     s.d.joueurs = ["Tibo"]
     agir(n, "regler", redemarrage={"actif": True, "heure": "05:00", "jours": ["mer"]})
     verifier("R1", n.j.status()["redemarrage_prochain"] == int(heure(2026, 12, 23, 5)), "prochain redémarrage affiché")
@@ -654,7 +936,7 @@ try:
         tour(n, 20)
     annonces = [json.loads(c[11:])[1]["text"] for c in s.d.rcon if c.startswith("tellraw")]
     verifier("R2", annonces == ["Le serveur redémarre dans 5 minutes. Le monde sera enregistré.", "Le serveur redémarre dans 1 minute. Le monde sera enregistré."]
-             and s.d.verbes() == ["restart"] and s.d.rcon[-1] == "save-all flush", "annoncé 5 min puis 1 min avant, monde enregistré, un seul redémarrage", (annonces, s.d.verbes(), s.d.rcon))
+             and s.d.verbes() == ["restart"] and s.d.rcon[-2:] == ["list", "save-all flush"], "annoncé 5 min puis 1 min avant, monde enregistré, un seul redémarrage", (annonces, s.d.verbes(), s.d.rcon))
     while s.t < heure(2026, 12, 24, 5, 10):
         tour(n, 120)
     verifier("R3", s.d.verbes() == ["restart"] and n.j.status()["redemarrage_prochain"] == int(heure(2026, 12, 30, 5)), "seulement les jours choisis")
@@ -663,7 +945,7 @@ try:
     n.state.set("jeux", {"redemarrage": {"actif": True, "heure": "05:00", "jours": list(JX.MA.JOURS)}})
     tour(n, 20, 5)
     v1 = s.d.verbes()
-    s2, n2 = nouveau(heure(2026, 12, 23, 4, 50))
+    s2, n2 = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n2, "regler", redemarrage={"actif": True})
     n2.apps.stop("minecraft")
     while s2.t < heure(2026, 12, 23, 5, 15):
@@ -672,14 +954,108 @@ try:
     agir(n3, "regler", redemarrage={"actif": True})
     tour(n3, 20, 9)
     verifier("R4", not v1 and s2.d.verbes() == ["stop"] and not s3.d.verbes(), "tour qui démarre après l'heure avec un joueur : sauté ; serveur arrêté : pas démarré ; allumé à 5 h 03 : pas de rattrapage", (v1, s2.d.verbes(), s3.d.verbes()))
-    s, n = nouveau(heure(2026, 12, 23, 4, 50))
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n, "regler", redemarrage={"actif": True})
     while s.t < heure(2026, 12, 23, 5, 4):
         tour(n, 20)
-    verifier("R5", s.d.verbes() == ["restart"] and not [c for c in s.d.rcon if c.startswith("tellraw")], "serveur vide : redémarré sans annonce inutile", s.d.rcon)
+    verifier("R5", s.d.verbes() == ["restart"] and n.j.status()["redem_saute"] is None, "serveur vide : redémarré à l'heure", s.d.rcon)
 
-    s, n = nouveau(heure(2026, 12, 23, 4, 59))
+    def jusqua(n, h_, m_, s_=0, pas=20):
+        while n.sys.t < heure(2026, 12, 23, h_, m_, s_):
+            tour(n, pas)
+
+    def saute(n):
+        x = n.j.status()["redem_saute"]
+        return x["texte"] if x and "restart" not in n.sys.d.verbes() and any("sauté" in y for y in auto(n)) else ""
+    # endormi, réveillé à 5 h 03 : ni rattrapage, ni redémarrage d'un serveur tout juste démarré
+    s, n = nouveau(heure(2026, 12, 23, 3, 0))
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    agir(n, "regler", redemarrage={"actif": True}, **TOUT)
+    jusqua(n, 5, 3)
+    v1 = frapper(n, "Tibo")
+    s.d.joueurs = ["Tibo"]
+    tour(n, 20, 40)
+    verifier("R7", v1 and "vient de démarrer" in saute(n), "réveillé par un joueur juste après l'heure : pas de redémarrage rattrapé, et c'est dit", (v1, s.d.verbes(), n.j.status()["redem_saute"]))
+    s, n = nouveau(heure(2026, 12, 23, 4, 0))
     agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 50)
+    n.apps.restart("minecraft")
+    s.d.cmds.clear()
+    s.d.joueurs = ["Tibo"]
+    jusqua(n, 5, 12)
+    verifier("R7b", "vient de démarrer" in saute(n) and not [c for c in s.d.rcon if c.startswith("tellraw")], "démarré 10 minutes avant l'heure : sauté dès le début, sans annonce trompeuse", (s.d.verbes(), s.d.rcon))
+    # la tour revient à 5 h 03, avec un joueur : aucune annonce n'a été faite
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 54)
+    s.d.joueurs = ["Tibo"]
+    s.t, s.m = heure(2026, 12, 23, 5, 3), s.m + 540
+    tour(n, 20, 6)
+    verifier("R8", "annonces" in saute(n), "boucle arrêtée pendant les annonces : jamais rattrapé sans elles", (s.d.verbes(), n.j.status()["redem_saute"]))
+    # la console refuse les annonces
+    for cas in ("deux", "derniere", "liste"):
+        s, n = nouveau(heure(2026, 12, 23, 4, 30))
+        s.d.joueurs = ["Tibo"]
+        agir(n, "regler", redemarrage={"actif": True})
+        jusqua(n, 4, 58 if cas != "deux" else 40)
+        s.d.reponses["list" if cas == "liste" else "tellraw"] = Res(1, "", "Failed to connect to RCON server")
+        jusqua(n, 5, 12)
+        verifier("R9" + cas[0], "annonces" in saute(n), "annonce impossible (%s) : pas de redémarrage, dit au journal et sur la page" % cas, (s.d.verbes(), s.d.rcon, n.j.status()["redem_saute"]))
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    s.d.joueurs = ["Tibo"]
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 59, 20)
+    s.d.joueurs = ["Tibo", "Sam_7"]
+    jusqua(n, 5, 12)
+    v1 = saute(n)
+    s2, n2 = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n2, "regler", redemarrage={"actif": True})
+    jusqua(n2, 4, 56)
+    s2.d.joueurs = ["Tibo"]
+    jusqua(n2, 5, 12)
+    verifier("R10", "quelqu'un est arrivé" in v1 and s2.d.verbes() == ["restart"], "arrivé après la dernière annonce : sauté ; arrivé avant : prévenu, donc redémarré", (v1, s2.d.verbes()))
+    # l'annonce réussit au second essai
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    s.d.joueurs = ["Tibo"]
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 55)
+    s.d.muet = True
+    tour(n, 20, 2, releve=False)
+    s.d.muet = False
+    jusqua(n, 5, 3)
+    verifier("R11", s.d.verbes() == ["restart"], "annonce ratée puis réussie dans la même minute : elle compte", (s.d.verbes(), s.d.rcon))
+    # horloge pas encore sûre
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n, "regler", redemarrage={"actif": True}, mondes={"actif": True, "heure": "04:40"})
+    n.apps.maitrise.heure_sure = lambda: False
+    s.d.joueurs = ["Tibo"]
+    shutil.rmtree(MO.DOSSIER, ignore_errors=True)
+    jusqua(n, 5, 12)
+    v1 = n.j.temps.tableau()
+    verifier("R12", not s.d.verbes() and not s.d.rcon and not MO.lister(n.j.dossier_mondes) and v1 == [], "horloge pas encore sûre : ni redémarrage, ni archive, ni temps de jeu à une fausse date", (s.d.verbes(), s.d.rcon, v1))
+    # tour occupée longtemps : le retard est borné
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 59, 40)
+    n.apps.tasks.locks.add("apps:maj")
+    jusqua(n, 5, 11)
+    n.apps.tasks.locks.clear()
+    tour(n, 20, 6)
+    verifier("R13", not s.d.verbes(), "plus de 10 minutes de retard : jamais rattrapé", s.d.verbes())
+    s, n = nouveau(heure(2026, 12, 23, 4, 30), version="LATEST")
+    shutil.rmtree(MO.DOSSIER, ignore_errors=True)
+    agir(n, "regler", redemarrage={"actif": True}, mondes={"avant_demarrage": True})
+    jusqua(n, 5, 3)
+    v1, v2 = s.d.verbes(), [a["raison"] for a in MO.lister(n.j.dossier_mondes)]
+    s, n = nouveau(heure(2026, 12, 23, 4, 30), version="LATEST")
+    agir(n, "regler", redemarrage={"actif": True}, mondes={"avant_demarrage": True})
+    s.vfs["/"] = (32 * 10 ** 9, 10 ** 8)
+    jusqua(n, 5, 3)
+    verifier("R14", v1 == ["restart"] and v2 == ["demar"] and "archivé" in saute(n), "LATEST avec archive : monde archivé puis redémarré ; archive impossible : sauté", (v1, v2, n.j.status()["redem_saute"]))
+
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 59, 20)
     n.apps.stop("minecraft")              # pas encore vu par le relevé
     s.t, s.m, n.j._tour = heure(2026, 12, 23, 5, 0, 1), s.m + 61, None
     perime = n.apps.maitrise.tourne("minecraft")
@@ -687,6 +1063,7 @@ try:
     verifier("R6", perime and s.d.verbes() == ["stop"], "arrêté à la main juste avant l'heure : l'état périmé ne le fait pas rallumer", (perime, s.d.verbes()))
 
     # ================================================================================================ M. archives des mondes
+    shutil.rmtree(MO.DOSSIER, ignore_errors=True)
     s, n = nouveau()
     data = s.donnees + "/minecraft/data"
     os.symlink("/etc", data + "/world/lien-etc")
@@ -753,6 +1130,64 @@ try:
     s.d.rcon.clear()
     tour(n2, 61, 2)
     verifier("M9", t.state == "ok" and m1 is True and s.d.rcon == ["save-on"] and n2.state.get("jeux_etat")["save_off"] is False, "« save-on » raté (ou démon tué) : retenu, renvoyé dès le retour", (m1, s.d.rcon))
+    # save-on jamais confirmé : la tâche le dit, essais espacés et bornés, une alerte importante, puis tout redevient normal
+    v = {}
+    for nom, rep in (("muet", Res(1, "", "Failed to connect to RCON server")), ("autre", "Unknown command\n")):
+        s3, n3 = nouveau(heure(2026, 12, 19 + len(v), 12))
+        s3.d.joueurs = ["Tibo"]
+        tour(n3)
+        s3.d.reponses["save-on"] = rep
+        t = n3.j.lancer_archive("main")
+        s3.d.rcon.clear()
+        tour(n3, 60, 180)
+        al = [(a["type"], a["niveau"]) for a in n3.alertes if a["type"].startswith("jeux")]
+        st = n3.j.status()["mondes"]
+        essais = s3.d.rcon.count("save-on")
+        s3.d.reponses.clear()
+        tour(n3, 60, 61)
+        v[nom] = (t.state, "Monde archivé" in t.message and "n'a pas pu être remis" in t.message, al, st["save_off"], st["derniere"]["ok"], essais <= 30, n3.j.status()["mondes"]["save_off"])
+    verifier("M13", all(x == ("ok", True, [("jeux_monde", "crit")], True, False, True, False) for x in v.values()), "« save-on » non confirmé : dit dans la tâche et sur la page, essais espacés, une seule alerte importante, réparé dès que possible", v)
+    s3, n3 = nouveau(heure(2026, 12, 21, 12))
+    s3.d.reponses["save-on"] = "Saving is already turned on\n"
+    t = n3.j.lancer_archive("main")
+    verifier("M14", t.message.endswith(").") and not n3.j._etat()["save_off"], "« déjà allumé » est une confirmation", t.message)
+    # dossier géant : arrêté à la borne, sans liste en mémoire
+    import tracemalloc
+    s3, n3 = nouveau()
+    data3 = s3.donnees + "/minecraft/data"
+    os.mkdir(data3 + "/world/plein")
+    for k in range(60_000):
+        os.mkdir("%s/world/plein/%05d" % (data3, k)) if k % 2 else os.symlink("x", "%s/world/plein/%05d" % (data3, k))
+    vrai, MO.FICHIERS_MAX = MO.FICHIERS_MAX, 2000
+    vrai_scan, lues = os.scandir, []
+
+    class Scan:
+        def __init__(self, fd):
+            self.s = vrai_scan(fd)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.s.close()
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            lues.append(1)
+            return next(self.s)
+    os.scandir = Scan
+    tracemalloc.start()
+    e1 = err(MO.estimer, data3, "world")
+    pic = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    os.scandir, MO.FICHIERS_MAX = vrai_scan, vrai
+    shutil.rmtree(data3 + "/world/plein")
+    verifier("M15", e1 == "monde_gros" and len(lues) <= 2 * 2000 + 20 and pic < 2_000_000, "dossier géant (dossiers et liens) : compté au fil de l'eau, arrêté à la borne, sans liste en mémoire", (e1, len(lues), pic))
+    for a in os.listdir(d):
+        if a.startswith(("monde-20261219", "monde-20261220", "monde-20261221")):
+            os.remove(d + "/" + a)
     n = n2
     agir(n, "regler", mondes={"garder": 3})
     for k in range(5):
@@ -767,6 +1202,12 @@ try:
     s.t += 86400 * 400
     verifier("M10", len(l) == 3 and len(l2) == 3 and any(a["t"] == int(s.t - 86400 * 400) for a in l2) and "photo-de-vacances.tar.gz" in os.listdir(d) and "monde-20200101-000000-auto.tar.gz.bak" in os.listdir(d),
              "rotation : N gardées ; celle qui vient d'être faite reste, même si l'horloge a reculé ; un fichier inconnu n'est pas touché", (l, l2))
+    avant = {a["nom"] for a in MO.lister(d)}
+    for k in range(5):
+        s.t += 10
+        n.j.lancer_archive("demar")
+    l = MO.lister(d)
+    verifier("M10b", avant <= {a["nom"] for a in l} and [a["raison"] for a in l].count("demar") == 3, "archives des réveils : elles tournent à part et n'effacent jamais les autres", [a["raison"] for a in l])
     # noms de monde hostiles
     cas = {"../../etc": "world", "/etc": "world", "world/../..": "world", ".": "world", "..": "world", "Mon monde": "Mon monde", "x" * 65: "world", "a\\u002fb": "world", "": "world", "monde.": "world"}
     vu = {k: MO.nom_monde("level-name=%s\n" % k) for k in cas}
@@ -881,10 +1322,49 @@ try:
     n2.apps.update("freshrss")
     verifier("U5", not s.d.rcon and not s2.d.rcon, "option éteinte, ou autre app : aucune archive")
 
+    # pendant « tout mettre à jour », l'archive tient le verrou de l'app
+    v = {}
+    for nom, f in (("tout", lambda n: n.apps.update_all(["minecraft"])), ("une", lambda n: n.apps.update("minecraft"))):
+        shutil.rmtree(MO.DOSSIER, ignore_errors=True)
+        s, n = nouveau()
+        agir(n, "regler", mondes={"actif": True})
+        essai_ = []
+        s.d.pendant["save-all flush"] = lambda n=n, essai_=essai_: essai_.append(err(n.apps.stop, "minecraft"))
+        t = f(n)
+        v[nom] = (t.state, essai_, n.apps.tasks.locks == set(), "stop" in s.d.verbes())
+    s, n = nouveau()
+    agir(n, "regler", mondes={"actif": True})
+    n.apps.tasks.locks.add("app:minecraft")
+    t = n.apps.update_all(["minecraft"])
+    verifier("U6", all(x == ("ok", ["occupe"], True, False) for x in v.values()) and t.state == "erreur" and "pull" not in s.d.verbes(), "pendant l'archive, « Arrêter » attend, dans « tout mettre à jour » aussi ; app déjà occupée : refusé", (v, t.message))
+    # changer VERSION ou TYPE archive d'abord
+    shutil.rmtree(MO.DOSSIER, ignore_errors=True)
+    s, n = nouveau()
+    ordre = []
+    s.d.pendant["up"] = lambda: ordre.append([a["raison"] for a in MO.lister(n.j.dossier_mondes)])
+    n.apps.configure("minecraft", {"MEMORY": "3G"} if any(x["cle"] == "MEMORY" for x in n.apps.catalog["minecraft"]["reglages"]) else {})
+    n.apps.configure("minecraft", {"VERSION": "1.21.4"})
+    s.t += 5
+    n.apps.configure("minecraft", {"TYPE": "FABRIC"})
+    verifier("U7", ordre == [[], ["version"], ["version", "version"]], "changer la version ou le type archive d'abord le monde, même archives éteintes ; un autre réglage, non", ordre)
+    s.vfs["/"] = (32 * 10 ** 9, 10 ** 8)
+    s.d.cmds.clear()
+    env = s.files["/var/lib/ydz/apps/minecraft/.env"]
+    t = n.apps.configure("minecraft", {"VERSION": "1.21.8"})
+    st = n.j.status()["mondes"]["maj_refusee"]
+    v1 = (n.state.get("apps")["minecraft"]["reglages"]["VERSION"], s.files["/var/lib/ydz/apps/minecraft/.env"] == env, s.d.verbes())
+    t2 = n.apps.configure("minecraft", {"VERSION": "1.21.8"}, sans_archive=True)
+    verifier("U8", t.state == "erreur" and "rien n'a changé" in t.message and v1 == ("1.21.4", True, []) and st["reglages"] == {"VERSION": "1.21.8"} and t2.state == "ok" and n.state.get("apps")["minecraft"]["reglages"]["VERSION"] == "1.21.8"
+             and n.j.status()["mondes"]["maj_refusee"] is None, "archive impossible : aucun réglage changé, dit clairement ; passer outre est explicite", (t.message, v1, st, t2.message))
+    s, n = nouveau(monde=False)
+    os.makedirs(s.donnees + "/minecraft/data")
+    t = n.apps.configure("minecraft", {"VERSION": "1.21.4"})
+    verifier("U9", t.state == "ok", "serveur neuf, sans monde : rien à archiver, réglage appliqué", t.message)
+
     # ================================================================================================ T. temps de jeu
     s, n = nouveau(heure(2026, 12, 23, 22, 0))
     j = n.j
-    s.d.joueurs = ["Tibo", "Manon_31"]
+    s.d.joueurs = ["Tibo", "Pixel_31"]
     tour(n, 60, 31)
     s.d.joueurs = ["Tibo"]
     tour(n, 60, 30)
@@ -892,7 +1372,7 @@ try:
     s.ecrits.clear()
     tour(n, 60, 3 * 60)
     t = {x["nom"]: x for x in j.temps.tableau()}
-    verifier("T1", abs(t["Tibo"]["j7"] - 3660) <= 60 and abs(t["Manon_31"]["j7"] - 1860) <= 60 and [x["nom"] for x in j.temps.tableau()] == ["Tibo", "Manon_31"] and t["Tibo"]["aujourdhui"] == 0,
+    verifier("T1", abs(t["Tibo"]["j7"] - 3660) <= 60 and abs(t["Pixel_31"]["j7"] - 1860) <= 60 and [x["nom"] for x in j.temps.tableau()] == ["Tibo", "Pixel_31"] and t["Tibo"]["aujourdhui"] == 0,
              "temps par joueur à la minute près, classement, « aujourd'hui » repart à minuit", t)
     nb = s.ecrits.count(JX.FICHIER_TEMPS)
     verifier("T2", nb <= 1, "personne ne joue : le SSD n'est plus écrit", nb)
@@ -910,7 +1390,7 @@ try:
     noms = {x["nom"] for x in T.tableau()}
     s.m += 60
     T.noter(["<b>x</b>", "ab", "Tibo\n", "a" * 17])
-    verifier("T5", len(T.tableau()) == JX.JOUEURS_MAX and {"Tibo", "Manon_31"} <= noms and all(JX.RE_PSEUDO.fullmatch(x["nom"]) for x in T.tableau()), "200 pseudos de passage : 64 gardés, les habitués restent ; noms invalides ignorés", len(noms))
+    verifier("T5", len(T.tableau()) == JX.JOUEURS_MAX and {"Tibo", "Pixel_31"} <= noms and all(JX.RE_PSEUDO.fullmatch(x["nom"]) for x in T.tableau()), "200 pseudos de passage : 64 gardés, les habitués restent ; noms invalides ignorés", len(noms))
     avant = T.joueurs["Tibo"]["total"]
     T.noter(["Tibo"])
     s.m += 9 * 3600
@@ -921,10 +1401,10 @@ try:
         s.m += 60
         T.noter(["Tibo"])
     verifier("T7", len(T.joueurs["Tibo"]["jours"]) == JX.JOURS_GARDES and len(json.dumps(T.joueurs)) < 100_000, "35 jours gardés, fichier borné", len(T.joueurs["Tibo"]["jours"]))
-    s.files[JX.FICHIER_TEMPS] = json.dumps({"joueurs": {"Tibo": {"total": -5}, "Manon_31": {"total": 60, "jours": {"x": 1, "2026-12-01": "9", "2026-12-02": 60}, "vu": "a"}, "<b>": {"total": 1}, "Ok_1": 3}})
+    s.files[JX.FICHIER_TEMPS] = json.dumps({"joueurs": {"Tibo": {"total": -5}, "Pixel_31": {"total": 60, "jours": {"x": 1, "2026-12-01": "9", "2026-12-02": 60}, "vu": "a"}, "<b>": {"total": 1}, "Ok_1": 3}})
     T2 = JX.Temps(s)
     s.files[JX.FICHIER_TEMPS] = "[[["
-    verifier("T8", T2.joueurs == {"Manon_31": {"total": 60, "vu": 0, "jours": {"2026-12-02": 60}}} and JX.Temps(s).joueurs == {}, "fichier abîmé : ce qui est bon est gardé, le reste ignoré", T2.joueurs)
+    verifier("T8", T2.joueurs == {"Pixel_31": {"total": 60, "vu": 0, "jours": {"2026-12-02": 60}}} and JX.Temps(s).joueurs == {}, "fichier abîmé : ce qui est bon est gardé, le reste ignoré", T2.joueurs)
     s, n = nouveau(heure(2026, 12, 23, 12))
     s.d.joueurs = ["Tibo"]
     tour(n, 60, 30)
@@ -1048,13 +1528,13 @@ try:
     verifier("N1", niveaux[("GET", "/api/jeux")] == ("lecture", True) and niveaux[("POST", "/api/jeux")] == ("action", True), "niveaux explicites")
     DOUX = {"dire": {"texte": "coucou"}, "joueurs": {}, "sauver": {}}
     DUR = {"heure": {"valeur": "jour"}, "meteo": {"valeur": "clair"}, "expulser": {"joueur": "Tibo"}, "liste_ajouter": {"joueur": "Tibo"}, "liste_retirer": {"joueur": "Tibo"},
-           "liste_activer": {"actif": False}, "monde_archiver": {}, "regler": {"alertes": {"lenteur": False}}}
+           "liste_activer": {"actif": False}, "monde_archiver": {}, "figer": {"version": "1.21.1"}, "regler": {"alertes": {"lenteur": False}}}
     verifier("N2", set(DOUX) | set(DUR) == set(JX.ACTIONS), "toutes les actions sont essayées ici")
 
     def codes(l, h):
         out = {}
         for a, k in l.items():
-            for d_ in (hub.jeux.debit, hub.jeux.debit_console, hub.jeux.debit_total):
+            for d_ in (hub.jeux.debit, hub.jeux.debit_console, hub.jeux.debit_total, hub.jeux.debit_sauver):
                 d_.vus.clear()
             out[a] = http("POST", "/api/jeux", dict(k, action=a), h)[0]
         return out
@@ -1070,7 +1550,8 @@ try:
     x1 = http("POST", "/api/apps/minecraft/mettre-a-jour", {"noeud": "forge", "sans_archive": True}, ECRAN)
     x2 = http("POST", "/api/agent/apps/minecraft/mettre-a-jour", {"sans_archive": True}, ECRAN)
     x3 = http("POST", "/api/apps/minecraft/mettre-a-jour", {"noeud": "forge", "sans_archive": True}, J)
-    verifier("N6", x1[0] == x2[0] == 401 and x3[0] == 200, "passer outre l'archive avant mise à jour : preuve forte, sur les deux routes", (x1, x2, x3[0]))
+    x4 = [http("POST", u, dict(c_, reglages={"VERSION": "1.21.1"}, sans_archive=True), ECRAN)[0] for u, c_ in (("/api/apps/minecraft/reglages", {"noeud": "forge"}), ("/api/agent/apps/minecraft/reglages", {}))]
+    verifier("N6", x4 == [401, 401] and x1[0] == x2[0] == 401 and x3[0] == 200, "passer outre l'archive avant mise à jour : preuve forte, sur les deux routes", (x1, x2, x3[0]))
     st = http("GET", "/api/jeux", None, J)[1]
     ad = {a["genre"]: a["adresse"] for a in st["serveurs"][0]["adresses"]}
     hub.acces.st = {"etat": "Running", "ip": "100.64.1.2", "nom_dns": "forge.x.ts.net"}
@@ -1109,7 +1590,7 @@ try:
 
     # ================================================================================================ O. serveur sur un autre Pi
     s, n = nouveau(apps=("crafty",))
-    pair_ = {"nom": "vault", "en_ligne": True, "connu": True, "verifie": True, "ip": "192.168.1.21", "disques": [], "docker": {"dispo": True, "conteneurs": []},
+    pair_ = {"nom": "vault", "en_ligne": True, "connu": True, "verifie": True, "cle_invalide": False, "vu_il_y_a": 0, "etat": "ok", "alertes": [], "taches": [], "role": "vault", "nom_affiche": "VAULT", "numero": 2, "ip": "192.168.1.21", "disques": [], "docker": {"dispo": True, "conteneurs": []},
              "apps": [{"id": "minecraft", "etat": "arrete", "reglages": {"TYPE": "<b>"}, "maitrise": None}, {"id": "romm", "etat": "actif"}]}
     vrais = n.hub.nodes
     n.hub.nodes = lambda own: vrais(own)[:1] + [pair_]
@@ -1125,6 +1606,38 @@ try:
     verifier("O2", set(e) == {"pas_local"} and not s.d.rcon and not s.d.verbes() and n.j.ecoute is None and not ordres, "commandes, liste blanche, archives, arrêt et écoute : jamais sur un autre Pi, et c'est dit", (e, ordres))
     n.j.demarrer("x")
     verifier("O3", ordres == [("vault", "POST", "/api/agent/apps/minecraft/demarrer")], "démarrer passe par l'ordre signé qui existe déjà", ordres)
+    # un pair hostile ne fait tomber ni la page, ni Siri, ni le réveil du serveur local, et ne remplit pas le classement
+    NOMS = {"players": {"online": 3, "max": 20, "sample": [{"name": x} for x in ("Alex", "admin_x", "Notch")]}, "version": {"name": "1.21"}}
+    s, n = nouveau(apps=("pihole",))
+    vrais1 = n.hub.nodes
+    n.hub.nodes = lambda own: vrais1(own)[:1] + [dict(pair_, apps=[{"id": "minecraft", "etat": "actif"}])]
+    for _ in range(20):
+        s.t, s.m = s.t + 60, s.m + 60
+        n.hub.minecraft.mesurer(lambda ip, port: NOMS)
+        n.tick()
+    v = n.j.temps.tableau()
+    verifier("O4", v == [] and n.j.serveurs()[0]["joueurs"] == 3, "joueurs d'un autre Pi : affichés, jamais comptés dans le classement de la tour", v)
+    TORDUS = [[{"id": "minecraft", "etat": "arrete", "reglages": {"TYPE": {"a": 1}}}], [{"id": "minecraft", "maitrise": {"horaire": "x"}}], [{"id": "minecraft", "maitrise": "x", "reglages": [1]}], [{"id": ["minecraft"]}, 3, None, "x"], {"a": 1}, "x", 7, None,
+              [{"id": "minecraft", "etat": {"x": 1}}] * 5000, [{"id": "crafty", "reglages": {"TYPE": ["x"]}, "maitrise": {"horaire": {"fermee": "oui"}}}]]
+    s, n = endormi()
+    vrais2 = n.hub.nodes
+    v = []
+    for apps_ in TORDUS:
+        n.hub.nodes = lambda own, apps_=apps_: vrais2(own)[:1] + [dict(pair_, nom="aaa", apps=apps_)]
+        try:
+            l = n.j.serveurs()
+            n.j.status()
+            n.hub.minecraft.mesurer(lambda ip, port: statut(s))
+            v.append((len(l) <= 2, l[0]["local"], n.j.resume(n.hub.nodes(n.status())) is not None, n.hub.minecraft.etat["noeud"]))
+        except Exception as ex:           # noqa: BLE001
+            v.append(repr(ex))
+    ordres.clear()
+    n.hub.agent = lambda *a, **k: ordres.append(a[:3]) or {"ok": True}
+    n.hub.nodes = lambda own: [dict(pair_, nom="aaa", apps=TORDUS[0])] + vrais2(own)[:1]
+    n.j.demarrer("x")
+    v2 = frapper(n, "Tibo")
+    verifier("O5", all(x == (True, True, True, "forge") for x in v) and ordres == [("forge", "POST", "/api/agent/apps/minecraft/demarrer")] and v2 and etat_app(n) == "actif",
+             "état mal formé d'un autre Pi : page, bloc de l'état, Siri et réveil du serveur de la tour tiennent", (v, ordres, v2))
 finally:
     if srv is not None:
         srv.shutdown()

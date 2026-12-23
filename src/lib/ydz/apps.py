@@ -370,6 +370,7 @@ class Apps:
         # 1.0.70 : crochets de jeux.py (hub seulement ; None : rien ne change)
         self.avant_commande = None               # (app, verbe) avant chaque commande Compose : rendre le port du jeu
         self.avant_maj = None                    # (tâche, app, sans_archive) avant une mise à jour : archiver le monde, ou refuser
+        self.avant_reglage = None                # (tâche, app, anciens, nouveaux, sans_archive) : pareil avant un changement de version
 
     dossier = property(lambda self: APPS_DIR)
 
@@ -874,13 +875,15 @@ class Apps:
             return "%s est installée." % app["nom"]
         return self.tasks.start("app", "Installation de %s" % app["nom"], job, app_id, "app:" + app_id)
 
-    def configure(self, app_id, reglages, permissions=None):
+    def configure(self, app_id, reglages, permissions=None, sans_archive=False):
         app = self._app(app_id, installed=True)
         self.maitrise.exiger_permissions(app_id, permissions)      # 1.0.67 : le compose du catalogue va être repris
         inst = self._installed()[app_id]
         settings = check_settings(app, reglages, inst.get("reglages"))
 
         def job(task):
+            if self.avant_reglage:                     # 1.0.70 : lève une erreur, et aucun réglage n'a changé
+                self.avant_reglage(task, app_id, inst.get("reglages") or {}, settings, sans_archive)
             self._write(app, settings, inst["donnees"])
             m = self._controler(task, app_id, app, inst=inst, settings=settings)   # 1.0.62 : motif B60-09 seulement
             self.maitrise.reprendre_avant(task, app_id)

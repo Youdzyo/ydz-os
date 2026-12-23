@@ -10,8 +10,12 @@ Ce qu'elle comprend, et rien d'autre (protocole de Minecraft Java) :
     montrer ; il la lit sur son écran « Déconnecté ».
 Tout le reste (balayage de ports, HTTP, vieux protocoles, paquets trop longs) est fermé sans réponse.
 
-Bornes : 2 Ko reçus par connexion, 5 s en tout, 8 connexions à la fois, 12 par minute et par adresse, 120 par minute en tout, 128 adresses
-suivies. Un seul fil, sans attente bloquante. Rien de ce que le client envoie n'est gardé, sauf le pseudo, une fois vérifié
+QUI. Par défaut, seulement la maison (réseaux privés) et Tailscale (100.64.0.0/10) : `accepter(adresse)`. Les autres sont fermés sans un
+mot. Justin peut l'ouvrir à Internet, sous code PIN (jeux.py).
+
+Bornes : 2 Ko reçus par connexion, 5 s en tout (2 s pour une connexion muette), 8 connexions à la fois dont 5 par adresse, 12 par minute et
+par adresse, 120 par minute en tout, 128 adresses suivies. Un simple « statut » complet ne compte pas dans ces 12 : plusieurs joueurs
+derrière la même adresse actualisent leur liste sans se bloquer (60 connexions par minute et par adresse au plus, 300 en tout). Un seul fil, sans attente bloquante. Rien de ce que le client envoie n'est gardé, sauf le pseudo, une fois vérifié
 ([A-Za-z0-9_], 3 à 16). Ce pseudo est DÉCLARÉ, pas prouvé : la vérification du compte est faite par le vrai serveur, une fois réveillé.
 """
 import ipaddress
@@ -26,9 +30,16 @@ from .minecraft import chaine, lire_varint, paquet
 
 RECU_MAX = 2048
 DUREE_S = 5.0
+MUETTE_S = 2.0                         # rien reçu au bout de ce temps : la place est rendue
+PAUSE_S = 1.0                          # « accept » a échoué (plus de descripteurs…) : pas de boucle folle
 FERMETURE_S = 1.0                      # laisse au client le temps de lire la réponse
 SIMULTANEES = 8
+SIMULTANEES_ADRESSE = 5
 PAR_ADRESSE, EN_TOUT, FENETRE_S = 12, 120, 60.0
+BRUT_ADRESSE, BRUT_TOUT = 60, 300      # tout compris, simples statuts aussi
+HOTES = ("0.0.0.0", "::")
+MAISON = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "100.64.0.0/10",
+                                            "fc00::/7", "fe80::/10", "::1/128")]
 ADRESSES_MAX = 128
 RE_PSEUDO = re.compile(r"[A-Za-z0-9_]{3,16}")
 STATUT = {"version": {"name": "En veille", "protocol": -1}, "players": {"max": 0, "online": 0},
@@ -76,10 +87,10 @@ def lire_texte(dans, maxi):
 
 
 class Client:
-    """Une connexion : ce qu'elle a envoyé, où elle en est. `avancer` rend les octets à répondre (b"" : rien encore) et pose `fini`."""
+    """Une connexion : ce qu'elle a envoyé, où elle en est. `statut` : elle n'a demandé que l'état du serveur. `avancer` rend les octets à répondre (b"" : rien encore) et pose `fini`."""
 
     def __init__(self, decider):
-        self.decider, self.tampon, self.recus, self.etape, self.fini = decider, bytearray(), 0, "poignee", False
+        self.decider, self.tampon, self.recus, self.etape, self.fini, self.statut = decider, bytearray(), 0, "poignee", False, False
 
     def avancer(self, donnees):
         self.recus += len(donnees)
@@ -110,7 +121,7 @@ class Client:
             return b""
         if self.etape == "statut":
             if ident == 0 and len(corps) == 1:
-                self.etape = "ping"
+                self.etape, self.statut = "ping", True
                 return paquet(0, chaine(json.dumps(STATUT, ensure_ascii=False)))
             raise ValueError("statut invalide")
         if self.etape == "ping":
@@ -137,28 +148,41 @@ def cle_adresse(ip):
     return str(a) if a.version == 4 else str(ipaddress.ip_network((a, 64), strict=False).network_address)
 
 
+def maison(ip):
+    """Vrai pour une adresse de la maison ou de Tailscale. Une adresse illisible n'en est pas une."""
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+    except (ValueError, AttributeError):
+        return False
+    a = getattr(a, "ipv4_mapped", None) or a
+    return any(a.version == r.version and a in r for r in MAISON)
+
+
 class Debits:
     def __init__(self, mono=time.monotonic):
         self.mono, self.vus, self.tout = mono, {}, []
 
     def permis(self, ip):
         t = self.mono()
-        self.tout = [x for x in self.tout if t - x < FENETRE_S]
-        for k in [k for k, v in self.vus.items() if t - v[-1] >= FENETRE_S]:
+        self.tout = [x for x in self.tout if t - x[0] < FENETRE_S]
+        for k in [k for k, v in self.vus.items() if t - v[-1][0] >= FENETRE_S]:
             del self.vus[k]
         cle = cle_adresse(ip)
-        l = [x for x in self.vus.get(cle, []) if t - x < FENETRE_S]
-        if len(self.tout) >= EN_TOUT or len(l) >= PAR_ADRESSE or (cle not in self.vus and len(self.vus) >= ADRESSES_MAX):
+        l = [x for x in self.vus.get(cle, []) if t - x[0] < FENETRE_S]
+        if len(self.tout) >= BRUT_TOUT or len(l) >= BRUT_ADRESSE or sum(x[1] for x in self.tout) >= EN_TOUT or sum(x[1] for x in l) >= PAR_ADRESSE \
+                or (cle not in self.vus and len(self.vus) >= ADRESSES_MAX):
             return False
-        self.tout.append(t)
-        self.vus[cle] = l + [t]
-        return True
+        jeton = [t, True]
+        self.tout.append(jeton)
+        self.vus[cle] = l + [jeton]
+        return jeton
 
 
 class Ecoute:
-    def __init__(self, port, decider, hotes=("0.0.0.0", "::")):
-        """Prend le port tout de suite (OSError s'il est occupé), puis écoute dans un fil."""
-        self.port, self.decider = port, decider
+    def __init__(self, port, decider, hotes=HOTES):
+        """Prend le port tout de suite (OSError s'il est occupé), puis écoute dans un fil. `accepter` : la maison seulement, tant que
+        l'appelant n'a pas mis autre chose."""
+        self.port, self.decider, self.accepter = port, decider, maison
         self.prises, self.debits = [], Debits()
         self.stop = threading.Event()
         self.reveil_l, self.reveil_e = socket.socketpair()
@@ -221,7 +245,8 @@ class Ecoute:
     # ------------------------------------------------------------------------------------------ le fil
     def _boucle(self):
         sel = selectors.DefaultSelector()
-        clients = {}                                   # prise -> [Client, échéance, à envoyer]
+        clients = {}                                   # prise -> [Client, échéance, à envoyer, début, jeton de débit, adresse]
+        pauses = {}                                    # prise d'écoute -> quand la reprendre
 
         def lacher(s):
             clients.pop(s, None)
@@ -238,10 +263,12 @@ class Ecoute:
                 sel.register(s, selectors.EVENT_READ, "ecoute")
             sel.register(self.reveil_l, selectors.EVENT_READ, "stop")
             while not self.stop.is_set():
-                fin = min([c[1] for c in clients.values()], default=None)
+                fin = min([c[1] for c in clients.values()] + list(pauses.values()), default=None)
                 for cle, _ in sel.select(None if fin is None else max(0.0, min(5.0, fin - time.monotonic()))):
                     if cle.data == "ecoute":
-                        self._accepter(cle.fileobj, sel, clients)
+                        if not self._accepter(cle.fileobj, sel, clients, lacher):
+                            sel.unregister(cle.fileobj)
+                            pauses[cle.fileobj] = time.monotonic() + PAUSE_S
                     elif cle.data == "client":
                         try:
                             self._servir(cle.fileobj, sel, clients)
@@ -250,6 +277,9 @@ class Ecoute:
                 t = time.monotonic()
                 for s in [s for s, c in clients.items() if c[1] <= t]:
                     lacher(s)
+                for s in [s for s, q in pauses.items() if q <= t]:
+                    del pauses[s]
+                    sel.register(s, selectors.EVENT_READ, "ecoute")
         except Exception as ex:                        # noqa: BLE001
             print("ydzd : écoute du port du jeu : %r" % ex, flush=True)
         finally:
@@ -258,17 +288,35 @@ class Ecoute:
             sel.close()
             self._tout_fermer()
 
-    def _accepter(self, prise, sel, clients):
+    def _accepter(self, prise, sel, clients, lacher):
+        """Faux si « accept » a échoué pour de bon : la prise reste prête, il faut la laisser tranquille un moment."""
         try:
             s, adresse = prise.accept()
+        except (BlockingIOError, InterruptedError, ConnectionAbortedError):
+            return True                                # le client est déjà reparti
         except OSError:
-            return
-        if len(clients) >= SIMULTANEES or not self.debits.permis(adresse[0]):
+            return False
+        jeton = None
+        try:
+            cle = cle_adresse(adresse[0])
+            if self.accepter(adresse[0]):
+                siennes = [x for x, c in clients.items() if c[5] == cle]
+                plein = siennes if len(siennes) >= SIMULTANEES_ADRESSE else list(clients) if len(clients) >= SIMULTANEES else []
+                muette = next((x for x in plein if not clients[x][0].recus), None)
+                if muette is not None:                 # plein : une connexion qui n'a encore rien dit laisse sa place
+                    lacher(muette)
+                if not plein or muette is not None:
+                    jeton = self.debits.permis(adresse[0])
+        except Exception as ex:                        # noqa: BLE001 — réglage illisible : refusé
+            print("ydzd : écoute du port du jeu : %r" % ex, flush=True)
+        if not jeton:
             s.close()
-            return
+            return True
+        t = time.monotonic()
         s.setblocking(False)
-        clients[s] = [Client(self.decider), time.monotonic() + DUREE_S, b""]
+        clients[s] = [Client(self.decider), t + MUETTE_S, b"", t, jeton, cle]
         sel.register(s, selectors.EVENT_READ, "client")
+        return True
 
     def _servir(self, s, sel, clients):
         c = clients[s]
@@ -281,7 +329,9 @@ class Ecoute:
                 raise ValueError("fin")
             if client.fini:                            # il a eu sa réponse : ce qu'il ajoute est jeté jusqu'à l'échéance
                 return
+            c[1] = c[3] + DUREE_S
             rep = client.avancer(donnees)
+            c[4][1] = not client.statut
             if rep:
                 try:
                     c[2] = rep[s.send(rep):]

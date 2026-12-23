@@ -51,7 +51,7 @@ def ecrire(noms):
     open(donnees + "/data/whitelist.json", "w").write(json.dumps([{"name": x} for x in noms]))
 liste = ["Tibo"]
 ecrire(liste)
-joueurs, rcon = ["Tibo", "Manon_31"], []
+joueurs, rcon = ["Tibo", "Pixel_31"], []
 JOURNAL = ["[12:00:00] [Server thread/INFO]: Tibo joined the game", "[12:00:01] [Server thread/INFO]: <Tibo> <img src=x onerror=window.__xss=1>",
            "[12:00:02] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 2034ms or 40 ticks behind", "[12:00:03] [Server thread/INFO]: Preparing spawn area: 84%"]
 vrai = s._cmd_docker
@@ -86,7 +86,7 @@ def mesurer():
 n.collector.refresh_docker(); n._raw = n.collector.collect()
 mesurer()
 n.hub.jeux.temps._dernier -= 100000
-for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Tibo"] if k > 30 else ["Tibo", "Manon_31"])
+for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Tibo"] if k > 30 else ["Tibo", "Pixel_31"])
 ns = n.status
 def statut():
     st = ns(); st["temp"] = 45.0; st["etat"], st["alertes"] = "ok", []
@@ -187,22 +187,22 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     // ================================================================================ joueurs
     await aller(q, 'joueurs');
     t = await texte(q);
-    verifier('Q6', /Tibo\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Manon_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Tibo', 'classement : le plus présent en tête', t);
+    verifier('Q6', /Tibo\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Pixel_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Tibo', 'classement : le plus présent en tête', t);
     await q.fill('[data-champ="juJoueur"]', 'x y');
     await q.tap('[data-action="ju-liste-ajouter"]');
     await pause(300);
     const avant = (await dire()).rcon.length;
-    await q.fill('[data-champ="juJoueur"]', 'Thomas_9');
+    await q.fill('[data-champ="juJoueur"]', 'Creeper_9');
     await q.tap('[data-action="ju-liste-ajouter"]');
-    r = await attendre(() => q.evaluate(() => [...document.querySelectorAll('[data-cle="ju-liste"] .ju-noms b')].some((b) => b.textContent === 'Thomas_9')));
+    r = await attendre(() => q.evaluate(() => [...document.querySelectorAll('[data-cle="ju-liste"] .ju-noms b')].some((b) => b.textContent === 'Creeper_9')));
     verifier('Q7', r.r && !(await dire()).rcon.slice(0, avant).some((c) => c.startsWith('whitelist')), 'liste blanche : pseudo impossible refusé ici, bon pseudo ajouté');
     await q.tap('[data-action="ju-liste-activer"]');
     r = await attendre(() => q.evaluate(() => document.querySelector('[data-action="ju-liste-activer"]').getAttribute('aria-checked') === 'true'));
-    await q.tap('[data-action="ju-liste-retirer"][data-j="Thomas_9"]'); await valider(q);
-    const r2 = await attendre(() => q.evaluate(() => !document.querySelector('[data-action="ju-liste-retirer"][data-j="Thomas_9"]')));
+    await q.tap('[data-action="ju-liste-retirer"][data-j="Creeper_9"]'); await valider(q);
+    const r2 = await attendre(() => q.evaluate(() => !document.querySelector('[data-action="ju-liste-retirer"][data-j="Creeper_9"]')));
     verifier('Q8', r.r && r2.r, 'liste allumée, joueur retiré après confirmation');
-    await q.tap('[data-action="ju-expulser"][data-j="Manon_31"]'); await valider(q);
-    r = await attendre(async () => (await dire()).rcon.includes('kick Manon_31'));
+    await q.tap('[data-action="ju-expulser"][data-j="Pixel_31"]'); await valider(q);
+    r = await attendre(async () => (await dire()).rcon.includes('kick Pixel_31'));
     verifier('Q9', r.r, 'expulser, après confirmation');
     await dire({ debits: true });
 

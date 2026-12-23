@@ -450,7 +450,7 @@ def a_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
         exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
-    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft sans l'archive du monde demandée avant
+    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft (ou changer sa version) sans archiver le monde
         exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
     sig = r.str("permissions")
     if sig is not None:                                      # 1.0.67 : accepter les permissions qu'une nouvelle version ajoute
@@ -458,7 +458,7 @@ def a_app_action(n, r):
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
-        return _task(n.apps.configure(i, r.b.get("reglages"), sig))
+        return _task(n.apps.configure(i, r.b.get("reglages"), sig, r.b.get("sans_archive") is True))
     if a == "mettre-a-jour":
         return _task(n.apps.update(i, sig, r.b.get("sans_archive") is True))
     if a == "desinstaller":
