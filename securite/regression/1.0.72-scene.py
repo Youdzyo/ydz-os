@@ -10,6 +10,7 @@ Démon simulé EN MÉMOIRE (horloge fausse, faux modèle, port libre de 127.0.0.
 import datetime
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -137,9 +138,9 @@ def tout():
     verifier("D3", not scenes(n) and F not in n.s.files and not [d for d in n.dits if d["type"] in ("echeance", "bulletin")], "trois jours sans rien toucher : aucune écriture de scene.json, aucune notification", scenes(n))
     post(n, action="echeance", tache="x" * 160, date=iso(n, 3))
     n.sc.d["chat"].update(a=100.0, max=100, acc="couronne", panier="etoiles")
-    b = n.sc.resume()
+    b = n.hub.snapshot(n.status())["scene"]              # le bloc réellement PUBLIÉ (A72-14)
     long = len(json.dumps(b, ensure_ascii=False, separators=(",", ":")).encode())
-    verifier("D4", long <= 300 and "scene" in n.hub.snapshot(n.status()) and "x" * 20 not in json.dumps(b), "bloc « scene » : %d octets (300 au plus), sans le texte des missions" % long, b)
+    verifier("D4", long <= 300 and set(b) == set(n.sc.resume()) and "x" * 20 not in json.dumps(b), "bloc « scene » : %d octets (300 au plus), sans le texte des missions" % long, b)
     verifier("D5", lire(n)[1]["reglages"]["anniversaire"] == {"date": "2025-09-14", "estimee": True} and code(n, action="regler", fete="2024-02-29") == 200
              and lire(n)[1]["reglages"]["anniversaire"] == {"date": "2024-02-29", "estimee": False}, "anniversaire : la date d'installation, dite estimée, puis celle qu'on donne")
 
@@ -178,11 +179,48 @@ def tout():
     r = [code(n, action="caresse", n=x) for x in (0, 21, -1, 1.5, True, "3", None)] + [code(n, action=x) for x in ("inconnue", "status", "__init__", None, 3, ["gamelle"])] + [code(n, action="gamelle", plus=1), code(n)]
     verifier("C8", set(r) == {400}, "nombres hors bornes, actions inconnues, champs en trop : 400", r)
 
+    # A72-06 : l'horloge de la tour saute (avance d'un an le temps d'une caresse, puis revient ; recule d'un an)
+    def saut(q, sec):
+        q.s.t += sec
+        q.sc.tick()
+    n = nouveau()
+    n.sc.d["chat"].update(a=80.0, max=80, t=int(n.s.t))
+    r = []
+    for sec in (365 * J, -365 * J, -365 * J, 365 * J, 90 * J, -90 * J):
+        saut(n, sec)
+        code(n, action="caresse")
+        r.append(lire(n)[1]["chat"]["affection"])
+    code(n, action="gamelle")
+    avance(n, 5 * 3600)
+    verifier("C9", min(r) >= 80 and code(n, action="gamelle") == 200, "horloge qui saute d'un an, dans un sens ou dans l'autre : l'affection reste, la gamelle suivante aussi", r)
+    avance(n, 10 * J)
+    verifier("C10", 70 <= lire(n)[1]["chat"]["affection"] <= 82, "le temps qui passe vraiment compte toujours (dix jours)", lire(n)[1]["chat"]["affection"])
+    n.sc.d["chat"].update(a=80.0, t=int(n.s.t))
+    code(n, action="chat", accessoire="grelot")
+    m = nouveau(n.s.t + 400 * J, {F: n.s.files[F]})
+    verifier("C11", 45 <= lire(m)[1]["chat"]["affection"] <= 80, "démarrage avec une heure fausse d'un an : trente jours d'absence au plus sont comptés", lire(m)[1]["chat"]["affection"])
+    # A72-14 : les écritures d'une journée de jeu
+    n = nouveau(heure(2026, 12, 9, 8))
+    partie = dict(action="record", jeu="2048", score=12000, tuile=1024, coups=700, duree_s=600)
+    n.s.ecrits.clear()
+    for k in range(12 * 30):
+        post(n, action="caresse"), post(n, action="gamelle"), post(n, **partie), post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=30), post(n, action="record", jeu="morpion", niveau="facile", serie=2, duree_s=30)
+        avance(n, 60), avance(n, 60)
+    verifier("C12", len(scenes(n)) <= 7, "douze heures à jouer sans arrêt : %d écritures de scene.json (deux gamelles, trois records, les caresses groupées ; un record égalé n'écrit rien)" % len(scenes(n)))
+    n = nouveau(heure(2026, 12, 9, 8))
+    n.s.ecrits.clear()
+    for k in range(4):
+        post(n, action="caresse"), avance(n, 60)
+    a = len(scenes(n))
+    for _ in range(30):
+        avance(n, 60)
+    verifier("C13", a == 0 and len(scenes(n)) == 1, "quatre caresses en quatre minutes : une seule écriture, plus tard", (a, len(scenes(n))))
+
     # ============================================================================================ R. records
     n = nouveau()
     bon = dict(action="record", jeu="2048", score=12000, tuile=1024, coups=700, duree_s=600)
     faux = [dict(bon, **x) for x in ({"score": 3_999_996}, {"score": 12001}, {"score": 10 ** 9}, {"tuile": 1000}, {"tuile": 262144}, {"coups": 10}, {"coups": 199_000, "duree_s": 80000}, {"duree_s": 5}, {"duree_s": 0}, {"score": 4},
-                                     {"score": True}, {"tuile": "1024"}, {"score": 12000.0}, {"duree_s": None})]
+                                     {"score": True}, {"tuile": "1024"}, {"score": 12000.0}, {"duree_s": None}, {"duree_s": -5}, {"duree_s": 10 ** 9})]
     faux += [dict(action="record", jeu="paires", **x) for x in ({"paires": 8, "coups": 7, "duree_s": 40}, {"paires": 7, "coups": 9, "duree_s": 40}, {"paires": 8, "coups": 9, "duree_s": 1}, {"paires": True, "coups": 9, "duree_s": 9})]
     faux += [dict(action="record", jeu="morpion", **x) for x in ({"niveau": "difficile", "serie": 3, "duree_s": 60}, {"niveau": "facile", "serie": 1000, "duree_s": 9000}, {"niveau": "facile", "serie": 30, "duree_s": 5}, {"niveau": [], "serie": 1, "duree_s": 5})]
     faux += [dict(action="record", jeu=x, score=4) for x in ("pong", None, {}, "__class__")]
@@ -230,6 +268,9 @@ def tout():
              "un record n'est écrit que s'il bat l'ancien", (r1[1]["texte"], r2[1]["texte"], r3[1]["texte"]))
     post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=30), post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=25), post(n, action="record", jeu="paires", paires=6, coups=12, duree_s=20)
     verifier("R4", disque(n)["records"]["paires"]["6"]["duree_s"] == 25 and code(n, action="records_effacer") == 200 and disque(n)["records"] == {}, "paires : le moins d'essais, puis le plus vite ; tout s'efface")
+
+    r = [post(n, action="record", jeu="2048", score=16000, tuile=1024, coups=900, duree_s=90000), post(n, action="record", jeu="morpion", niveau="normal", serie=4, duree_s=400000)]
+    verifier("R5", [x[0] for x in r] == [200, 200] and disque(n)["records"]["2048"]["m"]["duree_s"] == 86400, "page restée ouverte plus de 24 h : un vrai record est gardé (durée bornée)", [x[0] for x in r])
 
     # ============================================================================================ E. échéances
     n = nouveau(heure(2026, 12, 9, 12))
@@ -411,6 +452,10 @@ def tout():
     x = pa(id=ids[0], nom="  Capitaine\n Tour ", couleur="#F6C445", place=2)
     pl = AG.places_bureaux(ag.roster())
     verifier("G2", x[0] == 200 and ag.roster()[0]["nom"] == "Capitaine Tour" and pl == [2, 1, 0, 3], "renommé, recoloré ; le bureau était pris : ils échangent", (x[1], pl))
+    zalgo = pa(id=ids[1], nom="a" + "\u0301" * 15)
+    accents = [pa(id=ids[1], nom=x)[0] and ag.roster()[1]["nom"] for x in ("e\u0301" * 16, "\u0301\u0301", "Zoé", "Zoe\u0301", "x\u0323\u0307y")]
+    ag.configurer(ids[3], {"nom": "o" + "\u0308" * 20})
+    verifier("G6", zalgo[0] == 200 and accents[0] == "é" * 16 and accents[2:4] == ["Zoé", "Zoé"] and not any(re.search("[\u0300-\u036f]{2}", x) for x in accents[1:] + [zalgo[1]["equipe"][1]["nom"] if "equipe" in zalgo[1] else "", ag.roster()[3]["nom"]]) and len(ag.roster()[3]["nom"]) <= 2, "un accent au plus par lettre, dans toutes les façons de nommer un agent", (accents, ag.roster()[3]["nom"]))
     pa(id=ids[0], origine=True)
     a0 = ag.roster()[0]
     verifier("G3", a0["nom"] == AG.NOMS_DEFAUT[0] and AG.places_bureaux(ag.roster()) == [0, 1, 2, 3] and a0["id"] == ids[0], "« Remettre d'origine » : nom, couleur et bureau de départ, le même agent", a0)
@@ -458,11 +503,14 @@ def tout():
     n.sc.debit.vus.clear()
     vus = [n.dispatch("POST", "/api/scene", {}, {"action": "caresse"}, dict(LOCAL))[0] for _ in range(200)]
     verifier("F4", 429 in vus and vus[0] == 200, "trop de demandes à la fois : freinées (429)", (vus.count(200), vus.count(429)))
-    k = len(json.dumps(n.hub.activite.status() if hasattr(n.hub.activite, "status") else "", default=str))
+    lignes = lambda: len(n.hub.activite.liste(500)["lignes"] if isinstance(n.hub.activite.liste(500), dict) else n.hub.activite.liste(500))      # noqa: E731
+    k = lignes()
     for _ in range(10):
-        n.s.m += 60
-        post(n, action="gamelle"), post(n, action="chat", accessoire="")
-    verifier("F5", len(json.dumps(n.hub.activite.status() if hasattr(n.hub.activite, "status") else "", default=str)) == k, "jouer avec le chat n'écrit pas une ligne au journal d'activité")
+        avance(n, 60)
+        post(n, action="gamelle"), post(n, action="chat", accessoire=""), post(n, action="caresse"), post(n, **bon)
+    joue = lignes() - k
+    post(n, action="regler", decor="hiver")
+    verifier("F5", joue == 0 and lignes() == k + 1, "quarante demandes de jeu : pas une ligne au journal d'activité (un réglage : une ligne)", (joue, lignes() - k))
 
     # ============================================================================================ N. niveaux d'accès
     n = nouveau()
@@ -494,18 +542,32 @@ def tout():
     verifier("N2", r["rien"] == r["siri"] == r["relais"] == [401] * 5 and r["session"] == r["écran"] == [200] * 5, "sans session, jeton Siri (toutes permissions), relais : refusés ; téléphone connecté et écran : permis", r)
     x = http("POST", "/api/scene", {"action": "caresse"}, dict(session, Origin="http://mechant.example"))
     verifier("N3", x[0] in (401, 403), "demande venue d'un autre site : refusée", x)
-    p = [n._dispatch(m_, x, {}, c_ or {}, {"sig": True, "client": "x"})[0] for m_, x, c_ in routes]
-    verifier("N4", p == [403] * 5, "signature d'un nœud pair : refusée partout", p)
+    # A72-01 : un vrai Pi du labo, qui connaît la clé de la tour et signe juste, par le vrai chemin HTTP
+    cle, aid = n.state.get("cle_tour"), h.agents.roster()[0]["id"]
+    n.hub.agents.memoriser(aid, "Souvenir", "Réponse gardée.", "termine")
+    visees = routes + [("GET", "/api/agents", None), ("POST", "/api/agents", {"action": "apparence", "id": aid, "nom": "Pirate"}), ("POST", "/api/agents", {"action": "memoire_effacer", "tout": True}), ("GET", "/api/etat", None)]
+    p = []
+    for m_, x, c_ in visees:
+        brut = b"" if c_ is None else json.dumps(c_).encode()
+        p.append(http(m_, x, c_, {"X-YDZ-Sig": authmod.sig_header(cle, m_, n.name, x, time.time(), brut)})[0])
+    juste = authmod.verify_sig(cle, authmod.sig_header(cle, "GET", n.name, "/api/scene", time.time()), "GET", n.name, "/api/scene", b"", time.time(), None) if cle else False
+    verifier("N4", bool(cle) and p == [401] * len(visees) and h.agents.roster()[0]["nom"] != "Pirate" and h.agents.memoire_status(True)["agents"], "Pi du labo, signature valide, en vrai HTTP : 401 partout, agents compris ; rien n'a changé", (p, juste))
+    # seconde barrière : même si le hub lisait un jour cette signature
+    p = [n._dispatch(m_, x, {}, c_ or {}, {"sig": True, "client": "x"}) for m_, x, c_ in visees[:-1]]
+    verifier("N8", all(x[0] == 403 and x[1]["code"] == "pairs" for x in p), "contexte signé fabriqué : check_access refuse l'équipe d'agents et la scène", [x[0] for x in p])
     pub = json.dumps(visiteur.etat_public(h), ensure_ascii=False)
     verifier("N5", not any(k_ in pub for k_ in ("scene", "affection", "echeance", "bulletin", "decor")), "page des visiteurs : rien de nouveau", pub[:300])
     http("POST", "/api/scene", {"action": "echeance", "tache": "Cadeau surprise", "date": datetime.date.today().isoformat()}, session)
     n.hub.agents.memoriser(h.agents.roster()[0]["id"], "Secret", "Réponse secrète", "termine")
     h.minecraft.etat = {"en_ligne": True, "joueurs": 1, "max": 10, "noms": ["Pixel_31"]}
+    n.hub.agents.modifier(aid, {"bureau": {"decor": "Photo de famille"}}) if hasattr(n.hub.agents, "modifier") else n.hub.agents.configurer(aid, {"bureau": {"decor": "Photo de famille"}})
+    http("POST", "/api/agents", {"action": "apparence", "id": aid, "place": 3}, session)
     http("POST", "/api/invites", {"duree": "2h"}, session)
     r = [http(m_, x, c_, ecran)[0] for m_, x, c_ in routes]
     r.append(http("POST", "/api/agents", {"action": "apparence", "id": h.agents.roster()[0]["id"], "nom": "X"}, ecran)[0])
     e = http("GET", "/api/etat", None, ecran)[1]
-    verifier("N6", set(r) == {403} and set(e["scene"]) == {"chat", "decor", "avril", "invites"} and set(e["scene"]["chat"]) == {"o", "n"} and "Pixel_31" not in json.dumps(e) and "Cadeau" not in json.dumps(e) and "ecr" not in str(e.get("minecraft")),
+    verifier("N6", set(r) == {403} and set(e["scene"]) == {"chat", "decor", "avril", "invites"} and set(e["scene"]["chat"]) == {"o", "n"} and "Pixel_31" not in json.dumps(e) and "Cadeau" not in json.dumps(e) and "famille" not in json.dumps(e) and e["agents"]["equipe"][0]["bureau"] == {"place": 3}
+             and "ecr" not in str(e.get("minecraft")),
              "mode Invités à l'écran : routes refusées ; l'état n'a que le décor et le chat, ni pseudos, ni missions, ni séries", (r, e.get("scene")))
     r = [http(m_, x, c_, session)[0] for m_, x, c_ in routes]
     verifier("N7", r == [200] * 5, "pendant ce temps, le téléphone connecté garde tout", r)

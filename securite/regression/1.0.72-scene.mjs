@@ -210,6 +210,11 @@ else {
     let faciles = 0; for (let k = 0; k < 300; k++) { const p = Array(9).fill(""); for (let t = 0; !verdict(p); t ^= 1) p[t ? coupTour(p, "facile") : coupTour(p.map((c) => (c === "X" ? "O" : c === "O" ? "X" : "")), "difficile")] = t ? "O" : "X"; if (verdict(p) === "X") faciles++; }
     verif("M3", !perdues && parties > 500 && faciles > 150, "morpion : difficile, la tour ne perd aucune partie ; facile, on gagne souvent", { perdues, parties, faciles });
   }
+  { // M5 (A72-04) : la durée est le temps de JEU : une page ouverte trois jours, dix coups joués
+    const p = { vu: 1e9 }; let t = 1e9; for (let i = 0; i < 10; i++) { t += i === 5 ? 3 * 86400e3 : 4000; MJ.compter(p, t); }
+    const q = { vu: 0 }; MJ.compter(q, 5e12); MJ.compter(q, 4e12); MJ.compter(q, 4e12 + 2000);
+    verif("M5", p.ms === 9 * 4000 + 60000 && q.ms === 2000, "durée d'une partie : trois jours de silence comptent une minute ; une horloge qui recule ne retire rien", [p.ms, q.ms]);
+  }
   verif("M4", [6, 8, 10].every((n) => { const l = distribuer(n); return l.length === 2 * n && new Set(l).size === n && [...Array(n).keys()].every((k) => l.filter((x) => x === k).length === 2); }) && MJ.IMAGES.length >= 10, "paires : deux cartes de chaque image, ni plus ni moins");
 }
 
@@ -247,31 +252,33 @@ else {
 
 // ================================================================================================ coût
 { // C1 : personne ne bouge : la cadence n'est pas changée : ~12 images/s au calme, ~30 en mouvement, rien quand la scène est en pause ; mouvement réduit : image fixe
-  const compter = async (ctx) => { const { s } = await nouvelle(ctx); images(100); for (const p of monde.persos.values()) { p.file = []; p.chemin = null; p.prochain = monde.t + 999; p.prochainTour = p.ditApres = monde.t + 999; }
+  const compter = async (ctx, reg) => { const { s } = await nouvelle(ctx, EQ, reg); images(100); for (const p of monde.persos.values()) { p.file = []; p.chemin = null; p.prochain = monde.t + 999; p.prochainTour = p.ditApres = monde.t + 999; }
     Object.assign(monde, { menageApres: monde.t + 999, repasApres: monde.t + 999, salirApres: monde.t + 999, humeurApres: monde.t + 999 });
     const bouge = () => [...monde.persos.values()].some((p) => p.file.length || p.chemin || p.bulle);
     let n = 0, t = 0;      // seulement quand personne ne marche ni ne parle (12,5 images/s, contre 30 en mouvement ; marge : un geste bref)
     for (let i = 0, repos = 0; i < 6000 && t < 1200; i++) { const a = traits; images(1, null, 10); repos = bouge() ? 0 : repos + 1; if (repos > 60) { t++; if (traits - a > 50) n++; } }
     return { s, n, t }; };
   const calme = { tour: "ok" }, plein = { scene: SC({ decor: "nouvel-an", chat: { o: "chapeau", n: "royal", g: true } }), joueurs: ["Pixel_31", "Alex_mine", "Sam_mine", "Tourni"] };
-  const a = await compter(calme), av = a.n; a.s.detruire(); const b = await compter(plein), bv = b.n;
-  b.s.detruire(); const reste = rafCb;
-  verif("C1", a.t === 1200 && b.t === 1200 && av <= 180 && bv <= 180 && reste === null, `12 s de scène au calme : ${av} images sans rien, ${bv} avec tout (événement, quatre joueurs) : la cadence ne monte pas`, [av, bv, a.t, b.t]);
+  const a = await compter(calme), av = a.n; a.s.detruire(); const b = await compter(plein), bv = b.n; b.s.detruire();
+  const nuits = []; for (const decor of ["nouvel-an", "halloween", "noel", "hiver"]) { const x = await compter({ ...plein, scene: SC({ decor }) }, { theme: "nuit" }); nuits.push([decor, x.n, x.t]); x.s.detruire(); }
+  const reste = rafCb;
+  verif("C1", a.t === 1200 && b.t === 1200 && av <= 155 && bv <= 155 && nuits.every(([, n, t]) => t === 1200 && n <= 155) && reste === null, `12 s de scène au calme : ${av} images sans rien, ${bv} avec tout (événement, quatre joueurs), ${nuits.map((x) => x[1]).join(", ")} la nuit (Nouvel An, Halloween, Noël, hiver) : la cadence ne monte pas`, [av, bv, a.t, b.t, nuits]);
   rafCb = null;
 }
 { // C2 : le temps et les traits par image, avant et après
-  const mesurer = async (mod, ctx) => {
+  const mesurer = async (mod, ctx, theme = "jour") => {
     graine = 72; mod._banc.vider(); const s = mod.creerScene(new HTMLCanvasElement()); await new Promise((r) => setTimeout(r, 5));
-    s.maj(EQ, [], { theme: "jour" }, { tour: "ok", ...ctx }); s.demarrer(); images(300);
+    s.maj(EQ, [], { theme }, { tour: "ok", ...ctx }); s.demarrer(); images(300);
     const tt = []; let t1 = traits; for (let k = 0; k < 20; k++) { const t0 = performance.now(); images(100); tt.push((performance.now() - t0) / 100); } t1 = (traits - t1) / 2000; s.detruire(); tt.sort((x, y) => x - y); return [tt[10], t1];
   };
   const plein = { scene: SC({ decor: "nouvel-an", chat: { o: "chapeau", n: "royal", g: true } }), joueurs: ["Pixel_31", "Alex_mine", "Sam_mine", "Tourni"] };
   const l = [];
   if (process.argv[3]) l.push(["ancien fichier", await mesurer(await import(pathToFileURL(resolve(process.argv[3])).href), {})]);
   l.push(["1.0.72 sans bloc « scene »", await mesurer(B, {})], ["1.0.72, réglages de départ", await mesurer(B, { scene: SC() })], ["1.0.72, hiver", await mesurer(B, { scene: SC({ decor: "hiver", chat: { o: "bonnet", n: "bleu", g: true } }) })], ["1.0.72, tout (Nouvel An, 4 joueurs)", await mesurer(B, plein)]);
+  const nuit = [await mesurer(B, {}, "nuit"), await mesurer(B, plein, "nuit")]; l.push(["1.0.72, nuit, sans bloc « scene »", nuit[0]], ["1.0.72, nuit du Nouvel An, 4 joueurs", nuit[1]]);
   for (const [n, [ms, tr]] of l) console.log(`      ${n.padEnd(38)} ${ms.toFixed(3)} ms de calcul par image, ${tr.toFixed(0)} appels de dessin`);
-  const [, ref] = l.find(([n]) => n.includes("sans bloc")), [, dep] = l.find(([n]) => n.includes("départ")), [, tout] = l.at(-1);
-  verif("C2", tout[0] < 3 && dep[1] < ref[1] * 1.15 && tout[1] < ref[1] * 2, "coût d'une image : réglages de départ à moins de 15 % de plus, tout allumé à moins du double, et moins de 3 ms de calcul", l);
+  const [, ref] = l.find(([n]) => n.includes("sans bloc")), [, dep] = l.find(([n]) => n.includes("départ")), [, tout] = l.find(([n]) => n.includes("tout"));
+  verif("C2", tout[0] < 3 && dep[1] < ref[1] * 1.15 && tout[1] < ref[1] * 2 && nuit[1][0] < 3 && nuit[1][1] < nuit[0][1] * 1.4, "coût d'une image : réglages de départ à moins de 15 % de plus, tout allumé à moins du double, et moins de 3 ms de calcul", l);
 }
 console.log(echecs ? `\n${echecs} échec(s), ${bons} réussis.` : `\nTout passe (${bons}).`);
 process.exit(echecs ? 1 : 0);
