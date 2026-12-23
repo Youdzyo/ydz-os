@@ -5,7 +5,7 @@
 // Un hub simulé est monté EN MÉMOIRE sur un port libre (comme 1.0.49-donnees.cjs, mode nuit coupé), jamais ydzd --sim. Un
 // faux AudioContext (posé avant le chargement) compte les contextes créés : aucun avant un geste. Vérifie : bruitages
 // éteints par défaut, bouton allumé / éteint et gardé sur l'appareil, aucun contexte audio sans geste, le tableau
-// d'honneur s'ouvre d'un appui dans la scène (8 trophées), une mémoire de trophées corrompue ne casse rien, la page défile
+// d'honneur s'ouvre d'un appui dans la scène (12 trophées depuis la 1.0.72), une mémoire de trophées corrompue ne casse rien, la page défile
 // toujours sur la scène (touch-action), aucune erreur de page, aucune requête nouvelle.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -127,8 +127,8 @@ const FAUX_AC = () => {
       await pause(700);
       const d = await p.evaluate(() => { const dl = document.querySelector('.dlg-trophees'); return { la: !!dl, n: dl ? dl.querySelectorAll('.trophee').length : 0, gagnes: dl ? dl.querySelectorAll('.trophee.gagne').length : -1,
         img: dl ? dl.querySelectorAll('img').length : -1, noms: dl ? [...dl.querySelectorAll('.trophee.gagne b')].map((x) => x.textContent) : [], xss: window.__xss || 0, titre: dl ? dl.querySelector('h2')?.textContent : '', large: dl ? Math.round(dl.getBoundingClientRect().width) : 0, vw: innerWidth }; });
-      verifier(nom === 'pc' ? 'B6' : 'B7', d.la && d.n === 8 && !d.noms.includes('Premier coup de main') && d.noms.every((x) => ['Tout est à jour', 'Bureaux pleins'].includes(x)) && d.img === 0 && !d.xss && d.titre === "Tableau d'honneur" && d.large <= d.vw,
-        `${nom} : un appui sur le tableau d'honneur ouvre la liste (8 trophées ; gagnés : seulement ce que dit le hub simulé${nom === 'telephone' ? ', mémoire corrompue ignorée' : ''})`, JSON.stringify(d));
+      verifier(nom === 'pc' ? 'B6' : 'B7', d.la && d.n === 12 && !d.noms.includes('Premier coup de main') && d.noms.every((x) => ['Tout est à jour', 'Bureaux pleins'].includes(x)) && d.img === 0 && !d.xss && d.titre === "Tableau d'honneur" && d.large <= d.vw,
+        `${nom} : un appui sur le tableau d'honneur ouvre la liste (12 trophées depuis la 1.0.72 ; gagnés : seulement ce que dit le hub simulé${nom === 'telephone' ? ', mémoire corrompue ignorée' : ''})`, JSON.stringify(d));
       await p.keyboard.press('Escape');
       await ctx.close();
     }
