@@ -1103,10 +1103,12 @@ class Photos:
                 bonne = False
             if not bonne:
                 with self.lock:
-                    if self.vignettes.get(ident) == taille:
+                    ecartee = self.vignettes.get(ident) == taille
+                    if ecartee:
                         del self.vignettes[ident]
                         self._effacer_vignette(fd, ident)
-                self._journal("Vignette d'une photo du cadre effacée : le fichier a changé sur le disque")
+                if ecartee:                     # B65-03 : sinon, la photo vient d'être retirée normalement : rien à signaler
+                    self._journal("Vignette d'une photo du cadre effacée : le fichier a changé sur le disque")
                 raise absente
         finally:
             os.close(fd)

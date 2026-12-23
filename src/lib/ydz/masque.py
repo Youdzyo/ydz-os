@@ -24,6 +24,12 @@ MOTIFS = (
     (re.compile(r"\b(?:tskey|sk|ghp|gho|ghs|github_pat|xox[abp]|glpat|AKIA)[-_A-Za-z0-9]{8,}"), M),
     (re.compile(r"(?i)\bbot\d{5,12}:[A-Za-z0-9_-]{20,}"), "bot" + M),
     (re.compile(r"(?i)((?:token|jeton|key|pass\w*|secret)%3D)[^\s&%]+"), r"\1" + M),
+    # 1.0.67 (A67-09) : premier compte annoncé par une app, « password is X », empreintes htpasswd, sujet ntfy dans une adresse
+    (re.compile(r"(?i)(\b(?:initial|default|generated|temporary|first)\s+(?:admin\w*|root|user|account|login|credentials?)\b[^\n:=]{0,40}[:=]\s*).+"), r"\1" + M),
+    (re.compile(r"(?i)(\b(?:password|passwd|passphrase|mot de passe|mdp)\s+(?:is|est|set to|for [\w.@-]{1,40}(?: is)?)\s*[:=]?\s+).+"), r"\1" + M),
+    (re.compile(r"\$(?:apr1|2[abxy]?|1|5|6|y|7|argon2(?:id?|d))\$[^\s:\"']+"), M),
+    (re.compile(r"\{S?SHA(?:256|512)?\}[A-Za-z0-9+/=]+"), M),
+    (re.compile(r"(?i)(\bntfy\.[a-z0-9.-]{2,40}(?::\d{1,5})?/)[A-Za-z0-9_-]+"), r"\1" + M),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*){0,2}"), M),                        # JWT
     (re.compile(r"(?i)\b(https?://[^\s/]*discord(?:app)?\.com/api/webhooks/)\S+"), r"\1" + M),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,12}://)[^\s/@]+@"), r"\1" + M + "@"),               # identifiants dans une adresse

@@ -64,8 +64,8 @@ TYPES = [
     ("stockage", "Santé des disques", "Un disque ou une carte SD s'use, fait des erreurs ou passe en lecture seule.", True),
     ("integrite", "Fichiers de YDZ OS modifiés", "Des fichiers du système ont changé depuis l'installation.", True),
     # 1.0.67 : apps maîtrisées
-    ("app_suivi", "Suivi des apps", "Une app redémarre 3 fois en 10 minutes, ne tient pas avec sa limite, manque son horaire, reste "
-                                    "suspendue plus de 24 h ou demande de nouvelles permissions.", True),
+    ("app_suivi", "Suivi des apps", "Une app redémarre 3 fois en 10 minutes, ne tient pas avec sa limite, manque son horaire ou reste "
+                                    "suspendue plus de 24 h.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {

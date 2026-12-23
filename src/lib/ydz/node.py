@@ -458,7 +458,7 @@ def a_app_action(n, r):
     if a == "reglages":
         return _task(n.apps.configure(i, r.b.get("reglages"), sig))
     if a == "mettre-a-jour":
-        return _task(n.apps.update(i, sig))
+        return _task(n.apps.update(i, sig, r.b.get("sans_nouvel_acces") is True))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
     # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
@@ -896,7 +896,7 @@ def h_apps_maj_selection(n, r):
         raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
     par_noeud = {}
     for x in l:
-        if not isinstance(x, dict) or x.get("id") not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or x["id"] not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
                 or not re.fullmatch(r"[a-z0-9-]{1,32}", x["noeud"]):
             raise ApiError(400, "Sélection invalide.", "apps")
         ids = par_noeud.setdefault(x["noeud"], [])
@@ -980,7 +980,7 @@ def h_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "supprimer les données de %s" % nettoyer_nom(app.get("nom", r.p["id"])))
     if r.b.get("permissions") is not None:
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions") if k in r.b}
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_nouvel_acces") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
