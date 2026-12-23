@@ -161,6 +161,7 @@ class Minecraft:
         self.stop = threading.Event()
         self.etat = None                  # None tant que l'app n'est pas installée
         self._noms = None                 # joueurs vus au tour précédent (None = premier tour)
+        self.suite = None                 # 1.0.70 : jeux.py suit chaque relevé (temps de jeu, serveur vide)
 
     def start(self):
         if self.reel:
@@ -191,6 +192,7 @@ class Minecraft:
         inst = self.installation()
         if not inst:
             self.etat, self._noms = None, None
+            self._suivre(None)
             return None
         noeud, ip, etat_app = inst
         res = {"en_ligne": False, "joueurs": 0, "max": 0, "noms": [], "version": None, "motd": None}
@@ -202,7 +204,15 @@ class Minecraft:
         res.update(noeud=noeud, maj=int(self.sys.now()))
         self._annoncer(res)
         self.etat = res
+        self._suivre(res)
         return res
+
+    def _suivre(self, res):
+        if self.suite:
+            try:
+                self.suite(res)
+            except Exception as ex:           # le suivi ne gêne jamais le relevé
+                print("ydzd : suivi des joueurs : %r" % ex, flush=True)
 
     def _annoncer(self, res):
         noms = set(res["noms"]) if res["en_ligne"] else set()

@@ -43,6 +43,7 @@ from .courses import Courses
 from .pomodoro import Pomodoro
 from .ciel import Ciel
 from .resume_soir import ResumeSoir
+from .jeux import Jeux
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
@@ -401,6 +402,7 @@ class Hub:
         self.alertes_sante = AlertesSante(self)       # 1.0.66 : courant, stockage, intégrité de chaque Pi
         self.agenda_tour = AgendaTour(self)           # 1.0.66 : « Ce que la tour va faire » (lecture seule)
         self.journal_service = JournalService(s)      # 1.0.66 : journal du service (sous code)
+        self.jeux = Jeux(self)                        # 1.0.70 : serveurs de jeu (rien n'agit tant que Justin ne l'allume pas)
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -424,6 +426,10 @@ class Hub:
 
     def arreter(self):
         """Arrêt propre du démon : l'historique est écrit une dernière fois."""
+        try:
+            self.jeux.arreter()               # 1.0.70 : port du jeu rendu, temps de jeu écrit
+        except Exception:
+            pass
         self.acces.stop.set()
         self.visiteur.stop.set()
         self.majydz.stop.set()
@@ -571,6 +577,7 @@ class Hub:
         self.pomodoro.tick()                  # 1.0.69 : fin d'une phase (ne lève jamais, comme les deux suivants)
         self.ciel.tick()                      # luminosité du soir, alertes météo (une écriture par alerte)
         self.resume_soir.tick()               # le message du soir (une écriture par jour, s'il est allumé)
+        self.jeux.tick()                      # 1.0.70 : serveurs de jeu (ne lève jamais ; commandes dans une tâche ou un fil)
         try:
             self.musique.tick()               # 1.0.63 : volume de nuit (deux écritures par nuit au plus)
         except Exception:
@@ -890,7 +897,8 @@ class Hub:
                 "photos": self._bloc(self.photos.resume),         # 1.0.60 : cadre photo (nombre, version de la liste)
                 "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
                 "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
-                "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
+                "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz(),
+                "jeux": self._bloc(lambda: self.jeux.resume(nodes))}            # 1.0.70 : serveurs de jeu, classement
 
     def pour_ecran(self, etat, ctx):
         """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages

@@ -36,8 +36,8 @@ MESSAGES_MAX = 5
 MINUTES_MESSAGE = (1, 60)
 MINUTES_DEFAUT = 5
 ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a jamais pu montrer est oublié
-PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro")     # 1.0.69 : les deux dernières
-PAGES_PRIVEES = ("agenda", "courses", "pomodoro")      # jamais en mode Invités
+PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro", "jeux")     # 1.0.69 ; 1.0.70 : jeux
+PAGES_PRIVEES = ("agenda", "courses", "pomodoro", "jeux")      # jamais en mode Invités
 COMMANDES = ("page", "suivante", "precedente", "auto", "veille", "allumer", "luminosite")
 EVEIL_TELE_S = 10 * 60                    # « rallumer » pendant la nuit de l'écran : 10 minutes
 PAGES_CARROUSEL = ("accueil", "cadre", "scene", "agenda", "meteo", "courses")
@@ -381,7 +381,8 @@ class EcranVivant:
                 raise ApiError(409, "Le cadre photo n'a pas encore de photo.", "sans_photo")
             if p in PAGES_PRIVEES and self.hub.invites.actif():
                 raise ApiError(409, "Mode Invités : %s caché%s sur l'écran." % (
-                    {"agenda": "l'agenda reste", "courses": "la liste de courses reste", "pomodoro": "le Pomodoro reste"}[p],
+                    {"agenda": "l'agenda reste", "courses": "la liste de courses reste", "pomodoro": "le Pomodoro reste",
+                     "jeux": "les serveurs de jeu restent"}[p],
                     "e" if p == "courses" else ""), "invites")
             if p == "veilleuse":
                 self._allumer_veilleuse({})

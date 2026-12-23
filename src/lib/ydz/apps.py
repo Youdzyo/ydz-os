@@ -367,6 +367,9 @@ class Apps:
         # 1.0.67 : limites, horaires, suspension, permissions, mesures (voir ydz/maitrise.py)
         from .maitrise import Maitrise
         self.maitrise = Maitrise(self, getattr(collector, "cores", 4) or 4)
+        # 1.0.70 : crochets de jeux.py (hub seulement ; None : rien ne change)
+        self.avant_commande = None               # (app, verbe) avant chaque commande Compose : rendre le port du jeu
+        self.avant_maj = None                    # (tâche, app, sans_archive) avant une mise à jour : archiver le monde, ou refuser
 
     dossier = property(lambda self: APPS_DIR)
 
@@ -699,6 +702,8 @@ class Apps:
                 + (["-f", limites] if limites else []) + ["--env-file", d + "/.env"] + list(args))
 
     def _dc(self, app_id, *args, timeout=120):
+        if self.avant_commande and args:
+            self.avant_commande(app_id, args[0])
         return self.sys.run(self.commande(app_id, *args), timeout=timeout)
 
     def _monter(self, task, app_id, quoi, *args, timeout=600):
@@ -914,9 +919,12 @@ class Apps:
     def restart(self, app_id):
         return self._simple(app_id, "restart", "Redémarrage", "%s a redémarré.", "restart")
 
-    def _mettre_a_jour(self, task, app_id, app, nouveau_compose=False):
+    def _mettre_a_jour(self, task, app_id, app, nouveau_compose=False, sans_archive=False):
         """pull + up -d (réglages et volumes gardés), puis retrait des anciennes images de cette app. 1.0.67 : avec
-        `nouveau_compose` (permissions ajoutées par le catalogue, acceptées sous code), le compose du catalogue est repris."""
+        `nouveau_compose` (permissions ajoutées par le catalogue, acceptées sous code), le compose du catalogue est repris.
+        1.0.70 : d'abord l'archive du monde, si Justin l'a demandée (`avant_maj` lève une erreur : rien n'a commencé)."""
+        if self.avant_maj:
+            self.avant_maj(task, app_id, sans_archive)
         if nouveau_compose:
             inst = self._installed()[app_id]
             self._write(app, check_settings(app, {}, inst.get("reglages")), inst["donnees"])
@@ -934,7 +942,7 @@ class Apps:
                 task.log("Ancienne image retirée (%s)" % img if r.ok else "Ancienne image gardée (encore utilisée)")
         self.maj.marquer_a_jour(app_id)
 
-    def update(self, app_id, permissions=None):
+    def update(self, app_id, permissions=None, sans_archive=False):
         app = self._app(app_id, installed=True)
         neuf = self.maitrise.exiger_permissions(app_id, permissions)      # 1.0.67 : permissions ajoutées par le catalogue
         self.compose_cmd()
@@ -942,7 +950,7 @@ class Apps:
         self.place_mise_a_jour([app_id])          # 1.0.62 : et assez de place pour l'image neuve
 
         def job(task):
-            self._mettre_a_jour(task, app_id, app, neuf)
+            self._mettre_a_jour(task, app_id, app, neuf, sans_archive)
             self._refresh()
             return "%s est à jour." % app["nom"]
         return self.tasks.start("app", "Mise à jour de %s" % app["nom"], job, app_id, "app:" + app_id)
@@ -980,7 +988,7 @@ class Apps:
                     self._mettre_a_jour(task, app_id, app)
                     faites.append(app["nom"])
                 except ApiError as ex:
-                    if ex.code in ("place", "dossier_interdit"):
+                    if ex.code in ("place", "dossier_interdit", "monde_archive"):
                         task.log(ex.message)
                     ratees.append(app["nom"])
             self._refresh()

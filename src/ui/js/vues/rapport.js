@@ -17,6 +17,7 @@ import { esc, ic } from "../outils.js";
 import { S, vide, rendre, toast } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, session } from "../api.js";
+import { temps, dureeJeu } from "../jeux.js";                                   // 1.0.70
 import { graphesMois, csvMois, csvSemaines, telecharger, nomMois } from "../graphes-rapport.js";
 
 const fini = (v) => typeof v === "number" && Number.isFinite(v);
@@ -34,6 +35,11 @@ function dureeTexte(s) {
   if (!fini(s)) return "–";
   const j = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600);
   return j ? `${j} j ${h} h` : `${h} h ${Math.floor((s % 3600) / 60)} min`;
+}
+/** 1.0.70 : qui a joué cette semaine sur le serveur Minecraft (rien si personne). */
+function jeuSemaine(l) {
+  const j = temps((Array.isArray(l) ? l : []).map((x) => ({ nom: x?.nom, j7: x?.s }))).filter((x) => x.j7 > 0);
+  return j.length ? `<section class="carte bloc" data-cle="rm-jeux"><h2 class="bloc-titre">${ic("gamepad-2")}Sur le serveur Minecraft</h2><ul class="ju-noms">${j.map((x) => `<li><b>${esc(x.nom)}</b><span>${dureeJeu(x.j7)}</span></li>`).join("")}</ul></section>` : "";
 }
 const pluriel = (n, un, plusieurs) => `${nf(n)} ${n > 1 ? plusieurs : un}`;
 
@@ -227,6 +233,7 @@ const vue = {
         <p class="rm-phrase">${fini(choisi.fonctionnement_pct) ? `La tour a tourné <b>${nf(choisi.fonctionnement_pct, 1)} %</b> du temps` : "La semaine vient de commencer"}${choisi.alertes?.crit ? `, avec <b>${pluriel(choisi.alertes.crit, "alerte critique", "alertes critiques")}</b>` : ", sans alerte critique"}.${avant ? " Comparé à la semaine d'avant." : ""}</p>
       </section>
       <section class="rm-grille" data-cle="rm-grille-semaine">${TUILES_SEMAINE.map((t) => tuile(t, choisi, [[avant, "la semaine d'avant", false]])).join("")}</section>
+      ${jeuSemaine(choisi.jeux)}
       <p class="note-fine rm-note">${ic("info")}Semaine du lundi 00:00 au dimanche 23:59, à l'heure de la tour : 8 semaines gardées. Le rapport de la semaine finie est prêt le lundi à 8 h. Rappels : affichés, touchés « Fait », ou manqués (affichés, puis remplacés par l'échéance suivante sans « Fait »). Un rappel passé pendant que la tour était éteinte n'est pas compté.</p>
     </div>`;
   },

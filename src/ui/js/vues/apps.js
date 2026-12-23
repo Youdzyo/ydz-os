@@ -168,6 +168,7 @@ function catalogue(vue) {
   const filtreActif = f.recherche || (f.categorie && f.categorie !== "toutes") || f.difficulte || f.ram;
   return `${entete("Applications", { sous: S.apps ? `${installees.length} installée${installees.length > 1 ? "s" : ""} · ${cat.length} au catalogue` : "" })}
     ${installees.length ? ongletsApps("catalogue") : ""}
+    ${lienJeux()}
     <div class="recherche-apps" data-cle="rech">
       ${ic("search")}${champ("recherche", f.recherche || "", { placeholder: "Chercher une app, un usage, une alternative…", label: "Rechercher une application", rendre: true, max: 60 })}
       ${f.recherche ? `<button type="button" class="btn rond discret" data-action="vider-recherche" aria-label="Effacer">${ic("x")}</button>` : ""}
@@ -200,6 +201,12 @@ function bandeauMaj(installees) {
 
 // ---------------------------------------------------------------------------------------- fiche
 // Joueurs connectés au serveur Minecraft (1.0.11, « Server List Ping » toutes les minutes).
+/** 1.0.70 : le lien vers la page « Serveurs de jeu », s'il y en a un d'installé. */
+function lienJeux(id) {
+  const s = Array.isArray(S.etat?.jeux?.serveurs) ? S.etat.jeux.serveurs : [];
+  if (!s.length || (id && !s.some((x) => x.id === id))) return "";
+  return `<a class="ju-lien" href="#/jeux" data-cle="ju-lien">${ic("gamepad-2")}<span><b>Serveurs de jeu</b><small>${id === "minecraft" ? "Adresse, commandes, liste blanche, temps de jeu, archives" : id ? "Adresse à donner et état" : "Adresse, joueurs, commandes, archives des mondes"}</small></span>${ic("chevron-right")}</a>`;
+}
 function blocJoueurs(m) {
   if (!m.en_ligne) return `<div class="joueurs-mc hors">${ic("users")}<div><b>Serveur hors ligne</b><small>Il démarre, ou il est arrêté. Les joueurs s'affichent ici dès qu'il répond.</small></div></div>`;
   return `<div class="joueurs-mc">${ic("users")}<div><b>${m.joueurs}/${m.max} joueur${m.joueurs > 1 ? "s" : ""} en ligne</b>
@@ -228,6 +235,7 @@ function blocInstallation(a, i) {
     ${bandeauxMaitrise(i)}
     ${t && t.journal.length ? `<pre class="journal mini">${t.journal.map(esc).join("\n")}</pre>` : ""}
     ${a.id === "minecraft" && S.etat?.minecraft && S.etat.minecraft.noeud === i.noeud ? blocJoueurs(S.etat.minecraft) : ""}
+    ${lienJeux(a.id)}
     ${majDispo(i) && !t ? `<div class="maj-app">${ic("download")}<span><b>Nouvelle version disponible</b><small>Réglages et données sont gardés. Vérifié ${ilYA(i.maj.verifie_le)}.</small></span>${btn("mettre-a-jour", "Mettre à jour", { icone: "download", classe: "plein", d })}</div>` : ""}
     ${i.url_https ? `<button type="button" class="adresse https" data-action="ouvrir" data-url="${esc(i.url_https)}" title="Adresse HTTPS, depuis tes appareils Tailscale">${ic("lock")}<span>${esc(i.url_https.replace(/^https:\/\//, ""))}</span><em class="etiquette">Tailscale</em>${ic("external-link")}</button>` : ""}
     ${i.url ? `<button type="button" class="adresse" data-action="ouvrir" data-url="${esc(i.url)}">${ic("globe")}<span>${esc(i.url.replace(/^https?:\/\//, ""))}</span>${i.url_https ? `<em class="etiquette">Maison</em>` : ""}${ic("external-link")}</button>` : ""}

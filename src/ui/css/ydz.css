@@ -3591,3 +3591,106 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .meteo-jours b, .meteo-heures b { font-size: 13px; letter-spacing: -0.03em; }
   .meteo-heures small { font-size: 11px; } .meteo-heures small .ic { display: none; }
 }
+
+/* ======================================================================================================================
+   1.0.70 — serveurs de jeu (vues/jeux.js, jeux.js). Les onglets, cartes et segments sont ceux de la page « Quotidien ».
+   ====================================================================================================================== */
+.ju-col { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.ju-large { max-width: 1100px; }
+.ju-serveur > header { display: flex; align-items: center; gap: 14px; }
+.ju-serveur > header > div { flex: 1; min-width: 0; }
+.ju-serveur h2 { font: 600 21px/1.2 var(--titre); overflow-wrap: anywhere; }
+.ju-serveur > header small { color: var(--texte-3); font-size: 15px; }
+.ju-serveur .pastille { flex: none; }
+.ju-motd { color: var(--texte-2); overflow-wrap: anywhere; }
+.ju-rejoindre { display: grid; gap: 10px; }
+.ju-rejoindre h3 { color: var(--texte-2); font-size: 15px; font-weight: 600; }
+.ju-adresse { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border-radius: 18px; background: var(--accent-fond); box-shadow: inset 0 0 0 1px var(--accent); }
+.ju-adresse > span, .ju-adresses li > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ju-adresse small, .ju-adresses small { color: var(--texte-3); font-size: 13.5px; }
+.ju-adresse code { padding: 0; background: none; color: var(--texte); font: 600 23px/1.2 var(--titre); overflow-wrap: anywhere; user-select: text; }
+.ju-adresse .btn { flex: none; }
+.ju-adresses { display: grid; gap: 6px; }
+.ju-adresses li { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 16px; background: var(--surface-2); }
+.ju-adresses li > .ic { flex: none; width: 20px; height: 20px; color: var(--accent-clair); }
+.ju-adresses code { padding: 0; background: none; color: var(--texte); font: 600 16.5px/1.25 var(--corps); overflow-wrap: anywhere; user-select: text; }
+.ju-saisie { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ju-saisie .champ { width: 100%; min-width: 0; }
+.ju-aide { color: var(--texte-3); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.ju-aide.rate { color: #f1cc84; }
+.ju-boutons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ju-boutons.quatre { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ju-boutons .btn { justify-content: center; min-width: 0; padding: 0 6px; }
+.ju-noms { display: grid; gap: 6px; }
+.ju-noms li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 6px 4px 16px; border-radius: 16px; background: var(--surface-2); }
+.ju-noms li > .ic { flex: none; width: 19px; height: 19px; color: var(--accent-clair); }
+.ju-noms b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ju-noms .btn { flex: none; min-height: 44px; }
+.ju-temps { display: grid; gap: 6px; }
+.ju-temps li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 14px 6px 8px; border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+.ju-temps li > * { position: relative; }
+.ju-temps li > i { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.ju-temps b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ju-temps em { flex: none; color: var(--texte-2); font-style: normal; font-variant-numeric: tabular-nums; }
+.ju-rang { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--surface-3); color: var(--texte-2); font-weight: 700; font-size: 14.5px; }
+.ju-rang.r1 { background: var(--accent); color: var(--sur-accent); }
+.ju-rang.r2, .ju-rang.r3 { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--texte); }
+.ju-archives { display: grid; gap: 6px; }
+.ju-archives li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 16px; background: var(--surface-2); }
+.ju-archives .ic { flex: none; width: 20px; height: 20px; color: var(--accent-clair); }
+.ju-archives span { flex: 1; min-width: 0; display: grid; }
+.ju-archives small { color: var(--texte-3); font-size: 14px; }
+.ju-archives em { flex: none; color: var(--texte-2); font-style: normal; white-space: nowrap; }
+.ju-chemin { overflow-wrap: anywhere; user-select: text; }
+.ju-heure { display: flex; align-items: flex-end; gap: 10px; }
+.ju-heure .qr-heure { max-width: 220px; }
+.ju-journal { max-height: 56vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ju-journal .e { color: #f1cc84; }
+.ju-journal .j { color: #a9dcb8; }
+.ju-lien { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); }
+.ju-lien .ic { flex: none; width: 21px; height: 21px; color: var(--accent-clair); }
+.ju-lien span { flex: 1; min-width: 0; }
+.ju-lien small { display: block; color: var(--texte-3); font-size: 14.5px; }
+.vue-jeux .bandeau .actions { margin-top: 12px; }
+.vue-jeux .bandeau .btn { float: none; margin: 0; min-height: 46px; }
+
+/* écran de la tour : lisible de loin, sans défilement de 1024 × 600 à 1920 × 1080 */
+.ju-e-corps { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: clamp(14px, 1.6vw, 28px); }
+.ju-e-corps.seul { grid-template-columns: minmax(0, 1fr); }
+.ju-e-corps > .carte { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: clamp(10px, 2vh, 26px); padding: clamp(18px, 2.4vw, 44px); }
+.ju-e-jeu { display: flex; align-items: center; gap: 14px; font-size: clamp(18px, 1.8vw, 32px); }
+.ju-e-jeu .ic { flex: none; width: 1.5em; height: 1.5em; color: var(--accent-clair); }
+.ju-e-jeu b { white-space: nowrap; }
+.ju-e-jeu span { min-width: 0; color: var(--texte-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ju-e-adresse small { display: block; color: var(--texte-3); font-size: clamp(15px, 1.4vw, 24px); }
+.ju-e-adresse code { display: block; padding: 0; background: none; color: var(--accent-clair); font: 500 clamp(38px, 4.9vw, 92px)/1.1 var(--titre); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ju-e-plus { display: grid; gap: clamp(4px, 1vh, 12px); font-size: clamp(16px, 1.5vw, 27px); }
+.ju-e-plus div { display: flex; justify-content: space-between; gap: 16px; }
+.ju-e-plus dt { color: var(--texte-3); }
+.ju-e-plus dd { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.ju-e-joueurs { display: flex; align-items: center; gap: 14px; margin-top: auto; font-size: clamp(18px, 1.7vw, 31px); }
+.ju-e-joueurs .ic { flex: none; width: 1.3em; height: 1.3em; color: var(--ok); }
+.ju-e-joueurs span { min-width: 0; }
+.ju-e-joueurs small { display: block; color: var(--texte-3); font-size: 0.78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ju-e-autres { display: grid; gap: 6px; font-size: clamp(15px, 1.3vw, 23px); }
+.ju-e-autres li { display: flex; align-items: center; gap: 10px; }
+.ju-e-autres .ic { flex: none; width: 1.2em; height: 1.2em; color: var(--texte-3); }
+.ju-e-autres b, .ju-e-autres span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ju-e-autres span { flex: 1; color: var(--texte-2); }
+.ju-e-autres em { flex: none; color: var(--texte-3); font-style: normal; }
+.ju-e-autres em.ok { color: var(--ok); }
+.ju-e-top h2 { display: flex; align-items: center; gap: 12px; font: 600 clamp(18px, 1.7vw, 31px)/1.2 var(--titre); }
+.ju-e-top h2 .ic { width: 1.2em; height: 1.2em; color: var(--accent-clair); }
+.ju-e-top .ju-temps { gap: clamp(5px, 1vh, 14px); font-size: clamp(17px, 1.5vw, 28px); }
+.ju-e-top .ju-temps li { min-height: clamp(44px, 7.6vh, 84px); }
+.ju-ecran header .pastille { max-width: 50vw; }
+@media (max-width: 520px) {
+  .vue-jeux .actions .btn { flex: 1 1 auto; justify-content: center; }
+  .ju-serveur > header { flex-wrap: wrap; gap: 10px 12px; }
+  .ju-serveur > header .app-icone { width: 46px; height: 46px; }
+  .ju-serveur h2 { font-size: 19px; }
+  .ju-serveur > header > div { flex: 1 1 60%; }
+  .ju-boutons .btn { font-size: 15px; }
+  .ju-adresse { flex-wrap: wrap; }
+  .ju-adresse .btn { flex: 1 1 100%; justify-content: center; }
+}

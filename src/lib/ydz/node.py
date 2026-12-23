@@ -450,6 +450,8 @@ def a_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
         exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
+    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft sans l'archive du monde demandée avant
+        exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
     sig = r.str("permissions")
     if sig is not None:                                      # 1.0.67 : accepter les permissions qu'une nouvelle version ajoute
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à une app")
@@ -458,7 +460,7 @@ def a_app_action(n, r):
     if a == "reglages":
         return _task(n.apps.configure(i, r.b.get("reglages"), sig))
     if a == "mettre-a-jour":
-        return _task(n.apps.update(i, sig))
+        return _task(n.apps.update(i, sig, r.b.get("sans_archive") is True))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
     # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
@@ -980,7 +982,9 @@ def h_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "supprimer les données de %s" % nettoyer_nom(app.get("nom", r.p["id"])))
     if r.b.get("permissions") is not None:
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions") if k in r.b}
+    if r.b.get("sans_archive") is True:                       # 1.0.70
+        exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_archive") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -1820,6 +1824,21 @@ def h_quotidien_ics(n, r):
                    {"Content-Disposition": 'attachment; filename="%s"' % NOM, "Cache-Control": "no-store"})
 
 
+# --- serveurs de jeu (1.0.70) : ydz/jeux.py. Lire : « lecture ». Agir : « action » pour ce qui ne change rien au serveur (dire un message,
+# demander les joueurs, enregistrer le monde) ; preuve forte STRICTE pour le reste (jeux.FORTES), même sur l'écran de la tour. Démarrer,
+# arrêter et lire le journal passent par les routes des apps. Ni l'espace visiteurs, ni le mode Invités, ni un jeton Siri n'y ont accès.
+@route("GET", "/api/jeux", "lecture", hub=True)
+def h_jeux(n, r):
+    return n.hub.jeux.status()
+
+
+@route("POST", "/api/jeux", "action", hub=True)
+def h_jeux_set(n, r):
+    texte = n.hub.jeux.agir(r.b, _client(r), lambda quoi: exiger_preuve_forte(n, r.ctx, quoi))
+    n.hub.publier()
+    return dict(n.hub.jeux.status(), ok=True, texte=texte)
+
+
 @route("GET", "/api/invites", "lecture", hub=True)
 def h_invites(n, r):
     return n.hub.invites.status()
@@ -1988,7 +2007,7 @@ def h_raccourcis_set(n, r):
 # Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
 # pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
 # Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
-RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|parler"
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|jeu_demarrer|parler"
 
 
 @route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)

@@ -9,6 +9,7 @@ import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } f
 import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviDemo as suiviAppsDemo, donneesAppsDemo, reglerDemo } from "./demo-apps.js";   // 1.0.67
 import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesAgir, reduireDemo, wifiDemo as wifiCarteDemo, wifiQrDemo, wifiAgir } from "./demo-ecran.js";   // 1.0.68
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
+import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
 import { coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
@@ -279,6 +280,7 @@ function etatComplet() {
     horloge: horlogeDemo(),
     quotidien: { ...quotidienDemo(), ...datesDemo() },   // 1.0.63 : rappels ; 1.0.69 : anniversaires
     courses: coursesDemo(), pomodoro: pomodoroDemo(), ciel: cielDemo(), resume_soir: soirDemo(),   // 1.0.69
+    jeux: jeuxDemo(inst, minecraftDemo(), app, horsLigne),   // 1.0.70
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -987,6 +989,9 @@ const TYPES_NOTIFS = [
   ["cle_tailscale", "Clé Tailscale", "La clé Tailscale de la tour expire bientôt : 14 jours, 3 jours, le jour même.", true],
   ["debit", "Test de débit", "Le test de débit Internet échoue.", true],
   ["minecraft", "Joueurs Minecraft", "Quelqu'un rejoint le serveur Minecraft.", false],
+  ["jeux_serveur", "Serveur de jeu en panne", "Un serveur de jeu plante, redémarre en boucle ou n'a pas pu se réveiller, si tu as allumé ces alertes (Serveurs de jeu).", true],
+  ["jeux_lenteur", "Serveur de jeu lent", "Le serveur Minecraft n'arrive plus à suivre, si tu as allumé cette alerte (Serveurs de jeu). Une par heure au plus.", true],
+  ["jeux_monde", "Archives des mondes", "L'archive programmée d'un monde Minecraft, ou celle d'avant une mise à jour, a échoué.", true],
 ];
 const NOTIFS = {
   discord: "", discord_actif: false, ntfy_actif: true, ntfy_sujet: "ydz-kqbtmzrwhpaxvle", ntfy_serveur: "https://ntfy.sh",
@@ -1980,6 +1985,10 @@ function router(methode, chemin, corps) {
         return `La tour va bien : ${Math.round(t)} degrés, ${en} Pi sur ${e.noeuds.length} en ligne, ${e.tour.alertes.length ? `${e.tour.alertes.length} alerte${e.tour.alertes.length > 1 ? "s" : ""} en cours` : "aucune alerte"}.`;
       },
     });
+  }
+  if (voie === "/api/jeux") {                           // 1.0.70 : serveurs de jeu (demo-jeux.js)
+    const l = [inst, minecraftDemo(), app, horsLigne];
+    return G ? lu(jeuxLire(...l)) : jeuxAgir(corps, noterAction, ...l);
   }
   // 1.0.69 : page « Quotidien » (demo-journee.js)
   if (P && voie === "/api/quotidien") { const r = datesAgir(corps, quotidienDemo, noterAction); if (r) { setTimeout(() => diffuser("surEtat", etat()), 0); return r; } }
