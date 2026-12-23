@@ -16,6 +16,7 @@ PROFONDEUR = 40
 TAILLE_MAX = 200_000
 LIGNE_MAX = 2000               # A67-10 : une ligne plus longue n'est pas lue (coût de l'analyse, borné)
 RE_CLE = re.compile(r"""^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s"'\[\]{}#&*!|>%@`,?:-][^#]*?|-[^\s#][^#]*?))\s*:(?:\s+(.*)|)$""")
+RE_AMBIGU = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
 RE_BLOC = re.compile(r"^([|>])([+-]?)$")
 ECHAPPEMENTS = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/", "0": "\0", "e": "\x1b", " ": " "}
 
@@ -286,6 +287,9 @@ def lire(texte):
     """Le document (dict, liste ou texte). Lève ErreurYaml si la moindre chose sort du sous-ensemble connu."""
     if not isinstance(texte, str) or len(texte) > TAILLE_MAX:
         raise ErreurYaml("fichier absent ou trop gros")
+    # tabulations, retours chariot et séparateurs de ligne exotiques : les lecteurs YAML ne les comprennent pas tous pareil
+    if RE_AMBIGU.search(texte, 1 if texte.startswith("\ufeff") else 0):
+        raise ErreurYaml("caractère de contrôle")
     if any(len(l) > LIGNE_MAX for l in texte.splitlines()):
         raise ErreurYaml("ligne trop longue")
     b = _Blocs(texte.lstrip("\ufeff"))

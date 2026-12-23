@@ -127,8 +127,11 @@ for ligne in sys.stdin:
         print(json.dumps({"v": d.verbes()}), flush=True); d.cmds.clear(); continue
     if c == "casse":
         d.casse["vaultwarden"] = "oom"
+    if c in ("sans_effet", "avec_effet"):
+        s.files["/sys/fs/cgroup/cgroup.controllers"] = "cpu io pids\n" if c == "sans_effet" else "cpu io memory pids\n"
     if c == "ajout":
         p = sys.argv[1] + "/apps/vaultwarden/compose.yml"
+        d.casse.clear()
         x = open(p).read().replace("    restart: unless-stopped\n", "    restart: unless-stopped\n    privileged: true\n    volumes_from:\n      - \"" + MAL.replace('"', "'") + "\"\n", 1)
         open(p, "w").write(x)
     if c == "hostile":
@@ -195,7 +198,7 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     await p.click('[data-action="am-pli"][data-quoi="lim"]');
     await p.waitForSelector('[data-action="am-lim"]');
     r = await texte(p, '[data-cle="am-lim-corps"]');
-    verifier('F2', /En ce moment : 0,[4-9] cœur et 612/.test(r) && /Sans limite 0,5 cœur 1 cœur 2 cœurs 3 cœurs/.test(r) && /retire la limite/.test(r) && !/256 Mo 512/.test(r), 'limites : usage réel, liste fermée, mémoire sous le besoin de l\'app jamais proposée', r);
+    verifier('F2', /En ce moment : 0,[4-9] cœur et 612/.test(r) && /Sans limite 0,5 cœur 1 cœur 2 cœurs 3 cœurs/.test(r) && /retire la limite/.test(r) && /pas une barrière de sécurité/.test(r) && !/256 Mo 512/.test(r), 'limites : usage réel, liste fermée, mémoire sous le besoin de l\'app jamais proposée', r);
     await p.click('[data-action="am-lim"][data-k="cpu"][data-v="1"]');
     await commande('verbes');
     await p.click('[data-action="am-lim-ok"]');
@@ -268,7 +271,7 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     await pause(400);
     r = await texte(p, '[data-cle="dn-apps"]');
     o = await p.evaluate(DEBORDE, 390);
-    verifier('D1', /Données par app/i.test(r) && r.indexOf('Jellyfin') < r.indexOf('Minecraft') && /réseau de la maison compris/.test(r) && /branchée sur le réseau de la tour : Home Assistant/.test(r) && !o.deborde.length, 'données par app : classées, limites dites en clair', JSON.stringify({ r, o }));
+    verifier('D1', /Données par app/i.test(r) && r.indexOf('Jellyfin') < r.indexOf('Minecraft') && /réseau de la maison compris/.test(r) && /compté des deux côtés/.test(r) && /attribués à aucune app/.test(r) && /branchée sur le réseau de la tour : Home Assistant/.test(r) && !o.deborde.length, 'données par app : classées, limites dites en clair', JSON.stringify({ r, o }));
     if (CAPTURES) { await p.evaluate(() => { const b = document.querySelector('[data-cle="dn-apps"]'); b.scrollIntoView({ block: 'start' }); }); await pause(200); await (await p.$('[data-cle="dn-apps"]')).screenshot({ path: path.join(CAPTURES, '06-donnees-par-app-telephone.png') }); }
     // ============================================================== 5. panneau Processeur : suspendre, reprendre
     await p.goto(`${B}/#/accueil`);
@@ -306,7 +309,7 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     await p.waitForSelector('#journal-app', { timeout: 10000 });
     await pause(400);
     r = await texte(p, '.am-dlg-journal');
-    verifier('J1', /password=••••/.test(r) && !/Soleil-de-mai/.test(r) && !/82\.64/.test(r) && /Copier pour l'assistant/.test(r) && /Relis avant de partager/.test(r), 'journal sur PC : masqué, bouton « Copier pour l\'assistant »', r.slice(-600));
+    verifier('J1', /password=••••/.test(r) && !/Soleil-de-mai/.test(r) && !/82\.64/.test(r) && /Copier pour l'assistant/.test(r) && /Relis avant de partager : le masquage n.est pas complet/.test(r), 'journal sur PC : masqué, bouton « Copier pour l\'assistant »', r.slice(-600));
     await capture(p, '10-journal-pc.png');
     await p.evaluate(() => { window.COPIE = ''; document.addEventListener('copy', () => { window.COPIE = document.activeElement?.value || ''; }, true); try { Object.defineProperty(navigator, 'clipboard', { value: undefined }); } catch { /* rien */ } });
     await p.click('[data-action="copier-assistant"]');
@@ -314,6 +317,17 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     r = await p.evaluate(() => window.COPIE);
     verifier('J2', /journal de l'app « FreshRSS »/.test(r) && /Actualisation terminée/.test(r) && !/Soleil/.test(r), 'copié : une question prête, avec les lignes masquées', r.slice(0, 300));
     await p.click('.am-dlg-journal [data-action="fermer"]');
+    // A67-07 : limite réglée que Docker n'applique pas
+    await commande('sans_effet');
+    await p.goto(`${B}/#/apps/jellyfin`);
+    await p.waitForFunction(() => /réglée mais sans effet/.test(document.querySelector('[data-cle="am-sections"]')?.innerText || ''), null, { timeout: 15000 }).catch(() => {});
+    await p.click('[data-action="am-pli"][data-quoi="lim"]');
+    await p.waitForSelector('[data-cle="am-sans-effet"]', { timeout: 12000 }).catch(() => {});
+    r = await texte(p, '[data-cle="am-lim-corps"]');
+    const libre = await p.evaluate(() => { const b = document.querySelector('[data-action="am-lim"][data-k="memoire"][data-v=""]'); return Boolean(b) && !b.disabled; });
+    verifier('L2', /Réglée mais sans effet : le système de ce Pi/.test(r) && libre, 'limite sans effet : dite, avec la raison ; « Sans limite » reste cliquable', JSON.stringify({ r, libre }));
+    await capture(p, '13-limite-sans-effet-pc.png', 1300);
+    await commande('avec_effet');
     // une limite que l'app ne tient pas
     await commande('casse');
     await p.goto(`${B}/#/apps/vaultwarden`);
@@ -336,11 +350,22 @@ const DEBORDE = (l) => ({ large: document.documentElement.scrollWidth, deborde: 
     await p.waitForSelector('.am-dlg-perms');
     r = await texte(p, '.am-dlg-perms');
     await capture(p, '11-nouvelle-permission-pc.png');
+    await p.setViewportSize({ width: 390, height: 844 });
+    await pause(400);
+    await capture(p, '14-nouvelle-permission-telephone.png');
+    await p.setViewportSize({ width: 1440, height: 900 });
     v = await commande('verbes');
+    // A67-03 : d'abord sans ce nouvel accès (image seule), puis on accepte
+    await p.click('[data-action="am-sans"]');
+    await finTaches(p);
+    const v0 = await commande('verbes');
+    const reste = Boolean(await p.$('[data-cle="am-ajout"]'));
+    await p.click('[data-action="mettre-a-jour"]');
+    await p.waitForSelector('.am-dlg-perms');
     await p.click('[data-action="am-accepter"]');
     await finTaches(p);
     const v3 = await commande('verbes');
-    verifier('P2', /Mode privilégié : plus aucune barrière/.test(r) && !v.v.length && v3.v.join('|') === 'pull|up -d --remove-orphans' && !(await p.$('.am-dlg-perms')), 'nouvelle permission : montrée, rien ne bouge avant « Accepter »', JSON.stringify({ r, v, v3 }));
+    verifier('P2', /Mode privilégié : plus aucune barrière/.test(r) && !v.v.length && v0.v.join('|') === 'pull|up -d --remove-orphans' && reste && v3.v.join('|') === 'pull|up -d --remove-orphans' && !(await p.$('.am-dlg-perms')), 'nouvelle permission : deux choix, « sans ce nouvel accès » ou « accepter » ; rien ne bouge avant', JSON.stringify({ r, v, v0, reste, v3 }));
     // textes hostiles
     await commande('hostile');
     for (const h of ['#/apps/freshrss', '#/apps/sante', '#/apps', '#/reglages/donnees', '#/apps/freshrss']) { await p.goto(`${B}/${h}`); await p.reload(); await pause(900); }
