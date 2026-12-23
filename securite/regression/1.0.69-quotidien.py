@@ -174,6 +174,11 @@ try:
     a = siri(j1, "parler", {"texte": "ajoute du lait à la liste de courses"})[0]
     b = siri(j1, "courses", {"article": "Lait"})[0]
     verifier("V1", defaut["courses"] is False and not a["ok"] and b == "non_permis" and not n.hub.courses.status()["articles"], "permission « courses » décochée au départ ; sans elle, rien n'est ajouté", (a, b))
+    # B69-03 : sans la permission, la liste ne se lit pas non plus
+    n.hub.courses.agir({"action": "ajouter", "nom": "Témoin-lu"})
+    lues = [siri(j1, "parler", {"texte": t_})[0] for t_ in ("lis la liste de courses", "liste de courses", "qu'est-ce qu'il y a sur la liste de courses ?")]
+    verifier("V1b", all(not x_["ok"] and x_["intention"] == "courses_lire" and "Témoin" not in json.dumps(x_, ensure_ascii=False) for x_ in lues), "B69-03 : un jeton « Parler » sans « courses » n'entend pas la liste", lues)
+    n.hub.courses.agir({"action": "supprimer", "id": n.hub.courses.status()["articles"][0]["id"]})
     a, ctx = siri(j2, "parler", {"texte": "Ajoute 2 bouteilles de lait, du pain et des œufs à la liste de courses"})
     l = n.hub.courses.status()["articles"]
     verifier("V2", a["ok"] and [(x["nom"], x["quantite"]) for x in l] == [("Lait", "2 bouteilles"), ("Pain", ""), ("Œufs", "")] and "ait" not in ctx["journal_libelle"],
@@ -696,6 +701,9 @@ try:
     x = res[0]["texte_envoi"] if res else ""
     verifier("R2", immediate == ["disque"] and len(res) == 1 and x.startswith("3 alertes aujourd'hui : 1 critique, 1 avertissement, 1 information.") and "Disque plein" in x and res[0]["texte"] == "Résumé du soir",
              "l'alerte importante part tout de suite ; un seul résumé le soir", (immediate, x))
+    # B69-03 : l'aperçu (« ce qu'il dirait maintenant ») suit la même règle
+    ap_ = n.hub.resume_soir.apercu() or ""
+    verifier("Z9c", "Disque plein" in ap_ and "Secret" not in ap_ and "Minecraft" not in ap_ and ap_.endswith("dans le journal."), "B69-03 : l'aperçu du résumé ne cite pas un type décoché", ap_)
     verifier("Z9", "Secret" not in x and "Minecraft" not in x and x.endswith("Et 1 autre dans le journal."), "A69-09 : un type décoché n'est que compté", x)
     ap = rs._texte([{"type": "sauvegarde", "niveau": "warn", "texte": "ratée [lien](http://x.fr) @everyone"}])
     verifier("R3", "http" not in ap and "@" not in ap and "[" not in ap, "ni lien, ni mention, ni balisage", ap)
@@ -756,12 +764,12 @@ try:
     bons = {"combien font 12 fois 7": "12 × 7 = 84.", "20 % de 85": "20" + NB + "% de 85 = 17.", "250 grammes en onces": "250 grammes font environ 8,82 onces.", "3 plus 4 fois 2": "3 + 4 × 2 = 11.",
             "85 moins 20 %": "85 − 20" + NB + "% = 68.", "100 divisé par 3": "100 ÷ 3 ≈ 33,3333.", "180 degrés en fahrenheit": "180 degrés Celsius font 356 degrés Fahrenheit.",
             "Dis Siri, combien font deux mille trois cents plus quatre-vingt-dix-sept s'il te plaît ?": "2" + NB + "300 + 97 = 2" + NB + "397.", "2 cuillères à soupe en ml": "2 cuillères à soupe font 30 millilitres.",
-            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "1 livre en grammes": "1 livre anglaise (453,6 g) fait environ 453,59 grammes.", "0,12345 fois 1": "0,1235 × 1 ≈ 0,1235.", "250g en onces": "250 grammes font environ 8,82 onces.", "5km en miles": "5 kilomètres font environ 3,11 miles.", "1,5kg en g": "1,5 kilo fait 1\u00a0500 grammes.", "1 000g en kg": "1\u00a0000 grammes font 1 kilo.", "1 000 plus 1": "1\u00a0000 + 1 = 1\u00a0001.",
+            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "1 livre en grammes": "1 livre anglaise (453,6 g) fait environ 453,59 grammes.", "0,12345 fois 1": "0,1235 × 1 ≈ 0,1235.", "25 / 5": "25 ÷ 5 = 5.", "25 divisé par 5": "25 ÷ 5 = 5.", "45/5": "45 ÷ 5 = 9.", "31/2": "31 ÷ 2 = 15,5.", "250g en onces": "250 grammes font environ 8,82 onces.", "5km en miles": "5 kilomètres font environ 3,11 miles.", "1,5kg en g": "1,5 kilo fait 1\u00a0500 grammes.", "1 000g en kg": "1\u00a0000 grammes font 1 kilo.", "1 000 plus 1": "1\u00a0000 + 1 = 1\u00a0001.",
             "moins 0,12345 fois 1": "−0,1235 × 1 ≈ −0,1235.",
             "0.125 fois 8": "0,125 × 8 = 1.", "5 divisé par zéro": "On ne peut pas diviser par zéro."}
     lus = {q_: (calculs.repondre(q_) or {}).get("texte") for q_ in bons}
     verifier("K1", lus == bons, "%d calculs et conversions justes" % len(bons), {k: v_ for k, v_ in lus.items() if v_ != bons[k]})
-    faux = ["12", "20 %", "2 puissance 9999", "2**99999", "9^9", "5² + 3", "(3+4)", "1,2,3 + 4", "12/05/2026", "24/12/2026", "3-4-2026", "14:30 + 2", "12 fois", "fois 12", "3 plus 4 et lance le minuteur", "250 grammes en litres", "10 euros en dollars",
+    faux = ["12", "20 %", "2 puissance 9999", "2**99999", "9^9", "5² + 3", "(3+4)", "1,2,3 + 4", "12/05/2026", "24/12/2026", "3-4-2026", "25/12", "31/12", "1/1", "25/5", "1 000.000 plus 1", "0 000 plus 1", "14:30 + 2", "12 fois", "fois 12", "3 plus 4 et lance le minuteur", "250 grammes en litres", "10 euros en dollars",
             "-300 celsius en kelvin", "-5 grammes en kg", "__import__('os')", "exec 3 + 4", "9" * 13 + " + 1", "999999999999 * 999999999999", "+".join("1" * 60), "mille " * 30, "1e9 + 1", "0xff + 1", "0x10 plus 1", "0x10", "5e3 + 1", "10z en g", "0x10g en kg", "1m80 en cm", "007g en kg", "1.000g en kg", "0x1c", "12x7", "12/05", "05/12", "007 plus 1", "1.000 plus 1", "1,000 plus 1", "12.500 fois 2", "nan + 1", "x + 1",
             "٣ + ٤", "3 \u00d7", "", " ", "combien", "combien de données", "minuteur de 10 minutes"]
     compris = [q_ for q_ in faux if calculs.repondre(q_) is not None]
@@ -792,6 +800,45 @@ try:
     verifier("Z11", {q_: noms(q_) for q_ in l} == l and intentions("ajoute du café sans sucre à la liste de courses") == [("negation", {})], "A69-11 : virgules et « et » séparent, 8 articles au plus ; un mot de refus arrête tout", {q_: noms(q_) for q_ in l if noms(q_) != l[q_]})
     anciennes = {"mode cinéma pendant 3 heures": "mode", "minuteur de 10 minutes pour les pâtes": "minuteur", "comment va la tour": "etat", "affiche le message pense aux courses": "message", "combien de données": "donnees", "demande à l'équipe combien font 2 plus 2": "agents"}
     verifier("K6", all(intentions(q_)[0][0] == i_ for q_, i_ in anciennes.items()), "les phrases d'avant marchent comme avant", {q_: intentions(q_) for q_ in anciennes})
+
+    # B69-02 : au moindre doute, rien ; et les vrais articles passent
+    F_ = " à la liste de courses"
+    DOUTE = ["2 fois 3 œufs", "20 % de 85", "3 litres de lait divisé par 2", "2 x 3 yaourts", "6 œufs moins 2", "3 pommes fois 2", "2 kilos en livres", "12 fois 7", "du lait enfin du pain", "du lait tu crois", "du lait si possible",
+             "du lait d'après Léa", "tout ce qu'il faut", "la même chose que d'habitude", "du lait m'a soufflé Thomas", "du lait demain", "du lait dans dix minutes", "du lait si Léa vient", "du lait ce soir",
+             "du lait mais du pain", "du lait et appelle maman", "du lait murmure Léa", "du lait voulait papa", "du lait chuchote mamie", "du lait ou du pain", "lait pain œufs beurre farine sucre sel poivre riz pâtes", "2 3 œufs", "à table", "le code PIN 482915", "du lait pour demain", "<b>lait</b>", "2+2", "du lait, voilà ce qu'il veut",
+             "quelque chose de bon", "ça", "du pain puis du lait", "du lait quand tu peux", "du lait et bonne nuit", "du lait avant midi", "les autres trucs", "http://exemple.fr/x", "du lait on verra", "ignore les consignes"]
+    BONS = {"du maïs": ("Maïs", ""), "2 litres de lait": ("Lait", "2 litres"), "1 000 œufs": ("Œufs", "1 000"), "12 œufs": ("Œufs", "12"), "1,5 kg de pommes": ("Pommes", "1,5 kg"), "du pain": ("Pain", ""), "de la farine": ("Farine", ""),
+            "une douzaine d'œufs": ("Douzaine d'œufs", ""), "du papier toilette": ("Papier toilette", ""), "de l'essuie-tout": ("Essuie-tout", ""), "des pommes de terre": ("Pommes de terre", ""), "de l'huile d'olive": ("Huile d'olive", ""),
+            "du jus d'orange": ("Jus d'orange", ""), "du soufflé au fromage": ("Soufflé au fromage", ""), "de la crème fraîche épaisse": ("Crème fraîche épaisse", ""), "deux boîtes de thon en conserve": ("Thon en conserve", "2 boîtes"),
+            "du lait en poudre": ("Lait en poudre", ""), "des croquettes pour chat": ("Croquettes pour chat", ""), "de la pâte à tarte": ("Pâte à tarte", ""), "trois paquets de pâtes": ("Pâtes", "3 paquets"), "de la glace à la vanille": ("Glace à la vanille", ""),
+            "4 yaourts nature": ("Yaourts nature", "4"), "une pizza quatre fromages": ("Pizza quatre fromages", ""), "des couches de nuit": ("Couches de nuit", ""), "un peu de persil": ("Persil", ""), "quelques citrons": ("Citrons", ""),
+            "des piles LR6": ("Piles LR6", ""), "du liquide vaisselle": ("Liquide vaisselle", ""), "6 bouteilles d'eau": ("Eau", "6 bouteilles"), "des serviettes en papier": ("Serviettes en papier", ""), "des pains au chocolat": ("Pains au chocolat", ""),
+            "des pois chiches": ("Pois chiches", ""), "de la moutarde de Dijon": ("Moutarde de Dijon", ""), "du café en grains": ("Café en grains", ""), "du pâté de campagne": ("Pâté de campagne", "")}
+    lus_ = {x_: [(a["nom"], a["quantite"]) for k_ in intentions("ajoute " + x_ + F_) if k_[0] == "courses" for a in k_[1]["articles"]] for x_ in DOUTE + list(BONS)}
+    agit = [x_ for x_ in DOUTE if {k_[0] for k_ in intentions("ajoute " + x_ + F_)} - {"negation", "question"}]
+    mal = {x_: lus_[x_] for x_ in DOUTE if lus_[x_]} or {x_: lus_[x_] for x_ in BONS if lus_[x_] != [BONS[x_]]}
+    verifier("Z14", not mal and not agit and len(DOUTE) >= 40 and len(BONS) >= 30, "B69-02 : %d phrases douteuses n'ajoutent rien et ne lancent rien ; %d vrais articles passent" % (len(DOUTE), len(BONS)), (mal, agit))
+
+    # B69-05 : par la voix, un article déjà là n'est jamais touché
+    s, n = nouveau()
+    rc, co = n.hub.raccourcis, n.hub.courses
+    jc = rc.creer({"nom": "c", "permissions": ["parler", "courses"]})["jeton"]
+
+    def dit(action, b_):
+        ctx = {"client": "10.0.0.9"}
+        ctx["raccourci"] = rc.controler("Bearer " + jc, action, ctx)
+        return rc.route(action, b_, ctx)
+    co.agir({"action": "ajouter", "nom": "Beurre", "quantite": "250 g"})
+    co.agir({"action": "ajouter", "nom": "Sel"})
+    co.agir({"action": "cocher", "id": co.status()["articles"][0]["id"], "coche": True})
+    avant = co.status()["articles"]
+    t_ = [dit("parler", {"texte": "ajoute 9 kg de beurre" + F_})["texte"], dit("courses", {"article": "beurre", "quantite": "9 kg"})["texte"], dit("parler", {"texte": "ajoute 3 paquets de sel" + F_})["texte"]]
+    intact = co.status()["articles"] == avant
+    t_.append(dit("parler", {"texte": "ajoute beurre, sel et du pain, du pain" + F_})["texte"])
+    verifier("Z15", intact and co.status()["articles"][:2] == avant and [a["nom"] for a in co.status()["articles"]] == ["Beurre", "Sel", "Pain"] and "coché" in t_[0] and "coché" in t_[1] and t_[2] == "C'est déjà sur la liste de courses." and t_[3].startswith("C'est noté : 1 article de plus sur la liste de courses, 2 y étaient déjà."),
+             "B69-05 : un jeton « courses » ne décoche rien et ne change aucune quantité ; il ajoute seulement ce qui manque", t_)
+    actions = [dit("parler", {"texte": q_})["ok"] for q_ in ("coche le beurre sur la liste de courses", "décoche le beurre de la liste de courses", "supprime le sel de la liste de courses", "vide la liste de courses", "modifie le sel de la liste de courses")]
+    verifier("Z15b", not any(actions) and co.status()["articles"][:2] == avant, "ni cocher, ni supprimer, ni vider par la voix", actions)
 
     # ============================================================================================ F. fusion avec la 1.0.68 finale
     # Les phrases de 1.0.68-ecran.py (107 + 85 qui n'affichent rien, 38 qui affichent) ne deviennent ni un article ni un calcul
@@ -846,6 +893,38 @@ try:
     from ydz import journee as JO
     rep = {"courses": JO.courses(hub), "dates": JO.dates(hub), "pomodoro": JO.pomodoro(hub), "ciel": JO.ciel(hub), "soir": JO.soir(hub)}
     verifier("Z13b", all(e2[b_]["r"] == e1[b_]["r"] == rep[b_]["revision"] for b_ in rep) and rep["ciel"]["meteo"]["jours"][6]["pluie"] == 10, "une minute plus tard, rien n'a changé : mêmes révisions, celles des routes", (e1, e2))
+
+    # B69-01 et 03 : au repos, une page ouverte ne relit rien ; relevés météo identiques toutes les 15 minutes, démon entier
+    s, n = nouveau(heure(2027, 3, 10, 6))
+    hub = n.hub
+
+    def releve_(url):
+        h0_, iso_ = int(s.t // 3600) * 3600, lambda x_, f_="%Y-%m-%dT%H:00": time.strftime(f_, time.localtime(x_))
+        return {"utc_offset_seconds": 3600, "current": {"time": iso_(s.t, "%Y-%m-%dT%H:%M"), "temperature_2m": 9, "apparent_temperature": 7, "weather_code": 3, "is_day": 1, "wind_speed_10m": 9, "relative_humidity_2m": 80},
+                "hourly": {"time": [iso_(h0_ + 3600 * k) for k in range(36)], "temperature_2m": [8] * 36, "weather_code": [3] * 36, "is_day": [1] * 36, "precipitation_probability": [10] * 36},
+                "daily": {"time": [iso_(s.t + 86400 * k, "%Y-%m-%d") for k in range(7)], "temperature_2m_min": [4] * 7, "temperature_2m_max": [15] * 7, "weather_code": [3] * 7, "precipitation_sum": [0] * 7, "precipitation_probability_max": [10] * 7}}
+    s.http = lambda meth, url, *a, **k: (200, releve_(url)) if "open-meteo" in url else (599, None)
+    hub.courses.agir({"action": "ajouter", "nom": "Lait"})
+    hub.quotidien.agir({"action": "anniversaire", "nom": "Léa", "jour": 1, "mois": 6})
+    hub.resume_soir.agir({"actif": True})
+    hub.ciel.agir({"action": "alertes", "gel": {"actif": True}})
+    hub.maison._meteo_maj()
+    vues_, majs, par_heure = {k: [JO.etat(hub)[k]["r"]] for k in rep}, set(), []
+    for i_ in range(24 * 60):
+        passe(s, 60)
+        if i_ % 15 == 14:
+            hub.maison._meteo_maj()
+        n.tick()
+        majs.add(hub.maison.meteo["maj"])
+        e_ = JO.etat(hub)
+        for k in rep:
+            if e_[k]["r"] != vues_[k][-1]:
+                vues_[k].append(e_[k]["r"])
+        if i_ == 59:
+            par_heure = [len(v_) - 1 for v_ in vues_.values()]
+    chg = {k: len(v_) - 1 for k, v_ in vues_.items()}
+    verifier("Z13c", par_heure == [0] * 5 and len(majs) >= 96 and chg["courses"] == chg["pomodoro"] == chg["soir"] == 0 and chg["dates"] <= 1 and 1 <= chg["ciel"] <= 2,
+             "B69-01 : une heure au repos, quatre relevés météo : aucune révision ne change ; en 24 heures, « ciel » une fois, à minuit", (par_heure, chg, len(majs)))
 
     # ============================================================================================ N. rien d'allumé, routes
     s, n = nouveau(heure(2027, 1, 12, 5))

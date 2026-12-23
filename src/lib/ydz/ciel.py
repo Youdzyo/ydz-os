@@ -163,12 +163,13 @@ class Ciel:
         return r["meteo_lat"], r["meteo_lon"]
 
     def astres(self):
-        """Soleil du jour et lune, recalculés au plus une fois par demi-heure."""
+        """Soleil du jour et lune, recalculés au plus une fois par demi-heure. B69-01 : la lune est celle de midi, comme
+        dans un calendrier : une valeur par jour, qui change à minuit avec le soleil, pas une nouvelle à chaque degré."""
         now = self.sys.now()
         lt = time.localtime(now)
         cle = (lt.tm_yday, int(now // 1800)) + self._lieu()
         if self._cache is None or self._cache[0] != cle:
-            self._cache = (cle, {"soleil": soleil(now, *cle[2:]), "lune": lune(now)})
+            self._cache = (cle, {"soleil": soleil(now, *cle[2:]), "lune": lune(time.mktime(lt[:3] + (12, 0, 0, 0, 0, -1)))})
         return self._cache[1]
 
     def status(self):

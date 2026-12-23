@@ -37,7 +37,9 @@ def pomodoro(hub):
 
 
 def ciel(hub):
-    return avec_revision(hub.ciel.status())
+    """B69-01 : l'heure du relevé (toutes les 15 min) ne compte pas : la page la lit dans l'état, qui la porte déjà."""
+    s = hub.ciel.status()
+    return avec_revision(s, dict(s, meteo=s["meteo"] and {k: v for k, v in s["meteo"].items() if k != "maj"}))
 
 
 def soir(hub):

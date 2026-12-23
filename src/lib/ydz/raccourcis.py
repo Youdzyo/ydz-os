@@ -118,7 +118,7 @@ PERMISSIONS = (
      False),
     ("ecran", "Veilleuse de l'écran", "Allumer ou éteindre la veilleuse, même la nuit (4 fois et 2 heures par nuit au plus, pour tous "
      "les raccourcis). Rien d'autre sur l'écran.", False),
-    ("courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais en retirer.",
+    ("courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais cocher, changer ni retirer.",
      False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
@@ -639,11 +639,28 @@ def sans_debut_poli(t):
         t = t[m.end():]
 
 
-# 1.0.69 : des mots qui, dans un article dicté, annoncent une autre demande ou une phrase rapportée : rien n'est ajouté. Une liste à
-# part de MOTS_RAPPORTES, qui contient « mais » (le maïs), « si », « enfin » ; et RE_PAROLE, sauf le soufflé.
-INTERDITS_COURSES = (MOTS_ACTION | {"dit", "dis", "disait", "disent", "disais", "dire", "demande", "demandait", "repond", "repondu", "parait",
-                                    "selon", "crie", "criait", "entendu", "pretend", "liste", "courses", "lance", "active", "eteins",
-                                    "allume", "arrete", "supprime", "retire", "enleve", "ecran", "message"}) - {"nuit", "travail", "vacances", "alarme"}
+# 1.0.69 : des mots qui, dans un article dicté, annoncent une autre demande, une condition, un délai, une reprise, une phrase rapportée,
+# un calcul ou un fourre-tout : rien n'est ajouté (B69-02). « mais » est à part : sans accents, c'est aussi le maïs.
+INTERDITS_COURSES = ((MOTS_ACTION | VERBES_ACTION | MOTS_RAPPORTES | MOTS_TEMPS | (VERBES_COURANTS - {"a"})) - {"nuit", "travail", "vacances", "mais"}) | {
+    "liste", "courses", "ecran", "message",
+    "active", "eteins", "allume", "supprime", "retire", "enleve", "vide", "appelle", "rappelle", "achete", "prends", "fais", "envoie",
+    "lis", "montre", "ouvre", "ferme", "monte", "baisse", "augmente", "cherche", "trouve", "donne", "raconte", "joue", "commande",
+    "prepare", "reveille", "ignore", "oublie", "annule", "ajoute", "ajouter", "rajoute", "note", "inscris", "calcule", "convertis",
+    "je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "moi", "toi", "lui", "eux", "me", "te", "se", "m", "n", "j", "qui",
+    "quoi", "ou", "comme", "comment", "quand", "pourquoi", "faut", "veux", "veut", "voudrais", "peux", "peut", "crois", "pense", "besoin",
+    "tout", "tous", "toutes", "rien", "chose", "choses", "quelque", "ca", "cela", "ceci", "ce", "cet", "cette", "ces", "meme", "memes",
+    "autre", "autres", "reste", "habitude", "necessaire", "hier", "maintenant",
+    "fois", "plus", "moins", "divise", "divises", "divisee", "multiplie", "multiplies", "multipliee", "x", "pourcent", "egal", "egale"}
+
+
+def _douteux(dit):
+    """B69-02 : ce qui est dicté avant « à la liste de courses » porte-t-il autre chose que des articles ?"""
+    mots = normaliser(re.sub(r"\bessuie[- ]tout\b", "essuie", dit, flags=re.I))
+    if set(mots) & INTERDITS_COURSES or re.search(r"\bmais\b", unicodedata.normalize("NFC", dit), re.I):
+        return True
+    if any(RE_PAROLE.fullmatch(w) and not w.startswith("souffle") for w in mots) or contient(mots, "pour cent", *SUITES_RAPPORTEES):
+        return True
+    return any(w == "en" and calculs.est_unite(mots[i + 1:]) for i, w in enumerate(mots))      # « 2 kilos en livres »
 
 
 def _action_message(texte):
@@ -721,8 +738,7 @@ def intentions(texte):
     if question or refus:
         return lu or [("question" if question else "negation", {})]
     # 1.0.69 : « mets sur l'écran … » reste une demande de message, même si la phrase finit par « sur la liste de courses »
-    articles = None if RE_MESSAGE.match(sans_debut_poli(texte)) or any(RE_PAROLE.fullmatch(w) and not w.startswith("souffle") for w in mots[1:]) \
-        else phrase_ajout(RE_POLI_FIN.sub("", sans_debut_poli(texte)), INTERDITS_COURSES)
+    articles = None if RE_MESSAGE.match(sans_debut_poli(texte)) else phrase_ajout(RE_POLI_FIN.sub("", sans_debut_poli(texte)), _douteux)
     if articles:
         return [("courses", {"articles": articles})]
     action = _action_message(texte)                        # 1.0.68
@@ -1296,16 +1312,21 @@ class Raccourcis:
     def _courses(self, articles, client):
         """1.0.69 : la réponse nomme les articles gardés (nettoyés et bornés), le journal non."""
         try:
-            deja = self.hub.courses.ajouter_plusieurs(articles, client=client)
+            neufs, deja, coches = self.hub.courses.ajouter_plusieurs(articles, client=client)
         except ApiError as ex:
             raise erreur(ex.status, ex.message, ex.code)
         self._publier()
-        n = len(articles)
+        n = neufs + deja
+        # B69-05 : un article déjà là n'est pas touché ; s'il est coché, il faut le dire
+        suite = "" if not coches else " Il est coché : décoche-le sur la page Courses pour le racheter." if coches == 1 and n == 1 else \
+            " %d coché%s : décoche sur la page Courses ce qu'il faut racheter." % (coches, "s" * (coches > 1))
         if deja == n:
-            return self._rep("C'est déjà sur la liste de courses." if n == 1 else "Ils sont déjà sur la liste de courses.",
-                             "liste de courses")
-        return self._rep("C'est noté sur la liste de courses." if n == 1 else "C'est noté : %d articles sur la liste de courses." % n,
-                         "liste de courses")
+            t = "C'est déjà sur la liste de courses." if n == 1 else "Ils sont déjà sur la liste de courses."
+        elif deja:
+            t = "C'est noté : %d article%s de plus sur la liste de courses, %d y étai%s déjà." % (neufs, "s" * (neufs > 1), deja, "ent" if deja > 1 else "t")
+        else:
+            t = "C'est noté sur la liste de courses." if n == 1 else "C'est noté : %d articles sur la liste de courses." % n
+        return self._rep(t + suite, "liste de courses")
 
     def phrase_courses(self):
         l = [x for x in self.hub.courses.status()["articles"] if not x["coche"]]

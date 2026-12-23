@@ -14,7 +14,7 @@ const PERMISSIONS = [
   ["reveiller_pc", "Réveiller le PC", "Le réveil à distance du PC (Wake-on-LAN).", false],
   ["message", "Message sur l'écran", "« Affiche le message : à table » : un texte en grand sur l'écran de la tour, sans jamais le rallumer.", false],
   ["ecran", "Veilleuse de l'écran", "Allumer ou éteindre la veilleuse, même la nuit. Rien d'autre sur l'écran.", false],
-  ["courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais en retirer.", false],
+  ["courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais cocher, changer ni retirer.", false],
   ["parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", true],
   ["agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", false],
 ];

@@ -2,7 +2,8 @@
 
 État (clé « courses »), écrit seulement quand quelqu'un change quelque chose :
   articles   60 au plus, dans l'ordre d'ajout : {id, nom (60 caractères), quantite (20, facultative), coche}.
-Un article déjà là n'est pas ajouté deux fois : il est décoché (il faut le racheter) et sa quantité remplacée si on en donne une.
+Un article déjà là n'est pas ajouté deux fois : il est décoché (il faut le racheter) et sa quantité remplacée si on en donne une ;
+par un raccourci Siri, il reste tel quel (B69-05) : un jeton ajoute et lit, il ne coche, ne décoche et ne change rien.
 Un texte n'est jamais qu'affiché (la page l'échappe encore) ; le journal d'activité ne le reprend pas. Rien de cette liste ne va
 à l'espace visiteurs, ni à l'écran de la tour en mode Invités.
 
@@ -126,13 +127,24 @@ class Courses:
         return False
 
     def ajouter_plusieurs(self, articles, client=None):
-        """raccourcis.py : tous les articles d'une phrase, ou aucun. Renvoie le nombre d'articles déjà présents."""
+        """raccourcis.py : tous les articles nouveaux d'une phrase, ou aucun. Un article déjà là n'est pas touché (B69-05).
+        Renvoie (ajoutés, déjà là, dont cochés) ; un article dit deux fois compte une fois."""
         with self.lock:
             self.debit.compter(client)
             l = self._lire()
-            n = sum(self._ajouter(l, a["nom"], a["quantite"]) for a in articles)
-            self._ecrire(l)
-            return n
+            avant = {cle_nom(x["nom"]): x["coche"] for x in l}
+            neufs, deja = set(), set()
+            for a in articles:
+                k = cle_nom(nettoyer_texte(a["nom"], NOM_MAX, "nom"))
+                if k in avant:
+                    self._quantite(a["quantite"])                # une quantité invalide reste refusée
+                    deja.add(k)
+                elif k not in neufs:
+                    self._ajouter(l, a["nom"], a["quantite"])
+                    neufs.add(k)
+            if neufs:
+                self._ecrire(l)
+            return len(neufs), len(deja), sum(avant[k] for k in deja)
 
 
 # =============================================================================================== phrases
@@ -143,7 +155,7 @@ ARTICLE = r"(?:de\s+la\s+|de\s+l\s*['’]\s*|du\s+|des\s+|de\s+|d\s*['’]\s*|la
 RE_ARTICLE = re.compile(r"^" + ARTICLE, re.I)
 NOMBRES = {"un": "1", "une": "1", "deux": "2", "trois": "3", "quatre": "4", "cinq": "5", "six": "6", "sept": "7", "huit": "8",
            "neuf": "9", "dix": "10", "douze": "12"}
-RE_COMPTE = re.compile(r"^(\d{1,4}(?:[.,]\d{1,2})?|%s)\s+(\S.*)$" % "|".join(NOMBRES), re.I | re.S)
+RE_COMPTE = re.compile(r"^(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d{1,4}(?:[.,]\d{1,2})?|%s)\s+(\S.*)$" % "|".join(NOMBRES), re.I | re.S)
 RE_MESURE = re.compile(r"^(litres?|l|cl|ml|kilos?|kg|grammes?|g|paquets?|bo[iî]tes?|bouteilles?|packs?|sachets?|pots?|tranches?|"
                        r"barquettes?|briques?|tubes?|rouleaux?)\s+(?:de\s+|d\s*['’]\s*)(\S.*)$", re.I | re.S)
 # « lait, pain et œufs » : trois articles. Une virgule entre deux chiffres (« 1,5 kg ») n'est pas une séparation.
@@ -156,9 +168,23 @@ LECTURES = {tuple(x.split()) for x in (
     "que contient la liste de courses")}
 
 
+# B69-02 : un nom d'article est court et simple ; au moindre doute, rien
+RE_NOM = re.compile(r"(?:[^\W_]|[ '’&.-])+")
+LIAISONS = {"de", "d", "du", "des", "a", "au", "aux", "l", "la", "le", "les", "en", "et", "pour", "sans"}
+DEBUTS_REFUSES = {"a", "au", "aux", "en", "et", "ou", "par", "avec", "sans", "sur", "sous", "dans", "pour", "chez"}
+
+
+def _nom_simple(t):
+    """Des mots, pas de signe ni de nombre isolé ; quatre mots pleins au plus (trois s'ils se suivent sans « de », « à »…)."""
+    mots = re.findall(r"[^\W_]+", cle_nom(t))
+    pleins = [w for w in mots if w not in LIAISONS]
+    return bool(RE_NOM.fullmatch(t) and pleins and mots[0] not in DEBUTS_REFUSES and not any(w.isdigit() for w in mots)
+                and len(pleins) <= (3 if len(pleins) == len(mots) else 4))
+
+
 def _article(t):
     """« 2 bouteilles de lait » -> {"nom": "Lait", "quantite": "2 bouteilles"} ; None si ce n'est pas un article."""
-    t, q = t.strip(" ,;:.!"), ""
+    t, q = re.sub(r"^un\s+peu\s+d(?:e\s+|\s*['’]\s*)", "", t.strip(" ,;:.!"), flags=re.I), ""
     m = RE_COMPTE.match(t)
     if m:
         n, reste = NOMBRES.get(m.group(1).lower(), m.group(1)), m.group(2)
@@ -168,18 +194,18 @@ def _article(t):
         else:
             q, t = "" if m.group(1).lower() in ("un", "une") else n, reste
     t = RE_ARTICLE.sub("", t, count=1).strip()
-    if not t or len(t) > NOM_MAX or len(q) > QUANTITE_MAX or not any(c.isalpha() for c in t):
+    if not t or len(t) > NOM_MAX or len(q) > QUANTITE_MAX or not _nom_simple(t):
         return None
     return {"nom": t[0].upper() + t[1:], "quantite": q}
 
 
-def phrase_ajout(texte, interdits=()):
-    """Les articles à ajouter d'après une phrase complète, ou None. `interdits` : mots d'une autre demande (« lance le
-    minuteur ») qui font tout refuser."""
+def phrase_ajout(texte, douteux):
+    """Les articles à ajouter d'après une phrase complète, ou None. `douteux(articles)` : vrai si ce qui est dicté porte autre chose
+    que des articles (une condition, un délai, une autre demande…) : tout est refusé."""
     m = RE_AJOUT.match(texte)
     if not m or len(m.group(1)) > DICTES_MAX * NOM_MAX:
         return None
-    if set(re.findall(r"[a-z]+", cle_nom(m.group(1)))) & set(interdits):
+    if douteux(m.group(1)):
         return None
     l = [_article(x) for x in RE_SEPARATEUR.split(m.group(1))]
     return l if l and len(l) <= DICTES_MAX and all(l) else None
