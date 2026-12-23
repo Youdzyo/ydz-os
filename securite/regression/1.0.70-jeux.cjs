@@ -111,7 +111,7 @@ for l in sys.stdin:
         for d in (n.hub.jeux.debit, n.hub.jeux.debit_console, n.hub.jeux.debit_total, n.hub.jeux.debit_sauver): d.vus.clear()
         n.apps.maitrise._lectures = []
     if "refus" in o: n.hub.jeux._noter(maj_refusee={"t": int(s.now()), "texte": o["refus"]})
-    if "save_off" in o: n.hub.jeux._reparer = lambda: None; n.hub.jeux._noter(save_off=True, redem_saute={"t": 1, "texte": "Redémarrage prévu de Minecraft sauté : essai <b>."})
+    if "save_off" in o: n.hub.jeux._reparer = lambda: None; n.hub.jeux._noter(save_off=True, redem_saute={"t": 1, "texte": "Redémarrage prévu de Minecraft sauté : essai <b>."}); n.hub.jeux._arret_empeche = lambda r: "Le serveur ne dit pas <b>combien</b>."
     print(json.dumps({"rcon": rcon, "etat": n.apps.maitrise._etats("minecraft"), "reglages": n.hub.jeux.reglages(), "version": n.state.get("apps")["minecraft"]["reglages"].get("VERSION"), "archives": len(mondes.lister(t + "/mondes/minecraft"))}), flush=True)
 srv.shutdown()
 `;
@@ -249,7 +249,7 @@ const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.lengt
     await valider(q);
     r = await attendre(async () => (await dire()).reglages.reveil.internet === true);
     const r5 = await attendre(() => q.evaluate(() => document.querySelector('[data-cle="ju-reveil"]').innerText.includes("N'importe qui sur Internet peut réveiller")));
-    verifier('Q21', t.includes('déclaré, pas prouvé') && t.includes('Réveils des dernières 24 heures : 0 sur 6') && avantOui === false && r.r && r5.r, 'réveil : pseudo « déclaré, pas prouvé », compte affiché ; Internet : une case à part, confirmée, avec son avertissement', { t, avantOui });
+    verifier('Q21', t.includes('déclaré, pas prouvé') && t.includes('Réveils des dernières 24 heures : 0 sur 6') && avantOui === false && r.r && r5.r && t.includes('Un tunnel installé sur la tour (cloudflared, WireGuard…) compte comme Internet') && t.includes('6 par jour au plus'), 'réveil : pseudo « déclaré, pas prouvé », compte affiché ; Internet : une case à part, confirmée, avec son avertissement', { t, avantOui });
     await q.tap('[data-action="ju-basculer"][data-b="reveil"][data-k="actif"]');
     await attendre(async () => (await dire()).reglages.reveil.actif === false);
     await q.tap('[data-action="ju-basculer"][data-b="redemarrage"]');
@@ -267,7 +267,11 @@ const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.lengt
     await aller(q, 'reglages');
     t = await texte(q);
     await aller(q, 'mondes');
-    verifier('Q22', t.includes('sauté : essai <b>.') && (await texte(q)).includes("Le serveur n'enregistre plus le monde tout seul"), 'redémarrage sauté et enregistrement coupé : dits sur la page', t);
+    const tm = await texte(q);
+    await aller(q, 'serveur');
+    const ts = await texte(q);
+    verifier('Q23', [t, ts].every((x) => x.includes("L'arrêt automatique n'agit pas depuis") && x.includes('ne dit pas <b>combien</b>.')), "arrêt automatique empêché : dit sur les onglets Serveur et Réglages", ts);
+    verifier('Q22', t.includes('sauté : essai <b>.') && tm.includes("Le serveur n'enregistre plus le monde tout seul"), 'redémarrage sauté et enregistrement coupé : dits sur la page', t);
 
     // ================================================================================ journal
     await aller(q, 'journal');
@@ -330,6 +334,7 @@ const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.lengt
     await voir(D.p, '?demo=1#/rapport/semaine', 'D-rap', 'téléphone : rapport de la semaine', '[data-cle="rm-jeux"]', 'telephone-rapport.png');
     await voir(D.p, '?demo=1&jeu=latest#/jeux/reglages', 'D-latest', 'téléphone : version non figée', '.scene', 'telephone-latest.png');
     await nue(D.p, 'telephone-latest-entier.png');
+    for (const o of ['serveur', 'reglages']) { await voir(D.p, `?demo=1&jeu=empeche#/jeux/${o}`, `D-emp-${o[0]}`, `téléphone : arrêt automatique empêché (${o})`, '.scene', `telephone-empeche-${o}.png`); await nue(D.p, `telephone-empeche-${o}-entier.png`); }
     // adresses longues et quatre serveurs : tout se lit en entier, aucun bouton hors de l'écran
     const ENTIERES = () => [...document.querySelectorAll('.ju-taper, .ju-e-plus dd, .ju-e-autres span')].filter((c) => c.getBoundingClientRect().width > 0).map((c) => {
       const g = document.createRange(); g.selectNodeContents(c);

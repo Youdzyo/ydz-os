@@ -1,13 +1,14 @@
 // Démonstration 1.0.70 : serveurs de jeu. Mêmes formes de JSON que ydz/jeux.py ; rien ne sort de la page.
 //   ?jeu=veille : le serveur dort et attend une connexion ;  ?jeu=refus : une mise à jour a été refusée faute d'archive ;
-//   ?jeu=latest : version non figée ;  ?jeu=long : adresses longues et quatre serveurs
+//   ?jeu=latest : version non figée ;  ?jeu=empeche : l'arrêt automatique ne peut pas agir ;  ?jeu=long : adresses longues et quatre serveurs
 const Q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 const T0 = Math.floor(Date.now() / 1000), JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 const err = (statut, code, erreur, plus = {}) => ({ statut, json: { erreur, code, ...plus } });
 const h = (n) => Math.round(n * 3600);
 const SERVEURS = { minecraft: ["java", 25565, "tcp"], "minecraft-bedrock": ["bedrock", 19132, "udp"], crafty: ["crafty", 25500, "tcp"], luanti: ["luanti", 30000, "udp"] };
 const veille = Q.get("jeu") === "veille";
-const R = { arret_vide: { actif: veille, minutes: 30 }, reveil: { actif: veille, liste_blanche: true, internet: false }, redemarrage: { actif: false, heure: "05:00", jours: [...JOURS] },
+const empeche = Q.get("jeu") === "empeche";
+const R = { arret_vide: { actif: veille || empeche, minutes: 30 }, reveil: { actif: veille, liste_blanche: true, internet: false }, redemarrage: { actif: false, heure: "05:00", jours: [...JOURS] },
   mondes: { actif: true, frequence: "jour", heure: "04:30", jour: "lun", garder: 5, avant_maj: true, avant_demarrage: false }, alertes: { lenteur: false, plantage: false } };
 let VERSION = Q.get("jeu") === "latest" ? "LATEST" : "1.21.1";
 const figee = () => VERSION !== "LATEST", long = Q.get("jeu") === "long";
@@ -39,7 +40,7 @@ export function jeuxLire(...a) {
   const l = serveurs(...a);
   return { serveurs: l, revision: revision(l), local: Boolean(a[0].forge?.minecraft), reglages: structuredClone(R), choix: { minutes: [10, 15, 30, 60, 120], garder: [3, 5, 7, 14], jours: JOURS, message: 120 },
     liste_blanche: { active: LB.active, noms: [...LB.noms] }, arret_auto: veille ? T0 - 5400 : null, ecoute: { active: veille, erreur: null },
-    version: { reglee: VERSION, figee: figee(), actuelle: "1.21.1", risques: [] }, reveils: { n: veille ? 2 : 0, max: 6, rien: veille ? 1 : 0, pause_fin: veille ? T0 + 600 : null }, arret_refus: null, redem_saute: null,
+    version: { reglee: VERSION, figee: figee(), actuelle: "1.21.1", risques: [] }, reveils: { n: veille ? 2 : 0, max: 6, rien: veille ? 1 : 0, pause_fin: veille ? T0 + 600 : null }, arret_refus: empeche && R.arret_vide.actif ? { t: T0 - 93600, texte: "Le serveur ne dit pas combien de joueurs sont là : dans le doute, il n'est pas arrêté." } : null, redem_saute: null,
     redemarrage_prochain: prochain(R.redemarrage.actif, R.redemarrage.heure),
     mondes: { archives: ARCHIVES.slice(0, R.mondes.garder), dossier: "/var/lib/ydz/mondes/minecraft", derniere, en_cours: false, save_off: false, maj_refusee: refus, prochaine: prochain(R.mondes.actif, R.mondes.heure) },
     temps: TEMPS, heure: Math.floor(Date.now() / 1000) };

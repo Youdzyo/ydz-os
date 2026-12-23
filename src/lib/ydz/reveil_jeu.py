@@ -10,8 +10,8 @@ Ce qu'elle comprend, et rien d'autre (protocole de Minecraft Java) :
     montrer ; il la lit sur son écran « Déconnecté ».
 Tout le reste (balayage de ports, HTTP, vieux protocoles, paquets trop longs) est fermé sans réponse.
 
-QUI. Par défaut, seulement la maison (réseaux privés) et Tailscale (100.64.0.0/10) : `accepter(adresse)`. Les autres sont fermés sans un
-mot. Justin peut l'ouvrir à Internet, sous code PIN (jeux.py).
+QUI. Par défaut, seulement la maison et Tailscale, d'après l'adresse source ET l'adresse de la tour qui a reçu la connexion (`maison`).
+Les autres sont fermés sans un mot. Justin peut l'ouvrir à Internet, sous code PIN (jeux.py).
 
 Bornes : 2 Ko reçus par connexion, 5 s en tout (2 s pour une connexion muette), 8 connexions à la fois dont 5 par adresse, 12 par minute et
 par adresse, 120 par minute en tout, 128 adresses suivies. Un simple « statut » complet ne compte pas dans ces 12 : plusieurs joueurs
@@ -23,6 +23,7 @@ import json
 import re
 import selectors
 import socket
+import struct
 import threading
 import time
 
@@ -38,8 +39,9 @@ SIMULTANEES_ADRESSE = 5
 PAR_ADRESSE, EN_TOUT, FENETRE_S = 12, 120, 60.0
 BRUT_ADRESSE, BRUT_TOUT = 60, 300      # tout compris, simples statuts aussi
 HOTES = ("0.0.0.0", "::")
-MAISON = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "100.64.0.0/10",
-                                            "fc00::/7", "fe80::/10", "::1/128")]
+PRIVES = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10")]
+CGNAT = ipaddress.ip_network("100.64.0.0/10")
+RE_IFACE_MAISON = re.compile(r"(?:eth|en|end|wl)[a-z0-9]{1,14}")      # câble et Wi-Fi ; ni wwan, ppp, usb, docker0, br-…, veth…, tailscale0, wg0
 ADRESSES_MAX = 128
 RE_PSEUDO = re.compile(r"[A-Za-z0-9_]{3,16}")
 STATUT = {"version": {"name": "En veille", "protocol": -1}, "players": {"max": 0, "online": 0},
@@ -148,14 +150,64 @@ def cle_adresse(ip):
     return str(a) if a.version == 4 else str(ipaddress.ip_network((a, 64), strict=False).network_address)
 
 
-def maison(ip):
-    """Vrai pour une adresse de la maison ou de Tailscale. Une adresse illisible n'en est pas une."""
+def adresse(ip):
+    """L'adresse IP (IPv4 mappée ramenée à son IPv4, zone retirée), ou None."""
+    if not isinstance(ip, str):
+        return None
     try:
         a = ipaddress.ip_address(ip.split("%")[0])
-    except (ValueError, AttributeError):
+    except ValueError:
+        return None
+    return getattr(a, "ipv4_mapped", None) or a
+
+
+def reseaux(route, inet6):
+    """Les réseaux de la maison : (réseau, numéro d'interface ou None), et les passerelles. Lus dans /proc/net/route et /proc/net/if_inet6 :
+    aucune commande. Seules comptent les interfaces câblées ou Wi-Fi ; une clé 4G, un pont Docker, un VPN n'en sont pas."""
+    nets, passerelles = [], set()
+    for l in (route or "").split("\n")[1:200]:
+        c = l.split()
+        try:
+            iface, dest, gw, masque = c[0], int(c[1], 16), int(c[2], 16), int(c[7], 16)
+            if not RE_IFACE_MAISON.fullmatch(iface):
+                continue
+            if gw:
+                passerelles.add(ipaddress.ip_address(socket.inet_ntoa(struct.pack("<I", gw))))
+                continue
+            n = ipaddress.ip_network("%s/%s" % (socket.inet_ntoa(struct.pack("<I", dest)), socket.inet_ntoa(struct.pack("<I", masque))))
+        except (ValueError, IndexError, OSError, struct.error):
+            continue
+        if n.prefixlen <= 30 and any(n.subnet_of(p) for p in PRIVES if p.version == 4):
+            nets.append((n, None))
+    for l in (inet6 or "").split("\n")[:200]:
+        c = l.split()
+        try:
+            if not RE_IFACE_MAISON.fullmatch(c[5]):
+                continue
+            n = ipaddress.ip_network((int(c[0], 16), int(c[2], 16)), strict=False)
+            if n.version == 6 and 64 <= n.prefixlen <= 126 and any(n.subnet_of(p) for p in PRIVES if p.version == 6):
+                nets.append((n, int(c[1], 16)))
+        except (ValueError, IndexError):
+            continue
+    return nets, passerelles
+
+
+def maison(source, locale=None, portee=0, reseau=((), ()), tailscale=None):
+    """D'où vient cette connexion ? Vrai pour un appareil de la maison ou de Tailscale ; tout le reste, et tout doute, compte comme Internet.
+
+    Maison : `source` est dans le MÊME réseau câblé ou Wi-Fi que `locale`, l'adresse de la tour qui a reçu la connexion. Une adresse privée
+    ne suffit pas : les opérateurs mobiles en donnent aussi, et un tunnel ou un relais installé ici se présente avec l'adresse de la tour,
+    de la boucle locale ou d'un pont Docker. La passerelle est refusée : une box qui relaie Internet peut parler en son nom.
+    Tailscale : reçue sur l'adresse Tailscale de la tour, depuis 100.64.0.0/10."""
+    s, l = adresse(source), adresse(locale)
+    if s is None or l is None or s == l or s.version != l.version:
         return False
-    a = getattr(a, "ipv4_mapped", None) or a
-    return any(a.version == r.version and a in r for r in MAISON)
+    if tailscale and l == adresse(tailscale):
+        return s.version == 4 and s in CGNAT
+    nets, passerelles = reseau
+    if s in passerelles:
+        return False
+    return any(n.version == s.version and s in n and l in n and (not s.is_link_local or iface == portee) for n, iface in nets)
 
 
 class Debits:
@@ -180,8 +232,8 @@ class Debits:
 
 class Ecoute:
     def __init__(self, port, decider, hotes=HOTES):
-        """Prend le port tout de suite (OSError s'il est occupé), puis écoute dans un fil. `accepter` : la maison seulement, tant que
-        l'appelant n'a pas mis autre chose."""
+        """Prend le port tout de suite (OSError s'il est occupé), puis écoute dans un fil. `accepter(source,
+        locale, portée)` : personne, tant que l'appelant n'a rien mis."""
         self.port, self.decider, self.accepter = port, decider, maison
         self.prises, self.debits = [], Debits()
         self.stop = threading.Event()
@@ -299,7 +351,7 @@ class Ecoute:
         jeton = None
         try:
             cle = cle_adresse(adresse[0])
-            if self.accepter(adresse[0]):
+            if self.accepter(adresse[0], s.getsockname()[0], adresse[3] if len(adresse) > 3 else 0):
                 siennes = [x for x, c in clients.items() if c[5] == cle]
                 plein = siennes if len(siennes) >= SIMULTANEES_ADRESSE else list(clients) if len(clients) >= SIMULTANEES else []
                 muette = next((x for x in plein if not clients[x][0].recus), None)

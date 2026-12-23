@@ -9,7 +9,7 @@ temporaires, l'écoute du port du jeu de vraies prises sur un port libre. Sectio
   R redémarrage programmé ;  M archives des mondes ;  U avant une mise à jour ;  T temps de jeu ;  L lenteur ;  X plantage ;
   S Siri ;  N routes, niveaux, visiteurs, Invités, pairs ;  O autre Pi ;  V version figée ou LATEST.
 Les écoutes ne s'ouvrent que sur 127.0.0.1. Les cas ajoutés après l'audit A70 : A7-A10, C13-C14, E13-E20, V, P5b, P8, R7-R14, M10b, M13-M15,
-U6-U9, O4-O5.
+U6-U9, O4-O5 ; après la contre-vérification B70 : A11-A13, E17-E17c, R12-R13b, V6.
 """
 import gzip
 import json
@@ -315,7 +315,8 @@ def phrase(brut):
     return json.loads(lire(MC.lire_varint(lire)).decode("utf-8"))
 
 
-TOUT = {"arret_vide": {"actif": True, "minutes": 10}, "reveil": {"actif": True, "liste_blanche": False}}
+# « internet » : les essais frappent depuis 127.0.0.1, qui compte comme un tunnel local (voir E17)
+TOUT = {"arret_vide": {"actif": True, "minutes": 10}, "reveil": {"actif": True, "liste_blanche": False, "internet": True}}
 srv = None
 try:
     # ================================================================================================ D. rien par défaut
@@ -522,6 +523,54 @@ try:
     vrai_mesurer = n.hub.minecraft.mesurer
     n.hub.minecraft.installation = lambda: ("vault", "192.168.1.21", "actif")      # le serveur relevé, vide, est celui d'un autre Pi
     tour(n, 60, 30)
+    # B70-02 : allumé mais empêché : dit sur la page, une seule alerte douce après 24 h, et la console n'est pas harcelée
+    def empeche(prep, heures=27, version="1.21.1", regl=None):
+        s, n = nouveau(version=version)
+        n.state.set("jeux", regl or {"arret_vide": {"actif": True, "minutes": 10}})
+        f = prep(s, n) or (lambda: statut(s))
+        n.j.pinger = lambda *a, **k: f()
+        tot, page = 0, []
+        for k in range(heures * 60):
+            s.t, s.m = s.t + 60, s.m + 60
+            n.collector.refresh_docker()
+            n.hub.minecraft.mesurer(lambda ip, port: f())
+            n.tick()
+            if k in (40, 23 * 60):
+                page.append((n.j.status()["arret_refus"] or {}).get("texte", ""))
+                tot = len([a for a in n.alertes if a["type"] == "jeux_serveur"])
+        al = [a for a in n.alertes if a["type"] == "jeux_serveur"]
+        return s, n, page, tot, al
+
+    def panne():
+        raise OSError("refusé")
+    v = {}
+    for nom, prep, mot, kw in (("LATEST", lambda s, n: None, "LATEST", {"version": "LATEST", "regl": dict(TOUT)}), ("sans compte", lambda s, n: lambda: {"players": {}}, "ne dit pas combien", {}), ("statut coupé", lambda s, n: panne, "ne répond pas", {}),
+                               ("console muette", lambda s, n: s.d.reponses.update({"list": Res(1, "", "Failed to connect to RCON server")}), "console", {}), ("console illisible", lambda s, n: s.d.reponses.update({"list": "Online (0/10)\n"}), "console", {}),
+                               ("nom fantôme", lambda s, n: s.d.reponses.update({"list": "There are 0 of a max of 10 players online: Bot_AFK\n"}), "console", {})):
+        s, n, page, tot, al = empeche(prep, **kw)
+        v[nom] = (not s.d.verbes(), [mot in x for x in page], tot, [a["niveau"] for a in al], "24 heures" in "".join(a["texte"] for a in al), s.d.rcon.count("list") <= 3 + 27)
+    verifier("A11", all(x == (True, [True, True], 0, ["info"], True, True) for x in v.values()), "arrêt automatique empêché : la page le dit dans l'heure, une seule alerte douce après 24 h ; contrôle par la console : 3 essais puis un par heure", v)
+    s, n, page, tot, al = empeche(lambda s, n: s.d.reponses.update({"list": Res(1, "", "Failed to connect to RCON server")}), heures=20)
+    t0 = n.j._etat()["refus_t"]
+    s, n = nouveau(s=s)                   # le démon redémarre : les 24 heures ne repartent pas de zéro
+    tour(n, 60, 5 * 60)
+    al2 = [a for a in n.alertes if a["type"] == "jeux_serveur"]
+    s.d.reponses.clear()
+    tour(n, 60, 61)
+    st = n.j._etat()
+    verifier("A12", t0 and len(al2) == 1 and s.d.verbes() == ["stop"] and st["refus_t"] is None and not st["refus_dit"] and n.j.status()["arret_refus"] is None, "durée gardée après un redémarrage du démon ; la console revient : arrêté, plus rien à dire", (t0, len(al2), s.d.verbes(), st["refus_t"]))
+    s, n = nouveau()
+    agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+    s.d.joueurs = ["Tibo"]
+    tour(n, 60, 30 * 60)
+    s2, n2 = nouveau()
+    s2.d.muet = True
+    tour(n2, 60, 30 * 60)
+    verifier("A13", n.j.status()["arret_refus"] is None and n2.j.status()["arret_refus"] is None and not [t_ for t_ in types(n) + types(n2) if t_ == "jeux_serveur"], "quelqu'un joue, ou l'option est éteinte : ce n'est pas un empêchement")
+    s, n = nouveau()
+    agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
+    n.hub.minecraft.installation = lambda: ("vault", "192.168.1.21", "actif")
+    tour(n, 60, 30)
     verifier("A9", not s.d.verbes() and n.j._vide is None and n.j._joueurs() is None, "le serveur vide est celui d'un autre Pi : celui de la tour n'est pas arrêté", s.d.verbes())
     s, n = nouveau()
     agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
@@ -708,23 +757,62 @@ try:
     v3 = frapper(n)
     verifier("E13c", r1["rien"] == 0 and v1 is None and r2["rien"] == 1 and r2["pause_fin"] and not v2 and v3, "quelqu'un est venu : pas de pause ; personne : une pause, même si le démon a redémarré ; une date absurde ne bloque pas pour toujours", (r1, v1, r2, v2, v3))
     # ---------------------------------------------------------------- d'où peut-on réveiller ?
-    MAISON = {"192.168.1.5": True, "10.0.0.8": True, "172.20.0.1": True, "100.101.102.103": True, "127.0.0.1": True, "::ffff:192.168.1.5": True, "fd7a:115c:a1e0::1": True, "fe80::1%eth0": True, "::1": True,
-              "8.8.8.8": False, "100.128.0.1": False, "172.32.0.1": False, "192.169.0.1": False, "::ffff:8.8.8.8": False, "2001:db8::1": False, "": False, "x": False, None: False}
+    # la tour : câble 192.168.1.20/24, Wi-Fi 10.0.5.7/16, clé 4G wwan0 en 10.44.0.0/16, Docker, VPN, Tailscale ; box en 192.168.1.1
+    ROUTE = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n" + "".join("%s\t%s\t%s\t0001\t0\t0\t0\t%s\t0\t0\t0\n" % (i_, h_(d_), h_(g_), h_(m_)) for h_ in [lambda x: "%08X" % struct.unpack("<I", socket.inet_aton(x))]
+             for i_, d_, g_, m_ in (("eth0", "0.0.0.0", "192.168.1.1", "0.0.0.0"), ("eth0", "192.168.1.0", "0.0.0.0", "255.255.255.0"), ("wlan0", "10.0.0.0", "0.0.0.0", "255.255.0.0"), ("wwan0", "10.44.0.0", "0.0.0.0", "255.255.0.0"),
+                                    ("eth1", "100.72.0.0", "0.0.0.0", "255.255.0.0"), ("docker0", "172.17.0.0", "0.0.0.0", "255.255.0.0"), ("br-1a2b3c", "172.18.0.0", "0.0.0.0", "255.255.0.0"), ("wg0", "10.8.0.0", "0.0.0.0", "255.255.255.0"),
+                                    ("usb0", "192.168.42.0", "0.0.0.0", "255.255.255.0")))
+    INET6 = ("fe800000000000000000000000000020 02 40 20 80 eth0\nfd000000000000010000000000000020 02 40 00 80 eth0\n2a010e0a000100000000000000000020 02 40 00 80 eth0\n"
+             "fe800000000000000000000000000044 05 40 20 80 wwan0\nfd7a115ca1e000000000000000000001 07 80 00 80 tailscale0\n00000000000000000000000000000001 01 80 10 80 lo\n")
+    TS = "100.101.1.1"
+    OUI = [("192.168.1.5", "192.168.1.20", 0), ("::ffff:192.168.1.5", "::ffff:192.168.1.20", 0), ("10.0.9.9", "10.0.5.7", 0), ("100.72.3.4", TS, 0), ("::ffff:100.72.3.4", "::ffff:" + TS, 0),
+           ("fe80::5", "fe80::20", 2), ("fe80::5%eth0", "fe80::20%eth0", 2), ("fd00:0:0:1::5", "fd00:0:0:1::20", 0)]
+    NON = [("100.72.3.4", "192.168.1.20", 0), ("100.72.3.4", "10.44.0.9", 0), ("100.72.3.4", "100.72.0.9", 0), ("::ffff:100.72.3.4", "::ffff:10.44.0.9", 0), ("10.44.3.2", "10.44.0.9", 0), ("10.44.3.2", "192.168.1.20", 0),
+           ("10.0.9.9", "192.168.1.20", 0), ("192.168.2.5", "192.168.1.20", 0), ("192.168.1.5", TS, 0), ("8.8.8.8", "192.168.1.20", 0), ("8.8.8.8", TS, 0), ("::ffff:8.8.8.8", "::ffff:192.168.1.20", 0),
+           # relais et tunnels installés sur la tour, box qui parle au nom d'Internet, partage USB
+           ("127.0.0.1", "127.0.0.1", 0), ("::1", "::1", 0), ("::ffff:127.0.0.1", "::ffff:127.0.0.1", 0), ("192.168.1.20", "192.168.1.20", 0), (TS, TS, 0), ("172.17.0.3", "172.17.0.1", 0), ("172.18.0.3", "192.168.1.20", 0),
+           ("10.8.0.2", "10.8.0.1", 0), ("192.168.1.1", "192.168.1.20", 0), ("192.168.42.9", "192.168.42.1", 0),
+           ("fe80::5", "fe80::44", 5), ("fe80::5", "fe80::20", 5), ("fe80::5", "fe80::20", 0), ("fd00:0:0:2::5", "fd00:0:0:1::20", 0), ("fd7a:115c:a1e0::9", "fd7a:115c:a1e0::1", 0), ("2a01:e0a:1::5", "2a01:e0a:1::20", 0),
+           ("192.168.1.5", None, 0), ("", "192.168.1.20", 0), ("x", "192.168.1.20", 0), (None, None, 0), ("192.168.1.5", "fe80::20", 2)]
+
+    def portes(n, l):
+        n.j._reseau = None
+        return [x for x in l if n.j._accepter(*x)]
     s, n = endormi()
-    v1 = {ip: RJ.maison(ip) for ip in MAISON}
-    v2 = {n.j._accepter(ip) for ip, ok in MAISON.items() if not ok}
-    n.j.ecoute.accepter = lambda ip: False
-    r1 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    agir(n, "regler", reveil={"internet": False})
+    n.hub.acces.st = {"etat": "Running", "ip": TS}
+    s.files["/proc/net/route"], s.files["/proc/net/if_inet6"] = ROUTE, INET6
+    v1, v2 = portes(n, OUI), portes(n, NON)
+    verifier("E17", v1 == OUI and v2 == [], "« maison » : même réseau que l'adresse de la tour qui a reçu la connexion ; Tailscale : reçue sur l'adresse Tailscale ; opérateur 4G, tunnel, Docker, boucle, box : Internet", ([x for x in OUI if x not in v1], v2))
+    doute = []
+    for st_ in (None, {"etat": "Stopped", "ip": TS}, {"etat": "Running", "ip": None}, "x"):
+        n.hub.acces.st = st_
+        doute += portes(n, [("100.72.3.4", TS, 0)])
+    n.hub.acces.st = None
+    for route in ("", "n'importe quoi\nx y\neth0 zz 0 0 0 0 0 zz\n", ROUTE.split("\n")[0], None):
+        s.files["/proc/net/route"] = route or ""
+        s.files["/proc/net/if_inet6"] = "abîmé\nx\n" if route else ""
+        doute += portes(n, OUI)
+    vrai_read = s.read
+    s.read = lambda p, *a, **k: (_ for _ in ()).throw(OSError("illisible")) if p.startswith("/proc/net") else vrai_read(p, *a, **k)
+    n.j._reseau = None
+    r0 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    s.read = vrai_read
+    s.files["/proc/net/route"], s.files["/proc/net/if_inet6"] = ROUTE, INET6
+    n.j._reseau = None
+    r1 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))          # une vraie connexion en 127.0.0.1 : c'est ainsi qu'arrive un tunnel local
     r1b = parler(n.j.port_jeu, [poignee(1), MC.paquet(0)], garder=True)
+    tour(n, 5, 2)
+    verifier("E17b", doute == [] and r0 in (b"", b"coupe") and r1 in (b"", b"coupe") and r1b == b"" and "up -d" not in s.d.verbes(), "Tailscale inconnu ou arrêté, interfaces illisibles, tunnel local : fermé sans un mot, rien ne démarre", (doute, r0, r1, r1b))
     e1 = err(agir, n, "regler", non, reveil={"internet": True})
     d0 = JX.DEFAUTS["reveil"]["internet"]
     agir(n, "regler", reveil={"internet": True})
-    v3 = n.j._accepter("8.8.8.8")
+    v3 = portes(n, NON) == NON
+    r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("Tibo")))
     ec = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
-    defaut_sur = ec.accepter is RJ.maison
+    r3 = parler(ec.port, poignee(2) + login("Tibo"))
     ec.fermer()
-    verifier("E17", v1 == MAISON and v2 == {False} and r1 in (b"", b"coupe") and r1b == b"" and n.j._demande is None and e1 == "pin_requis" and d0 is False and v3 is True and defaut_sur,
-             "réveil depuis la maison et Tailscale ; ailleurs, fermé sans un mot ; Internet : une case à part, sous code", (v1, v2, r1, r1b, e1, v3))
+    verifier("E17c", e1 == "pin_requis" and d0 is False and v3 and r2 == {"text": JX.PHRASE_VEILLE} and r3 in (b"", b"coupe"), "« Aussi depuis Internet » : une case à part, sous code ; une écoute sans réglage n'accepte personne", (e1, v3, r2, r3))
     # ---------------------------------------------------------------- l'écoute suit l'arrêt automatique
     s, n = endormi()
     p = n.j.port_jeu
@@ -767,6 +855,16 @@ try:
     n.apps.stop("minecraft")
     tour(n, 5, 3)
     verifier("E19b", v1 is None and n.j.ecoute is None and n.j._etat()["arret_prevu"] is None and not n.j._etat()["arret_auto"], "arrêt prévu qui n'a pas eu lieu, ou arrêt à la main ensuite : la marque ne sert pas", v1)
+    LUES = {"Paper 1.21.1": "1.21.1", "1.21.4": "1.21.4", "26.1": "26.1", "v1.21": "1.21", "Paper 1.21.1 build 131": "1.21.1", "1.8.x-1.21.4": None, "Velocity 1.7.2-1.21.4": None, "1.21.1 (MC: 1.20.4)": None, "1.21.1 1.21.1": None,
+            "99.999.999": None, "0.0": None, "1.0": None, "1.21.1.5": None, "26.1 Snapshot 3": None, "1.21.5-rc1": None, "\u0661.\u0662\u0661.\u0661": None, "1.\u0662\u0661": None, "LATEST": None, "": None}
+    s, n = nouveau(version="LATEST")
+    v = {}
+    for x in LUES:
+        n.hub.minecraft.mesurer(lambda ip, port, x=x: {"players": {"online": 0, "max": 10}, "version": {"name": x}})
+        v[x] = n.j._version_actuelle()
+        if v[x] is None and err(agir, n, "figer", version=x) != "version":
+            v[x] = "figée !"
+    verifier("V6", v == LUES and not JX.RE_FIGEE.fullmatch("\u0661.\u0662\u0661"), "version à figer : un seul numéro, plausible, en chiffres ordinaires ; sinon c'est à Justin de la choisir", {k: x for k, x in v.items() if x != LUES[k]})
     s, n = endormi()
     n.apps.start("minecraft")
     tour(n, 5, 2)
@@ -839,6 +937,7 @@ try:
     # ================================================================================================ P. protocole hostile
     demandes = []
     ec = RJ.Ecoute(port_libre(), lambda nom: demandes.append(nom) or "ok", hotes=("127.0.0.1",))
+    ec.accepter = lambda *a: True
     PIEGES = [b"GET / HTTP/1.1\r\nHost: x\r\n\r\n", b"\xfe\x01", b"\x16\x03\x01\x02\x00" + b"\x01" * 80, b"\xff\xff\xff\xff\xff\xff", vi(2 ** 21) + b"\0" * 50, vi(0), b"\0" * 64,
               poignee(3) + login("Tibo"), poignee(2, "h" * 256) + login("Tibo"), MC.paquet(0, vi(767) + vi(-1) + b"\0\0" + vi(2)), MC.paquet(5) + login("Tibo"), login("Tibo"),
               poignee(2) + login("Ti bo"), poignee(2) + login("@a"), poignee(2) + login("Tibo\n"), poignee(2) + login("x" * 17), poignee(2) + MC.paquet(0, vi(4) + b"\xff\xfe\xfd\xfc"),
@@ -890,6 +989,7 @@ try:
     vraie_ouvrir = RJ.Ecoute._ouvrir
     RJ.Ecoute._ouvrir = lambda self, h: (vraie_ouvrir(self, h), self.prises.append(Prise(self.prises.pop())))[0]
     ec2 = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
+    ec2.accepter = lambda *a: True
     RJ.Ecoute._ouvrir = vraie_ouvrir
     faux = ec2.prises[0]
     c = socket.create_connection(("127.0.0.1", ec2.port), timeout=5)
@@ -923,6 +1023,7 @@ try:
     ec.fermer()
     verifier("P6", time.monotonic() - t0 < 2 and not ec.fil.is_alive() and parler(ec.port, b"") is None, "fermeture immédiate, port libre au retour")
     ec = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
+    ec.accepter = lambda *a: True
     alea = __import__("random").Random(70)
     for _ in range(250):
         ec.debits = RJ.Debits()
@@ -1040,7 +1141,7 @@ try:
     shutil.rmtree(MO.DOSSIER, ignore_errors=True)
     jusqua(n, 5, 12)
     v1 = n.j.temps.tableau()
-    verifier("R12", not s.d.verbes() and not s.d.rcon and not MO.lister(n.j.dossier_mondes) and v1 == [], "horloge pas encore sûre : ni redémarrage, ni archive, ni temps de jeu à une fausse date", (s.d.verbes(), s.d.rcon, v1))
+    verifier("R12", not s.d.verbes() and not s.d.rcon and not MO.lister(n.j.dossier_mondes) and v1 == [] and "n'était pas sûre" in saute(n), "horloge pas encore sûre : ni redémarrage, ni archive, ni temps de jeu à une fausse date ; le redémarrage manqué est dit", (s.d.verbes(), s.d.rcon, v1))
     # tour occupée longtemps : le retard est borné
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n, "regler", redemarrage={"actif": True})
@@ -1048,8 +1149,19 @@ try:
     n.apps.tasks.locks.add("apps:maj")
     jusqua(n, 5, 11)
     n.apps.tasks.locks.clear()
+    v1 = n.j.status()["redem_saute"]
     tour(n, 20, 6)
-    verifier("R13", not s.d.verbes(), "plus de 10 minutes de retard : jamais rattrapé", s.d.verbes())
+    nb = len([x for x in auto(n) if "sauté" in x])
+    verifier("R13", not s.d.verbes() and v1 and "une autre opération" in saute(n) and nb == 1, "app occupée pendant toute la fenêtre : jamais rattrapé, et dit une fois au journal et sur la page", (s.d.verbes(), v1, saute(n), nb))
+    s, n = nouveau(heure(2026, 12, 23, 4, 30))
+    agir(n, "regler", redemarrage={"actif": True})
+    jusqua(n, 4, 58)
+    n.apps.tasks.locks.add("apps:maj")
+    jusqua(n, 5, 2)
+    n.apps.stop("minecraft")
+    n.apps.tasks.locks.clear()
+    jusqua(n, 5, 20)
+    verifier("R13b", n.j.status()["redem_saute"] is None and n.j._manque is None, "serveur arrêté entre-temps : rien à dire", n.j.status()["redem_saute"])
     s, n = nouveau(heure(2026, 12, 23, 4, 30), version="LATEST")
     shutil.rmtree(MO.DOSSIER, ignore_errors=True)
     agir(n, "regler", redemarrage={"actif": True}, mondes={"avant_demarrage": True})

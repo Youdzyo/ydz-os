@@ -91,7 +91,10 @@ RIEN_ALERTE = 3
 JEUNE_S = 15 * 60                          # un serveur démarré depuis moins longtemps n'est pas redémarré
 SAVE_ON_S = (60, 120, 300, 600, 3600)      # essais de save-on après l'échec d'une archive ; alerte au 4e, puis un par heure
 RE_SAVE_ON = re.compile(r"automatic saving is now enabled|already turned on|turned on world", re.I)
-RE_FIGEE = re.compile(r"\d{1,2}(?:\.\d{1,3}){1,2}")
+RE_FIGEE = re.compile(r"[0-9]{1,2}(?:\.[0-9]{1,3}){1,2}")
+RE_PLAUSIBLE = re.compile(r"1\.[1-9][0-9]?(?:\.[0-9]{1,2})?|2[5-9]\.[1-9][0-9]?(?:\.[0-9]{1,2})?")      # 1.21.4 ; 26.1 depuis 2026
+REFUS_ALERTE_S = 24 * 3600                 # arrêt automatique allumé mais empêché depuis tout ce temps : dit une fois
+CONSOLE_ESSAIS, CONSOLE_CALME_S = 3, 3600  # contrôle par la console en échec 3 fois : une fois par heure au plus
 PHRASE_VEILLE = "Serveur en veille. Si tu peux le réveiller, il démarre : reviens dans une minute ou deux."
 JOURS_GARDES, JOUEURS_MAX = 35, 64
 ECRITURE_TEMPS_S = 600
@@ -279,7 +282,10 @@ class Jeux:
         self._demande = None
         self._interne = threading.local()
         self._vide, self._vides = None, 0                     # monotone : début de la période sans joueur ; relevés vides de suite
-        self._arret_refus = None                              # pourquoi le dernier arrêt automatique n'a pas eu lieu
+        self._arret_refus = None                              # pourquoi le dernier contrôle avant l'arrêt a dit non (texte)
+        self._refus_console = 0                               # contrôles par la console ratés de suite
+        self._manque = None                                   # échéance de redémarrage qui passe sans pouvoir être traitée : (clé, raison)
+        self._reseau = None                                   # monotone, réseaux de la maison
         self._depuis = None                                   # monotone : depuis quand on voit le serveur en marche
         self._releve = None                                   # monotone : dernier relevé
         self._tour = self._ecoute_essai = self._arret_essai = self._lent_lu = self._lent_dit = self._plante_lu = None
@@ -328,6 +334,7 @@ class Jeux:
                 "redem_fait": str(d.get("redem_fait") or "")[:20], "monde_fait": str(d.get("monde_fait") or "")[:20],
                 "derniere": phrase(r), "maj_refusee": refus, "redem_saute": phrase(s),
                 "reveils": [x for x in (d["reveils"] if isinstance(d.get("reveils"), list) else [])[-REVEILS_JOUR:] if entier(x, 1, 2 ** 40)],
+                "refus_t": instant("refus_t"), "refus_dit": d.get("refus_dit") is True,
                 "reveil_t": instant("reveil_t"), "rien": d["rien"] if entier(d.get("rien"), 0, 1000) else 0, "pause_fin": instant("pause_fin")}
 
     def _noter(self, **k):
@@ -365,7 +372,7 @@ class Jeux:
             if plus:
                 self._noter(**plus)
             self._vide, self._vides = None, 0                 # le compte « personne ne joue » repart de maintenant
-            self._arret_refus = None
+            self._arret_refus, self._refus_console = None, 0
         self._reconcilier()
 
     # ================================================================================================= version du serveur
@@ -375,12 +382,14 @@ class Jeux:
         return v if isinstance(v, str) and v else "LATEST"
 
     def _version_actuelle(self):
-        """La version que le serveur en marche annonce (« Paper 1.21.1 » -> « 1.21.1 »), ou None."""
+        """La version que le serveur en marche annonce (« Paper 1.21.1 » -> « 1.21.1 »), ou None au moindre doute : plusieurs numéros
+        (« 1.8.x-1.21.4 »), préversion, numéro invraisemblable."""
         e = self.hub.minecraft.etat or {}
         if not e.get("en_ligne") or e.get("noeud") != self.hub.node.name:
             return None
-        l = set(re.findall(r"(?<![\d.])\d{1,2}(?:\.\d{1,3}){1,2}(?![\d.])", e.get("version") or ""))
-        return l.pop() if len(l) == 1 else None
+        v = e.get("version") or ""
+        l = re.findall(r"[0-9]+(?:\.[0-9xX*]+)+", v)
+        return l[0] if len(l) == 1 and RE_PLAUSIBLE.fullmatch(l[0]) and not re.search(r"snapshot|pre|rc|beta|alpha", v, re.I) else None
 
     def _risques(self, r):
         """Les fonctions allumées qui ajoutent des démarrages alors qu'un démarrage peut convertir le monde sans archive."""
@@ -391,7 +400,7 @@ class Jeux:
     def figer(self, version):
         v = self._version_actuelle()
         if v is None:
-            raise ApiError(409, "La version en marche n'est pas connue : démarre le serveur, puis réessaie dans une minute.", "version")
+            raise ApiError(409, "La version en marche n'est pas connue avec certitude : choisis-la dans les réglages de l'app.", "version")
         if version != v:
             raise ApiError(409, "Le serveur est maintenant en version %s : relis la page." % v, "version")
         self.apps.configure(APP, {"VERSION": v})
@@ -636,6 +645,7 @@ class Jeux:
             self._vide = (self._vide if self._vide is not None and not troue else mono) if vide else None
             self._vides = (0 if troue else self._vides) + 1 if vide else 0
             if self._joueurs():
+                self._arret_refus, self._refus_console = None, 0
                 e = self._etat()
                 if e["rien"] or e["reveil_t"]:                # quelqu'un joue : les réveils ne sont plus « pour rien »
                     self._noter(rien=0, reveil_t=None)
@@ -668,6 +678,8 @@ class Jeux:
             self._relever_demande(r)
             self._juger_reveil()
             self._reparer()
+            self._suivre_refus(r)
+            self._suivre_echeance(r)
             if not self._occupee():
                 self._arret_vide(r)
                 if self.maitrise.heure_sure():
@@ -704,7 +716,7 @@ class Jeux:
     def _arret_vide(self, regl):
         r, mono = regl["arret_vide"], self.sys.monotonic()
         if not r["actif"] or self._vide is None or self._vides < 3 or mono - self._vide < r["minutes"] * 60 or self._joueurs() != 0 or not self.tourne() \
-                or self.maitrise.suspendue(APP) or (self._arret_essai is not None and mono - self._arret_essai < REESSAI_S):
+                or self.maitrise.suspendue(APP) or (self._arret_essai is not None and mono - self._arret_essai < (REESSAI_S if self._refus_console < CONSOLE_ESSAIS else CONSOLE_CALME_S)):
             return
         if "reveil" in self._risques(regl):                   # VERSION remise sur LATEST depuis : un réveil pourrait convertir le monde
             return
@@ -714,7 +726,7 @@ class Jeux:
         def refus(texte, vide=False):
             if vide:
                 self._vide, self._vides = None, 0
-            self._arret_refus = {"t": int(self.sys.now()), "texte": texte}
+            self._arret_refus = texte
             return texte
 
         def job(task):
@@ -724,17 +736,20 @@ class Jeux:
                 return refus("Le serveur ne répond pas : dans le doute, il n'est pas arrêté.")
             n = MC.resume(brut)
             if n["joueurs"] or n["noms"]:
-                return refus("Quelqu'un vient d'arriver : le serveur reste allumé.", True)
+                self._vide, self._vides = None, 0
+                return "Quelqu'un vient d'arriver : le serveur reste allumé."
             if not MC.compte_lisible(brut):
                 return refus("Le serveur ne dit pas combien de joueurs sont là : dans le doute, il n'est pas arrêté.", True)
             try:
                 l = lire_liste(self.console("list"))          # une autre source que le statut réseau
             except ApiError:
                 l = None
+            if l is None or l[0] or l[2]:
+                self._refus_console += 1
             if l is None:
                 return refus("La console n'a pas confirmé que personne ne joue : dans le doute, le serveur n'est pas arrêté.")
             if l[0] or l[2]:
-                return refus("Quelqu'un joue : le serveur reste allumé.", True)
+                return refus("La console annonce quelqu'un, alors que le statut du serveur dit que personne ne joue : dans le doute, il n'est pas arrêté.", True)
             t = max(1, int(self.sys.now()))
             self._noter(arret_prevu=t)                        # avant la commande : un démon tué ici retrouve la marque à son retour
             self._interne.oui = True
@@ -745,10 +760,38 @@ class Jeux:
                 self._interne.oui = False
                 self._marque_a = self.sys.monotonic()
             self.apps._refresh()
-            self._vide, self._vides, self._arret_refus = None, 0, None
+            self._vide, self._vides, self._arret_refus, self._refus_console = None, 0, None, 0
             self.hub.activite.auto("Serveur Minecraft arrêté : personne n'y jouait depuis %d minutes" % minutes, categorie="jeux_serveur")
             return "Personne ne jouait : le serveur est arrêté."
         self.apps.tasks.start("app", "Arrêt de Minecraft (personne ne joue)", job, APP, "app:" + APP)
+
+    def _arret_empeche(self, r):
+        """Pourquoi l'arrêt automatique, allumé, ne peut pas agir en ce moment. None : rien ne l'empêche, ou il n'a rien à faire."""
+        if not r["arret_vide"]["actif"] or not self.tourne() or self.maitrise.suspendue(APP):
+            return None
+        if "reveil" in self._risques(r):
+            return "Minecraft est réglé sur %s : l'arrêt automatique attend, car le réveil qui suivrait pourrait convertir le monde. Fige la version." % self._version_reglee()
+        e, mono = self.hub.minecraft.etat, self.sys.monotonic()
+        if self._depuis is not None and mono - self._depuis >= JEUNE_S and self._joueurs() is None:      # le temps qu'il démarre
+            if e and e.get("en_ligne") and e.get("noeud") == self.hub.node.name:
+                return "Le serveur ne dit pas combien de joueurs sont là : dans le doute, il n'est pas arrêté."
+            return "Le serveur ne répond pas quand la tour lui demande combien de joueurs sont là (« enable-status » éteint ?) : dans le doute, il n'est pas arrêté."
+        return self._arret_refus
+
+    def _suivre_refus(self, r):
+        """Un arrêt automatique qui n'agit jamais doit se voir : la page le dit tout de suite, une alerte douce après 24 heures de suite."""
+        e, texte = self._etat(), self._arret_empeche(r)
+        if texte is None:
+            fini = not r["arret_vide"]["actif"] or not self.tourne() or self._joueurs()      # ce n'est plus, ou pas, un empêchement
+            if fini and (e["refus_t"] or e["refus_dit"]):
+                self._noter(refus_t=None, refus_dit=False)
+            return
+        now = max(1, int(self.sys.now()))
+        if not e["refus_t"] or e["refus_t"] > now:
+            self._noter(refus_t=now)
+        elif not e["refus_dit"] and now - e["refus_t"] >= REFUS_ALERTE_S and self.maitrise.heure_sure():
+            self._noter(refus_dit=True)
+            self.hub.alerte("jeux_serveur", "info", "L'arrêt automatique de Minecraft est allumé, mais il ne peut pas agir depuis 24 heures. %s" % texte, app=APP)
 
     def _marquer(self, t):
         """« Arrêté par moi » : la pause du réveil, plus longue après des réveils pour rien, commence ici."""
@@ -802,9 +845,16 @@ class Jeux:
                 self._ecoute_essai = mono
                 self.ecoute_erreur = "Le port %d est pris par un autre programme : le réveil par connexion ne marche pas." % self.port_jeu
 
-    def _accepter(self, ip):
-        """(fil de l'écoute) La maison et Tailscale ; Internet seulement si Justin l'a voulu."""
-        return RJ.maison(ip) or self.reglages()["reveil"]["internet"]
+    def _accepter(self, ip, locale=None, portee=0):
+        """(fil de l'écoute) La maison et Tailscale ; Internet seulement si Justin l'a voulu. Interfaces ou Tailscale illisibles : Internet."""
+        if self.reglages()["reveil"]["internet"]:
+            return True
+        mono = self.sys.monotonic()
+        if self._reseau is None or not 0 <= mono - self._reseau[0] < 10:
+            self._reseau = (mono, RJ.reseaux(self.sys.read("/proc/net/route", ""), self.sys.read("/proc/net/if_inet6", "")))
+        st = getattr(self.hub.acces, "st", None)
+        ts = st.get("ip") if isinstance(st, dict) and st.get("etat") == "Running" else None
+        return RJ.maison(ip, locale, portee, self._reseau[1], ts)
 
     def _reveils_recents(self, e):
         now = self.sys.now()
@@ -901,6 +951,22 @@ class Jeux:
         self._noter(redem_fait=cle, redem_saute={"t": int(self.sys.now()), "texte": texte})
         self.hub.activite.auto(texte, categorie="jeux_serveur")
         return texte
+
+    def _suivre_echeance(self, regl):
+        """L'heure passe pendant que l'app est occupée, ou que l'horloge n'est pas sûre : le redémarrage n'a pas lieu, et c'est dit."""
+        r, now = regl["redemarrage"], self.sys.now()
+        o = self._occurrence(r["heure"], r["jours"], now, ANNONCES[0]) if r["actif"] and self.tourne() else None
+        fait = self._etat()["redem_fait"]
+        if o and now - o[1] <= RETARD_REDEM_S and o[0] != fait:
+            if not self.maitrise.heure_sure():
+                self._manque = (o[0], "l'heure de la tour n'était pas sûre.")
+            elif self._occupee():
+                self._manque = (o[0], "une autre opération sur les apps était en cours à ce moment-là.")
+        elif self._manque:
+            cle, raison = self._manque
+            self._manque = None
+            if o and o[0] == cle != fait:
+                self._sauter(cle, raison)
 
     def _annoncer(self, a, etape, t):
         """(hors de la boucle) Une annonce ne compte que si la console l'a prise. La liste est lue AVANT : qui y est a pu la lire."""
@@ -1221,7 +1287,7 @@ class Jeux:
     def status(self):
         """GET /api/jeux."""
         e, r, local = self._etat(), self.reglages(), self.installee() is not None
-        v = self._version_reglee()
+        v, refus = self._version_reglee(), self._arret_empeche(r) if local else None
         m, d = r["mondes"], r["redemarrage"]
         noeuds = self.hub.nodes(self.hub.node.status())
         return {"serveurs": self.serveurs(noeuds), "revision": (self.etat(noeuds) or {}).get("r"), "local": local, "reglages": r,
@@ -1230,7 +1296,7 @@ class Jeux:
                 "ecoute": {"active": self.ecoute is not None, "erreur": self.ecoute_erreur},
                 "version": {"reglee": v, "figee": bool(RE_FIGEE.fullmatch(v)), "actuelle": self._version_actuelle(), "risques": sorted(self._risques(r))} if local else None,
                 "reveils": {"n": len(self._reveils_recents(e)), "max": REVEILS_JOUR, "rien": e["rien"], "pause_fin": self._pause_fin(e)},
-                "arret_refus": self._arret_refus, "redem_saute": e["redem_saute"],
+                "arret_refus": refus and {"t": e["refus_t"] or int(self.sys.now()), "texte": refus}, "redem_saute": e["redem_saute"],
                 "redemarrage_prochain": self.prochain(d["heure"], d["jours"]) if d["actif"] and local else None,
                 "mondes": {"archives": MO.lister(self.dossier_mondes), "dossier": self.dossier_mondes, "derniere": e["derniere"],
                            "en_cours": self._archive.locked(), "save_off": e["save_off"] and not self._archive.locked(), "maj_refusee": e["maj_refusee"],

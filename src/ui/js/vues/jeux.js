@@ -48,6 +48,7 @@ function carteServeur(vue, s) {
     <header><span class="app-icone">${ic(s.icone)}</span><div><h2>${esc(s.nom)}</h2><small>${[NOM(s.noeud), esc(phraseJoueurs(s))].filter(Boolean).join(" · ")}</small></div>
       ${t ? `<span class="pastille cours">${ic("loader-circle", "tourne")}En cours</span>` : `<span class="pastille ${ton}"><i></i>${nom}</span>`}</header>
     ${veille ? `<p class="bandeau">${ic("moon")}Arrêté par la tour ${esc(quand(vue.d.arret_auto))}, car personne ne jouait.${vue.d.ecoute?.active ? " Le premier qui se connecte le réveille." : ""}</p>` : ""}
+    ${s.id === "minecraft" && s.local ? phraseRefus(vue) : ""}
     ${s.fermee ? `<p class="bandeau">${ic("clock")}Fermé par son horaire (fiche de l'app, Heures d'ouverture).</p>` : ""}
     ${s.motd && s.en_ligne ? `<p class="ju-motd">« ${esc(s.motd)} »</p>` : ""}
     ${rejoindre(s)}
@@ -124,6 +125,8 @@ function heureHtml(vue, b, v, label) {
   const cle = `juHeure_${b}`, x = vue.donnees[cle] ?? v;
   return `<div class="ju-heure"><label class="qr-heure"><span>À</span><input class="champ" type="time" value="${esc(x)}" data-champ="${cle}" data-rendre aria-label="${label}"></label>${x !== v && RE_HEURE.test(x) ? btn("ju-heure", "Enregistrer", { icone: "check", classe: "plein", d: { b } }) : ""}</div>`;
 }
+/** L'arrêt automatique est allumé mais ne peut pas agir : dit sur les onglets Serveur et Réglages. */
+const phraseRefus = (vue) => (typeof vue.d.arret_refus?.texte === "string" ? `<p class="bandeau" data-cle="ju-refus-arret">${ic("info")}<span><b>L'arrêt automatique n'agit pas</b> depuis ${esc(quand(vue.d.arret_refus.t).replace(/^aujourd'hui à /, ""))}. ${esc(vue.d.arret_refus.texte)}</span></p>` : "");
 function carteVersion(vue, m) {
   const v = objet(vue.d.version), reglee = String(v.reglee || "LATEST"), actuelle = /^\d{1,2}(\.\d{1,3}){1,2}$/.test(v.actuelle || "") ? v.actuelle : "", t = Boolean(tachePour("minecraft", vue.d.serveurs?.find((s) => s?.id === "minecraft" && s.local)?.noeud));
   return bloc("version", "tag", "Version de Minecraft", `
@@ -131,8 +134,8 @@ function carteVersion(vue, m) {
       : `<p class="bandeau warn">${ic("triangle-alert")}Minecraft est réglé sur ${esc(reglee)} : à chaque démarrage, le serveur peut passer à une version plus récente et convertir le monde, sans retour possible.</p>
       <p class="texte">Le réveil et le redémarrage à heure fixe ajoutent des démarrages. Pour les allumer, fige la version, ou fais archiver le monde avant chacun.</p>
       <div class="actions">${btn("ju-figer", actuelle ? `Figer sur ${actuelle}` : "Figer la version", { icone: "lock", classe: "plein", d: { v: actuelle }, off: !actuelle || t })}</div>
-      ${actuelle ? "" : `<p class="ju-aide">Démarre le serveur : sa version s'affichera ici.</p>`}`}
-    ${option("Archiver le monde avant chaque démarrage automatique", "Avant un réveil ou un redémarrage à heure fixe. Si l'archive échoue, il n'a pas lieu.", interrupteur("ju-basculer", m.avant_demarrage === true, { b: "mondes", k: "avant_demarrage" }, "Archiver le monde avant chaque démarrage automatique"))}`);
+      ${actuelle ? "" : `<p class="ju-aide">${vue.d.serveurs?.some((s) => s?.id === "minecraft" && s.local && s.en_ligne) ? "Le serveur n'annonce pas un numéro de version clair" : "Démarre le serveur pour lire sa version, ou"} ${vue.d.serveurs?.some((s) => s?.id === "minecraft" && s.local && s.en_ligne) ? ": " : ""}choisis-la toi-même dans les <a href="#/apps/minecraft">réglages de l'app</a>.</p>`}`}
+    ${option("Archiver le monde avant chaque démarrage automatique", "Avant un réveil ou un redémarrage à heure fixe. Si l'archive échoue, il n'a pas lieu. Chaque réveil fait alors une archive complète du monde : 6 par jour au plus.", interrupteur("ju-basculer", m.avant_demarrage === true, { b: "mondes", k: "avant_demarrage" }, "Archiver le monde avant chaque démarrage automatique"))}`);
 }
 function ongletReglages(vue, mc) {
   const r = objet(vue.d.reglages), a = objet(r.arret_vide), v = objet(r.reveil), d = objet(r.redemarrage), al = objet(r.alertes), ec = objet(vue.d.ecoute), c = objet(vue.d.choix);
@@ -141,16 +144,16 @@ function ongletReglages(vue, mc) {
     ${mc?.local ? option("Le serveur rame", "Quand il écrit lui-même qu'il n'arrive plus à suivre. Une par heure au plus.", interrupteur("ju-basculer", al.lenteur === true, { b: "alertes", k: "lenteur" }, "Le serveur rame")) : ""}
     <p class="note-fine">${ic("info")}Vers ton téléphone si Discord ou ntfy est réglé (<a href="#/reglages/notifications">Notifications</a>).</p>`);
   if (!mc?.local) return `<div class="jn-deux">${ailleurs(mc ? [mc] : [])}${alertes}</div>`;
-  const re = objet(vue.d.reveils), saute = vue.d.redem_saute, refus = vue.d.arret_refus;
+  const re = objet(vue.d.reveils), saute = vue.d.redem_saute;
   return `<div class="jn-deux"><div class="ju-col">${bloc("vide", "moon", "Arrêt quand c'est vide", `
       ${option("Arrêter le serveur quand personne ne joue", "Il libère le processeur et la mémoire de la tour. Le monde est enregistré avant.", interrupteur("ju-basculer", a.actif === true, { b: "arret_vide", k: "actif" }, "Arrêter le serveur quand personne ne joue"))}
-      ${a.actif && typeof refus?.texte === "string" ? `<p class="ju-aide">Dernier essai, ${esc(quand(refus.t))} : ${esc(refus.texte)}</p>` : ""}
+      ${phraseRefus(vue)}
       ${a.actif ? `<div class="jn-reglage"><p>Après</p>${segments("ju-choix", liste(c.minutes).map((x) => [entier(x), minutes(entier(x))]), a.minutes, "Durée sans joueur", ' data-b="arret_vide" data-k="minutes"')}</div>` : ""}`)}
     ${bloc("reveil", "zap", "Réveil", `
       ${option("Une connexion le réveille", "La tour garde la porte pendant que le serveur dort. Le joueur lit « Serveur en veille », attend une minute ou deux, puis revient.", interrupteur("ju-basculer", v.actif === true, { b: "reveil", k: "actif" }, "Une connexion le réveille"))}
       ${v.actif ? option("Seulement les joueurs de la liste blanche", "Le pseudo qui réveille est déclaré, pas prouvé : ça filtre les curieux, pas quelqu'un de décidé qui donne un pseudo de la liste. Pour entrer dans le jeu, le vrai serveur vérifie ensuite le compte.", interrupteur("ju-basculer", v.liste_blanche === true, { b: "reveil", k: "liste_blanche" }, "Seulement les joueurs de la liste blanche")) : ""}
-      ${v.actif ? option("Aussi depuis Internet", "Sans cette case, seules la maison et Tailscale peuvent le réveiller.", interrupteur("ju-basculer", v.internet === true, { b: "reveil", k: "internet" }, "Aussi depuis Internet")) : ""}
-      ${v.actif && v.internet ? `<p class="bandeau warn">${ic("triangle-alert")}N'importe qui sur Internet peut réveiller ton serveur, ${entier(re.max)} fois par jour au plus, si le port du jeu est ouvert sur ta box.</p>` : ""}
+      ${v.actif ? option("Aussi depuis Internet", "Sans cette case, seuls les appareils du même réseau que la tour et Tailscale peuvent le réveiller. Un tunnel installé sur la tour (cloudflared, WireGuard…) compte comme Internet.", interrupteur("ju-basculer", v.internet === true, { b: "reveil", k: "internet" }, "Aussi depuis Internet")) : ""}
+      ${v.actif && v.internet ? `<p class="bandeau warn">${ic("triangle-alert")}N'importe qui sur Internet peut réveiller ton serveur, ${entier(re.max)} fois par jour au plus, par ta box ou par un tunnel.</p>` : ""}
       ${v.actif ? `<p class="ju-aide">Réveils des dernières 24 heures : ${entier(re.n)} sur ${entier(re.max)}.${entier(re.pause_fin) ? ` En pause jusqu'à ${esc(quand(re.pause_fin))} : personne n'est entré après ${entier(re.rien) > 1 ? `les ${entier(re.rien)} derniers réveils` : "le dernier réveil"}.` : ""}</p>` : ""}
       ${v.actif && v.liste_blanche && !pseudos(vue.d.liste_blanche?.noms).length ? `<p class="bandeau warn">${ic("triangle-alert")}La liste blanche est vide : personne ne peut le réveiller. <a href="#/jeux/joueurs">Ajoute un joueur</a>.</p>` : ""}
       ${v.actif && !a.actif ? `<p class="bandeau">${ic("info")}Il ne sert qu'après un arrêt « quand c'est vide » : allume-le aussi.</p>` : ""}
