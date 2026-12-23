@@ -145,7 +145,7 @@ FICHE = [("role", "Rôle", mot(*config.ROLES)), ("version", "YDZ OS", VERSION),
 
 
 # ======================================================================================== les contrôles
-def C(etat, phrase, conseil=None, **faits):
+def C(etat, phrase, conseil=None, /, **faits):
     return {"etat": etat, "phrase": phrase, "conseil": conseil, "faits": faits}
 
 

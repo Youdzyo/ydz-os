@@ -13,9 +13,9 @@ RE_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\
 RE_CONTROLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 
 # Mots qui annoncent un secret : la valeur qui suit « = », « : » ou un espace après « -- » est masquée.
-MOTS = (r"(?:mot[ _-]?de[ _-]?passe|mdp|phrase|pass(?:word|wd|phrase)?|pwd|secret|token|jeton|billet|api[ _-]?key|apikey|"
-        r"cl[eé](?:[ _-][a-z]+)?|private[ _-]?key|auth[ _-]?key|authorization|cookie|set-cookie|credential[s]?|psk|pin|"
-        r"code[ _-]?pin|signature|x-ydz-sig|sujet|topic)")
+MOTS = (r"(?:mot[ _-]?de[ _-]?passe|mdp|pass(?:word|wd|phrase)|secret|token|jeton|api[ _-]?key|private[ _-]?key|auth[ _-]?key|"
+        r"authorization|credential[s]?|(?<![a-zà-ÿ])(?:pass|pwd|phrase|billet|cl[eé](?:[ _-][a-z]+)?|cookie|set-cookie|psk|pin|"
+        r"code[ _-]?pin|signature|x-ydz-sig|sujet|topic))")
 MOTIFS = (
     (re.compile(r"-----BEGIN [^-]{0,40}-----.*", re.S), M),
     (re.compile(r"\bydzr_[A-Za-z0-9_-]+"), "ydzr_" + M),
