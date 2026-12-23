@@ -424,14 +424,18 @@ class Rapport:
                 c[cle] = min(MAX_COMPTEUR, c.get(cle, 0) + n)
         self._sale = True
 
-    def sauver(self, force=False):
-        """Au plus une écriture par jour (le premier relevé d'un nouveau jour), plus l'arrêt du démon (force)."""
+    def sauver(self, force=False, en_plus=False):
+        """Au plus une écriture par jour (le premier relevé d'un nouveau jour), plus l'arrêt du démon (force).
+        `en_plus` (annonce, A64-01) : cette écriture ne remplace pas celle du jour, qui aura lieu à son heure : un démon
+        tué ne perd jamais plus de compteurs à cause d'elle."""
         with self.lock:
             if not self._sale:
                 return False
             jour = time.strftime("%Y-%m-%d", time.localtime(self.sys.now()))
             if not force and (self.d["jour_ecrit"] == jour or self.sys.monotonic() - self._demarre < 3600):
                 return False
+            if en_plus:
+                jour = self.d["jour_ecrit"]
             self.d["jour_ecrit"] = jour
             out = {"v": 2, "courant": dict(self.d["courant"]), "mois": {k: dict(v) for k, v in self.d["mois"].items()},
                    "semaine": dict(self.d["semaine"]),
@@ -500,7 +504,7 @@ class Rapport:
             if annonce or annonce_s:
                 # A64-01 : sur le disque AVANT l'envoi. Démon tué entre les deux : au pire une annonce non envoyée,
                 # jamais la même à chaque redémarrage
-                self.sauver(force=True)
+                self.sauver(force=True, en_plus=True)
         if annonce:
             try:
                 self.hub.alerte("rapport", "info", "Le rapport de %s est prêt" % nom_mois(annonce),
