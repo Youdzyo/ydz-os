@@ -92,8 +92,11 @@ SERVICES = {"ydzd": ("Service principal", "ydzd.service"), "ecran": ("Écran", "
 ETATS_UNITE = ("active", "inactive", "failed", "activating", "deactivating", "reloading", "unknown")
 VERSION = forme(r"^\d{1,4}(\.\d{1,5}){1,3}([-+~][0-9A-Za-z.+~-]{1,20})?$")
 PCT = nombre(0, 100, " %")
-CONTROLES_MATERIEL = ("config", "nom", "usb", "eeprom", "ventilo", "ecran", "badge", "sata", "samba", "nvme", "zram",
-                      "avahi-daemon", "unattended-upgrades", "install", "catalogue", "appairage")
+CONTROLES_MATERIEL = {"config": "Fichier ydz.conf", "nom": "Nom d'hôte", "usb": "Courant USB", "eeprom": "EEPROM", "ventilo": "Ventilateur",
+                      "ecran": "Écran", "badge": "Badge", "sata": "Contrôleur SATA", "samba": "Partages Samba", "nvme": "SSD NVMe",
+                      "zram": "Mémoire compressée (zram)", "avahi-daemon": "Découverte réseau (avahi)",
+                      "unattended-upgrades": "Mises à jour de sécurité automatiques", "install": "Installation",
+                      "catalogue": "Catalogue d'apps", "appairage": "Appairage avec le hub"}
 APPS = lambda v: None                # listes d'apps : validées à part, avec le catalogue (composer)      # noqa: E731
 
 BLANCHE = {   # contrôle -> [(clé du fait, libellé, validateur)] : RIEN d'autre n'entre dans le fichier
@@ -132,7 +135,7 @@ BLANCHE = {   # contrôle -> [(clé du fait, libellé, validateur)] : RIEN d'aut
     "demarrage": [("depuis_s", "Allumé depuis", duree), ("cause", "Cause du dernier démarrage", mot(*CAUSES))],
     "integrite": [("etat", "Fichiers de YDZ OS", mot("ok", "modifie", "reference", "refaite")), ("fichiers", "Fichiers contrôlés", entier(0, 10 ** 5)),
                   ("modifies", "Modifiés", entier(0, 10 ** 5)), ("ajoutes", "Ajoutés", entier(0, 10 ** 5)), ("disparus", "Disparus", entier(0, 10 ** 5))],
-    "materiel": [(k, k, mot("ok", "warn", "err", "info")) for k in CONTROLES_MATERIEL]
+    "materiel": [(k, v, mot("ok", "warn", "err", "info")) for k, v in CONTROLES_MATERIEL.items()]
                 + [("autres_pi", "Autres Pi en ligne", entier(0, 64)), ("autres_pi_absents", "Autres Pi hors ligne", entier(0, 64))],
 }
 FICHE = [("role", "Rôle", mot(*config.ROLES)), ("version", "YDZ OS", VERSION),

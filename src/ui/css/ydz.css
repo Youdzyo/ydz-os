@@ -2992,7 +2992,7 @@ a.puce-mois { display: inline-flex; align-items: center; }
 @media (max-width: 1100px) { .sa-diag-tete { grid-template-columns: auto minmax(0, 1fr); } .sa-diag-tete .actions { grid-column: 1 / -1; justify-content: stretch; } }
 @media (max-width: 900px) { .sa-grille { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
-  .sa-diag-tete .actions .btn { flex: 1 1 100%; justify-content: center; min-width: 0; white-space: normal; font-size: 16px; line-height: 1.2; }
+  .sa-diag-tete .actions .btn { flex: 1 1 100%; justify-content: center; min-width: 0; padding: 0 10px; white-space: normal; font-size: 15px; line-height: 1.2; }
   .sa-diag-textes h2 { font-size: 19px; }
   .sa-onglets .segments { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
   .sa-ag-ligne { grid-template-columns: 50px 36px minmax(0, 1fr) auto; gap: 10px; }

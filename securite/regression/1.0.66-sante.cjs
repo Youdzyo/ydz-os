@@ -72,6 +72,11 @@ s._cmd_smartctl = lambda a, i: json.dumps({"smart_status": {"passed": True}, "te
 s._cmd_vcgencmd = lambda a, i: "     EXT5V_V volt(24)=4.93120000V\n" if a[1].startswith("pmic") else "throttled=0x50000\n" if a[1] == "get_throttled" else Res(1)
 PAQ = ["bluez", "curl", "libcurl4t64", "libssh2-1t64", "linux-image-rpi-2712", "nano", "openssh-client", "raspi-config", "rpi-eeprom", "tzdata", "vim-common", "wpasupplicant"]
 s._cmd_apt_get = lambda a, i: (time.sleep(0.3), "".join("Inst %s [1.0] (1.1 Debian:13.2/stable [arm64])\n" % p for p in PAQ))[1]
+T0 = time.time()
+for pid, (nom, part, cg) in {"812": ("java", 96, "docker-" + "3f" * 32 + ".scope"), "1290": ("chromium", 41, "ydz-kiosk.service"), "640": ("python3", 9, "ydzd.service")}.items():
+    f["/proc/%s/stat" % pid] = lambda pid=pid, nom=nom, part=part: "%s (%s) S 1 1 1 0 -1 4 1 0 0 0 %d 0 0 0 20 0 1 0 100 1 1\n" % (pid, nom, 5000 + part * (time.time() - T0))
+    f["/proc/%s/cgroup" % pid] = "0::/system.slice/%s\n" % cg
+f["/proc/stat"] = lambda: "cpu  %d 0 0 %d 0 0 0 0 0 0\n" % (9000 + 160 * (time.time() - T0), 90000 + 240 * (time.time() - T0))
 f["@date:" + materiel.LISTES_APT] = now - 5 * J
 HOSTILE = [False]
 def journalctl(a, i):
@@ -190,8 +195,8 @@ const DEBORDE = (largeur) => ({
   const TEL = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
   const PC = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
   const TOUR = { viewport: { width: 1280, height: 720 }, hasTouch: true };
-  const lancer = async (p) => { await p.click('[data-action="sa-lancer"]'); await p.waitForSelector('.sa-diag .tourne'); await p.waitForSelector('[data-action="sa-fichier"]', { timeout: 60000 }); await pause(500); };
-  const scene = (p, y) => p.evaluate((h) => document.querySelector('.scene').scrollTo(0, h), y);
+  const lancer = async (p) => { await p.click('[data-action="sa-lancer"]'); await p.waitForSelector('.sa-diag .jauge'); await p.waitForSelector('[data-action="sa-fichier"]', { timeout: 60000 }); await pause(500); };
+  const enHaut = async (p) => { await p.evaluate(() => document.querySelector('.scene').scrollTo(0, 0)); await pause(5000); };
   const versCarte = async (p, cle) => { await p.evaluate((c) => { const s = document.querySelector('.scene'), e = document.querySelector(`[data-cle="${c}"]`); s.scrollTo(0, s.scrollTop + e.getBoundingClientRect().top - 12); }, cle); await pause(350); };
   try {
     // ============================================================== 1. téléphone
@@ -213,7 +218,9 @@ const DEBORDE = (largeur) => ({
     verifier('S1', !avant.fichier && /Tout vérifier/.test(avant.t) && /en cours/.test(pendant.t) && pendant.off, 'avant : pas de fichier à télécharger ; pendant : avancement, bouton éteint', JSON.stringify({ avant, pendant }));
     verifier('S2', /1 problème trouvé/.test(r.t) && r.etats[0][0] === 'sc-apps' && r.etats.filter((e) => e[1] === 'probleme').length === 1 && r.etats.filter((e) => e[1] === 'surveiller').length === 1
       && /FreshRSS/.test(r.txt) && /27 W/.test(r.txt) && o.large <= 390 && !o.deborde.length, 'diagnostic : le problème d\'abord (FreshRSS en boucle), puis le courant, conseils, rien ne déborde à 390 px', JSON.stringify({ r, o }));
+    if (CAPTURES) { await p.setViewportSize({ width: 390, height: 1120 }); await enHaut(p); }
     await capture(p, '01-diagnostic-telephone.png');
+    await p.setViewportSize({ width: 390, height: 844 });
     await p.click('[data-action="sa-bons"]');
     await pause(300);
     r = await p.evaluate(() => document.querySelectorAll('[data-cle="sa-bons"] > li').length);
@@ -270,6 +277,7 @@ const DEBORDE = (largeur) => ({
     o = await p.evaluate(DEBORDE, 1440);
     r = await p.evaluate(() => ({ cols: getComputedStyle(document.querySelector('.sa-grille')).gridTemplateColumns.split(' ').length, t: document.querySelector('.sa-diag-textes h2').innerText }));
     verifier('P1', r.cols === 2 && /1 problème/.test(r.t) && !o.deborde.length, 'PC : deux colonnes, diagnostic affiché', JSON.stringify({ r, o }));
+    if (CAPTURES) await enHaut(p);
     await capture(p, '02-diagnostic-pc.png');
     await p.goto(`${B}/#/sante/journal`);
     await p.waitForSelector('[data-action="sa-lire"]');
@@ -303,6 +311,7 @@ const DEBORDE = (largeur) => ({
     await lancer(p);
     o = await p.evaluate(DEBORDE, 1280);
     verifier('T1', await p.locator('.dialogue.pin').count() === 0 && !o.deborde.length, 'écran de la tour : le diagnostic se lance sans code, rien ne déborde', JSON.stringify(o));
+    if (CAPTURES) await enHaut(p);
     await capture(p, '06-diagnostic-ecran-tour.png');
     await p.click('[data-action="sa-fichier"]');
     await p.waitForSelector('.dialogue.pin', { timeout: 8000 });
