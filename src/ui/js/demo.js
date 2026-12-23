@@ -287,8 +287,10 @@ function etat() {
 const PHOTOS = new URLSearchParams(location.search).get("photos") === "0" ? [] : PHOTOS_DEMO.map(({ scene, ...p }, i) => ({ ...p, vignette: new URLSearchParams(location.search).get("vignettes") !== "0" || i % 2 === 0 }));
 const ALBUMS = PHOTOS.length ? ALBUMS_DEMO.map((a) => ({ ...a, photos: a.photos.slice() })) : [];
 let photosTour = 0;                                 // 1.0.65 : change à chaque ajout, retrait ou album modifié
+const photosVersion = () => `demo${photosTour}${DEMO_REG.galerie_ecran}${DEMO_REG.cadre_source}`;
 function photosResume() {
-  return { nombre: PHOTOS.length, version: `demo${photosTour}${DEMO_REG.galerie_ecran}${DEMO_REG.cadre_source}` };
+  const l = DEMO_Q.get("affichage") === "1" ? photosListe() : null;       // l'écran sans code : le nombre de sa sélection
+  return { nombre: l ? (l.cadre || l.photos).length : PHOTOS.length, version: photosVersion() };
 }
 const albumsPublics = () => ALBUMS.map((a) => ({ id: a.id, nom: a.nom, photos: a.photos.slice(), nombre: a.photos.length })).sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
 /** POST /api/photos/albums (même contrat que photos.regler_album). */
@@ -312,7 +314,9 @@ function albumsAgir(b) {
   }
   photosTour += 1;
   noterAction("creer" in b ? "Album du cadre créé" : b.supprimer ? "Album du cadre supprimé" : "Album du cadre modifié");
-  return ok({ album: a.id, albums: albumsPublics() });
+  const rejoue = b.supprimer === true && DEMO_REG.cadre_source === `album:${a.id}`;
+  if (rejoue) DEMO_REG.cadre_source = "tout";
+  return ok({ album: a.id, albums: albumsPublics(), ...(rejoue ? { cadre_source: "tout" } : {}) });
 }
 function photoJourDemo() {
   const auj = new Date(), md = `-${String(auj.getMonth() + 1).padStart(2, "0")}-${String(auj.getDate()).padStart(2, "0")}`;
@@ -325,16 +329,22 @@ function photoJourDemo() {
 function photosListe() {
   const tout = photosListeEntiere(), R = DEMO_REG, galerie = R.galerie_ecran;
   if (DEMO_Q.get("affichage") !== "1" || galerie === "tout" || (galerie === "cadre" && R.cadre_source === "tout")) return { ...tout, galerie, restreinte: false };
-  const choisies = photosDe(R.cadre_source, tout.photos, tout.albums), jouees = choisies.length ? choisies : tout.photos;
+  const choisies = photosDe(R.cadre_source, tout.photos, tout.albums), jouees = choisies.length || R.cadre_source.startsWith("album:") ? choisies : tout.photos;
   const ids = new Set(jouees.map((p) => p.id)), eteinte = galerie === "eteinte";
   const photos = eteinte ? [] : tout.photos.filter((p) => ids.has(p.id));
   return { ...tout, galerie, restreinte: true, photos, nombre: photos.length, octets: photos.reduce((t, p) => t + p.octets, 0),
     albums: eteinte || !choisies.length ? [] : tout.albums.filter((a) => `album:${a.id}` === R.cadre_source), ...(eteinte ? { cadre: [...ids] } : {}) };
 }
+/** Même règle que photos.py (cadre_vide) ; ?joue=album:00000000 : un album introuvable. */
+function cadreVideDemo(source) {
+  if (!source.startsWith("album:")) return null;
+  const a = ALBUMS.find((x) => `album:${x.id}` === source);
+  return !a ? "supprime" : a.photos.length ? null : "vide";
+}
 function photosListeEntiere() {
   const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);
   return { photos: PHOTOS.slice().sort((a, b) => b.ajout - a.ajout), nombre: PHOTOS.length, octets, max_photos: 500, max_octets: 2e9,
-    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"],
+    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosVersion(), types: ["JPEG", "PNG", "WebP"],
     albums: albumsPublics(), max_albums: 20 };
 }
 function photoAjouter(fichier) {
@@ -402,7 +412,7 @@ function affichageDemo(noeuds) {
     nuit: nuitDemo(R, nuit),
     matin: matinDemo(),
     cadre: cadreDemo(),
-    cadre_source: R.cadre_source.startsWith("album:") && !ALBUMS.some((a) => `album:${a.id}` === R.cadre_source) ? "tout" : R.cadre_source,
+    cadre_source: R.cadre_source, cadre_vide: cadreVideDemo(R.cadre_source),
     photo_jour: photoJourDemo(),                    // 1.0.65
     galerie_ecran: R.galerie_ecran,                 // 1.0.65 (?galerie=tout|eteinte, ?joue=album:a1b2c3d4)
     fond_anime: R.fond_anime,                       // 1.0.65 (?fond=1, avec ?ciel=aube|jour|crepuscule|nuit et ?meteo=…)

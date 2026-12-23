@@ -555,7 +555,8 @@ def a_diag(n, r):
 # =============================================================================
 @route("GET", "/api/etat", "lecture", hub=True)
 def h_etat(n, r):
-    return n.hub.snapshot(n.status())
+    etat = n.hub.snapshot(n.status())
+    return n.hub.photos.pour_ecran(etat) if ecran_seul(n, r.ctx) else etat       # 1.0.65 (A65-03f)
 
 
 @route("GET", "/api/noeuds", "lecture", hub=True)

@@ -318,11 +318,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self._secu()
             self.end_headers()
-            self._event("etat", node.hub.snapshot(node.status()))
+            self._event("etat", self._etat_pour(ctx, node.hub.snapshot(node.status())))
             while not node.stop.is_set():
                 try:
                     kind, data = q.get(timeout=15)
-                    self._event(kind, data)
+                    self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
                 except queue.Empty:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
@@ -330,6 +330,12 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             node.events.unsubscribe(q)
+
+    def _etat_pour(self, ctx, etat):
+        """1.0.65 (A65-03f) : le flux porte le même état que /api/etat : même réduction pour l'écran sans code."""
+        from .node import ecran_seul
+        node = self.server.node
+        return node.hub.photos.pour_ecran(etat) if ecran_seul(node, ctx) else etat
 
     def _event(self, kind, data):
         self.wfile.write(("event: %s\ndata: %s\n\n" % (

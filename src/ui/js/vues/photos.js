@@ -31,9 +31,10 @@ function melanger(l) {
   return a;
 }
 function preparerOrdre(c) {
-  // 1.0.65 : la source choisie ; si elle est vide (album vide, aucun souvenir ce mois-ci), toutes les photos
+  // 1.0.65 : la source choisie ; une source par date vide (aucun souvenir ce mois-ci) : toutes les photos ; un album vide ou
+  // introuvable : rien, jamais le reste (A65-03b ; même règle que photos.py)
   const choisies = cadre.restreinte ? cadre.liste : photosDe(c.source, cadre.liste, cadre.albums);
-  const l = (choisies.length ? choisies : cadre.liste || []).filter((p) => !cadre.rate.has(p.id));
+  const l = (choisies.length || String(c.source).startsWith("album:") ? choisies : cadre.liste || []).filter((p) => !cadre.rate.has(p.id));
   cadre.ordre = c.ordre === "date" ? l.slice().sort((a, b) => a.ajout - b.ajout || (a.id < b.id ? -1 : 1)).map((p) => p.id) : melanger(l.map((p) => p.id));
   cadre.ordreVu = c.ordre;
   cadre.source = c.source;
@@ -129,6 +130,7 @@ function tourDeCadre() {
   if (!scene || !S.etat) return;
   // 1.0.65 : galerie ouverte : le diaporama s'arrête et rend ses images (3 grandes images au plus dans la page)
   if (galerieOuverte()) { if (scene.firstChild) scene.replaceChildren(); return; }
+  if (S.etat.affichage?.cadre_vide) { if (scene.firstChild) scene.replaceChildren(); return; }     // A65-03b : rien, tout de suite
   if (S.veille || document.hidden) return;
   const c = reglagesCadre(S.etat);
   const version = S.etat.photos?.version ?? null;
@@ -176,12 +178,14 @@ export function pagePhotoJour(e) {
   </section>`;
 }
 
+const VIDE_ECRAN = { vide: "Cet album est vide.", supprime: "Choisis ce que le cadre joue (Réglages › Cadre photo)." };
 /** La page « Cadre photo » de l'écran de la tour (en rotation, ou seule). */
 export function pagePhotos(e) {
   const c = e?.affichage?.cadre || {};
-  const pos = ["bas-droite", "bas-gauche", "haut-droite", "haut-gauche"].includes(c.horloge) ? c.horloge : null;
+  const muet = VIDE_ECRAN[e?.affichage?.cadre_vide];           // 1.0.65 : son album est vide ou introuvable : il ne joue rien
+  const pos = muet && c.horloge === "aucune" ? "bas-droite" : ["bas-droite", "bas-gauche", "haut-droite", "haut-gauche"].includes(c.horloge) ? c.horloge : null;
   const d = new Date();
-  const vide_ = !(e?.photos?.nombre > 0);
+  const vide_ = Boolean(muet) || !(e?.photos?.nombre > 0);
   // la pastille du mode (en bas à droite) et celle du minuteur (en bas à gauche) restent visibles : l'horloge monte
   const decale = (pos === "bas-droite" && e?.mode?.actif && e.mode.actif !== "normal")
     || (pos === "bas-gauche" && e?.horloge?.minuteurs?.length > 0);
@@ -190,7 +194,7 @@ export function pagePhotos(e) {
   }
   return `<section class="cadre-photo" data-cle="p-photos"${vide_ || galerieEteinte() ? "" : ' data-action="galerie-ouvrir"'}>
     <div class="cp-scene" data-cle="cp-scene" data-fige role="img" aria-label="Cadre photo"></div>
-    ${vide_ ? `<p class="cp-vide">${ic("images")}<span>Aucune photo pour l'instant : ajoute-les depuis ton téléphone (Réglages › Cadre photo).</span></p>` : ""}
+    ${vide_ ? `<p class="cp-vide">${ic("images")}<span>${muet || "Aucune photo pour l'instant : ajoute-les depuis ton téléphone (Réglages › Cadre photo)."}</span></p>` : ""}
     ${pos ? `<time class="cp-heure ${pos}${decale ? " decale" : ""}" data-cle="cp-heure"><b>${deux(d.getHours())}:${deux(d.getMinutes())}</b><span>${esc(d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</span></time>` : ""}
   </section>`;
 }
@@ -234,7 +238,7 @@ function vignette(p, choix) {
 // 1.0.65 : les albums. Une liste déroulante groupée (toutes, ce mois-ci, mes albums, par année, par mois).
 function optionsSources(l, actuelle) {
   const tout = sources(l?.photos, l?.albums);
-  if (!tout.some((s) => s.source === actuelle)) tout.push({ source: actuelle, nom: nomSource(actuelle, l?.photos, l?.albums), nombre: 0, groupe: "" });
+  if (!tout.some((s) => s.source === actuelle)) tout.push({ source: actuelle, nom: actuelle.startsWith("album:") ? "Album introuvable" : nomSource(actuelle, l?.photos, l?.albums), nombre: 0, groupe: "" });
   const option = (s) => `<option value="${esc(s.source)}"${s.source === actuelle ? " selected" : ""}>${esc(s.nom)} (${nf(s.nombre)})</option>`;
   return tout.filter((s) => !s.groupe).map(option).join("") + ["Mes albums", "Par année", "Par mois"].map((g) => {
     const x = tout.filter((s) => s.groupe === g);
@@ -293,7 +297,7 @@ if (typeof window !== "undefined") setInterval(completerVignettes, 700);
 
 const GALERIES = [["cadre", "Ce que le cadre joue"], ["tout", "Toutes les photos"], ["eteinte", "Éteinte"]];
 const GALERIE_DIT = {
-  cadre: "Sans ton code, l'écran ne reçoit que les photos que le cadre joue : ni les autres, ni leurs dates, ni le nom de tes autres albums.",
+  cadre: "Sans ton code, l'écran ne reçoit que les photos que le cadre joue : ni les autres, ni leurs dates, ni le nom de tes autres albums. Un album vide : rien. Un mois ou une année sans photo : le cadre joue toutes les photos, et l'écran les voit toutes (sans le nom de tes albums).",
   tout: "N'importe qui devant l'écran peut feuilleter toutes les photos et lire le nom de tes albums, sans code.",
   eteinte: "Toucher le cadre n'ouvre rien. Le diaporama continue.",
 };
@@ -323,7 +327,8 @@ export function panneauPhotos(vue) {
     ${c.actif ? `
     <div class="sous-reglage"><span class="libelle-champ">${ic("book-marked")}Le cadre joue</span>
       ${borne ? `<p class="note-fine">Ta sélection. Pour la changer : ton téléphone ou ton PC, avec ton code.</p>` : `<select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>`}
-      ${l && !borne && joue !== "tout" && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
+      ${a.cadre_vide ? `<p class="bandeau warn" data-cle="cp-cadre-vide">${ic("triangle-alert")}${a.cadre_vide === "supprime" ? "L'album choisi n'existe plus : le cadre ne montre rien. Choisis ce qu'il joue." : "Cet album est vide : le cadre ne montre rien. Mets-y des photos, ou choisis autre chose."}</p>` : ""}
+      ${l && !borne && joue !== "tout" && !joue.startsWith("album:") && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("timer")}Chaque photo reste</span>
       <div class="segments">${DUREES.map(([v, nom]) => `<button type="button" class="${c.duree_s === v ? "actif" : ""}" data-action="cadre-duree" data-v="${v}">${nom}</button>`).join("")}</div></div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("layers")}Ordre</span>
@@ -409,6 +414,7 @@ export const actionsGalerie = {
     if (S.affichage && S.etat?.tour?.etat === "crit") return;
     const c = reglagesCadre(S.etat);
     const vue = [...document.querySelectorAll(".cadre-photo .cp-calque")].pop()?.dataset.photo;
+    if (S.etat?.affichage?.cadre_vide) return;
     const source = photosDe(c.source, cadre.liste, cadre.albums).length ? c.source : "tout";
     ouvrirGalerie({ id: vue, source: source || "tout", surFin: (id) => { cadre.forcer = id; cadre.prochaineA = 0; } });
   },
@@ -461,8 +467,9 @@ export const actionsPhotos = {
   },
   async "album-supprimer"({ id }) {
     const a = this.photos?.albums?.find((x) => x.id === id);
-    if (!a || !(await confirmer({ titre: "Supprimer cet album ?", texte: `« ${esc(a.nom)} » disparaît. Ses photos restent dans le cadre.`, libelle: "Supprimer", danger: true, icone: "trash-2" }))) return;
-    await agirAlbum(this, { album: id, supprimer: true });
+    if (!a || !(await confirmer({ titre: "Supprimer cet album ?", texte: `« ${esc(a.nom)} » disparaît. Ses photos restent sur la tour.${S.etat?.affichage?.cadre_source === `album:${id}` ? " Le cadre le joue en ce moment : le cadre rejouera toutes les photos." : ""}`, libelle: "Supprimer", danger: true, icone: "trash-2" }))) return;
+    const r = await agirAlbum(this, { album: id, supprimer: true });
+    if (r.cadre_source && S.etat?.affichage) Object.assign(S.etat.affichage, { cadre_source: r.cadre_source, cadre_vide: null });
     if (this.donnees.cpFiltre === `album:${id}`) this.donnees.cpFiltre = "tout";
     toast("Album supprimé.", "ok");
   },

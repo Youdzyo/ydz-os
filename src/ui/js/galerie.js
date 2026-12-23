@@ -279,6 +279,8 @@ let dernierGlisse = 0;
 function battre() {
   if (!G.ouverte) return;
   if (galerieEteinte()) { fermerGalerie(); return; }      // éteinte depuis un téléphone pendant qu'elle est ouverte
+  // A65-03e : une alerte critique arrive : retour au cadre, dessous ; le toucher va à l'alerte (ydz.css), jamais aux photos
+  if (S.affichage && S.etat?.tour?.etat === "crit") { fermerGalerie(); return; }
   const h = document.querySelector('[data-cle="galerie"]');
   if (h && h !== G.hote) installer(h);
   else if (!h && G.hote) { fermerGalerie(); return; }     // la page du cadre n'est plus là (nuit, plage horaire finie)

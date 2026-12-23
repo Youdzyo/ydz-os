@@ -588,13 +588,10 @@ class Maison:
                 "plage": r["cadre_plage"], "debut": r["cadre_debut"], "fin": r["cadre_fin"], "seul": r["cadre_seul"],
                 "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans)}
 
-    def _source(self, r):
-        """1.0.65 : un album supprimé depuis : le cadre rejoue toutes les photos (calculé, sans rien réécrire)."""
-        s = r["cadre_source"]
+    def _cadre_vide(self):
+        """1.0.65 (A65-03b, d) : « vide » ou « supprime » si le cadre ne joue rien à cause de son album, sinon None."""
         photos = getattr(self.hub, "photos", None)
-        if s.startswith("album:") and photos is not None and photos.index is not None and not photos.album_existe(s[6:]):
-            return "tout"
-        return s
+        return photos.cadre_vide() if photos is not None else None
 
     def photo_jour(self, matin):
         """1.0.65 : la photo du jour, dans la fenêtre du rapport du matin. Mémoire seulement (appelé par /api/etat)."""
@@ -609,7 +606,7 @@ class Maison:
     def status(self, nodes=None):
         r = self.reglages()
         matin = self.matin()
-        return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": self._source(r), "photo_jour": self.photo_jour(matin),
+        return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": r["cadre_source"], "cadre_vide": self._cadre_vide(), "photo_jour": self.photo_jour(matin),
                 "fond_anime": r["fond_anime"], "galerie_ecran": r["galerie_ecran"],
                 "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,

@@ -62,7 +62,14 @@ sont pas dans l'index (en mémoire, d'après les fichiers présents) : en ajoute
 
 1.0.65, écran de la tour (A65-03) : sans session PIN, l'écran ne reçoit que ce que le réglage galerie_ecran permet : ce que
 le cadre joue (défaut), tout, ou rien (« eteinte » : seulement les identifiants que le cadre joue, pour le diaporama). Le
-filtre est ici (liste, lire, lire_vignette, photo_du_jour) : la page n'a rien à cacher, elle ne reçoit pas le reste.
+filtre est ici (liste, lire, lire_vignette, photo_du_jour, pour_ecran) : la page n'a rien à cacher, elle ne reçoit pas le reste.
+
+Ce que le cadre joue quand sa source ne donne rien (A65-03b à d) :
+  - un ALBUM de Justin est un choix de vie privée : vide, ou introuvable (état ancien ou abîmé), le cadre ne joue RIEN et
+    l'écran sans code ne voit rien ; il ne retombe jamais sur toutes les photos. Supprimer l'album que le cadre joue met le
+    réglage sur « tout », explicitement (c'est fait sous code, et la confirmation le dit) ;
+  - une source PAR DATE (mois, année, « ce mois-ci les années passées ») n'en est pas un : vide (un mois sans souvenir), le
+    cadre rejoue toutes les photos ; l'écran sans code les voit donc toutes, sans les noms d'albums. C'est voulu.
 """
 import atexit
 import calendar
@@ -897,21 +904,40 @@ class Photos:
         return r.get("cadre_source", "tout"), r.get("galerie_ecran", "cadre"), r.get("cadre_actif") is True
 
     def _jouees(self, source, t):
-        """(entrées (id, jour, source du jour) que le cadre joue, vrai si c'est bien la source choisie). Même règle que la page
-        (albums.js, photosDe) : une source vide, ou un album supprimé : le cadre joue toutes les photos. Sans verrou."""
+        """(entrées (id, jour, source du jour) que le cadre joue, vrai si c'est bien la source choisie). Une source par date
+        vide : toutes les photos ; un album vide ou introuvable : rien, jamais le reste (voir l'en-tête). Sans verrou."""
         dates, albums = self._vue
         genre, _x, valeur = source.partition(":")
         if genre == "tout":
             return dates, True
         if genre == "album":
             voulus = set(albums.get(valeur, ()))
-            lot = tuple(e for e in dates if e[0] in voulus)
+            return tuple(e for e in dates if e[0] in voulus), True
         elif genre == "ce-mois":
             jour = self._jour_de(t)
             lot = tuple(e for e in dates if e[2] == "p" and e[1][5:7] == jour[5:7] and e[1][:4] < jour[:4])
         else:                                       # mois:AAAA-MM, annee:AAAA
             lot = tuple(e for e in dates if e[1].startswith(valeur + "-"))
         return (lot, True) if lot else (dates, False)
+
+    def cadre_vide(self):
+        """Pourquoi le cadre ne joue rien : « vide » (son album n'a pas de photo), « supprime » (son album n'existe pas), ou
+        None. Mémoire seulement (/api/etat)."""
+        source = self._reglages()[0]
+        if self.index is None or not source.startswith("album:"):
+            return None
+        if source[6:] not in self._vue[1]:
+            return "supprime"
+        return None if self._jouees(source, 0)[0] else "vide"
+
+    def pour_ecran(self, etat):
+        """A65-03f : l'état donné à l'écran sans code : le nombre des photos qu'il peut lire, pas le total (copie : le même état
+        est partagé avec les autres appareils)."""
+        source, galerie, actif = self._reglages()
+        if galerie == "tout" or not isinstance(etat.get("photos"), dict):
+            return etat
+        n = 0 if galerie == "eteinte" and not actif else len(self._jouees(source, self.sys.now())[0])
+        return dict(etat, photos=dict(etat["photos"], nombre=n))
 
     def _permise(self, ident):
         """L'écran de la tour, sans code, peut-il lire cette photo (et sa vignette) ?"""
@@ -934,7 +960,7 @@ class Photos:
             return out
         lot, choisie = self._jouees(source, self.sys.now())
         jouees = {e[0] for e in lot}
-        album = source[6:] if choisie and source.startswith("album:") else None
+        album = source[6:] if lot and choisie and source.startswith("album:") else None
         out["restreinte"] = True
         if galerie == "eteinte":                    # le diaporama, lui, continue : des identifiants, rien d'autre
             out.update(photos=[], albums=[], cadre=[e[0] for e in lot] if actif else [])
@@ -1289,9 +1315,15 @@ class Photos:
                                                 "photos de la tour. Retire-le (en administrateur)." % ALBUMS, "albums")
                         raise ApiError(507, "L'album n'a pas pu être enregistré (disque plein ?).", "disque_plein")
                     self._publier()
-                return {"album": ident if ident in self.albums else None, "albums": self._albums_publics()}
+                out = {"album": ident if ident in self.albums else None, "albums": self._albums_publics()}
         finally:
             os.close(fd)
+        # A65-03c : l'album que le cadre jouait vient d'être supprimé (sous code) : le réglage devient « tout », en clair. Après la
+        # suppression : si l'écriture du réglage manquait, le cadre ne jouerait rien (le cas prudent).
+        if b.get("supprimer") is True and "creer" not in b and self._reglages()[0] == "album:" + ident:
+            self.hub.maison.regler({"cadre_source": "tout"})
+            out["cadre_source"] = "tout"
+        return out
 
     def _fiche(self, ident):
         e = self.index[ident]

@@ -293,6 +293,43 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     await regler({ galerie_ecran: 'cadre', cadre_source: 'tout' });
     await p.context().close();
 
+    // A65-03b, c : l'album du cadre se vide, puis est supprimé
+    const album = (corps) => fetch(B + '/api/photos/albums', { method: 'POST', headers: { ...J, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }).then((x) => x.json());
+    const prov = (await album({ creer: 'Provisoire', photos: info.ids.slice(4, 6) })).album;
+    await regler({ cadre_source: `album:${prov}`, cadre_horloge: 'aucune' });
+    p = await ouvrir('tour, album vidé');
+    await entrer(p);
+    await album({ album: prov, retirer: info.ids.slice(4, 6) });
+    await p.waitForFunction(() => /Cet album est vide/.test(document.querySelector('.cp-vide')?.innerText || '') && !document.querySelector('.cp-calque'), null, { timeout: 8000 }).catch(() => {});
+    await p.mouse.click(640, 200);
+    await pause(1500);
+    r = await p.evaluate(() => ({ t: document.querySelector('.cp-vide')?.innerText, heure: !!document.querySelector('.cp-heure'), calques: document.querySelectorAll('.cp-calque').length, galerie: !!document.querySelector('.galerie'), autres: !!document.querySelector('.noeuds') }));
+    verifier('A65b', r.t === 'Cet album est vide.' && r.heure && !r.calques && !r.galerie && !r.autres, 'A65-03b : album vidé pendant que le cadre le joue : plus aucune photo, l\'horloge et « Cet album est vide »', JSON.stringify(r));
+    await capture(p, 'cadre-album-vide-tour.png');
+    await p.context().close();
+    p = await ouvrir('téléphone, suppression', TEL, true);
+    await p.goto(`${B}/#/reglages/photos`);
+    await p.waitForSelector(`[data-action="album-supprimer"][data-id="${prov}"]`, { timeout: 15000 });
+    const bandeau = await p.evaluate(() => document.querySelector('[data-cle="cp-cadre-vide"]')?.innerText || '');
+    await p.evaluate((id) => document.querySelector(`[data-action="album-supprimer"][data-id="${id}"]`).click(), prov);
+    await p.waitForSelector('.dialogue [data-action="valider"]');
+    const dit = await p.evaluate(() => document.querySelector('.dialogue').innerText);
+    await bouton(p);
+    await p.waitForFunction(() => document.querySelector('[data-fin="cadre-source"]')?.value === 'tout', null, { timeout: 8000 }).catch(() => {});
+    r = await p.evaluate(() => [document.querySelector('[data-fin="cadre-source"]').value, !!document.querySelector('[data-cle="cp-cadre-vide"]')]);
+    const ecrit = (await (await fetch(B + '/api/affichage', { headers: J })).json()).reglages.cadre_source;
+    verifier('A65c', /Cet album est vide/.test(bandeau) && /le cadre rejouera toutes les photos/.test(dit) && r.join() === 'tout,false' && ecrit === 'tout', 'A65-03c : la confirmation le dit ; le réglage passe à « Toutes les photos », visible aussitôt', JSON.stringify([r, ecrit]));
+    await p.context().close();
+    await regler({ cadre_horloge: 'bas-droite' });
+    p = await ouvrir('album introuvable (démonstration)', TEL);
+    await p.goto(`${B}/?demo=1&mode=normal&cadre=1&joue=album:00000000#/reglages/photos`);
+    await pret(p);
+    await p.waitForSelector('[data-cle="cp-cadre-vide"]', { timeout: 8000 }).catch(() => {});
+    r = await p.evaluate(() => [document.querySelector('[data-cle="cp-cadre-vide"]')?.innerText || '', document.querySelector('[data-fin="cadre-source"]').selectedOptions[0].textContent, document.querySelector('[data-cle="cp-galerie-ecran"] small').textContent]);
+    deb = await p.evaluate(DEBORDE, 390);
+    verifier('A65d', /n'existe plus/.test(r[0]) && /introuvable/.test(r[1]) && /l'écran les voit toutes/.test(r[2]) && !deb.length, 'A65-03d : album introuvable : Réglages demande de choisir ; l\'aide de la galerie dit la règle des dates', JSON.stringify(r.slice(0, 2)));
+    await p.context().close();
+
     // ============================================================== 2. galerie et albums au téléphone (390 px, session PIN)
     p = await ouvrir('téléphone', TEL, true);
     await p.goto(`${B}/#/reglages/photos`);
@@ -505,6 +542,15 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
       await pause(900);
       touche.push(await p.evaluate(() => [!!document.querySelector('.alerte-ecran'), !!document.querySelector('.galerie')].join()));
     }
+    // galerie déjà ouverte (dernier passage) : l'alerte critique arrive
+    const ouverteAvant = (await p.evaluate(VUE)).ouverte;
+    await p.evaluate(async () => { const { S, rendre } = await import('/js/noyau.js'); let e = S.etat; const crit = (x) => { x.tour.etat = 'crit'; x.tour.alertes = [{ niveau: 'crit', texte: 'Essai' }]; return x; };
+      crit(e); Object.defineProperty(S, 'etat', { configurable: true, get: () => e, set: (x) => { e = crit(x); } }); rendre(); });
+    await p.waitForFunction(() => !document.querySelector('.galerie') && document.querySelector('.alerte-ecran'), null, { timeout: 4000 }).catch(() => {});
+    await p.mouse.click(640, 300);
+    await pause(700);
+    r = await p.evaluate(() => ({ galerie: !!document.querySelector('.galerie'), cadre: !!document.querySelector('.cadre-photo'), doigt: !!document.elementFromPoint(640, 300)?.closest('.alerte-ecran') }));
+    verifier('A65e', ouverteAvant && !r.galerie && r.cadre && r.doigt, 'A65-03e : galerie ouverte quand une alerte critique arrive : elle se ferme, le toucher va à l\'alerte', JSON.stringify(r));
     verifier('A65', touche.join(' ') === 'true,false false,true', 'A65-09 : un toucher sous une alerte critique n\'ouvre pas la galerie ; sans alerte, si', touche.join(' '));
     await p.context().close();
 

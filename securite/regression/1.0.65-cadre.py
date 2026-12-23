@@ -514,6 +514,43 @@ try:
     s.t = heure(2027, 7, 14, 7, 30)
     verifier("V7", cm == {ids[0], ids[1]} and lv["nombre"] == 5 and lv["albums"] == [] and ph.resume()["version"] != v_juil and ltout["restreinte"] is False and len(ltout["albums"]) == 2,
              "sélection qui suit le mois ; sélection vide : le cadre joue tout, l'écran voit les photos (sans noms d'albums) ; « toutes les photos » choisi : tout")
+    # A65-03b, c, d, f : album vide, supprimé, introuvable ; nombre de photos dans l'état
+    def etat_(h):
+        return http("GET", "/api/etat", entetes=h)[1]
+
+    def flux(h):
+        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/events" % PORT, headers=h), timeout=20) as f_:
+            f_.readline()
+            return json.loads(f_.readline()[5:])
+    ma.regler({"galerie_ecran": "cadre", "cadre_source": "album:" + MONTRE, "photo_jour": True})
+    nbs = [etat_(ECRAN)["photos"]["nombre"], flux(ECRAN)["photos"]["nombre"], etat_(J)["photos"]["nombre"], flux(J)["photos"]["nombre"]]
+    ma.regler({"galerie_ecran": "tout"})
+    nbs.append(etat_(ECRAN)["photos"]["nombre"])
+    ma.regler({"galerie_ecran": "cadre"})
+    verifier("A65-03f", nbs == [2, 2, 5, 5, 5], "/api/etat et le flux : l'écran sans code reçoit le nombre de sa sélection, une session PIN le total", nbs)
+    s.m += 61
+    J = {"X-YDZ-Jeton": http("POST", "/api/auth/connexion", {"pin": PIN})[1]["jeton"]}
+    http("POST", "/api/photos/albums", {"album": MONTRE, "retirer": ids}, J)
+    lb, pb, vb = vue(ECRAN)
+    eb = etat_(ECRAN)
+    verifier("A65-03b", lb["photos"] == lb["albums"] == [] and pb == vb == [404] * 5 and eb["photos"]["nombre"] == 0 and eb["affichage"]["cadre_vide"] == "vide"
+             and eb["affichage"]["photo_jour"]["id"] is None and vue(J)[0]["nombre"] == 5, "album du cadre vide : l'écran sans code ne voit rien (ni liste, ni photo, ni photo du jour) ; jamais toutes les photos", pb)
+    c_, r_ = http("POST", "/api/photos/albums", {"album": MONTRE, "supprimer": True}, J)
+    brute = n.state.get("affichage")["cadre_source"]
+    ma.regler({"cadre_source": "album:" + PRIVE})
+    MONTRE = http("POST", "/api/photos/albums", {"creer": "Montré", "photos": [ids[2], ids[3]]}, J)[1]["album"]
+    r2_ = http("POST", "/api/photos/albums", {"album": MONTRE, "supprimer": True}, J)[1]
+    verifier("A65-03c", c_ == 200 and r_["cadre_source"] == "tout" and brute == "tout" and "cadre_source" not in r2_ and ma.reglages()["cadre_source"] == "album:" + PRIVE,
+             "supprimer l'album que le cadre joue : le réglage devient « tout », écrit en clair ; un autre album : rien ne change", (r_.get("cadre_source"), brute))
+    n.state.set("affichage", dict(n.state.get("affichage"), cadre_source="album:" + "0" * 8))
+    ld, pd, vd = vue(ECRAN)
+    ed = etat_(ECRAN)["affichage"]
+    http("POST", "/api/affichage", {"galerie_ecran": "eteinte"}, J)
+    ld2, pd2, _x = vue(ECRAN)
+    choisir = http("POST", "/api/affichage", {"cadre_source": "tout"}, ECRAN)[0], http("POST", "/api/affichage", {"cadre_source": "tout", "galerie_ecran": "cadre"}, J)[0]
+    verifier("A65-03d", ld["photos"] == [] and pd == vd == pd2 == [404] * 5 and ld2["cadre"] == [] and ed["cadre_vide"] == "supprime" and ed["cadre_source"] == "album:" + "0" * 8
+             and ed["photo_jour"]["id"] is None and choisir == (401, 200) and etat_(ECRAN)["affichage"]["cadre_vide"] is None and vue(ECRAN)[0]["nombre"] == 5,
+             "état qui pointe un album inexistant : le cadre ne joue rien, l'écran ne voit rien, jusqu'à ce qu'une source soit choisie (avec le code)", (pd, choisir))
     codes = [erreur(ma.regler, {"galerie_ecran": x}) for x in ("", "Tout", None, 1, ["tout"])]
     n.state.set("affichage", dict(n.state.get("affichage"), galerie_ecran="partout"))
     verifier("V8", codes == ["galerie_ecran"] * 5 and ma.reglages()["galerie_ecran"] == "cadre", "réglage de forme fermée ; état abîmé : le défaut (le plus prudent pour les photos)", codes)

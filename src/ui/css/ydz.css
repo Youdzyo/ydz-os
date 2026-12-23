@@ -2805,6 +2805,8 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 
 /* --- galerie : trois grandes images au plus, déplacées par transform (voir galerie.js) */
 .affichage .cadre-photo { pointer-events: auto; }
+.affichage .alerte-ecran { pointer-events: auto; }          /* A65-03e : le toucher s'arrête sur l'alerte */
+.cp-vide + .cp-heure { z-index: 1; }
 .galerie { position: absolute; inset: 0; background: #000; color: var(--texte); overflow: hidden; user-select: none; -webkit-user-select: none; pointer-events: auto; touch-action: none; display: flex; flex-direction: column; }
 .dialogue.dlg-galerie { position: fixed; inset: 0; width: 100%; max-height: none; border-radius: 0; background: #000; box-shadow: none; animation: fondu 0.2s both; }
 .ga-scene { position: absolute; inset: 0; }
