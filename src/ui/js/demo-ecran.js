@@ -58,7 +58,7 @@ export function vivantAgir(b) {
     V.tele.n += 1; V.veille = false;
     if (b.commande === "page") { if (b.page === "veilleuse") V.veilleuse = { id: id8(), teinte: "bougie", intensite: "moyenne", fin: t() + 1800 }; else { V.veilleuse = null; V.tele.page = b.page; } }
     else if (b.commande === "suivante" || b.commande === "precedente") { V.tele.page = null; V.tele.decal += b.commande === "suivante" ? 1 : -1; }
-    else if (b.commande === "auto") V.tele.page = null;
+    else if (b.commande === "auto") Object.assign(V.tele, { page: null, decal: 0 });
     else if (b.commande === "veille") { V.veille = true; V.veilleuse = null; }
     else if (b.commande === "luminosite") V.luminosite = b.valeur;
     else if (b.commande !== "allumer") return err(400, "commande", "Commande inconnue.");

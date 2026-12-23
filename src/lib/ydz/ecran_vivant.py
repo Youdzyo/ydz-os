@@ -315,7 +315,8 @@ class EcranVivant:
         a = champs(b, ACTIONS)
         plus = {}
         with self.lock:
-            self.debit.compter(client)
+            if a not in ("message_fermer", "veilleuse_arreter"):         # éteindre n'est jamais refusé
+                self.debit.compter(client)
             self._maj()
             if a == "message":
                 plus = self._message(b, reveil_permis, par)
@@ -388,7 +389,7 @@ class EcranVivant:
             self.tele["page"] = None
             self.tele["decal"] = (self.tele["decal"] + (1 if c == "suivante" else -1)) % 27720      # multiple de 1 à 12 pages
         elif c == "auto":
-            self.tele["page"] = None
+            self.tele["page"], self.tele["decal"] = None, 0
         elif c == "luminosite":
             v = b["valeur"]
             if not entier(v, 5, 100):
@@ -433,6 +434,7 @@ class EcranVivant:
     def oublier_page(self):
         """Mode Invités : une page qui montre du privé n'est plus demandée."""
         with self.lock:
-            if self.tele["page"] == "agenda":
-                self.tele["page"] = None
+            if self.tele["page"] == "agenda" or self.tele["decal"]:
+                self.tele["page"] = None if self.tele["page"] == "agenda" else self.tele["page"]
+                self.tele["decal"] = 0                       # l'écran repart de l'accueil des invités
                 self.tele["n"] += 1

@@ -21,7 +21,7 @@ import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
 import rapport from "./vues/rapport.js";                                    // 1.0.60 : rapport du mois
 import ecran from "./vues/ecran.js";                                        // 1.0.68 : télécommande de l'écran de la tour
-import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites } from "./ecran.js";   // 1.0.68
+import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites, ordreRecent } from "./ecran.js";   // 1.0.68
 import { actionsTableau } from "./tableau.js";                              // 1.0.68 : post-it, comptes à rebours, favoris
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
@@ -209,7 +209,7 @@ setInterval(() => { if (!S.veille) rendre(); }, 15000); // l'horloge avance mêm
 const sansMouvement = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 let enTransition = false;
 function changerPage(cible) {
-  if (sansMouvement() || S.etat?.affichage?.nuit?.en_cours || S.etat?.tour?.etat === "crit" || S.pageAff == null) {
+  if (sansMouvement() || ordreRecent() || S.etat?.affichage?.nuit?.en_cours || S.etat?.tour?.etat === "crit" || S.pageAff == null) {
     S.pageAff = cible;
     rendre();
     return;
@@ -227,7 +227,7 @@ function changerPage(cible) {
   }, 260);
 }
 setInterval(() => {
-  if (!S.affichage || !S.etat || enTransition || S.veille) return;
+  if (!S.affichage || !S.etat || S.veille || (enTransition && !ordreRecent())) return;
   const p = pageCible();
   if (p !== S.pageAff) changerPage(p);
 }, 250);

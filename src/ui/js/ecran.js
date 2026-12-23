@@ -71,18 +71,18 @@ const veilleuseVisible = (e) => { const v = vivant(e).veilleuse; return v && !fe
 const rappelsVisibles = (e) => S.affichage && e?.affichage?.nuit?.en_cours !== true && Boolean(quotidien(e)?.cartes.length);
 
 // --- carte Wi-Fi : la matrice est lue à part, seulement pendant la fenêtre ; elle n'est gardée que le temps de l'affichage
-const W = { fin: null, carte: null, enCours: false, fermee: null };
+const W = { fin: null, clair: null, carte: null, enCours: false, fermee: null };
 function suivreWifi(e) {
   const c = e?.wifi_invite?.carte;
   const fin = c && entier(c.fin) && c.fin > maintenantTour() ? c.fin : null;
-  if (fin === null) { W.fin = W.carte = null; return; }
-  if (Math.abs((W.fin ?? 0) - fin) <= 3 || W.enCours || !ecranTour() || !session.auth?.local) return;
+  if (fin === null) { W.fin = W.carte = W.fermee = null; return; }
+  if ((Math.abs((W.fin ?? 0) - fin) <= 3 && W.clair === c.clair) || W.enCours || !ecranTour() || !session.auth?.local) return;
   W.enCours = true;
   lire("/api/wifi-invite/qr").then((r) => {
     const m = Array.isArray(r?.matrice) && r.matrice.length >= 21 && r.matrice.length <= 177 && r.matrice.every((l) => typeof l === "string" && l.length === r.matrice.length && /^[01]+$/.test(l)) ? r.matrice : null;
-    W.fin = fin;
+    W.fin = fin; W.clair = c.clair;
     W.carte = m ? { matrice: m, ssid: texte(r.ssid, 32), mdp: texte(r.mdp, 63), ouvert: r.securite === "nopass" } : null;
-  }).catch(() => { W.fin = fin; W.carte = null; }).finally(() => { W.enCours = false; rendre(); });
+  }).catch(() => { W.fin = fin; W.clair = c.clair; W.carte = null; }).finally(() => { W.enCours = false; rendre(); });
 }
 const wifiVisible = (e) => (W.carte && W.fin > maintenantTour() && W.fermee !== W.fin && !critique(e) && !deNuit(e) ? W.carte : null);
 /** Un QR code en SVG, fait ici d'une matrice vérifiée (des 0 et des 1). */
@@ -146,7 +146,7 @@ export function calquesEcran() {
   if (!e || !ecranTour()) return "";
   const m = messageVisible(e), w = m ? null : wifiVisible(e), v = veilleuseVisible(e);
   const sonne = sonnerieEnCours(e) || e.horloge?.aube;
-  const couvert = m || w || v || sonne || !S.affichage;       // l'alerte plein écran n'existe qu'en affichage : la bande partout ailleurs
+  const couvert = sonne || deNuit(e) && v || !S.affichage && (m || w || v || E.eco);      // sinon l'alerte a son grand écran, au-dessus
   return `${E.eco && !m && !w && !v ? economiseur(E.eco) : ""}${v ? calqueVeilleuse(v) : ""}${w ? carteWifi(w) : ""}${m ? calqueMessage(m, vivant(e).attente) : ""}
     ${critique(e) && couvert ? bandeCritique(e) : ""}`;
 }
@@ -189,7 +189,9 @@ const dureePage = (v) => (session.demo && Number(Q.get("carrousel_s"))) || v.car
 const efface = (e) => Boolean(critique(e) || sonnerieEnCours(e) || e?.horloge?.aube || messageVisible(e) || wifiVisible(e) || rappelsVisibles(e) || veilleuseVisible(e) || E.eco);
 
 // ------------------------------------------------------------------------------------------------ une fois par seconde
-const E = { geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
+/** Un ordre de la télécommande vient d'arriver : la page change tout de suite, sans attendre une transition. */
+export const ordreRecent = () => Date.now() - E.ordre < 1500;
+const E = { ordre: 0, geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
 const sansToucher = () => Date.now() - Math.max(E.geste, E.debut || 0);
 function economiseurVoulu(e) {
   if (!ecranTour() || S.veille || deNuit(e) || document.hidden) return null;
@@ -236,7 +238,7 @@ export function etatEcran(e) {
   E.restreint = i.restreint;
   if (v.tele.n !== E.n) {
     E.n = v.tele.n;
-    C.depuis = Date.now();
+    C.depuis = E.ordre = Date.now();
     if (ecranTour()) {
       E.eco = null; E.geste = 0; E.debut = Date.now();       // un ordre vaut un toucher pour l'économiseur, pas pour le carrousel
       if (!E.kiosque && v.tele.page === "accueil" && !i.restreint) { while (dialogues.length) dialogues[dialogues.length - 1].fermer(); location.hash = "#/accueil"; }

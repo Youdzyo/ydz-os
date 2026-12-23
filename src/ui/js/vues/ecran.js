@@ -47,7 +47,7 @@ function blocTele(v, i) {
       return `<button type="button" class="${actif ? "actif" : ""}" aria-pressed="${actif}" data-action="ec-page" data-p="${p}"${non ? " disabled" : ""}>${ic(icone)}<span>${nom}</span></button>`;
     }).join("")}</div>
     <div class="ev-tele-rang">${btn("ec-cmd", "", { icone: "chevron-left", classe: "rond", d: { c: "precedente" }, titre: "Page précédente" })}
-      ${btn("ec-cmd", "Revenir à la normale", { icone: "rotate-ccw", d: { c: "auto" }, off: !v.tele.page })}
+      ${btn("ec-cmd", "Revenir à la normale", { icone: "rotate-ccw", d: { c: "auto" }, off: !v.tele.page && !v.tele.decal })}
       ${btn("ec-cmd", "", { icone: "chevron-right", classe: "rond", d: { c: "suivante" }, titre: "Page suivante" })}</div>
     <div class="ev-tele-rang deux">${btn("ec-cmd", "Mettre en veille", { icone: "moon", d: { c: "veille" } })}${btn("ec-cmd", "Rallumer", { icone: "sun", d: { c: "allumer" } })}</div>
     ${l === null ? "" : `<label class="ev-lum"><span>${ic("sun")}Luminosité</span><input type="range" min="5" max="100" step="5" value="${l}" data-fin="ec-lum" aria-label="Luminosité de l'écran"><b>${l} %</b></label>`}`);

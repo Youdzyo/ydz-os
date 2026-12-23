@@ -3119,8 +3119,7 @@ a.puce-mois { display: inline-flex; align-items: center; }
 .rappels-ecran { z-index: 74; }
 .ev-wifi { z-index: 76; }
 .ev-message { z-index: 78; }
-.affichage .alerte-ecran { z-index: 80; }
-.affichage .cadre-alerte { z-index: 81; }
+.affichage .scene:has(> .alerte-ecran) { position: relative; z-index: 80; }      /* la scène est un contexte d'empilement : c'est elle qui monte */
 html.affichage .calques { display: block !important; position: relative; z-index: 85; }
 html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-state: paused !important; }
 .ev-sur { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--accent-clair); font-size: clamp(16px, 1.7vw, 24px); font-weight: 600; }
@@ -3312,7 +3311,8 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 /* le tableau sur l'écran d'affichage : une bande compacte, les tuiles se tassent si l'écran est bas */
 .tableau-ecran { display: grid; gap: 12px; }
 .tbe-haut { display: flex; align-items: stretch; gap: 14px; min-width: 0; }
-.tbe-haut .tb-comptes { flex: 0 1 auto; max-width: 46%; align-content: center; }
+.tbe-haut .tb-comptes { flex: 0 1 auto; max-width: 52%; min-width: 0; flex-wrap: nowrap; align-items: center; }
+.tbe-haut .tb-compte { flex: 0 1 auto; min-width: 0; }
 .tbe-haut .tb-notes { flex: 1 1 0; min-width: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .tbe-haut .tb-notes:has(.tb-plus) { grid-auto-columns: auto; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
 .tableau-ecran .tb-note { flex-direction: row; align-items: center; min-height: 64px; padding: 6px 4px 6px 16px; }
@@ -3327,6 +3327,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .affichage .vue-accueil:has(> .tableau-ecran) .accueil-tete { min-height: 64px; }
   .affichage .vue-accueil:has(> .tableau-ecran) .noeud { padding-top: 14px; padding-bottom: 12px; gap: 8px; }
   .affichage .vue-accueil:has(> .tableau-ecran) .noeuds { min-height: 0; }
+  .affichage .vue-accueil:has(> .tableau-ecran) .noeud .courbe { height: 56px; max-height: 56px; }
   .affichage .vue-accueil:has(> .tableau-ecran) .tuile { min-height: 0; padding: 12px 16px; gap: 6px; }
   .affichage .vue-accueil:has(> .tableau-ecran) .tuile :is(.tuile-pied, .courbe, .jauge, .helice, .pc-ecran, .pile-apps, .tuile-corps p) { display: none; }
   .affichage .vue-accueil:has(> .tableau-ecran) .tuile .chiffre { font-size: 26px; }
@@ -3335,14 +3336,16 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 /* haut de l'accueil : le titre ne passe plus sous la pastille des appareils (défaut connu à 1280 × 720) : le titre garde sa place, ce
    sont les détails de la pastille qui s'en vont quand la largeur manque */
 @media (min-width: 761px) {
-  .accueil-tete .salut { flex: 1 0 auto; max-width: 46%; }
+  .accueil-tete .salut { flex: 1 0 auto; }
+  .accueil-tete .salut > div { max-width: 40vw; }
+  .accueil-tete .salut h1 { overflow: hidden; text-overflow: ellipsis; }
   .accueil-tete .salut h1 { white-space: nowrap; }
   .accueil-tete .appareils { flex: 0 1 auto; min-width: 0; margin-right: 0; }
   .accueil-tete .agenda-prochain { flex: 0 1 auto; }
 }
 @media (min-width: 761px) and (max-width: 1500px) {
   .accueil-tete { gap: 14px; }
-  .accueil-tete .salut p { max-width: 300px; }
+  .accueil-tete .salut > div { max-width: 300px; }
   .accueil-tete .appareils { padding: 8px 14px; gap: 8px; }
   .accueil-tete .appareils > span:not([class]) { display: none; }
   .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 0; gap: 0; }
