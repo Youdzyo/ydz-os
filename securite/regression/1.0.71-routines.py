@@ -672,6 +672,7 @@ def tout():
     verifier("B7", n.r.etat()["pauses"][b]["raison"] == "echecs" and len([x for x in dits(n) if x.startswith("Arrêtée")]) == 3 and n.a.status()["autos"][0]["pause"], "trois échecs de suite : en pause", dits(n))
     s.docker_rate = False
     agir(n, "auto_reprendre", id=b)
+    tour(n, 70)
     h.alerte("disque", "warn", "z")
     tour(n)
     verifier("B8", not n.r.etat()["pauses"] and not n.r.etat()["echecs"] and dits(n)[-1] == "Terminée.", "relancée à la main, elle repart", dits(n)[-2:])
