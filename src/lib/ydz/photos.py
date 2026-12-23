@@ -901,7 +901,14 @@ class Photos:
         """(source du cadre, galerie sur l'écran, cadre allumé). Mémoire seulement."""
         maison = getattr(self.hub, "maison", None)
         r = maison.reglages() if maison is not None else {}
-        return r.get("cadre_source", "tout"), r.get("galerie_ecran", "cadre"), r.get("cadre_actif") is True
+        galerie = r.get("galerie_ecran", "cadre")
+        if galerie == "tout" and self._invites():       # 1.0.68 : du monde devant l'écran : ce que le cadre joue, pas plus
+            galerie = "cadre"
+        return r.get("cadre_source", "tout"), galerie, r.get("cadre_actif") is True
+
+    def _invites(self):
+        inv = getattr(self.hub, "invites", None)
+        return inv is not None and inv.actif()
 
     def _jouees(self, source, t):
         """(entrées (id, jour, source du jour) que le cadre joue, vrai si c'est bien la source choisie). Une source par date
@@ -946,6 +953,8 @@ class Photos:
             return True
         if galerie == "eteinte" and not actif:      # pas de galerie, pas de cadre : seule la photo du jour, quand on la montre
             maison = getattr(self.hub, "maison", None)
+            if self._invites():                     # 1.0.68 : la photo du jour est cachée aux invités
+                return False
             return maison is not None and maison.photo_jour(maison.matin())["id"] == ident
         return any(e[0] == ident for e in self._jouees(source, self.sys.now())[0])
 

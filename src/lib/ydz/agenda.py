@@ -8,8 +8,8 @@ Trois petites briques réunies ici car elles servent le quotidien de Justin sur 
   expose les événements du jour + le prochain. AUCUN identifiant, AUCUNE connexion CalDAV : seulement un
   abonnement en lecture.
 - Rappels : la petite liste de choses à faire du jour, cochable, affichée sur l'écran « maison ».
-- WifiInvite : un réseau Wi-Fi « invités » (SSID + mot de passe) transformé en QR code scannable pour que les
-  amis rejoignent le Wi-Fi sans taper le mot de passe. Le mot de passe est un secret (jamais renvoyé en clair).
+- WifiInvite : la carte Wi-Fi invités (SSID + mot de passe en QR code), montrée 5 minutes sur l'écran de la tour quand
+  Justin le demande avec son code (1.0.68). Le mot de passe est un secret : voir la classe.
 
 Comme ailleurs dans YDZ : tout ce qui touche au réseau ne tourne que sur le vrai système ; la simulation et les
 tests n'envoient rien dehors. Les textes affichés sont nettoyés (contrôle, bidi) comme le `_propre` du hub.
@@ -591,91 +591,112 @@ class Rappels:
 # =====================================================================================================
 # Wi-Fi invités (QR code)
 # =====================================================================================================
-RE_SSID = re.compile(r"^.{1,32}$")
+RE_SSID = re.compile(r"[^\x00-\x1f\x7f]{1,32}")
+CARTE_S = 5 * 60                   # « Montrer la carte 5 minutes »
 
 
 class WifiInvite:
+    """Carte Wi-Fi invités (1.0.68 ; avant : un QR code qui pouvait rester à l'écran, lu par tout appelant « lecture »).
+
+    Le nom et le mot de passe d'un Wi-Fi à donner aux invités (pas forcément celui de la tour) sont posés avec le code de
+    Justin et gardés dans l'état du démon (clé « wifi_invite » de /var/lib/ydz/etat.json : root, 0600). Le mot de passe n'en
+    ressort que par UN chemin : `qr()`, servi au seul écran de la tour, pendant les 5 minutes que Justin ouvre avec une session
+    PIN — dans la matrice du QR code (c'est ce qu'un téléphone lit) et, seulement s'il l'a coché, en clair. Ni status(), ni
+    /api/etat, ni le journal, ni le diagnostic ne le portent ; la sauvegarde vers le PC est chiffrée."""
+
     def __init__(self, hub):
         self.hub = hub
         self.state = hub.node.state
         self.sys = hub.sys
+        self.lock = threading.RLock()
+        self._carte = None                # {"fin": monotone, "clair": bool} : volatile, jamais écrit
 
     def _reglages(self):
-        return dict(self.state.get("wifi_invite") or {})
+        r = self.state.get("wifi_invite")
+        return dict(r) if isinstance(r, dict) else {}
+
+    @staticmethod
+    def _complet(r):
+        return bool(r.get("ssid")) and (bool(r.get("mdp")) or r.get("securite") == "nopass")
 
     @property
     def defini(self):
-        r = self._reglages()
-        return bool(r.get("ssid")) and (bool(r.get("mdp")) or r.get("securite") == "nopass")
+        return self._complet(self._reglages())
 
     def regler(self, b):
-        r = self._reglages()
-        if "ssid" in b:
-            v = b["ssid"]
-            if v in (None, ""):
-                r.pop("ssid", None)
-                r.pop("mdp", None)
-            else:
-                v = _propre(v, 32)
-                if not isinstance(b["ssid"], str) or not RE_SSID.match(v) or len(v.encode("utf-8")) > 32:
-                    raise ApiError(400, "Nom de réseau (SSID) invalide (1 à 32 caractères).", "ssid")
-                r["ssid"] = v
-        if "securite" in b:
-            if b["securite"] not in ("WPA", "nopass"):
-                raise ApiError(400, "Sécurité « WPA » (avec mot de passe) ou « nopass » (ouvert).", "securite")
-            r["securite"] = b["securite"]
-        if "mdp" in b:
-            v = b["mdp"]
-            if v in (None, ""):
-                r.pop("mdp", None)
-            else:
-                if not isinstance(v, str) or not 1 <= len(v) <= 63 or RE_TEXTE_CTRL.search(v):
-                    raise ApiError(400, "Mot de passe Wi-Fi invalide (1 à 63 caractères, sans caractère de "
-                                        "contrôle).", "mdp")
+        """{ssid, securite, mdp} : preuve forte exigée par la route. Un nom vide efface tout. Changer le réseau ferme la carte."""
+        en_trop = set(b) - {"ssid", "securite", "mdp"}
+        if en_trop or not b:
+            raise ApiError(400, "Indique le réseau (ssid), la sécurité (securite) et le mot de passe (mdp).", "champ")
+        with self.lock:
+            r = {k: v for k, v in self._reglages().items() if k in ("ssid", "mdp", "securite")}
+            if "securite" in b:
+                if b["securite"] not in ("WPA", "nopass"):
+                    raise ApiError(400, "Sécurité « WPA » (avec mot de passe) ou « nopass » (ouvert).", "securite")
+                r["securite"] = b["securite"]
+            r.setdefault("securite", "WPA")
+            if "ssid" in b:
+                v = b["ssid"]
+                if v in (None, ""):
+                    r = {}
+                else:
+                    if not isinstance(v, str) or not RE_SSID.fullmatch(v) or v != _propre(v, 32) or len(v.encode("utf-8")) > 32:
+                        raise ApiError(400, "Nom de réseau (SSID) invalide (1 à 32 caractères).", "ssid")
+                    if v != r.get("ssid") and not b.get("mdp"):
+                        r.pop("mdp", None)            # un autre réseau : l'ancien mot de passe n'a plus rien à y faire
+                    r["ssid"] = v
+            if r and b.get("mdp") not in (None, ""):
+                v = b["mdp"]
+                if not isinstance(v, str) or not 8 <= len(v) <= 63 or RE_TEXTE_CTRL.search(v):
+                    raise ApiError(400, "Mot de passe Wi-Fi invalide (8 à 63 caractères).", "mdp")
                 r["mdp"] = v
-                r.setdefault("securite", "WPA")
-        if "ecran" in b:
-            if not isinstance(b["ecran"], bool):
-                raise ApiError(400, "Champ « ecran » invalide.", "ecran")
-            r["ecran"] = b["ecran"]
-        r.setdefault("securite", "WPA")
-        self.state.set("wifi_invite", r)
+            if r.get("securite") == "nopass":
+                r.pop("mdp", None)
+            if r:
+                self.state.set("wifi_invite", r)
+            else:
+                self.state.delete("wifi_invite")
+            self._carte = None
         return self.status()
 
-    def _charge(self):
-        r = self._reglages()
-        if not r.get("ssid"):
-            return None
-        securite = r.get("securite", "WPA")
-        if securite != "nopass" and not r.get("mdp"):
-            return None
-        return qr.charge_wifi(r["ssid"], r.get("mdp", ""), securite)
+    # --- la carte à l'écran -------------------------------------------------------------------------
+    def montrer(self, clair):
+        """« Montrer la carte 5 minutes » (session PIN exigée par la route)."""
+        if not isinstance(clair, bool):
+            raise ApiError(400, "« clair » doit valoir vrai ou faux.", "clair")
+        with self.lock:
+            if not self.defini:
+                raise ApiError(409, "Renseigne d'abord le nom du réseau et le mot de passe.", "non_defini")
+            self._carte = {"fin": self.sys.monotonic() + CARTE_S, "clair": clair}
+        return self.status()
+
+    def cacher(self):
+        with self.lock:
+            self._carte = None
+        return self.status()
+
+    def carte(self):
+        """La fenêtre ouverte, ou None."""
+        with self.lock:
+            if self._carte is not None and self.sys.monotonic() >= self._carte["fin"]:
+                self._carte = None
+            return dict(self._carte) if self._carte and self.defini else None
 
     def status(self):
-        """Pour /api/etat et /api/wifi-invite (lecture) : JAMAIS le mot de passe, JAMAIS le QR (il encode le
-        mot de passe). On dit seulement si c'est défini et masqué."""
-        r = self._reglages()
-        return {"ssid": r.get("ssid"), "securite": r.get("securite", "WPA"), "defini": self.defini,
-                "mdp_defini": bool(r.get("mdp")), "mdp_masque": "••••••" if r.get("mdp") else "",
-                "ecran": bool(r.get("ecran"))}
-
-    def status_snapshot(self):
-        """Dans /api/etat : l'état masqué ci-dessus, plus le QR UNIQUEMENT si Justin a choisi de l'afficher
-        sur l'écran HDMI (toujours derrière « lecture » : écran local ou session). Le QR encode le mot de
-        passe : il n'apparaît jamais sans ce choix explicite."""
-        s = self.status()
-        if s["ecran"] and self.defini:
-            s["qr_svg"] = self.qr_svg()
-        return s
-
-    def qr_svg(self, taille=360):
-        charge = self._charge()
-        if not charge:
-            raise ApiError(409, "Renseigne d'abord le nom du réseau et le mot de passe.", "non_defini")
-        return qr.svg(charge, taille=taille)
+        """Pour /api/etat et GET /api/wifi-invite : JAMAIS le mot de passe, JAMAIS le QR (il l'encode)."""
+        r, c = self._reglages(), self.carte()
+        return {"ssid": r.get("ssid"), "securite": r.get("securite", "WPA"), "defini": self._complet(r),
+                "mdp_defini": bool(r.get("mdp")),
+                "carte": {"fin": int(round(self.sys.now() + c["fin"] - self.sys.monotonic())), "clair": c["clair"]} if c else None}
 
     def qr(self):
-        """Pour la route /api/wifi-invite/qr (lecture) : le SVG du QR. Contient de quoi rejoindre le Wi-Fi,
-        donc jamais servi à un anonyme (route « lecture »)."""
-        r = self._reglages()
-        return {"ssid": r.get("ssid"), "securite": r.get("securite", "WPA"), "svg": self.qr_svg()}
+        """GET /api/wifi-invite/qr, pour l'écran de la tour seulement et pendant la fenêtre : la matrice (lignes de 0 et de 1)."""
+        c, r = self.carte(), self._reglages()
+        if c is None:
+            raise ApiError(404, "La carte Wi-Fi n'est pas affichée.", "carte_fermee")
+        m = qr.matrice(qr.charge_wifi(r["ssid"], r.get("mdp", ""), r.get("securite", "WPA")))
+        out = {"ssid": r["ssid"], "securite": r.get("securite", "WPA"),
+               "matrice": ["".join("1" if x else "0" for x in ligne) for ligne in m]}
+        if c["clair"] and r.get("mdp"):
+            out["mdp"] = r["mdp"]
+        return out

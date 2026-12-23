@@ -286,9 +286,14 @@ class Node:
                 if hub_only and not self.hub:
                     raise ApiError(404, "Ce nœud n'est pas le hub. Adresse-toi au Pi qui affiche l'interface.", "pas_hub")
                 self.check_access(acces, ctx)
+                invites = self.hub.invites if self.hub and self.hub.invites.concerne(ctx) else None
+                if invites:                        # 1.0.68 : écran sans code en mode Invités : listes blanches
+                    invites.garder(method, path, body)
                 res = fn(self, Req(mt.groupdict(), query or {}, body if isinstance(body, dict) else {}, ctx))
                 if isinstance(res, tuple):
                     return res
+                if invites and self.hub.invites.concerne(ctx):
+                    res = invites.reduire(path, res)
                 return 200, res
             except ApiError as ex:
                 return ex.status, ex.body()
@@ -658,8 +663,9 @@ def a_sante_paquets(n, r):
 # =============================================================================
 @route("GET", "/api/etat", "lecture", hub=True)
 def h_etat(n, r):
-    etat = n.hub.snapshot(n.status())
-    return n.hub.photos.pour_ecran(etat) if ecran_seul(n, r.ctx) else etat       # 1.0.65 (A65-03f)
+    if r.ctx.get("ecran"):
+        n.hub.ecran_vivant.signe_de_vie()
+    return n.hub.pour_ecran(n.hub.snapshot(n.status()), r.ctx)       # 1.0.65 (A65-03f), 1.0.68
 
 
 @route("GET", "/api/noeuds", "lecture", hub=True)
@@ -1542,13 +1548,36 @@ def h_wifi_invite(n, r):
 
 @route("GET", "/api/wifi-invite/qr", "lecture", hub=True)
 def h_wifi_invite_qr(n, r):
-    """Le QR encode le mot de passe : « lecture » (écran local, session PIN ou hub signé), jamais anonyme."""
+    """1.0.68 : le QR encode le mot de passe : servi au SEUL écran de la tour (jamais au réseau, même avec une session), et
+    seulement pendant les minutes que Justin a ouvertes avec son code."""
+    if not r.ctx.get("local"):
+        raise ApiError(403, "La carte Wi-Fi se montre seulement sur l'écran de la tour.", "ecran_seulement")
     return n.hub.wifi_invite.qr()
 
 
 @route("POST", "/api/wifi-invite", "action", hub=True)
 def h_wifi_invite_set(n, r):
-    return dict(n.hub.wifi_invite.regler(r.b), ok=True)
+    """1.0.68 : saisir le réseau ou montrer la carte : preuve forte STRICTE (session PIN ou CLI root), même sur l'écran.
+    Effacer : preuve forte dès qu'un code existe. Cacher la carte : niveau « action » (un toucher sur l'écran)."""
+    a, w = r.b.get("action"), n.hub.wifi_invite
+    if a == "cacher" and set(r.b) == {"action"}:
+        out = w.cacher()
+    elif a == "montrer" and set(r.b) <= {"action", "clair"}:
+        exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
+        out = w.montrer(r.b.get("clair", False))
+        if not n.hub.maison.nuit()["en_cours"]:
+            n.hub.screen.activity()
+            n.hub.maison._ecrire_nuit()
+    elif r.b == {"ssid": ""}:
+        exiger_preuve_forte_si_pin(n, r.ctx, "effacer le Wi-Fi invités")
+        out = w.regler(r.b)
+    elif "action" in r.b:
+        raise ApiError(400, "Action inconnue (montrer, cacher).", "action")
+    else:
+        exiger_preuve_forte(n, r.ctx, "enregistrer le Wi-Fi invités")
+        out = w.regler(r.b)
+    n.hub.publier()
+    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present())
 
 
 # --- agents assistants + Canal Claude (1.0.19) -----------------------------------------------------------
@@ -1645,6 +1674,8 @@ def h_musique_set(n, r):
 @route("GET", "/api/horloge", "lecture", hub=True)
 def h_horloge(n, r):
     """Lue aussi par l'écran de la tour pendant sa veille (flux coupé) : une sonnerie doit le réveiller."""
+    if r.ctx.get("ecran"):
+        n.hub.ecran_vivant.signe_de_vie()
     return n.hub.horloge.status()
 
 
@@ -1678,6 +1709,64 @@ def h_quotidien_set(n, r):
             n.events.publish("etat", n.hub.snapshot(n.status()))
         except Exception:
             pass
+    return dict(etat, ok=True)
+
+
+# --- écran vivant (1.0.68) : messages, télécommande, carrousel, veilleuse (ydz/ecran_vivant.py) ; post-it, comptes à rebours,
+# minuteurs favoris (ydz/tableau.py) ; mode Invités (ydz/invites.py). Lecture : « lecture » ; agir : « action » (l'écran de la
+# tour ou une session PIN) : rien n'est exécuté, ce ne sont que des textes et des choix dans des listes fermées.
+def _client(r):
+    return r.ctx.get("client") or ("local" if r.ctx.get("local") else "?")
+
+
+@route("GET", "/api/ecran-vivant", "lecture", hub=True)
+def h_ecran_vivant(n, r):
+    etat = n.hub.ecran_vivant.status()
+    return dict(etat, file=[]) if ecran_seul(n, r.ctx) else etat
+
+
+@route("POST", "/api/ecran-vivant", "action", hub=True)
+def h_ecran_vivant_set(n, r):
+    """« Réveiller l'écran » demande la session PIN (preuve forte stricte). La télécommande et la veilleuse n'écrivent rien sur
+    le disque, pas même au journal."""
+    from .ecran_vivant import SANS_JOURNAL
+    a = r.b.get("action")
+    if isinstance(a, str) and a in SANS_JOURNAL:
+        r.ctx["pas_de_journal"] = True
+    fort = False
+    if a == "message" and r.b.get("reveiller") is True:
+        exiger_preuve_forte(n, r.ctx, "réveiller l'écran avec un message")
+        fort = True
+    etat, plus = n.hub.ecran_vivant.agir(r.b, client=_client(r), reveil_permis=fort)
+    n.hub.publier()
+    if ecran_seul(n, r.ctx):
+        etat = dict(etat, file=[])
+    return dict(etat, ok=True, **plus)
+
+
+@route("GET", "/api/tableau", "lecture", hub=True)
+def h_tableau(n, r):
+    return n.hub.tableau.status()
+
+
+@route("POST", "/api/tableau", "action", hub=True)
+def h_tableau_set(n, r):
+    etat = n.hub.tableau.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True)
+
+
+@route("GET", "/api/invites", "lecture", hub=True)
+def h_invites(n, r):
+    return n.hub.invites.status()
+
+
+@route("POST", "/api/invites", "action", hub=True)
+def h_invites_set(n, r):
+    """L'écran peut l'allumer ; le quitter (ou en changer la durée) y demande le code quand un code existe."""
+    etat = n.hub.invites.regler(r.b, seul=ecran_seul(n, r.ctx), client=_client(r),
+                                exiger=lambda quoi: exiger_preuve_forte(n, r.ctx, quoi))
+    n.hub.publier()
     return dict(etat, ok=True)
 
 
@@ -1835,7 +1924,7 @@ def h_raccourcis_set(n, r):
 # Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
 # pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
 # Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
-RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|parler"
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|parler"
 
 
 @route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)
@@ -1893,7 +1982,10 @@ def h_screen_touch(n, r):
     """Appelée par l'interface locale à chaque appui : repousse la veille."""
     if not r.ctx.get("local"):
         return {"ok": True, "reveil": False}
-    return {"ok": True, "reveil": n.hub.screen.activity()}
+    reveil = n.hub.screen.activity()
+    if reveil:
+        n.hub.maison._ecrire_nuit()           # 1.0.68 : écran HDMI mis en veille par la télécommande : sa sortie revient
+    return {"ok": True, "reveil": reveil}
 
 
 @route("POST", "/api/badges", "action", hub=True)

@@ -400,6 +400,9 @@ class Maison:
     def _ecrire_nuit(self):
         n = self.nuit()
         v = n["mode"] if n["en_cours"] else "jour"
+        vivant = getattr(self.hub, "ecran_vivant", None)
+        if vivant is not None:                # 1.0.68 : veilleuse, message qui réveille, veille par la télécommande
+            v = vivant.sortie(v)
         if self.test_veille is not None:
             if self.sys.monotonic() < self.test_veille:
                 v = "eteint"

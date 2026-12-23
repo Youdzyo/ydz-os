@@ -177,6 +177,7 @@ class Screen:
         self.last = sys.monotonic()
         self.asleep = False
         self.path = None
+        self._lum = None                  # 1.0.68 : luminosité de la télécommande (en mémoire, jamais écrite)
         self._find()
         self._apply()
 
@@ -195,9 +196,24 @@ class Screen:
             self.sys.write_sys(self.path + "/brightness", 0)
             self.sys.write_sys(self.path + "/bl_power", 4)
         else:
-            pct = max(5, min(100, int(self.state.get("ecran_lum", 80))))
+            pct = max(5, min(100, self.luminosite()))
             self.sys.write_sys(self.path + "/bl_power", 0)
             self.sys.write_sys(self.path + "/brightness", max(1, self.max * pct // 100))
+
+    def luminosite(self):
+        return self._lum if self._lum is not None else int(self.state.get("ecran_lum", 80))
+
+    def eclairer(self, pct):
+        """1.0.68 : télécommande de l'écran : jusqu'au prochain réglage ou redémarrage du démon, sans rien écrire."""
+        self._lum = pct
+        self.activity()
+        self._apply()
+
+    def dormir(self):
+        """1.0.68 : mise en veille tout de suite ; un toucher (ou une sonnerie) la termine, comme la veille ordinaire. Un écran
+        HDMI n'a pas de rétroéclairage à couper : c'est maison._ecrire_nuit qui éteint sa sortie."""
+        self.asleep = True
+        self._apply()
 
     def activity(self):
         self.last = self.sys.monotonic()
@@ -223,6 +239,7 @@ class Screen:
         if luminosite is not None:
             if not isinstance(luminosite, int) or isinstance(luminosite, bool) or not 5 <= luminosite <= 100:
                 raise ApiError(400, "La luminosité va de 5 à 100.", "luminosite")
+            self._lum = None
             self.state.set("ecran_lum", luminosite)
         if veille_min is not None:
             if not isinstance(veille_min, int) or isinstance(veille_min, bool) or not 0 <= veille_min <= 240:
@@ -256,7 +273,7 @@ class Screen:
         return True
 
     def status(self):
-        return {"present": bool(self.path and self.max), "luminosite": int(self.state.get("ecran_lum", 80)),
+        return {"present": bool(self.path and self.max), "luminosite": self.luminosite(),
                 "veille_min": int(self.state.get("ecran_veille", 10)), "en_veille": self.asleep,
                 "rotation": self.conf.int("rotation"), "rotations": [0, 90, 180, 270],
                 "kiosk": self.conf.get("kiosk"), "largeur": 1280, "hauteur": 720}
