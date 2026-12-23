@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.66 — Diagnostic et santé du Pi",
-  "version": "1.0.66",
-  "description": "Une page Santé : « Tout vérifier » en un appui avec un fichier de diagnostic sans secrets à envoyer à ton assistant, alerte quand le Pi manque de courant, santé des disques, fiche du Pi et mises à jour du système en attente, agenda de ce que la tour va faire, journal du service, et contrôle que les fichiers du système n'ont pas changé. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.67 — Apps maîtrisées",
+  "version": "1.0.67",
+  "description": "Limites de processeur et de mémoire par app, heures d'ouverture, suspension d'une app gourmande en un appui, santé des apps, données réseau par app, journal de chaque app, mise à jour de plusieurs apps à la fois, et lecture en clair de ce que chaque app a le droit de faire sur la tour. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
