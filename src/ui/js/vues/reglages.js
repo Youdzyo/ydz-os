@@ -477,7 +477,7 @@ function blocSauvegarde(vue) {
       <p class="note-fine">Une alerte quand le seuil est passé, puis au plus une tous les 3 jours. Le PC éteint est le cas normal : l'alerte te dit simplement de l'allumer.</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Inclure les données des apps</span>${interrupteur("sv-donnees", s.inclure_donnees_apps, {}, "Inclure les données des apps")}
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
-      <p class="note-fine" data-cle="sv-photos">${ic("images")}Les photos du cadre ne sont pas dans la sauvegarde : garde tes originaux.</p>
+      <p class="note-fine" data-cle="sv-photos">${ic("images")}Les photos du cadre ne sont pas dans la sauvegarde : garde tes originaux. Elles peuvent partir dans une archive à part, et la tour peut réveiller le PC la nuit : <a href="#/routines/pc">Routines › PC</a>.</p>
     </div>
     <div class="carte bloc" data-cle="sv-controles"><h2 class="bloc-titre">${ic("badge-check")}Derniers contrôles</h2>
       ${controles === null ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`

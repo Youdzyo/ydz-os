@@ -11,8 +11,8 @@ import { ouvrirParler } from "./parler.js";
 
 const RE_ID = /^[0-9a-f]{8}$/;
 const RE_JETON = /^ydzr_[A-Za-z0-9_-]{43}$/;
-const ICONES = { etat: "activity", mode: "clapperboard", minuteur: "timer", musique: "music", reveiller_pc: "laptop", parler: "message-circle", agents: "bot", message: "message-square", ecran: "lightbulb", courses: "shopping-basket", jeux: "gamepad-2" };
-const COURTS = { etat: "État", mode: "Modes", minuteur: "Minuteur", musique: "Musique", reveiller_pc: "Réveil du PC", parler: "Parler", agents: "Équipe", message: "Message", ecran: "Veilleuse", courses: "Courses", jeux: "Minecraft" };
+const ICONES = { etat: "activity", mode: "clapperboard", minuteur: "timer", musique: "music", reveiller_pc: "laptop", parler: "message-circle", agents: "bot", message: "message-square", ecran: "lightbulb", courses: "shopping-basket", jeux: "gamepad-2", routines: "workflow" };
+const COURTS = { etat: "État", mode: "Modes", minuteur: "Minuteur", musique: "Musique", reveiller_pc: "Réveil du PC", parler: "Parler", agents: "Équipe", message: "Message", ecran: "Veilleuse", courses: "Courses", jeux: "Minecraft", routines: "Routines" };
 const PHRASE_SIRI = { etat: "Comment va la tour", mode: "Mode cinéma", minuteur: "Minuteur pâtes", minuteur_arreter: "Arrête le minuteur", musique: "Pause musique", reveiller_pc: "Réveille mon PC", message: "Affiche à table", veilleuse: "Veilleuse", courses: "Ajoute du lait", jeu_demarrer: "Démarre Minecraft", parler: "Parler à la tour" };
 const dateCourte = (t) => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 

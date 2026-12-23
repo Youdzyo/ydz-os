@@ -10,6 +10,7 @@ import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviD
 import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesAgir, reduireDemo, wifiDemo as wifiCarteDemo, wifiQrDemo, wifiAgir } from "./demo-ecran.js";   // 1.0.68
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
+import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
 import { coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
@@ -281,6 +282,7 @@ function etatComplet() {
     quotidien: { ...quotidienDemo(), ...datesDemo() },   // 1.0.63 : rappels ; 1.0.69 : anniversaires
     courses: coursesDemo(), pomodoro: pomodoroDemo(), ciel: cielDemo(), resume_soir: soirDemo(),   // 1.0.69
     jeux: jeuxDemo(inst, minecraftDemo(), app, horsLigne),   // 1.0.70
+    routines: routinesDemo(),   // 1.0.71
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -992,6 +994,7 @@ const TYPES_NOTIFS = [
   ["jeux_serveur", "Serveur de jeu en panne", "Un serveur de jeu plante, redémarre en boucle ou n'a pas pu se réveiller, si tu as allumé ces alertes (Serveurs de jeu).", true],
   ["jeux_lenteur", "Serveur de jeu lent", "Le serveur Minecraft n'arrive plus à suivre, si tu as allumé cette alerte (Serveurs de jeu). Une par heure au plus.", true],
   ["jeux_monde", "Archives des mondes", "L'archive programmée d'un monde Minecraft, ou celle d'avant une mise à jour, a échoué.", true],
+  ["routine", "Routines", "Ce qu'une de tes routines t'envoie, ou une automatisation mise en pause (Routines).", true],
 ];
 const NOTIFS = {
   discord: "", discord_actif: false, ntfy_actif: true, ntfy_sujet: "ydz-kqbtmzrwhpaxvle", ntfy_serveur: "https://ntfy.sh",
@@ -1989,6 +1992,12 @@ function router(methode, chemin, corps) {
   if (voie === "/api/jeux") {                           // 1.0.70 : serveurs de jeu (demo-jeux.js)
     const l = [inst, minecraftDemo(), app, horsLigne];
     return G ? lu(jeuxLire(...l)) : jeuxAgir(corps, noterAction, ...l);
+  }
+  if (["/api/routines", "/api/presence", "/api/pc-auto"].includes(voie)) {      // 1.0.71 : routines (demo-routines.js)
+    const [voir, faire] = { "/api/routines": [routinesLire, routinesAgir], "/api/presence": [presenceLire, presenceAgir], "/api/pc-auto": [pcAutoLire, pcAutoAgir] }[voie];
+    if (G) return lu(voir());
+    setTimeout(() => diffuser("surEtat", etat()), 0);
+    return faire(corps, noterAction);
   }
   // 1.0.69 : page « Quotidien » (demo-journee.js)
   if (P && voie === "/api/quotidien") { const r = datesAgir(corps, quotidienDemo, noterAction); if (r) { setTimeout(() => diffuser("surEtat", etat()), 0); return r; } }

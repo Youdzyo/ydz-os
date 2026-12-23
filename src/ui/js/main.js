@@ -26,6 +26,8 @@ import { actionsTableau } from "./tableau.js";                              // 1
 import journee from "./vues/journee.js";                                    // 1.0.69 : page « Quotidien »
 import { actionsJournee, etatJournee } from "./journee.js";                 // 1.0.69 : courses, Pomodoro (écran de la tour, accueil)
 import jeux from "./vues/jeux.js";                                          // 1.0.70 : page « Serveurs de jeu »
+import routines from "./vues/routines.js";                                  // 1.0.71 : page « Routines »
+import { actionsRoutines } from "./routines.js";                            // 1.0.71 : boutons (écran de la tour, accueil)
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
@@ -41,7 +43,7 @@ import { bandeauEco, actionsModes } from "./vues/donnees.js";                   
 import { actionsGalerie } from "./vues/photos.js";                              // 1.0.65 : galerie du cadre photo
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran, quotidien: journee, jeux };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran, quotidien: journee, jeux, routines };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
 // accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
 const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
@@ -52,6 +54,7 @@ const MENU = [
   ["reseau", "Réseau", "network"],
   ["historique", "Historique", "activity"],   // 1.0.36 : courbes 24 h / 7 jours, désormais dans le menu
   ["agents", "Agents", "bot"],
+  ["routines", "Routines", "workflow"],   // 1.0.71
   ["iphone", "iPhone", "smartphone"],   // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
   ["terminal", "Terminal", "terminal"],
   ["reglages", "Réglages", "settings"],
@@ -129,6 +132,7 @@ const globales = {
     ...actionsEcran,     // 1.0.68 : message, veilleuse, carte Wi-Fi, mode Invités (écran de la tour)
     ...actionsTableau,   // 1.0.68 : post-it, minuteurs favoris
     ...actionsJournee,   // 1.0.69 : cocher un article, Pomodoro, pages « Courses » et « Pomodoro » de l'écran
+    ...actionsRoutines,  // 1.0.71 : lancer ou arrêter une routine marquée pour l'écran
     ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
