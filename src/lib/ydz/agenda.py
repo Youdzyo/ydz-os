@@ -593,6 +593,9 @@ class Rappels:
 # =====================================================================================================
 RE_SSID = re.compile(r"[^\x00-\x1f\x7f]{1,32}")
 CARTE_S = 5 * 60                   # « Montrer la carte 5 minutes »
+CARTE_ATTENTE_S = 10 * 60          # A68-07 : l'écran ne peut pas la montrer : elle attend, pas plus
+RE_MDP_WIFI = re.compile(r"[\x20-\x7e]{8,63}")          # A68-08 : la règle WPA (ASCII imprimable)
+CLE_NOTE = "wifi_invite_note"      # A68-09 : « a_lire » puis « vue » : ce qui a changé depuis la 1.0.18
 
 
 class WifiInvite:
@@ -609,7 +612,22 @@ class WifiInvite:
         self.state = hub.node.state
         self.sys = hub.sys
         self.lock = threading.RLock()
-        self._carte = None                # {"fin": monotone, "clair": bool} : volatile, jamais écrit
+        self._carte = None                # {"fin": monotone ou None (attend l'écran), "demande", "clair"} : volatile
+        self._dire_migration()
+
+    def _dire_migration(self):
+        """A68-09 : un réseau enregistré par une version d'avant : une note à lire sur la page, une ligne au journal, une fois."""
+        if self._complet(self._reglages()) and self.state.get(CLE_NOTE) not in ("a_lire", "vue"):
+            self.state.set(CLE_NOTE, "a_lire")
+            try:
+                self.hub.activite.auto("Wi-Fi invités : le QR permanent n'existe plus, la carte se montre 5 minutes avec ton code",
+                                       categorie="ecran")
+            except Exception:                                # noqa: BLE001
+                pass
+
+    def note_vue(self):
+        self.state.set(CLE_NOTE, "vue")
+        return self.status()
 
     def _reglages(self):
         r = self.state.get("wifi_invite")
@@ -647,12 +665,15 @@ class WifiInvite:
                     r["ssid"] = v
             if r and b.get("mdp") not in (None, ""):
                 v = b["mdp"]
-                if not isinstance(v, str) or not 8 <= len(v) <= 63 or RE_TEXTE_CTRL.search(v):
-                    raise ApiError(400, "Mot de passe Wi-Fi invalide (8 à 63 caractères).", "mdp")
+                if not isinstance(v, str) or not RE_MDP_WIFI.fullmatch(v):
+                    raise ApiError(400, "Mot de passe Wi-Fi : de 8 à 63 caractères, sans accent ni émoji (c'est la règle du "
+                                        "Wi-Fi).", "mdp")
                 r["mdp"] = v
             if r.get("securite") == "nopass":
                 r.pop("mdp", None)
             if r:
+                if self.state.get(CLE_NOTE) is None:         # réseau saisi avec la nouvelle carte : rien à expliquer
+                    self.state.set(CLE_NOTE, "vue")
                 self.state.set("wifi_invite", r)
             else:
                 self.state.delete("wifi_invite")
@@ -667,8 +688,17 @@ class WifiInvite:
         with self.lock:
             if not self.defini:
                 raise ApiError(409, "Renseigne d'abord le nom du réseau et le mot de passe.", "non_defini")
-            self._carte = {"fin": self.sys.monotonic() + CARTE_S, "clair": clair}
+            self._carte = {"fin": None, "demande": self.sys.monotonic(), "clair": clair}
         return self.status()
+
+    def raison(self):
+        """Pourquoi la carte attend, pour la réponse au téléphone."""
+        ev = self.hub.ecran_vivant
+        return "absent" if not ev.present() else "alerte" if ev.critique else "veille" if self.hub.screen.asleep else "nuit"
+
+    def _peut_se_montrer(self):
+        ev = getattr(self.hub, "ecran_vivant", None)
+        return ev is not None and ev.visible()
 
     def cacher(self):
         with self.lock:
@@ -676,9 +706,15 @@ class WifiInvite:
         return self.status()
 
     def carte(self):
-        """La fenêtre ouverte, ou None."""
+        """La carte demandée, ou None. Sa fenêtre part quand l'écran, présent, peut la montrer (A68-07) ; `fin` None : elle attend."""
         with self.lock:
-            if self._carte is not None and self.sys.monotonic() >= self._carte["fin"]:
+            c, t = self._carte, self.sys.monotonic()
+            if c is None:
+                return None
+            if c["fin"] is None and t - c["demande"] < CARTE_ATTENTE_S and self._peut_se_montrer() \
+                    and self.hub.ecran_vivant.present():
+                c["fin"] = t + CARTE_S
+            if t >= (c["fin"] if c["fin"] is not None else c["demande"] + CARTE_ATTENTE_S):
                 self._carte = None
             return dict(self._carte) if self._carte and self.defini else None
 
@@ -687,14 +723,22 @@ class WifiInvite:
         r, c = self._reglages(), self.carte()
         return {"ssid": r.get("ssid"), "securite": r.get("securite", "WPA"), "defini": self._complet(r),
                 "mdp_defini": bool(r.get("mdp")),
-                "carte": {"fin": int(round(self.sys.now() + c["fin"] - self.sys.monotonic())), "clair": c["clair"]} if c else None}
+                "note": self.state.get(CLE_NOTE) == "a_lire",
+                "carte": {"fin": int(round(self.sys.now() + c["fin"] - self.sys.monotonic())) if c["fin"] is not None else None,
+                          "clair": c["clair"]} if c else None}
 
     def qr(self):
         """GET /api/wifi-invite/qr, pour l'écran de la tour seulement et pendant la fenêtre : la matrice (lignes de 0 et de 1)."""
-        c, r = self.carte(), self._reglages()
-        if c is None:
+        with self.lock:
+            c, r = self.carte(), self._reglages()
+            if c is not None and c["fin"] is None and self._peut_se_montrer():
+                self._carte["fin"] = c["fin"] = self.sys.monotonic() + CARTE_S       # c'est l'écran qui demande : il est là
+        if c is None or c["fin"] is None:
             raise ApiError(404, "La carte Wi-Fi n'est pas affichée.", "carte_fermee")
-        m = qr.matrice(qr.charge_wifi(r["ssid"], r.get("mdp", ""), r.get("securite", "WPA")))
+        try:
+            m = qr.matrice(qr.charge_wifi(r["ssid"], r.get("mdp", ""), r.get("securite", "WPA")))
+        except Exception:                                    # noqa: BLE001  A68-08 : trop long pour un QR (ancien réglage) : en texte
+            m = []
         out = {"ssid": r["ssid"], "securite": r.get("securite", "WPA"),
                "matrice": ["".join("1" if x else "0" for x in ligne) for ligne in m]}
         if c["clair"] and r.get("mdp"):

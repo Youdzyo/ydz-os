@@ -4,8 +4,8 @@
 // ydz/agenda.py WifiInvite (bloc « wifi_invite » : `carte`, puis GET /api/wifi-invite/qr, servi au seul écran).
 //
 // Ordre des calques (ydz.css, « 1.0.68 — ordre des calques ») :
-//   alerte critique > sonnerie et lever de soleil > message (et carte Wi-Fi) > carte de rappel > veilleuse > économiseur >
-//   carrousel. Une alerte critique ne laisse commencer ni message ni économiseur ; par-dessus une sonnerie ou une veilleuse, elle
+//   alerte critique > sonnerie et lever de soleil > carte Wi-Fi > message > carte de rappel > veilleuse > économiseur >
+//   carrousel. Exception (A68-02) : pendant une alerte critique, la carte de rappel et son « Fait » restent devant. Une alerte critique ne laisse commencer ni message ni économiseur ; par-dessus une sonnerie ou une veilleuse, elle
 //   tient en une bande en haut, qui ne prend pas le toucher (« Arrêter » reste sous le doigt).
 //
 // Léger pour le Pi : rien n'est animé en JS. Les calques sont des éléments CSS (transform et opacity seulement), en pause quand
@@ -49,6 +49,7 @@ export function vivant(e = S.etat) {
     file: (Array.isArray(v.file) ? v.file : []).filter((x) => x && RE_ID.test(x.id)).slice(0, 5).map((x) => ({ id: x.id, texte: texte(x.texte, 200) })),
     tele: { n: entier(t.n) ? t.n : 0, page: dans(t.page, PAGES, null), decal: entier(t.decal) ? t.decal : 0 },
     veilleuse: l && RE_ID.test(l.id) ? { id: l.id, teinte: dans(l.teinte, TEINTES, "bougie"), intensite: dans(l.intensite, INTENSITES, "moyenne"), fin: entier(l.fin) ? l.fin : null } : null,
+    non_montres: (Array.isArray(v.non_montres) ? v.non_montres : []).filter((x) => x && RE_ID.test(x.id)).slice(0, 5).map((x) => ({ id: x.id, texte: texte(x.texte, 200), quand: entier(x.quand) ? x.quand : 0 })),
     eveil: v.eveil === true,
     carrousel: { actif: c.actif === true, pages: PAGES_CARROUSEL.map(([x]) => x).filter((x) => Array.isArray(c.pages) && c.pages.includes(x)), duree_s: entier(c.duree_s) ? Math.min(600, Math.max(30, c.duree_s)) : 60 },
     economiseur: { type: dans(k.type, ECONOMISEURS, "aucun"), minutes: entier(k.minutes) ? k.minutes : 5 },
@@ -79,7 +80,8 @@ function suivreWifi(e) {
   if ((Math.abs((W.fin ?? 0) - fin) <= 3 && W.clair === c.clair) || W.enCours || !ecranTour() || !session.auth?.local) return;
   W.enCours = true;
   lire("/api/wifi-invite/qr").then((r) => {
-    const m = Array.isArray(r?.matrice) && r.matrice.length >= 21 && r.matrice.length <= 177 && r.matrice.every((l) => typeof l === "string" && l.length === r.matrice.length && /^[01]+$/.test(l)) ? r.matrice : null;
+    // A68-08 : sans matrice (réglage trop long pour un QR), la carte reste, en texte
+    const m = Array.isArray(r?.matrice) && r.matrice.length === 0 ? [] : Array.isArray(r?.matrice) && r.matrice.length >= 21 && r.matrice.length <= 177 && r.matrice.every((l) => typeof l === "string" && l.length === r.matrice.length && /^[01]+$/.test(l)) ? r.matrice : null;
     W.fin = fin; W.clair = c.clair;
     W.carte = m ? { matrice: m, ssid: texte(r.ssid, 32), mdp: texte(r.mdp, 63), ouvert: r.securite === "nopass" } : null;
   }).catch(() => { W.fin = fin; W.clair = c.clair; W.carte = null; }).finally(() => { W.enCours = false; rendre(); });
@@ -94,10 +96,10 @@ function qrSvg(m) {
 }
 function carteWifi(c) {
   return `<div class="ev-calque ev-wifi" data-cle="ev-wifi" role="dialog" aria-label="Wi-Fi invités" data-action="ev-wifi-fermer">
-    <div class="ev-wifi-code">${qrSvg(c.matrice)}</div>
+    ${c.matrice.length ? `<div class="ev-wifi-code">${qrSvg(c.matrice)}</div>` : ""}
     <div class="ev-wifi-txt"><p class="ev-sur">${ic("wifi")}Wi-Fi invités</p><h1>${esc(c.ssid)}</h1>
       ${c.mdp ? `<p class="ev-mdp"><small>Mot de passe</small><code>${esc(c.mdp)}</code></p>` : ""}
-      <p class="ev-aide">Ouvre l'appareil photo de ton téléphone et vise le code${c.ouvert ? "" : " : pas de mot de passe à taper"}.</p>
+      <p class="ev-aide">${c.matrice.length ? `Ouvre l'appareil photo de ton téléphone et vise le code${c.ouvert ? "" : " : pas de mot de passe à taper"}.` : `Choisis ce réseau dans les réglages Wi-Fi de ton téléphone${c.mdp || c.ouvert ? "" : " ; le mot de passe est à demander"}.`}</p>
       <p class="ev-pied">Se ferme à ${heureDe(W.fin)}, ou d'un toucher</p></div>
   </div>`;
 }
@@ -112,9 +114,11 @@ function calqueMessage(m, attente) {
   </div>`;
 }
 function calqueVeilleuse(v) {
-  // deux calques : la lumière, qui se déplace lentement, et une seconde teinte dont l'opacité varie : jamais les mêmes pixels
+  // A68-14 : un seul calque et AUCUNE animation : la lumière se décale d'un cran par minute (moins de 2 %), pour ne pas marquer
+  // la dalle ; entre deux crans, le navigateur n'a rien à redessiner. Boucles de 37 et 53 minutes : jamais la même place.
+  const k = Math.floor(maintenantTour() / 60) * 2 * Math.PI, x = (9 * Math.sin(k / 37)).toFixed(1), y = (8 * Math.sin(k / 53)).toFixed(1);
   return `<div class="ev-calque ev-veilleuse t-${v.teinte} i-${v.intensite}" data-cle="ev-v-${v.id}" role="button" aria-label="Veilleuse : toucher pour éteindre" data-action="ev-veilleuse-fermer" data-id="${v.id}">
-    <i></i><i></i><p class="ev-pied">${ic("touche")}Touche l'écran pour éteindre</p></div>`;
+    <i style="transform:translate(${x}%,${y}%)"></i><p class="ev-pied">${ic("touche")}Touche l'écran pour éteindre</p></div>`;
 }
 /** La bande d'alerte critique, au-dessus de tout le reste (l'alerte elle-même garde son grand écran quand rien ne la couvre). */
 function bandeCritique(e) {
@@ -144,7 +148,8 @@ function economiseur(type) {
 export function calquesEcran() {
   const e = S.etat;
   if (!e || !ecranTour()) return "";
-  const m = messageVisible(e), w = m ? null : wifiVisible(e), v = veilleuseVisible(e);
+  // A68-07 : la carte Wi-Fi, demandée avec le code, passe devant le message (dont le temps s'arrête pendant ce temps-là)
+  const w = wifiVisible(e), m = w ? null : messageVisible(e), v = veilleuseVisible(e);
   const sonne = sonnerieEnCours(e) || e.horloge?.aube;
   const couvert = sonne || deNuit(e) && v || !S.affichage && (m || w || v || E.eco);      // sinon l'alerte a son grand écran, au-dessus
   return `${E.eco && !m && !w && !v ? economiseur(E.eco) : ""}${v ? calqueVeilleuse(v) : ""}${w ? carteWifi(w) : ""}${m ? calqueMessage(m, vivant(e).attente) : ""}
@@ -161,7 +166,9 @@ export function pagesVivantes(base, e) {
   let l = base;
   if (v.carrousel.actif) {
     const choisies = v.carrousel.pages.map(nom).filter(permise);
-    if (choisies.length) l = [...base.filter((p) => p === "matin"), ...choisies];
+    // A68-12 : le rapport du matin, la photo du jour et la page épinglée gardent leur tour
+    const fixe = e?.affichage?.page_fixe;
+    if (choisies.length) l = [...new Set([...base.filter((p) => p === "matin" || p === "photo-jour" || p === fixe), ...choisies])];
   }
   if (seul) l = [...new Set(["invites", ...l.filter((p) => p !== "invites" && permise(p))])];
   const voulue = v.tele.page && nom(v.tele.page);
@@ -340,7 +347,7 @@ export function choisirInvites() {
   ouvrir({
     classe: "etroit",
     rendu: () => `${enteteDialogue("Mode Invités", { icone: "users", sous: "L'écran cache ce qui est privé." })}
-      <div class="dlg-corps"><p class="texte">Plus de rendez-vous, de rappels, de post-it, d'appareils ni d'adresses sur l'écran de la tour. Restent l'heure, la météo, les minuteurs, la veilleuse et la pause de la musique. Pour le quitter avant l'heure, il faut ton code.</p>
+      <div class="dlg-corps"><p class="texte">Plus de rendez-vous, de rappels, de post-it, d'appareils ni d'adresses sur l'écran de la tour. Restent l'heure, la météo, les minuteurs, la veilleuse et la pause de la musique. ${invites().code ? "Pour le quitter avant l'heure, il faut ton code." : "Aucun code PIN n'est choisi : n'importe qui pourra le quitter depuis l'écran."}</p>
         <div class="ev-durees">${DUREES_INVITES.map(([v, n]) => btn("evi-duree", n, { d: { v } })).join("")}</div></div>`,
     actions: { async "evi-duree"({ v }) { await allumerInvites(v); this.fermer(); } },
   });

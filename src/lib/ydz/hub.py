@@ -559,6 +559,8 @@ class Hub:
         except Exception:
             pass
         try:
+            # A68-01 : l'écran en veille coupe son flux, donc l'instantané : l'alerte critique se lit ici
+            self.ecran_vivant.critique = any(x.get("en_ligne") and x.get("etat") == "crit" for x in nodes)
             self.ecran_vivant.tick()          # 1.0.68 : messages, veilleuse (aucune écriture)
             self.invites.tick()               # 1.0.68 : fin du mode Invités (une écriture)
         except Exception:
@@ -890,7 +892,7 @@ class Hub:
             return etat
         etat = self.photos.pour_ecran(etat)
         if isinstance(etat.get("ecran_vivant"), dict):
-            etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[]))
+            etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[], non_montres=[]))
         return self.invites.reduire_etat(etat) if self.invites.concerne(ctx) else etat
 
     def publier(self):

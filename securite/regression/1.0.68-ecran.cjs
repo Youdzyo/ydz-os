@@ -75,7 +75,7 @@ for l in sys.stdin:
     if "carrousel_s" in o:                      # essai seulement : une durée plus courte que les 30 s permises
         from ydz import ecran_vivant as EV
         EV.CARROUSEL_S = (1, 600)
-    if "pinclair" in o: pass
+    if "debit" in o: n.hub.ecran_vivant.debit.vus.clear()      # l'essai va plus vite qu'une personne
     n.hub.publier()
     print("{}", flush=True)
 srv.shutdown()
@@ -99,7 +99,7 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
   await req('POST', '/api/auth/pin', { pin: PIN });
   const jeton = async () => (await req('POST', '/api/auth/connexion', { pin: PIN }, { 'Content-Type': 'application/json' })).j.jeton;
   const J = { 'Content-Type': 'application/json', Authorization: `Bearer ${await jeton()}` };
-  const vivre = (c, h = J) => req('POST', '/api/ecran-vivant', c, h);
+  const vivre = async (c, h = J) => { const x = await req('POST', '/api/ecran-vivant', c, h); if (x.s === 429) echecs.push('débit'); return x; };
   const billet = async () => (await req('POST', '/api/ecran/billet', {})).j.billet;
   const nav = await chromium.launch();
   const errs = [];
@@ -196,10 +196,10 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
 
     // =================================================================================== veilleuse
     await vivre({ action: 'veilleuse', teinte: 'corail', intensite: 'forte', minutes: 15 });
-    r = await attendre(() => p.evaluate(() => { const v = document.querySelector('.ev-veilleuse'); return v && { c: v.className, n: v.getAnimations({ subtree: true }).filter((a) => a.effect.getTiming().iterations === Infinity).length }; }), 3000);
+    r = await attendre(() => p.evaluate(() => { const v = document.querySelector('.ev-veilleuse'); return v && { c: v.className, i: v.querySelectorAll('i').length, n: v.getAnimations({ subtree: true }).filter((a) => a.effect.getTiming().iterations === Infinity).length }; }), 3000);
     await p.mouse.click(640, 300);
     const off = await attendre(() => p.evaluate(() => !document.querySelector('.ev-veilleuse')), 1500);
-    verifier('E9', r.r && /t-corail i-forte/.test(r.r.c) && r.r.n === 2 && off.r && (await req('GET', '/api/ecran-vivant')).j.veilleuse === null, 'veilleuse : teinte, deux calques animés, un toucher l\'éteint', r.r);
+    verifier('E9', r.r && /t-corail i-forte/.test(r.r.c) && r.r.n === 0 && r.r.i === 1 && off.r && (await req('GET', '/api/ecran-vivant')).j.veilleuse === null, 'veilleuse : teinte, un seul calque, aucune animation en continu, un toucher l\'éteint', r.r);
 
     // =================================================================================== tableau et favoris
     const iso = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -302,6 +302,48 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
     await pause(200);
     ordre.push(await haut());
     const z = await p.evaluate(() => { const d = document.createElement('ul'); d.className = 'rappels-ecran'; document.body.append(d); const g = (s) => Number(getComputedStyle(document.querySelector(s)).zIndex); const v = [g('.ev-veilleuse'), g('.rappels-ecran')]; d.remove(); return v; });
+    await dire({ debit: 0 });
+    // A68-02 : une vraie carte de rappel, seule puis pendant une alerte critique
+    await vivre({ action: 'veilleuse_arreter' });
+    const dansUnMoment = async () => { const h0 = (await req('GET', '/api/horloge')).j.heure; return new Date((h0 + 60) * 1000).toTimeString().slice(0, 5); };
+    await req('POST', '/api/quotidien', { action: 'regler', nom: 'Médicament', heure: await dansUnMoment(), icone: 'plante', frequence: 'jour', annonce: 'visuel' }, J);
+    await attendre(() => p.evaluate(() => Boolean(document.querySelector('.rappels-ecran .rappel-carte'))), 70000, 300);
+    await pause(700);
+    const surFait = () => p.evaluate(() => { const b = document.querySelector('.rappels-ecran .rc-fait'); if (!b) return 'absent'; const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return b.contains(e) ? 'touchable' : 'couvert'; });
+    const rappel = [await surFait()];
+    await dire({ crit: true });
+    await attendre(() => p.evaluate(() => Boolean(document.querySelector('.alerte-ecran'))), 4000);
+    await pause(400);
+    rappel.push(await surFait(), await haut());
+    await capture(p, 'ecran-alerte-rappel.png');
+    await p.click('.rappels-ecran .rc-fait');
+    rappel.push((await attendre(async () => (await req('GET', '/api/quotidien')).j.cartes.length === 0, 3000)).r);
+    await dire({ crit: false });
+    await attendre(() => p.evaluate(() => !document.querySelector('.alerte-ecran')), 4000);
+    verifier('A02', JSON.stringify(rappel) === JSON.stringify(['touchable', 'touchable', 'alerte-ecran', true]), 'carte de rappel pendant une alerte critique : visible, « Fait » touchable et suivi d\'effet', rappel);
+    // A68-07 : la carte Wi-Fi passe devant un message, qui revient ensuite ; la réponse le dit
+    await vivre({ action: 'message', texte: 'Reste affiché', minutes: null });
+    await attendre(() => p.evaluate(() => Boolean(document.querySelector('.ev-message'))), 4000);
+    const mo = (await req('POST', '/api/wifi-invite', { action: 'montrer' }, J)).j;
+    const w1 = await attendre(() => p.evaluate(() => document.elementFromPoint(640, 300)?.closest('.ev-wifi') !== null && Boolean(document.querySelector('.ev-wifi'))), 4000);
+    await p.mouse.click(1100, 650);
+    const w2 = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.ev-message')) && !document.querySelector('.ev-wifi')), 3000);
+    await p.mouse.click(640, 300);
+    verifier('A07', mo.affichee === true && w1.r && w2.r, 'carte Wi-Fi demandée pendant un message : affichée devant, le message revient après', [mo.affichee, w1.ms, w2.ms]);
+    // A68-01 : veille de la télécommande : un message de Justin rallume ; un toucher aussi
+    await vivre({ action: 'tele', commande: 'veille' });
+    await attendre(() => p.evaluate(() => Boolean(document.querySelector('.voile-veille'))), 3000);
+    await pause(500);
+    await vivre({ action: 'message', texte: 'Debout' });
+    const v1 = await attendre(() => p.evaluate(() => /Debout/.test(document.querySelector('.ev-message')?.textContent || '') && !document.querySelector('.voile-veille')), 4000);
+    await p.mouse.click(640, 300); await pause(600);
+    await vivre({ action: 'tele', commande: 'veille' });
+    await attendre(() => p.evaluate(() => Boolean(document.querySelector('.voile-veille'))), 3000);
+    await pause(700);
+    await p.mouse.click(640, 300);
+    const v2 = await attendre(() => p.evaluate(() => !document.querySelector('.voile-veille')), 3000);
+    await pause(1500);
+    verifier('A01', v1.r && v2.r && !(await req('GET', '/api/ecran-vivant')).j.ecran.en_veille, 'écran en veille par la télécommande : calque noir, qu\'un message ou un toucher enlève', [v1.ms, v2.ms]);
     verifier('E17', JSON.stringify(ordre) === JSON.stringify(['sonnerie', 'sonnerie', true, 'alerte-ecran', 'ev-message', 'ev-veilleuse']) && z[1] > z[0] && z[1] < 78,
       'ordre : alerte critique (bande au-dessus, « Arrêter » reste touchable) > sonnerie > message > rappel > veilleuse', { ordre, z });
     await vivre({ action: 'veilleuse_arreter' });
@@ -328,6 +370,7 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
 
     // =================================================================================== écran tactile (interface complète)
     await vivre({ action: 'tele', commande: 'auto' });
+    await dire({ debit: 0 });
     const F = await ecran(false);
     const f = F.p;
     const complet = await f.evaluate(() => Boolean(document.querySelector('.rail')));
@@ -348,10 +391,34 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
     await F.ctx.close();
     await T.ctx.close();
 
+    // =================================================================================== A68-09, 11, 12, 14, 15
+    const K = await ouvrir({}, 'constats');
+    const demo = async (q, w = 1280) => { await K.p.setViewportSize({ width: w, height: 800 }); await K.p.goto('about:blank'); await K.p.goto(`${B}/?demo=1&mode=normal&rotation=0&${q}`); await pret(K.p); await pause(900); };
+    await demo('wifi_note=1#/ecran');
+    const note = await K.p.evaluate(() => document.querySelector('.ev-note')?.innerText);
+    await K.p.click('[data-action="ec-wi-note"]');
+    const lue = await attendre(() => K.p.evaluate(() => !document.querySelector('.ev-note')), 3000);
+    verifier('A09', /QR permanent/.test(note || '') && /code PIN/.test(note) && lue.r, 'ancien Wi-Fi invités : la page dit ce qui a changé, jusqu\'à « Compris »', note);
+    const phrases = await K.p.evaluate(async () => {
+      const { S, dialogues } = await import('./js/noyau.js'); const { choisirInvites, pagesVivantes } = await import('./js/ecran.js');
+      const t = []; for (const code of [true, false]) { S.etat = { ...S.etat, invites: { actif: false, code } }; choisirInvites(); const d = dialogues[dialogues.length - 1]; t.push(d.rendu(d)); d.fermer(); }
+      const e = { ...S.etat, invites: { actif: false }, photos: { nombre: 3 }, affichage: { ...S.etat.affichage, page_fixe: 'reseau' }, ecran_vivant: { ...S.etat.ecran_vivant, carrousel: { actif: true, pages: ['accueil', 'scene'], duree_s: 60 } } };
+      return { t, l: pagesVivantes(['matin', 'photo-jour', 'tour', 'maison', 'reseau', 'agents'], e) };
+    });
+    verifier('A11', /il faut ton code/.test(phrases.t[0]) && !/il faut ton code/.test(phrases.t[1]) && /Aucun code PIN/.test(phrases.t[1]), 'mode Invités sans code choisi : le texte le dit');
+    verifier('A12', JSON.stringify(phrases.l) === JSON.stringify(['matin', 'photo-jour', 'reseau', 'tour', 'agents']), 'carrousel : rapport du matin, photo du jour et page épinglée gardent leur tour', phrases.l);
+    await demo('affichage=1&veilleuse=bougie');
+    const pas = await K.p.evaluate(async () => { const i = () => document.querySelector('.ev-veilleuse i').style.transform; const a = i(); const d = Date.now; Date.now = () => d() + 60000; await new Promise((f) => setTimeout(f, 2600)); return [a, i(), document.querySelector('.ev-veilleuse').getAnimations({ subtree: true }).filter((q) => q.effect.getTiming().iterations === Infinity).length]; });
+    verifier('A14', pas[0] !== pas[1] && pas[2] === 0, 'veilleuse : un cran par minute, aucune animation entre deux', pas);
+    const loin = {};
+    for (const w of [1024, 1280, 1366, 1440, 1536, 1920]) { await demo('', w); loin[w] = await K.p.evaluate(() => { const e = document.querySelector('.appareils-ts'), n = e.querySelector('.ts-n'); return [n.textContent, n.offsetWidth > 4 && parseFloat(getComputedStyle(n).fontSize) >= 14, e.closest('.appareils').scrollWidth <= e.closest('.appareils').clientWidth + 1]; }); }
+    await K.ctx.close();
+    verifier('A15', Object.values(loin).every((v) => /^\d+$/.test(v[0]) && v[1] && v[2]), '« N à distance » : le chiffre se lit à toutes les largeurs sur PC et écran tactile', loin);
+
     // =================================================================================== mise en page : le haut de l'accueil
     const G = await ouvrir({}, 'mise en page');
     const tete = {};
-    for (const [w, h2, q] of [[1280, 720, '&affichage=1'], [1920, 1080, '&affichage=1'], [1280, 720, ''], [1024, 600, '&affichage=1']]) {
+    for (const [w, h2, q] of [[1280, 720, '&affichage=1'], [1920, 1080, '&affichage=1'], [1024, 600, '&affichage=1'], [1024, 720, ''], [1280, 720, ''], [1920, 1080, '']]) {
       await G.p.setViewportSize({ width: w, height: h2 });
       await G.p.goto(`${B}/?demo=1&mode=normal&rotation=0&tele=accueil${q}`); await pret(G.p); await pause(700);
       tete[`${w}${q ? 'a' : ''}`] = await G.p.evaluate(() => { const l = [...document.querySelectorAll('.accueil-tete > *')].filter((e) => e.offsetWidth).map((e) => e.getBoundingClientRect()); const c = []; l.forEach((a, i) => l.slice(i + 1).forEach((b) => { if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) c.push([Math.round(a.right), Math.round(b.left)]); })); document.querySelectorAll('.accueil-tete .appareils, .accueil-tete .etat-commun, .accueil-tete .agenda-prochain').forEach((e) => { if (e.offsetWidth && e.scrollWidth > e.clientWidth + 1) c.push([e.className, e.scrollWidth, e.clientWidth]); }); return { chevauche: c, h1: document.querySelector('h1').getClientRects().length === 1 && document.querySelector('h1').offsetHeight < 60 }; });
@@ -372,6 +439,7 @@ const attendre = async (f, ms = 6000, pas = 60) => { const t = Date.now(); for (
       await cap('telephone-telecommande', TEL, '#/ecran', vers('[data-cle="ec-tele"]'));
       await cap('telephone-message', TEL, '#/ecran');
       await cap('telephone-wifi', TEL, '#/ecran', async (q) => { await q.tap('[data-action="ec-wi-modifier"]'); await vers('[data-cle="ec-wifi"]')(q); });
+      await cap('telephone-wifi-note', TEL, 'wifi_note=1#/ecran', vers('[data-cle="ec-wifi"]'));
       await cap('telephone-tableau', TEL, '', vers('.bande-tableau'));
       await cap('telephone-post-it', TEL, '', async (q) => { await q.evaluate(() => document.querySelector('[data-action="tb-ouvrir"]').click()); await pause(700); });
       await cap('pc-ecran', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, '#/ecran');

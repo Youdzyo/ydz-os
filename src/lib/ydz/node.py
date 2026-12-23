@@ -1562,22 +1562,27 @@ def h_wifi_invite_set(n, r):
     a, w = r.b.get("action"), n.hub.wifi_invite
     if a == "cacher" and set(r.b) == {"action"}:
         out = w.cacher()
+    elif a == "note_vue" and set(r.b) == {"action"}:
+        out = w.note_vue()
     elif a == "montrer" and set(r.b) <= {"action", "clair"}:
         exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
-        out = w.montrer(r.b.get("clair", False))
+        clair = r.b.get("clair", False)
         if not n.hub.maison.nuit()["en_cours"]:
             n.hub.screen.activity()
             n.hub.maison._ecrire_nuit()
+        out = w.montrer(clair)
     elif r.b == {"ssid": ""}:
         exiger_preuve_forte_si_pin(n, r.ctx, "effacer le Wi-Fi invités")
         out = w.regler(r.b)
     elif "action" in r.b:
-        raise ApiError(400, "Action inconnue (montrer, cacher).", "action")
+        raise ApiError(400, "Action inconnue (montrer, cacher, note_vue).", "action")
     else:
         exiger_preuve_forte(n, r.ctx, "enregistrer le Wi-Fi invités")
         out = w.regler(r.b)
     n.hub.publier()
-    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present())
+    c = out["carte"]                      # A68-07 : la vérité : affichée maintenant, ou en attente et pourquoi
+    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present(), affichee=bool(c and c["fin"]),
+                attente_raison=w.raison() if c and not c["fin"] else None)
 
 
 # --- agents assistants + Canal Claude (1.0.19) -----------------------------------------------------------
@@ -1722,7 +1727,7 @@ def _client(r):
 @route("GET", "/api/ecran-vivant", "lecture", hub=True)
 def h_ecran_vivant(n, r):
     etat = n.hub.ecran_vivant.status()
-    return dict(etat, file=[]) if ecran_seul(n, r.ctx) else etat
+    return dict(etat, file=[], non_montres=[]) if ecran_seul(n, r.ctx) else etat
 
 
 @route("POST", "/api/ecran-vivant", "action", hub=True)
@@ -1740,7 +1745,7 @@ def h_ecran_vivant_set(n, r):
     etat, plus = n.hub.ecran_vivant.agir(r.b, client=_client(r), reveil_permis=fort)
     n.hub.publier()
     if ecran_seul(n, r.ctx):
-        etat = dict(etat, file=[])
+        etat = dict(etat, file=[], non_montres=[])
     return dict(etat, ok=True, **plus)
 
 

@@ -139,7 +139,8 @@ def libelle(node, path, b, d):
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)
-        return {"montrer": "Carte Wi-Fi invités montrée sur l'écran", "cacher": "Carte Wi-Fi invités cachée"}.get(
+        return {"montrer": "Carte Wi-Fi invités montrée sur l'écran", "cacher": "Carte Wi-Fi invités cachée",
+                "note_vue": "Note sur le Wi-Fi invités lue"}.get(
             b.get("action") if isinstance(b.get("action"), str) else None,
             "Wi-Fi invités effacé" if b.get("ssid") == "" else "Wi-Fi invités enregistré")
     if path == "/api/mode":                       # 1.0.59 : modes en un bouton (liste fermée, rien du client n'est repris)
