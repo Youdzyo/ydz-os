@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.70 — Jeux et Minecraft",
-  "version": "1.0.70",
-  "description": "Page des serveurs de jeu : commandes Minecraft en liste fermée, liste blanche, temps de jeu et classement, carte « comment rejoindre », journal, archives de mondes avec rotation, archive avant mise à jour, arrêt quand le serveur est vide et réveil à la connexion, redémarrage à heure fixe, alertes de plantage et de lenteur. Tout ce qui agit ou notifie est éteint au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.71 — Routines et automatisations",
+  "version": "1.0.71",
+  "description": "Routines (un bouton, plusieurs actions), automatisations « si… alors… », mode Absent automatique selon la présence de ton téléphone, sauvegarde de la nuit qui réveille le PC, réveil et extinction du PC à heure fixe, archive à part des photos du cadre. Tout est éteint ou vide au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

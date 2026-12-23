@@ -521,6 +521,14 @@
    "taille": 4370305,
    "sha256": "1eeb72bf6a6338c72926340a6b663eb0ea25f33a124f1bd03e9819ea2581de42",
    "notes": "notes/1.0.70.md"
+  },
+  {
+   "version": "1.0.71",
+   "titre": "YDZ OS 1.0.71 — Routines et automatisations",
+   "fichier": "ydz-1.0.71.zip",
+   "taille": 4449736,
+   "sha256": "c4f3bb42f36e06f9c24676f3dce6af805e51a036f60c1b0d49048becffc55b06",
+   "notes": "notes/1.0.71.md"
   }
  ]
 }
