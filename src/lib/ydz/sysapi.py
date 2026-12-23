@@ -346,6 +346,37 @@ class System:
         except OSError:
             return False
 
+    def chrono_http(self, port, https=False, chemin="/", delai=3.0):
+        """1.0.67 : (code HTTP, millisecondes) de la page web d'une app de CE Pi, ou None si elle ne répond pas. L'adresse est
+        toujours 127.0.0.1 : jamais l'extérieur, aucun relais, aucune redirection suivie ; seule la ligne d'état est lue. Le
+        certificat d'une app en HTTPS (signé par elle-même) n'est pas vérifié : on ne lui confie rien, on la chronomètre."""
+        import ssl
+        fin = time.monotonic() + delai
+        c = None
+        try:
+            t0 = time.monotonic()
+            c = socket.create_connection(("127.0.0.1", port), timeout=delai)
+            if https:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+                c = ctx.wrap_socket(c)
+            c.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUser-Agent: YDZ-sante\r\nConnection: close\r\n\r\n"
+                       % (chemin, port)).encode("ascii"))
+            recu = b""
+            while b"\n" not in recu and len(recu) < 4096:       # échéance globale : une app qui répond au compte-gouttes
+                c.settimeout(max(0.05, fin - time.monotonic()))  # n'occupe pas le fil plus de `delai` secondes
+                b = c.recv(1024)
+                if not b or time.monotonic() > fin:
+                    return None
+                recu += b
+            m = re.match(rb"HTTP/1\.[01] (\d{3})\b", recu)
+            return (int(m.group(1)), int(round((time.monotonic() - t0) * 1000))) if m else None
+        except (OSError, ValueError):
+            return None
+        finally:
+            if c is not None:
+                c.close()
+
     def spawn(self, argv):
         """Lance une commande détachée (extinction, redémarrage…)."""
         try:
@@ -742,6 +773,9 @@ class FakeSystem(System):
     def read(self, path, default=None, maxi=None):
         v = self.files.get(path, default)
         return v() if callable(v) else v
+
+    def chrono_http(self, port, https=False, chemin="/", delai=3.0):
+        return None
 
     def lire_octets(self, path, maxi=4096, fin=False):
         v = self.read(path)

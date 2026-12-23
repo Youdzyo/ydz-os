@@ -9,6 +9,7 @@ import json
 import re
 import secrets
 
+from . import permissions
 from .core import ApiError
 
 RE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
@@ -56,6 +57,7 @@ def load_catalog(sys, base):
         app["details"] = read_details(sys.read("%s/%s/details.json" % (base, name)), app)
         app["drapeaux"] = flags(app, compose)
         app["hote"] = touche_hote(app, compose)     # 1.0.45 : installer ou régler cette app demande le code PIN
+        app["permissions"] = permissions.lire(compose)      # 1.0.67 : ce qu'elle demande à la tour, en clair
         cat[name] = app
     return cat, errs
 
@@ -362,6 +364,16 @@ class Apps:
         self._fond = None                        # fil du contrôle de fond en cours (un seul à la fois)
         self._verifs = {}                        # app -> fil de contrôle avant démarrage (délai)
         self._docker_racine = None               # A62-02 : racine de Docker (docker info), lue une fois
+        # 1.0.67 : limites, horaires, suspension, permissions, mesures (voir ydz/maitrise.py)
+        from .maitrise import Maitrise
+        self.maitrise = Maitrise(self, getattr(collector, "cores", 4) or 4)
+
+    dossier = property(lambda self: APPS_DIR)
+
+    def zones(self):
+        """(état du démon, photos du cadre, données des apps) : les zones de montages.py."""
+        from . import photos as _photos
+        return ETAT_DEMON, _photos.DOSSIER, DATA_DIR
 
     # --- 1.0.62 : dossiers montés (voir ydz/montages.py : gravités, ce qui arrête, ce qui alerte, limites) ---------
     def _dossiers(self):
@@ -679,11 +691,45 @@ class Apps:
                                "docker_absent")
         return self._compose
 
-    def _dc(self, app_id, *args, timeout=120):
+    def commande(self, app_id, *args):
+        """La commande Compose d'une app (liste d'arguments). 1.0.67 : un second « -f » seulement si elle a une limite."""
         d = "%s/%s" % (APPS_DIR, app_id)
-        return self.sys.run(self.compose_cmd() + ["-p", "ydz-" + app_id, "--project-directory", d,
-                                                  "-f", d + "/compose.yml", "--env-file", d + "/.env"]
-                            + list(args), timeout=timeout)
+        limites = self.maitrise.surcharge(app_id)
+        return (self.compose_cmd() + ["-p", "ydz-" + app_id, "--project-directory", d, "-f", d + "/compose.yml"]
+                + (["-f", limites] if limites else []) + ["--env-file", d + "/.env"] + list(args))
+
+    def _dc(self, app_id, *args, timeout=120):
+        return self.sys.run(self.commande(app_id, *args), timeout=timeout)
+
+    def _monter(self, task, app_id, quoi, *args, timeout=600):
+        """Un `up` (ou un `restart`). 1.0.67 : une app limitée est éprouvée ensuite ; si elle ne tient pas, la limite est
+        retirée et l'app relancée sans elle (renvoie alors faux). Sans limite : une seule commande, comme avant."""
+        res = self._dc(app_id, *args, timeout=timeout)
+        if not self.maitrise.limitee(app_id):
+            self._step(task, res, quoi)
+            return True
+        task.log((res.out + "\n" + res.err)[-1500:])
+        if res.ok:
+            task.log("Vérification avec la limite…")
+        raison = self.maitrise.eprouver(app_id) if res.ok else "demarrage"
+        if raison is None:
+            return True
+        task.log("L'app ne tient pas avec sa limite (%s) : limite retirée, l'app est relancée sans elle."
+                 % ("pas assez de mémoire" if raison == "memoire" else "elle ne reste pas en marche"))
+        self.maitrise.retirer_limites(app_id, raison)
+        # `up` recrée les conteneurs sans la limite (un `restart` garderait l'ancienne)
+        self._step(task, self._dc(app_id, *(args if args[0] == "up" else ("up", "-d")), timeout=timeout), quoi)
+        return False
+
+    def _remonter(self, task, app_id, quoi):
+        """`up` d'une app installée (réglages, mise à jour). 1.0.67 : fermée par son horaire, elle est préparée sans être
+        démarrée ; suspendue, elle a été reprise avant."""
+        if self.maitrise.fermee(app_id):
+            task.log("Fermée par son horaire : elle démarrera à l'heure prévue.")
+            self._step(task, self._dc(app_id, "up", "--no-start", "--remove-orphans", timeout=600), quoi)
+            self.maitrise.recreee_fermee(app_id)
+            return True
+        return self._monter(task, app_id, quoi, "up", "-d", "--remove-orphans")
 
     def _installed(self):
         return dict(self.state.get("apps", {}))
@@ -707,6 +753,8 @@ class Apps:
             cs = [c for c in containers if c.get("app") == app_id]
             run = [c for c in cs if c["etat"] == "running"]
             etat = "actif" if cs and len(run) == len(cs) else "arrete" if not run else "partiel"
+            if any(c["etat"] == "paused" for c in cs):          # 1.0.67 : gelée, mémoire gardée
+                etat = "suspendue"
             if any(c["etat"] in ("restarting", "dead") for c in cs):
                 etat = "erreur"
             regl = inst.get("reglages", {})
@@ -719,7 +767,9 @@ class Apps:
                         "au_catalogue": app is not None, "maj": self.maj.info(app_id),
                         # A62-04 : raison d'un arrêt ou d'une alerte sur ses dossiers (relayée par le hub, montrée dans
                         # la fiche de l'app), ou None
-                        "raison_dossiers": self._statut.get(app_id)})
+                        "raison_dossiers": self._statut.get(app_id),
+                        # 1.0.67 : limites, horaire, suspension, permissions ajoutées ; None tant que rien n'est réglé
+                        "maitrise": self.maitrise.resume(app_id)})
         return out
 
     def _data_root(self, emplacement):
@@ -819,15 +869,17 @@ class Apps:
             return "%s est installée." % app["nom"]
         return self.tasks.start("app", "Installation de %s" % app["nom"], job, app_id, "app:" + app_id)
 
-    def configure(self, app_id, reglages):
+    def configure(self, app_id, reglages, permissions=None):
         app = self._app(app_id, installed=True)
+        self.maitrise.exiger_permissions(app_id, permissions)      # 1.0.67 : le compose du catalogue va être repris
         inst = self._installed()[app_id]
         settings = check_settings(app, reglages, inst.get("reglages"))
 
         def job(task):
             self._write(app, settings, inst["donnees"])
             m = self._controler(task, app_id, app, inst=inst, settings=settings)   # 1.0.62 : motif B60-09 seulement
-            self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le redémarrage")
+            self.maitrise.reprendre_avant(task, app_id)
+            self._remonter(task, app_id, "Le redémarrage")
             self.accepter_montages(app_id, m)          # réglages validés : chemins réels de référence
             apps = self._installed()
             apps[app_id] = dict(inst, reglages=settings)
@@ -844,7 +896,11 @@ class Apps:
         def job(task):
             if verb in ("up", "restart"):              # 1.0.62 : un démarrage remonte les dossiers : contrôle d'abord
                 self._controler(task, app_id, app)
-            self._step(task, self._dc(app_id, *args, timeout=300), title)
+            self.maitrise.reprendre_avant(task, app_id)      # 1.0.67 : rien de lancé si l'app n'est pas suspendue
+            if verb in ("up", "restart"):
+                self._monter(task, app_id, title, *args, timeout=300)
+            else:
+                self._step(task, self._dc(app_id, *args, timeout=300), title)
             self._refresh()
             return done % app["nom"]
         return self.tasks.start("app", "%s de %s" % (title, app["nom"]), job, app_id, "app:" + app_id)
@@ -858,39 +914,61 @@ class Apps:
     def restart(self, app_id):
         return self._simple(app_id, "restart", "Redémarrage", "%s a redémarré.", "restart")
 
-    def _mettre_a_jour(self, task, app_id, app):
-        """pull + up -d (réglages et volumes gardés), puis retrait des anciennes images de cette app."""
+    def _mettre_a_jour(self, task, app_id, app, nouveau_compose=False):
+        """pull + up -d (réglages et volumes gardés), puis retrait des anciennes images de cette app. 1.0.67 : avec
+        `nouveau_compose` (permissions ajoutées par le catalogue, acceptées sous code), le compose du catalogue est repris."""
+        if nouveau_compose:
+            inst = self._installed()[app_id]
+            self._write(app, check_settings(app, {}, inst.get("reglages")), inst["donnees"])
         imgs = self.maj.images(app_id)
         avant = {i: self.maj.id_local(i) for i in imgs}
         task.log("Téléchargement de la nouvelle version de %s…" % app["nom"])
         self._step(task, self._dc(app_id, "pull", timeout=PULL_TIMEOUT), "Le téléchargement")
         task.log("Redémarrage de %s…" % app["nom"])
         self._controler(task, app_id, self.catalog.get(app_id))     # 1.0.62 : juste avant de remonter les dossiers
-        self._step(task, self._dc(app_id, "up", "-d", "--remove-orphans", timeout=600), "Le redémarrage")
+        self.maitrise.reprendre_avant(task, app_id)
+        self._remonter(task, app_id, "Le redémarrage")
         for img, ancien in avant.items():
             if ancien and ancien != self.maj.id_local(img):
                 r = self.sys.run(["docker", "image", "rm", ancien], timeout=60)
                 task.log("Ancienne image retirée (%s)" % img if r.ok else "Ancienne image gardée (encore utilisée)")
         self.maj.marquer_a_jour(app_id)
 
-    def update(self, app_id):
+    def update(self, app_id, permissions=None):
         app = self._app(app_id, installed=True)
+        neuf = self.maitrise.exiger_permissions(app_id, permissions)      # 1.0.67 : permissions ajoutées par le catalogue
         self.compose_cmd()
         self._controler(None, app_id, app)        # 1.0.62 : refus clair AVANT de télécharger (motif B60-09)
         self.place_mise_a_jour([app_id])          # 1.0.62 : et assez de place pour l'image neuve
 
         def job(task):
-            self._mettre_a_jour(task, app_id, app)
+            self._mettre_a_jour(task, app_id, app, neuf)
             self._refresh()
             return "%s est à jour." % app["nom"]
         return self.tasks.start("app", "Mise à jour de %s" % app["nom"], job, app_id, "app:" + app_id)
 
-    def update_all(self):
-        """« Tout mettre à jour » : les apps de ce nœud qui ont une nouvelle version, l'une après l'autre."""
-        ids = self.maj.a_mettre_a_jour()
+    def update_all(self, ids=None):
+        """« Tout mettre à jour », ou 1.0.67 la sélection `ids` : les apps de ce nœud, l'une après l'autre. Une app qui échoue
+        n'arrête pas les suivantes (chacune est indépendante) ; les ratées sont nommées à la fin. Une app à qui le catalogue
+        ajoute des permissions est sautée, avec une alerte : elle se met à jour depuis sa fiche, sous code."""
+        if ids is None:
+            ids = self.maj.a_mettre_a_jour()
+        else:
+            if not isinstance(ids, list) or not ids or len(ids) > 64 or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+                raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
+            for i in ids:
+                self._app(i, installed=True)
         if not ids:
             raise ApiError(409, "Aucune mise à jour d'app en attente sur ce nœud.", "rien_a_faire")
         self.compose_cmd()
+        sautees = [i for i in ids if self.maitrise.permissions_ajoutees(i)]
+        ids = [i for i in ids if i not in sautees]
+        for i in sautees:
+            self.maitrise.signaler_sautee(i)
+        noms_sautees = ", ".join(self.catalog[i]["nom"] for i in sautees)
+        if not ids:
+            raise ApiError(409, "%s : la nouvelle version demande des permissions de plus. Ouvre sa fiche pour les lire et décider."
+                           % noms_sautees, "permissions")
         self.place_mise_a_jour(ids)               # 1.0.62 : la place pour TOUTES, sinon aucune ne commence
 
         def job(task):
@@ -906,10 +984,11 @@ class Apps:
                         task.log(ex.message)
                     ratees.append(app["nom"])
             self._refresh()
+            suite = " Sautée%s (nouvelles permissions à lire) : %s." % ("s" if len(sautees) > 1 else "", noms_sautees) if sautees else ""
             if ratees:
-                raise ApiError(500, "Échec pour %s%s." % (", ".join(ratees),
-                                                         " (%s à jour)" % ", ".join(faites) if faites else ""), "docker")
-            return "%s à jour." % ", ".join(faites)
+                raise ApiError(500, "Échec pour %s%s.%s" % (", ".join(ratees),
+                                                           " (%s à jour)" % ", ".join(faites) if faites else "", suite), "docker")
+            return "%s à jour.%s" % (", ".join(faites), suite)
         return self.tasks.start("app", "Mise à jour de %d app%s" % (len(ids), "s" if len(ids) > 1 else ""), job,
                                 None, "apps:maj")
 
@@ -921,6 +1000,7 @@ class Apps:
 
         def job(task):
             d = "%s/%s" % (APPS_DIR, app_id)
+            self.maitrise.reprendre_avant(task, app_id)
             if self.sys.exists(d + "/compose.yml"):
                 self._step(task, self._dc(app_id, "down", "--remove-orphans", "--volumes", timeout=300),
                            "L'arrêt")
@@ -934,13 +1014,11 @@ class Apps:
             apps = self._installed()
             apps.pop(app_id, None)
             self.state.set("apps", apps)
+            self.maitrise.oublier(app_id)             # 1.0.67 : limites, horaire, suspension
             self._refresh()
             return "%s est désinstallée%s." % (nom, "" if supprimer_donnees else " (données conservées)")
         return self.tasks.start("app", "Désinstallation de %s" % nom, job, app_id, "app:" + app_id)
 
     def logs(self, app_id, lines=200):
-        self._app(app_id, installed=True)
-        lines = max(10, min(int(lines), 1000))
-        r = self._dc(app_id, "logs", "--no-color", "--tail", str(lines), timeout=20)
-        text = r.out if r.ok else (r.err or r.out)
-        return {"id": app_id, "lignes": text.splitlines()[-lines:], "ok": r.ok}
+        """1.0.67 : 200 lignes au plus, masquées, taille et nombre de lectures bornés (voir maitrise.journal)."""
+        return self.maitrise.journal(app_id, lines)

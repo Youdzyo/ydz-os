@@ -37,6 +37,7 @@ from .raccourcis import Raccourcis
 from .quotidien import Quotidien
 from .agenda_tour import AgendaTour
 from .journal_service import JournalService
+from .maitrise import AvisApps
 from .sante import AlertesSante
 from . import paquet
 
@@ -72,7 +73,7 @@ RE_TACHE = re.compile(r"^[0-9a-f]{1,16}$")
 RE_APP = re.compile(r"^[a-z0-9-]{1,40}$")
 REMPLACE = str.maketrans({"<": "‹", ">": "›", '"': "”", "'": "’", "`": "ˋ", "\\": "/"})
 RE_CTRL = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
-LIMITES_LISTES = {"apps": 32, "taches": 8, "alertes": 8, "disques": 16, "conteneurs": 32, "journal": 60,
+LIMITES_LISTES = {"apps": 32, "taches": 8, "alertes": 8, "disques": 16, "conteneurs": 32, "journal": 60, "apps_avis": 20,
                   "charge": 3}
 
 
@@ -381,6 +382,7 @@ class Hub:
         self.quotidien = Quotidien(self)  # 1.0.63 : rappels récurrents et datés (cartes sur l'écran de la tour)
         self.agenda.locaux = self.quotidien.rendez_vous   # 1.0.63 : les rendez-vous s'ajoutent à l'agenda du jour
         self.voisins.mode_absent = self.modes.absent
+        self.apps_avis = AvisApps(self)               # 1.0.67 : horaires, limites retirées, suspensions, boucles de chaque Pi
         self.alertes_sante = AlertesSante(self)       # 1.0.66 : courant, stockage, intégrité de chaque Pi
         self.agenda_tour = AgendaTour(self)           # 1.0.66 : « Ce que la tour va faire » (lecture seule)
         self.journal_service = JournalService(s)      # 1.0.66 : journal du service (sous code)
@@ -528,6 +530,10 @@ class Hub:
             pass
         try:
             self.relayer_dossiers(nodes)      # 1.0.62 (A62-04) : dossiers d'apps des autres nœuds
+        except Exception:
+            pass
+        try:
+            self.apps_avis.observer(nodes)    # 1.0.67 : avis des apps de chaque nœud -> alertes ou journal d'activité
         except Exception:
             pass
         try:

@@ -544,7 +544,7 @@ class Maison:
                 continue
             for a in node.get("apps", []):
                 app = self.hub.node.apps.catalog.get(a["id"], {})
-                etat = "ok" if a.get("etat") == "actif" else ("off" if a.get("etat") == "arrete" else "crit")
+                etat = "ok" if a.get("etat") == "actif" else ("off" if a.get("etat") in ("arrete", "suspendue") else "crit")
                 web = app.get("web")
                 if etat == "ok" and web and node.get("ip"):
                     url = "%s://%s:%d%s" % (web.get("schema", "http"), node["ip"], web["port"], web.get("chemin", "/"))

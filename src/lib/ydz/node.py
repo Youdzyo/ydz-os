@@ -158,6 +158,9 @@ class Node:
             st["sante"] = self.sante.resume()      # 1.0.66 : courant, disques, intégrité (petit, sans commande)
         except Exception:
             st["sante"] = None
+        avis = self.apps.maitrise.avis_publics()       # 1.0.67 : le hub en fait des alertes, une fois chacun
+        if avis:
+            st["apps_avis"] = avis
         if self.halting:
             st["etat"] = "halt"
         return st
@@ -173,6 +176,10 @@ class Node:
         except Exception:
             pass
         st = self.status()
+        try:                              # 1.0.67 : suspensions, horaires, mesures des apps (commandes dans un fil ou une tâche)
+            self.apps.maitrise.tick(bool((self._raw.get("docker") or {}).get("dispo")))
+        except Exception:
+            pass
         self.badge.tick(st, "halt" if self.halting else None)
         if self.hub:
             self.hub.tick(st)
@@ -197,6 +204,10 @@ class Node:
         self.stop.set()
         self.apps.maj.stop.set()
         self.sante.stop.set()
+        try:
+            self.apps.maitrise.mesures.sauver(force=True)      # 1.0.67 : compteurs des apps
+        except Exception:
+            pass
         if system_halting or self.halting:
             try:
                 self.sante.demarrage.arret()      # 1.0.66 : le prochain démarrage saura que l'arrêt était normal
@@ -421,7 +432,7 @@ def a_apps(n, r):
     return {"apps": n.apps.list(n._raw["docker"]["conteneurs"], secrets_ok=preuve_forte(n, r.ctx, activite=False))}
 
 
-@route("POST", "/api/agent/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|"
+@route("POST", "/api/agent/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|suspendre|reprendre|"
                "mettre-a-jour|desinstaller|reglages)", "agent")
 def a_app_action(n, r):
     a, i = r.p["action"], r.p["id"]
@@ -434,20 +445,47 @@ def a_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
         exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
+    sig = r.str("permissions")
+    if sig is not None:                                      # 1.0.67 : accepter les permissions qu'une nouvelle version ajoute
+        exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à une app")
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
-        return _task(n.apps.configure(i, r.b.get("reglages")))
+        return _task(n.apps.configure(i, r.b.get("reglages"), sig))
+    if a == "mettre-a-jour":
+        return _task(n.apps.update(i, sig))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
+    # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
     return _task({"demarrer": n.apps.start, "arreter": n.apps.stop, "redemarrer": n.apps.restart,
-                  "mettre-a-jour": n.apps.update}[a](i))
+                  "suspendre": n.apps.maitrise.suspendre, "reprendre": n.apps.maitrise.reprendre}[a](i))
 
 
-@route("POST", "/api/agent/apps/maj/(?P<action>verifier|tout)", "agent")
+# 1.0.67 : apps maîtrisées (voir ydz/maitrise.py). La preuve forte est redite ici : ces routes répondent aussi sur le hub.
+@route("POST", "/api/agent/apps/(?P<id>[a-z0-9-]+)/(?P<quoi>limites|horaire)", "agent")
+def a_app_maitrise(n, r):
+    if r.p["quoi"] == "limites":
+        exiger_preuve_forte(n, r.ctx, "limiter une app")
+        if set(r.b) != {"cpu", "memoire"}:
+            raise ApiError(400, "Une limite a deux champs : cpu, memoire (null : sans limite).", "limites")
+        return _task(n.apps.maitrise.regler_limites(r.p["id"], r.b["cpu"], r.b["memoire"]))
+    exiger_preuve_forte(n, r.ctx, "régler les heures d'ouverture d'une app")
+    return n.apps.maitrise.regler_horaire(r.p["id"], r.b)
+
+
+@route("GET", "/api/agent/apps-(?P<quoi>sante|donnees)", "agent")
+def a_apps_mesures(n, r):
+    return n.apps.maitrise.sante() if r.p["quoi"] == "sante" else n.apps.maitrise.donnees()
+
+
+@route("POST", "/api/agent/apps/maj/(?P<action>verifier|tout|selection)", "agent")
 def a_apps_maj(n, r):
     if r.p["action"] == "verifier":
         return _task(n.apps.maj.lancer_verification())
+    if r.p["action"] == "selection":
+        if not isinstance(r.b.get("apps"), list):
+            raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
+        return _task(n.apps.update_all(r.b["apps"]))
     return _task(n.apps.update_all())
 
 
@@ -455,7 +493,7 @@ def a_apps_maj(n, r):
 def a_app_logs(n, r):
     # 1.0.49 (G4-07, G4-13) : plusieurs apps écrivent leur mot de passe de départ dans leur journal.
     exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
-    return n.apps.logs(r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000))
+    return n.apps.logs(r.p["id"], _int(r.q.get("lignes"), 200, 10, 200))
 
 
 # 1.0.62 : « Qui utilise le processeur » : les 8 processus les plus gourmands (nom court, jamais la ligne de commande),
@@ -844,6 +882,68 @@ def h_apps_maj(n, r):
     return {"ok": all(x.get("ok") for x in res), "noeuds": res}
 
 
+@route("POST", "/api/apps/maj/selection", "action", hub=True)
+def h_apps_maj_selection(n, r):
+    """1.0.67 : {"apps": [{"id", "noeud"}…]} : mêmes règles que « tout mettre à jour », pour les apps cochées."""
+    l = r.b.get("apps")
+    if not isinstance(l, list) or not l or len(l) > 64:
+        raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
+    par_noeud = {}
+    for x in l:
+        if not isinstance(x, dict) or x.get("id") not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
+                or not re.fullmatch(r"[a-z0-9-]{1,32}", x["noeud"]):
+            raise ApiError(400, "Sélection invalide.", "apps")
+        ids = par_noeud.setdefault(x["noeud"], [])
+        if x["id"] not in ids:
+            ids.append(x["id"])
+    res = []
+    for noeud, ids in sorted(par_noeud.items()):
+        try:
+            res.append(dict(n.hub.agent(noeud, "POST", "/api/agent/apps/maj/selection", {"apps": ids}), noeud=noeud))
+        except ApiError as ex:
+            if len(par_noeud) == 1:
+                raise
+            res.append({"noeud": noeud, "ok": False, "erreur": ex.message})
+    return {"ok": all(x.get("ok") for x in res), "noeuds": res}
+
+
+# --- apps maîtrisées (1.0.67) : santé des apps, données par app. Niveau « lecture », comme la liste des apps.
+def _apps_mesures(n, quoi, filtre):
+    """La réponse de chaque nœud en ligne qui a des apps ; celle d'un autre Pi est refaite champ par champ."""
+    res = []
+    for node in n.hub.nodes(n.status()):
+        if not node.get("en_ligne") or not (node.get("apps") or node["nom"] == n.name):
+            continue
+        try:
+            d = getattr(n.apps.maitrise, quoi)() if node["nom"] == n.name else \
+                filtre(n.hub.agent(node["nom"], "GET", "/api/agent/apps-" + quoi, timeout=8), n.apps.catalog)
+            res.append(dict(d, noeud=node["nom"]))
+        except ApiError as ex:
+            res.append({"noeud": node["nom"], "apps": [], "erreur": "Ce Pi n'a pas encore cette fonction : mets YDZ OS à jour dessus."
+                        if ex.code == "inconnu" else ex.message})
+    return {"noeuds": res}
+
+
+@route("GET", "/api/apps-sante", "lecture", hub=True)
+def h_apps_sante(n, r):
+    from .maitrise import filtrer_sante
+    return _apps_mesures(n, "sante", filtrer_sante)
+
+
+@route("GET", "/api/apps-donnees", "lecture", hub=True)
+def h_apps_donnees(n, r):
+    from .maitrise import filtrer_donnees
+    return _apps_mesures(n, "donnees", filtrer_donnees)
+
+
+@route("POST", "/api/apps/(?P<id>[a-z0-9-]+)/(?P<quoi>limites|horaire)", "action", hub=True)
+def h_app_maitrise(n, r):
+    """Limites et heures d'ouverture : preuve forte STRICTE (même avant le premier code PIN, même sur l'écran)."""
+    exiger_preuve_forte(n, r.ctx, "limiter une app" if r.p["quoi"] == "limites" else "régler les heures d'ouverture d'une app")
+    return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["quoi"]),
+                       {k: v for k, v in r.b.items() if k != "noeud"})
+
+
 @route("GET", "/api/apps/(?P<id>[a-z0-9-]+)", "lecture", hub=True)
 def h_app(n, r):
     app = n.apps.catalog.get(r.p["id"])
@@ -860,7 +960,7 @@ def h_app(n, r):
     return dict(app, installations=inst, noeuds=_app_nodes(n))
 
 
-@route("POST", "/api/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|"
+@route("POST", "/api/apps/(?P<id>[a-z0-9-]+)/(?P<action>installer|demarrer|arreter|redemarrer|suspendre|reprendre|"
                "mettre-a-jour|desinstaller|reglages)", "action", hub=True)
 def h_app_action(n, r):
     app = n.apps.catalog.get(r.p["id"], {})
@@ -872,7 +972,9 @@ def h_app_action(n, r):
         # 1.0.49 (G1-13) : désinstaller en EFFAÇANT les données (mondes, bases…) ne se rattrape pas : code PIN.
         # Désinstaller en gardant les données reste possible depuis l'écran.
         exiger_preuve_forte(n, r.ctx, "supprimer les données de %s" % nettoyer_nom(app.get("nom", r.p["id"])))
-    body ={k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees") if k in r.b}
+    if r.b.get("permissions") is not None:
+        exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -883,7 +985,7 @@ def h_app_action(n, r):
 def h_app_logs(n, r):
     exiger_preuve_forte(n, r.ctx, "lire le journal d'une app")
     return n.hub.agent(r.q.get("noeud"), "GET", "/api/agent/apps/%s/journal?lignes=%d"
-                       % (r.p["id"], _int(r.q.get("lignes"), 200, 10, 1000)))
+                       % (r.p["id"], _int(r.q.get("lignes"), 200, 10, 200)))
 
 
 # --- stockage --------------------------------------------------------------------------

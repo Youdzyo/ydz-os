@@ -63,6 +63,9 @@ TYPES = [
                                            "alerte par heure tant que cela dure.", True),
     ("stockage", "Santé des disques", "Un disque ou une carte SD s'use, fait des erreurs ou passe en lecture seule.", True),
     ("integrite", "Fichiers de YDZ OS modifiés", "Des fichiers du système ont changé depuis l'installation.", True),
+    # 1.0.67 : apps maîtrisées
+    ("app_suivi", "Suivi des apps", "Une app redémarre 3 fois en 10 minutes, ne tient pas avec sa limite, manque son horaire, reste "
+                                    "suspendue plus de 24 h ou demande de nouvelles permissions.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -81,6 +84,7 @@ TITRES = {
     "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri", "rappel": "Rappel",
     "rapport_semaine": "Rapport de la semaine",
     "alimentation": "Alimentation", "stockage": "Santé des disques", "integrite": "Fichiers de YDZ OS",
+    "app_suivi": "Suivi des apps",
 }
 
 
@@ -122,7 +126,7 @@ class Limiteur:
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
                "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
-               "alimentation": 4, "stockage": 6, "integrite": 4}
+               "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -154,7 +158,7 @@ class Limiteur:
             # 1.0.61 : jetons de raccourci faux : même découpage par canal que le code PIN, budgets à part des siens
             canal = a.get("canal")
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
-        if type_ in ("alimentation", "stockage", "integrite"):      # 1.0.66 : chacune son budget, jamais pris aux autres
+        if type_ in ("alimentation", "stockage", "integrite", "app_suivi"):      # 1.0.66 : chacune son budget, jamais pris aux autres
             return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
@@ -474,6 +478,10 @@ class Veilleur:
                 if premier or ancien != "running" or etat not in ("exited", "restarting", "dead"):
                     continue
                 app = c.get("app")
+                # 1.0.67 : arrêt voulu par l'horaire de l'app, ou app suspendue : pas une panne
+                m = next((a.get("maitrise") for a in n.get("apps") or [] if a.get("id") == app), None)
+                if isinstance(m, dict) and etat == "exited" and (m.get("suspendue") or (m.get("horaire") or {}).get("fermee")):
+                    continue
                 voulu = any(x.get("type") == "app" and x.get("cible") == app and
                             (x.get("etat") == "en_cours" or (x.get("fin") or 0) > self.now() - 180) for x in taches)
                 if app and not voulu:
