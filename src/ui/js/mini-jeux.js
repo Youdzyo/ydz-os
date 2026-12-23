@@ -1,4 +1,4 @@
-// Mini-jeux tactiles (1.0.72) : 2048, memory, morpion contre la tour. Tout se passe dans la page : aucune requête pendant une partie, aucun
+// Mini-jeux tactiles (1.0.72) : 2048, paires, morpion contre la tour. Tout se passe dans la page : aucune requête pendant une partie, aucun
 // son, aucun minuteur au repos. Les règles (en haut) sont pures et testables ; l'affichage (en bas) sert à la page « Scène et fun » et à
 // l'écran de la tour. Un jeu est une page ORDINAIRE, sans calque : alerte critique, sonnerie, message et rappel passent par-dessus.
 //
@@ -56,7 +56,7 @@ export function coupTour(g, niveau, alea = Math.random) {
   return mieux[Math.floor(alea() * mieux.length)];
 }
 
-// ------------------------------------------------------------------------------------------------ memory
+// ------------------------------------------------------------------------------------------------ paires
 export const IMAGES = [["fish", "#5AA9E6"], ["leaf", "#7FBF8E"], ["heart", "#EC6FA0"], ["star", "#F6C445"], ["moon", "#8F8BEA"], ["sun", "#F08D5C"], ["music", "#4FC3C7"], ["cake", "#F6A5C0"], ["coffee", "#C8975A"], ["rocket", "#E5484D"]];
 export function distribuer(paires, alea = Math.random) {
   const l = [...Array(paires).keys(), ...Array(paires).keys()];
@@ -65,11 +65,14 @@ export function distribuer(paires, alea = Math.random) {
 }
 
 // ------------------------------------------------------------------------------------------------ les parties en cours (gardées tant que la page vit)
-const secondes = (t0) => Math.max(1, Math.round((Date.now() - t0) / 1000));
+// A72-04 : la durée d'une partie est son temps de JEU. Une page de l'écran reste ouverte des jours : un silence compte pour une minute au plus.
+const SILENCE_MS = 60000;
+export function compter(p, t = Date.now()) { p.ms = (p.ms || 0) + Math.max(0, Math.min(SILENCE_MS, t - (p.vu || t))); p.vu = t; }
+const secondes = (p) => Math.min(86400, Math.max(1, Math.ceil((p.ms || 0) / 1000)));
 export const J = { ouvert: null, deux: null, mem: null, mor: null };
-const nouveau2048 = () => ({ g: semer(semer(new Array(16).fill(0))), score: 0, coups: 0, t0: Date.now(), fini: false, record: false });
-const nouveauMemory = (paires = 8) => ({ paires, cartes: distribuer(paires), vues: [], trouvees: [], coups: 0, t0: 0, fin: 0, record: false });
-const nouveauMorpion = (niveau = "normal", serie = 0, t0 = 0, debut = "X") => ({ niveau, g: new Array(9).fill(""), serie, t0: t0 || Date.now(), tour: debut, fini: "", debut, record: false });
+const nouveau2048 = () => ({ g: semer(semer(new Array(16).fill(0))), score: 0, coups: 0, ms: 0, vu: Date.now(), fini: false, record: false });
+const nouvellesPaires = (paires = 8) => ({ paires, cartes: distribuer(paires), vues: [], trouvees: [], coups: 0, ms: 0, vu: 0, fin: 0, record: false });
+const nouveauMorpion = (niveau = "normal", serie = 0, ms = 0, debut = "X") => ({ niveau, g: new Array(9).fill(""), serie, ms, vu: Date.now(), tour: debut, fini: "", debut, record: false });
 
 /** L'état dit-il qu'on est chez des invités (écran sans code) ? Alors rien n'est envoyé. */
 const invites = () => S.etat?.invites?.restreint === true;
@@ -83,7 +86,7 @@ async function envoyer(partie, corps) {
     const r = await agir("/api/scene", { action: "record", ...corps });
     poserRecords(r?.records);
     if (r?.texte) partie.record = true;
-  } catch { /* record refusé, ou tour injoignable : la partie reste finie, rien n'est perdu d'autre */ }
+  } catch { partie.nonGarde = true; }                          // refusé, ou tour injoignable : on le dit, sans gêner la suite
   rendre();
 }
 
@@ -96,7 +99,7 @@ export function jouer2048(sens) {
   const avant = r.g;
   p.g = semer([...avant]);
   p.neuve = p.g.findIndex((v, i) => v && !avant[i]);
-  p.score += r.points; p.coups += 1;
+  p.score += r.points; p.coups += 1; compter(p);
   if (bloque2048(p.g)) finir2048();
   rendre();
   return true;
@@ -105,11 +108,12 @@ function finir2048() {
   const p = J.deux;
   if (!p || p.fini || !p.coups) return;
   p.fini = true;
-  envoyer(p, { jeu: "2048", score: p.score, tuile: Math.max(...p.g), coups: p.coups, duree_s: secondes(p.t0) });
+  envoyer(p, { jeu: "2048", score: p.score, tuile: Math.max(...p.g), coups: p.coups, duree_s: secondes(p) });
 }
 function toucherCase(i) {
   const p = J.mor;
   if (!p || p.fini || p.tour !== "X" || !(i >= 0 && i < 9) || p.g[i]) return;
+  compter(p);
   p.g[i] = "X"; p.fini = verdict(p.g); p.tour = "O";
   if (p.fini) return finirMorpion();
   setTimeout(() => {                                           // la tour « réfléchit » un instant
@@ -124,27 +128,27 @@ function finirMorpion() {
   const p = J.mor;
   if (p.fini === "X") {
     p.serie += 1;
-    if (p.niveau !== "difficile" && p.serie > (nombre(recordDe("morpion", p.niveau)?.serie) || 0)) envoyer(p, { jeu: "morpion", niveau: p.niveau, serie: p.serie, duree_s: secondes(p.t0) });
+    if (p.niveau !== "difficile" && p.serie > (nombre(recordDe("morpion", p.niveau)?.serie) || 0)) envoyer(p, { jeu: "morpion", niveau: p.niveau, serie: p.serie, duree_s: Math.max(p.serie, secondes(p)) });
   } else if (p.fini === "O") p.perdue = true;                  // un nul ne casse pas la série
 }
 function retourner(i) {
   const p = J.mem;
   if (!p || p.fin || p.vues.length >= 2 || p.vues.includes(i) || !(i >= 0 && i < p.cartes.length) || p.trouvees.includes(p.cartes[i])) return;
-  p.t0 ||= Date.now();
+  compter(p);
   p.vues.push(i);
   if (p.vues.length < 2) return;
   p.coups += 1;
   const [a, b] = p.vues;
   if (p.cartes[a] === p.cartes[b]) {
     p.trouvees.push(p.cartes[a]); p.vues = [];
-    if (p.trouvees.length === p.paires) { p.fin = secondes(p.t0); envoyer(p, { jeu: "memory", paires: p.paires, coups: p.coups, duree_s: p.fin }); }
+    if (p.trouvees.length === p.paires) { p.fin = secondes(p); envoyer(p, { jeu: "paires", paires: p.paires, coups: p.coups, duree_s: p.fin }); }
   } else setTimeout(() => { if (J.mem === p) { p.vues = []; rendre(); } }, 900);
 }
 
 // ------------------------------------------------------------------------------------------------ affichage
-export const JEUX = [["2048", "2048", "layout-grid", "Glisse les tuiles, assemble les pareilles."], ["memory", "Memory", "layers", "Retrouve les paires de cartes."], ["morpion", "Morpion", "x", "Trois en ligne, contre la tour."]];
+export const JEUX = [["2048", "2048", "layout-grid", "Glisse les tuiles, assemble les pareilles."], ["paires", "Paires", "layers", "Retrouve les cartes identiques."], ["morpion", "Morpion", "x", "Trois en ligne, contre la tour."]];
 const pastilles = (action, l, v, nom) => `<div class="segments mj-seg" role="radiogroup" aria-label="${nom}">${l.map(([x, n]) => `<button type="button" class="${String(x) === String(v) ? "actif" : ""}" role="radio" aria-checked="${String(x) === String(v)}" data-action="${action}" data-v="${x}">${n}</button>`).join("")}</div>`;
-const fin = (p, titre, action) => `<div class="mj-fin" data-cle="mj-fin" role="status"><b>${titre}</b>${p.record ? `<span class="mj-record">${ic("trophy")}Nouveau record !</span>` : ""}${btn(action, "Rejouer", { icone: "rotate-ccw", classe: "plein" })}</div>`;
+const fin = (p, titre, action) => `<div class="mj-fin" data-cle="mj-fin" role="status"><b>${titre}</b>${p.record ? `<span class="mj-record">${ic("trophy")}Nouveau record !</span>` : p.nonGarde ? `<small>La tour n'a pas pu garder ce résultat.</small>` : ""}${btn(action, "Rejouer", { icone: "rotate-ccw", classe: "plein" })}</div>`;
 const compteur = (nom, v) => `<span class="mj-compteur"><small>${nom}</small><b>${v}</b></span>`;
 
 function vue2048() {
@@ -155,10 +159,10 @@ function vue2048() {
       ${p.g.map((v, i) => `<span class="mj-tuile v${v > 2048 ? "plus" : v}${i === p.neuve ? " neuve" : ""}" data-cle="t${i}-${v}">${v || ""}</span>`).join("")}${p.fini ? fin(p, "Plus de coup possible", "mj-neuf") : ""}</div>`,
     aide: "Glisse le doigt sur la grille." };
 }
-function vueMemory() {
-  const p = (J.mem ||= nouveauMemory()), r = recordDe("memory", String(p.paires));
+function vuePaires() {
+  const p = (J.mem ||= nouvellesPaires()), r = recordDe("paires", String(p.paires));
   return { compteurs: `${compteur("Essais", p.coups)}${r ? compteur("Record", `${Number(r.coups)} essais`) : ""}`, outils: pastilles("mj-paires", [[6, "6 paires"], [8, "8 paires"], [10, "10 paires"]], p.paires, "Nombre de paires"),
-    plateau: `<div class="mj-plateau mj-memory p${p.paires}" data-cle="mj-memory">${p.cartes.map((c, i) => {
+    plateau: `<div class="mj-plateau mj-paires p${p.paires}" data-cle="mj-paires">${p.cartes.map((c, i) => {
       const vue = p.vues.includes(i) || p.trouvees.includes(c), [icone, ton] = IMAGES[c];
       return `<button type="button" class="mj-carte${vue ? " vue" : ""}${p.trouvees.includes(c) ? " trouvee" : ""}" data-action="mj-carte" data-i="${i}" data-cle="c${i}" style="--c:${ton}" aria-label="${vue ? `Carte ${i + 1} : ${icone}` : `Carte ${i + 1}, cachée`}">${vue ? ic(icone) : "<i></i>"}</button>`;
     }).join("")}${p.fin ? fin(p, `${p.coups} essais, ${p.fin} s`, "mj-neuf") : ""}</div>`, aide: "" };
@@ -171,7 +175,7 @@ function vueMorpion() {
       ${p.fini ? fin(p, p.fini === "X" ? "Gagné !" : p.fini === "O" ? "La tour gagne" : "Égalité", "mj-suite") : ""}</div>`,
     aide: p.niveau === "difficile" ? "À ce niveau, la tour ne perd jamais : vise l'égalité." : p.fini ? "" : p.tour === "X" ? "À toi de jouer." : "La tour réfléchit…" };
 }
-const VUES = { 2048: vue2048, memory: vueMemory, morpion: vueMorpion };
+const VUES = { 2048: vue2048, paires: vuePaires, morpion: vueMorpion };
 
 /** Le choix du jeu, puis le jeu. ecran : la version de l'écran de la tour (grande, à gauche le plateau, à droite le reste). */
 export function rendreJeux(ecran = false) {
@@ -185,14 +189,14 @@ export function rendreJeux(ecran = false) {
 export const actionsJeux = {
   "mj-ouvrir"({ v }) { if (VUES[v]) J.ouvert = v; rendre(); },
   "mj-fermer"() { if (J.ouvert === "2048") finirSiRecord(); J.ouvert = null; rendre(); },
-  "mj-neuf"() { if (J.ouvert === "2048") { finirSiRecord(); J.deux = nouveau2048(); } else if (J.ouvert === "memory") J.mem = nouveauMemory(J.mem?.paires); rendre(); },
-  "mj-paires"({ v }) { if ([6, 8, 10].includes(Number(v)) && J.mem?.paires !== Number(v)) J.mem = nouveauMemory(Number(v)); rendre(); },
+  "mj-neuf"() { if (J.ouvert === "2048") { finirSiRecord(); J.deux = nouveau2048(); } else if (J.ouvert === "paires") J.mem = nouvellesPaires(J.mem?.paires); rendre(); },
+  "mj-paires"({ v }) { if ([6, 8, 10].includes(Number(v)) && J.mem?.paires !== Number(v)) J.mem = nouvellesPaires(Number(v)); rendre(); },
   "mj-carte"({ i }) { retourner(Number(i)); rendre(); },
   "mj-case"({ i }) { toucherCase(Number(i)); rendre(); },
   "mj-niveau"({ v }) { if (["facile", "normal", "difficile"].includes(v) && J.mor?.niveau !== v) J.mor = nouveauMorpion(v); rendre(); },
   "mj-suite"() {
     const p = J.mor, debut = p.debut === "X" ? "O" : "X";      // chacun son tour de commencer
-    J.mor = nouveauMorpion(p.niveau, p.perdue ? 0 : p.serie, p.perdue ? 0 : p.t0, debut);
+    J.mor = nouveauMorpion(p.niveau, p.perdue ? 0 : p.serie, p.perdue ? 0 : p.ms, debut);
     if (debut === "O") { const q = J.mor; setTimeout(() => { if (J.mor === q) { q.g[coupTour(q.g, q.niveau)] = "O"; q.tour = "X"; rendre(); } }, 450); }
     rendre();
   },

@@ -200,6 +200,11 @@ class Invites:
     def tableau(t):
         return dict(prendre(t, "favoris", "bornes"), notes=[], comptes=[])
 
+    @staticmethod
+    def place(b):
+        p = b.get("place") if isinstance(b, dict) else None
+        return {"place": p} if type(p) is int and 0 <= p < 6 else {}
+
     def reduire_etat(self, e):
         """/api/etat et le flux, pour l'écran seul : un état NEUF, fait de ce qui est cité ici."""
         aff = e.get("affichage") if isinstance(e.get("affichage"), dict) else {}
@@ -221,7 +226,9 @@ class Invites:
                               photo_jour={"actif": False, "en_cours": False, "id": None, "annees": None}, services=[], pc=None),
             "auth": e.get("auth"), "labo": {"nom": "", "noms": {}}, "minecraft": None, "reseau_maison": None,
             # la scène des Bureaux : les personnages, sans leurs tâches ni leurs résultats
-            "agents": {"equipe": [prendre(a, "id", "nom", "couleur", "perso", "bureau") for a in ag.get("equipe") or [] if isinstance(a, dict)],
+            # (A72-03 : du bureau, seulement son numéro ; son « decor » est un texte libre)
+            "agents": {"equipe": [dict(prendre(a, "id", "nom", "couleur", "perso"), bureau=self.place(a.get("bureau")))
+                                  for a in ag.get("equipe") or [] if isinstance(a, dict)],
                        "distants": [], "mission": None, "bureaux": ag.get("bureaux")},
             "musique": e.get("musique"), "horloge": self.horloge(e.get("horloge")),
             "mode": prendre(e.get("mode"), "actif", "nom", "icone", "fin", "reste_s"), "photos": photos,

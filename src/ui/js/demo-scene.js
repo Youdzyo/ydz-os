@@ -8,7 +8,7 @@ const ACC = { grelot: 10, noeud: 20, bandana: 30, bonnet: 45, chapeau: 60, couro
 const DECORS = ["auto", "eteint", "hiver", "printemps", "ete", "automne", "halloween", "noel", "nouvel-an", "anniversaire"];
 const C = VIDE ? { a: 0, max: 0, acc: "", panier: "", c: 0, g: 0, gt: 0 } : { a: 64, max: 71, acc: "chapeau", panier: "etoiles", c: 1, g: 1, gt: T0 - 5 * 3600 };
 const R = { decor: DECORS.includes(Q.get("decor")) ? Q.get("decor") : "auto", avril: true, astuce: true, fete: null, bulletin_notifier: false };
-let REC = VIDE ? {} : { 2048: { m: { score: 12404, tuile: 1024, coups: 702, duree_s: 611, t: T0 - 3 * J } }, memory: { 8: { coups: 13, duree_s: 41, t: T0 - J } }, morpion: { normal: { serie: 4, t: T0 - 2 * J } } };
+let REC = VIDE ? {} : { 2048: { m: { score: 12404, tuile: 1024, coups: 702, duree_s: 611, t: T0 - 3 * J } }, paires: { 8: { coups: 13, duree_s: 41, t: T0 - J } }, morpion: { normal: { serie: 4, t: T0 - 2 * J } } };
 let rappels = false, n = 0x50;
 let ECH = VIDE ? [] : [{ id: "5c000001", tache: "Faire de la place sur le disque avant les vacances", date: iso(3), faite: null, resultat: "" }, { id: "5c000002", tache: "Relire les règles du serveur Minecraft avec Sam", date: iso(-2), faite: null, resultat: "" },
   { id: "5c000003", tache: "Préparer le bilan du mois", date: iso(-1), faite: T0 - 20 * 3600, resultat: "Mois calme : aucune alerte critique, 29 sauvegardes réussies." }];
@@ -50,7 +50,7 @@ export function sceneAgir(b, noter) {
     case "gamelle": if (!faim()) return err(409, "plus_faim", "Il n'a plus faim pour l'instant."); C.g++; C.gt = Date.now() / 1000; C.a = Math.min(100, C.a + 3); C.max = Math.max(C.max, C.a); return ok("Gamelle remplie.");
     case "chat": if (b.accessoire !== undefined) C.acc = b.accessoire; if (b.panier !== undefined) C.panier = b.panier; return ok();
     case "regler": { const { action, ...r } = b; Object.assign(R, r); noter("Scène et fun : réglages"); return ok("Réglage enregistré."); }
-    case "record": { const cle = b.jeu === "2048" ? "m" : b.jeu === "memory" ? b.paires : b.niveau, a = REC[b.jeu]?.[cle], mieux = !a || (b.jeu === "2048" ? b.score > a.score : b.jeu === "memory" ? b.coups < a.coups : b.serie > a.serie);
+    case "record": { const cle = b.jeu === "2048" ? "m" : b.jeu === "paires" ? b.paires : b.niveau, a = REC[b.jeu]?.[cle], mieux = !a || (b.jeu === "2048" ? b.score > a.score : b.jeu === "paires" ? b.coups < a.coups : b.serie > a.serie);
       if (mieux) (REC[b.jeu] ||= {})[cle] = { ...b, t: T0 }; return ok(mieux ? "Nouveau record !" : null); }
     case "records_effacer": REC = {}; return ok("Records effacés.");
     case "echeance": if (e) Object.assign(e, { tache: b.tache, date: b.date || e.date }); else ECH.push({ id: `5c0000${(n++).toString(16)}`, tache: b.tache, date: b.date, faite: null, resultat: "" }); noter("Mission à échéance ajoutée"); return ok("Mission enregistrée.");

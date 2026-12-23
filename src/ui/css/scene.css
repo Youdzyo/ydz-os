@@ -143,9 +143,9 @@
 .mj-tuile.v512 { background: #9fcf8a; } .mj-tuile.v1024 { background: #63b98f; font-size: clamp(17px, 4.2vh, 34px); } .mj-tuile.v2048 { background: #5aa9e6; font-size: clamp(17px, 4.2vh, 34px); } .mj-tuile.vplus { background: #b57be0; color: #fff; font-size: clamp(14px, 3.6vh, 29px); }
 .mj-tuile.neuve { animation: mj-nait 0.14s ease-out; }
 @keyframes mj-nait { from { transform: scale(0.6); } }
-.mj-memory { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.mj-memory.p6 { grid-template-columns: repeat(4, minmax(0, 1fr)); aspect-ratio: 4 / 3; }
-.mj-memory.p10 { grid-template-columns: repeat(5, minmax(0, 1fr)); aspect-ratio: 5 / 4; }
+.mj-paires { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mj-paires.p6 { grid-template-columns: repeat(4, minmax(0, 1fr)); aspect-ratio: 4 / 3; }
+.mj-paires.p10 { grid-template-columns: repeat(5, minmax(0, 1fr)); aspect-ratio: 5 / 4; }
 .mj-carte { display: grid; place-items: center; border-radius: 16px; background: var(--accent-fond); min-width: 0; min-height: 0; }
 .mj-carte i { width: 26%; aspect-ratio: 1; border-radius: 50%; background: var(--accent); opacity: 0.55; }
 .mj-carte.vue { background: var(--surface-3); }
@@ -182,7 +182,7 @@
 .vue-scene .puces { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
 .vue-scene .puce.mini { min-height: 44px; }
 .vue-scene .lien-texte { min-height: 44px; }
-.mj-memory { grid-auto-rows: minmax(0, 1fr); }
+.mj-paires { grid-auto-rows: minmax(0, 1fr); }
 /* écran de la tour : un bouton de plus à côté des minuteurs ; sans la place, les icônes suffisent */
 @media (max-width: 1500px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton { flex: 0 0 auto; } .affichage .tb-favoris:has(.rt-ouvre):has(.sc-ouvre) .jn-bouton span { display: none; } }
 @media (max-width: 1100px) { .affichage .tb-favoris:has(.sc-ouvre) .jn-bouton span { display: none; } }
@@ -196,3 +196,8 @@
 .mj-seg { display: flex; }
 .mj-seg button { flex: 1; min-width: 0; }
 @media (max-width: 480px) { .sc-m-actions { gap: 2px; margin-left: -6px; } .sc-m-actions .btn.petit { padding-inline: 10px; } .sc-m-actions .btn.rond { width: 44px; padding: 0; } }
+.sc-records { display: grid; justify-items: center; gap: 6px; }
+.sc-souvenirs header b { min-width: 0; overflow: hidden; }
+.sc-souvenirs header b > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }      /* A72-11 : le nom se coupe, le bouton reste */
+.sc-souvenirs header small { flex: 1 0 auto; white-space: nowrap; }
+.sc-souvenirs header .btn, .sc-souvenirs header .pastille { flex: none; }

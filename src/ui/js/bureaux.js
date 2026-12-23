@@ -121,8 +121,9 @@ const CARESSE = { fenetre: 6, dos: 3, vexe: 5, boude: 60, zone: 22, coeurs: 14 }
 // 1.0.55 — le tableau d'honneur : un cadre de bois accroché au mur de devant, entre la plante de droite et la poubelle du
 // décor (le mur est libre là, personne n'y passe). Deux étagères de trophées, dans l'ordre de TROPHEES. Les dessins
 // (originaux, en « pixels » de px) : K trait, Y couleur du trophée, y son ombre, W reflet, B socle, R ruban.
-// 1.0.72 — la plaque du niveau de la tour, au mur de devant, entre la petite étagère du décor et la plante.
-const PLAQUE = { x: 296, y: 846, l: 214, h: 62 };
+// 1.0.72 — la plaque du niveau de la tour, au mur du fond, sous la fenêtre de gauche : la boîte de dialogue des Bureaux,
+// posée sur le bas du décor, la cachait sur un écran de 1024 ou 1280 (A72-10).
+const PLAQUE = { x: 218, y: 186, l: 196, h: 42 };
 // 1.0.72 — les joueurs Minecraft en visite : quatre places au sol, loin des allées et des coins du chat ; des visiteurs un peu plus petits.
 const JOUEURS = { max: 4, taille: 0.8, couleur: "#7FBF8E", places: ["joueur0", "joueur1", "joueur2", "joueur3"], mots: ["GG !", "On construit quoi ?", "Quelqu'un a du bois ?", "Jolis bureaux !", "J'y retourne !"] };
 const RE_PSEUDO = /^[A-Za-z0-9_]{3,16}$/;
@@ -2922,12 +2923,13 @@ export function creerScene(hote, o = {}) {
     const sc = monde.scene, P = PLAQUE, k = cam.k, cle = `${sc.niv}|${sc.calme}|${k}`;
     if (cle !== plaqueCle) {
       plaqueImg = toile(Math.ceil(P.l * k) + 1, Math.ceil(P.h * k) + 1);
+      const petite = k < 0.5;                                     // écran de 1024 : le niveau seul, en plus grand
       const c = plaqueImg.getContext("2d"), r = (x, y, l, h, ton) => { c.fillStyle = ton; c.fillRect(Math.round(x * k), Math.round(y * k), Math.round(l * k), Math.round(h * k)); };
-      r(0, 0, P.l, P.h, "#2A1A0E"); r(2, 2, P.l - 4, P.h - 4, "#C9973A"); r(2, 2, P.l - 4, 2, "#F0CB77"); r(6, 6, P.l - 12, P.h - 12, "#8A5A2B");
-      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#FFF4D8"; c.font = `700 ${Math.max(7, Math.round(22 * k))}px ${police()}`;
-      c.fillText(`Niveau ${sc.niv}`, P.l * k / 2, P.h * k * 0.36);
-      c.fillStyle = "#F0CB77"; c.font = `600 ${Math.max(6, Math.round(14.5 * k))}px ${police()}`;
-      c.fillText(sc.calme ? `${sc.calme} jour${sc.calme > 1 ? "s" : ""} sans alerte critique` : "La tour veille", P.l * k / 2, P.h * k * 0.72, (P.l - 14) * k);
+      r(0, 0, P.l, P.h, "#2A1A0E"); r(2, 2, P.l - 4, P.h - 4, "#C9973A"); r(2, 2, P.l - 4, 2, "#F0CB77"); r(5, 5, P.l - 10, P.h - 10, "#8A5A2B");
+      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#FFF4D8"; c.font = `700 ${Math.max(7, Math.round((petite ? 29 : 20) * k))}px ${police()}`;
+      c.fillText(`Niveau ${sc.niv}`, P.l * k / 2, P.h * k * (petite ? 0.53 : 0.34));
+      c.fillStyle = "#F0CB77"; c.font = `600 ${Math.max(6, Math.round(13.5 * k))}px ${police()}`;
+      if (!petite) c.fillText(sc.calme ? `${sc.calme} jour${sc.calme > 1 ? "s" : ""} sans alerte critique` : "La tour veille", P.l * k / 2, P.h * k * 0.72, (P.l - 14) * k);
       plaqueCle = cle;
     }
     ctx.drawImage(plaqueImg, Math.round(ex(P.x)), Math.round(ey(P.y)));

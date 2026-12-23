@@ -1128,10 +1128,10 @@ let IPHONE = {
   actif: DEMO_Q.get("iphone") !== "0",
   notifs: [
     { uid: 5, app: "Messages", titre: "Maman", sous_titre: "", message: "Tu rentres manger ce soir ?", categorie: "Réseau social", categorie_icone: "message-square", important: false, silencieux: false, maj: DEMO_DEBUT - 120 },
-    { uid: 4, app: "WhatsApp", titre: "Tibo", sous_titre: "", message: "On lance une partie Minecraft ? 😄", categorie: "Réseau social", categorie_icone: "message-square", important: false, silencieux: false, maj: DEMO_DEBUT - 600 },
+    { uid: 4, app: "WhatsApp", titre: "Sam", sous_titre: "", message: "On lance une partie Minecraft ? 😄", categorie: "Réseau social", categorie_icone: "message-square", important: false, silencieux: false, maj: DEMO_DEBUT - 600 },
     { uid: 3, app: "Calendrier", titre: "Rendez-vous dentiste", sous_titre: "", message: "Dans 40 minutes · Cabinet, 2e étage", categorie: "Agenda", categorie_icone: "calendar", important: false, silencieux: false, maj: DEMO_DEBUT - 900 },
     { uid: 2, app: "Mail", titre: "AT Auto", sous_titre: "", message: "Votre facture est disponible", categorie: "E-mail", categorie_icone: "mail", important: false, silencieux: true, maj: DEMO_DEBUT - 3600 },
-    { uid: 1, app: "Téléphone", titre: "Appel manqué", sous_titre: "", message: "Nadia (auto-école)", categorie: "Appel manqué", categorie_icone: "phone-missed", important: true, silencieux: false, maj: DEMO_DEBUT - 7200 },
+    { uid: 1, app: "Téléphone", titre: "Appel manqué", sous_titre: "", message: "Nina (auto-école)", categorie: "Appel manqué", categorie_icone: "phone-missed", important: true, silencieux: false, maj: DEMO_DEBUT - 7200 },
   ],
   media: { present: true, titre: "Blinding Lights", artiste: "The Weeknd", album: "After Hours", app: "Musique", etat: "lecture", en_lecture: true, maj: DEMO_DEBUT - 30 },
 };
@@ -1227,7 +1227,7 @@ const ACT = (() => {
   a(7.1, "Connexion avec le code PIN", "reseau", "192.168.1.35");
   a(7.12, "Connexion avec le code PIN", "reseau", "192.168.1.35", false, "Code incorrect. Encore 4 essais.");
   auto(9, "Test de débit de la nuit : ↓ 241,7 Mbit/s", true, "debit");
-  auto(22, "Tibo a rejoint le serveur Minecraft (2/10)", true, "minecraft");
+  auto(22, "Sam a rejoint le serveur Minecraft (2/10)", true, "minecraft");
   a(23, "Extinction de PC de Justin", "tailscale", "justin@icloud.com");
   a(26, "Réglages de Minecraft modifiés sur FORGE", "reseau", "192.168.1.40");
   auto(26.5, "FORGE chauffe : 76 °C", false, "temperature");

@@ -71,7 +71,7 @@ function ongletChat() {
 // ------------------------------------------------------------------------------------------------ jeux
 function ongletJeux() {
   const m = vueScene.jeux();
-  return `<div class="sc-jeux">${m ? m.rendreJeux() : attendre}</div>${m && !m.J.ouvert && Object.keys(objet(V.d?.records)).length ? `<p class="note-fine sc-centre">${ic("trophy")}Les records sont gardés sur la tour. <button type="button" class="lien-texte" data-action="sc-records">Les effacer</button></p>` : ""}`;
+  return `<div class="sc-jeux">${m ? m.rendreJeux() : attendre}</div>${m && !m.J.ouvert && Object.keys(objet(V.d?.records)).length ? `<div class="sc-records"><p class="note-fine">${ic("trophy")}Les records sont gardés sur la tour.</p>${btn("sc-records", "Effacer les records", { icone: "trash-2", classe: "discret" })}</div>` : ""}`;
 }
 
 // ------------------------------------------------------------------------------------------------ niveau et séries
@@ -144,7 +144,7 @@ function ongletMemoire() {
     ${champ("meCherche", V.donnees.meCherche || "", { placeholder: "Chercher un mot…", max: 60, label: "Chercher dans la mémoire", rendre: true })}
     <div class="puces" role="group" aria-label="Agent">${puce("", "Tous")}${liste(ag.equipe).slice(0, 6).map((a) => puce(a.id, texte(a.nom, 24))).join("")}${puce("equipe", "L'équipe")}</div>
     <div class="segments jn-seg" role="radiogroup" aria-label="Tri">${[["date", "Récents"], ["ancien", "Anciens"], ["agent", "Par agent"]].map(([v, n]) => `<button type="button" class="${V.tri === v ? "actif" : ""}" role="radio" aria-checked="${V.tri === v}" data-action="sc-tri" data-v="${v}">${n}</button>`).join("")}</div>
-    ${l.length ? `<ol class="sc-souvenirs">${l.map((e) => { const [nom, ton] = ETATS[e.etat] || ["", ""]; return `<li data-cle="sc-s-${esc(e.id)}-${e.quand}" style="--c:${e.couleur}"><header><b>${esc(e.nom)}</b><small>${esc(ilYA(e.quand))}</small>${nom && ton !== "ok" ? `<span class="pastille ${ton}"><i></i>${nom}</span>` : ""}${btn("sc-oublier", "", { icone: "x", classe: "rond discret", d: { id: e.id, q: e.quand }, titre: "Effacer ce souvenir" })}</header>
+    ${l.length ? `<ol class="sc-souvenirs">${l.map((e) => { const [nom, ton] = ETATS[e.etat] || ["", ""]; return `<li data-cle="sc-s-${esc(e.id)}-${e.quand}" style="--c:${e.couleur}"><header><b><span>${esc(e.nom)}</span></b><small>${esc(ilYA(e.quand))}</small>${nom && ton !== "ok" ? `<span class="pastille ${ton}"><i></i>${nom}</span>` : ""}${btn("sc-oublier", "", { icone: "x", classe: "rond discret", d: { id: e.id, q: e.quand }, titre: "Effacer ce souvenir" })}</header>
       <p class="sc-s-tache">${esc(texte(e.tache, 120))}</p>${e.resultat ? `<p>${esc(texte(e.resultat, 300))}</p>` : ""}</li>`; }).join("")}</ol>`
     : `<div class="qr-vide"><span class="rc-ic">${ic("brain")}</span><p><b>${tout ? "Rien ne correspond." : "Rien en mémoire."}</b><br>${tout ? "Change de mot ou d'agent." : actif ? "Chaque agent retient ses cinq dernières tâches, pendant sept jours." : "La mémoire des agents est coupée (Réglages › Agents)."}</p></div>`}
     ${tout ? `<div class="actions">${btn("sc-tout-oublier", "Tout effacer", { icone: "trash-2", classe: "discret danger-texte" })}</div>` : ""}`, tout ? `<span class="jn-compte">${l.length === tout ? tout : `${l.length} sur ${tout}`}</span>` : "")}</div>`;
@@ -230,7 +230,7 @@ export default {
   actions: {
     async "sc-remplir"() { await envoyer({ action: "gamelle" }); },
     async "sc-habiller"({ k, v }) { if (k === "accessoire" || k === "panier") await envoyer({ action: "chat", [k]: v }); },
-    async "sc-records"() { if (await confirmer({ titre: "Effacer les records ?", texte: "2048, memory et morpion repartent de zéro.", libelle: "Effacer", danger: true })) await envoyer({ action: "records_effacer" }); },
+    async "sc-records"() { if (await confirmer({ titre: "Effacer les records ?", texte: "2048, paires et morpion repartent de zéro.", libelle: "Effacer", danger: true })) await envoyer({ action: "records_effacer" }); },
     "sc-trophees"() { ouvrirTrophees(); },
     async "sc-ajouter"() {
       const d = V.donnees, tache = String(d.msTache || "").trim();

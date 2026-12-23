@@ -7,7 +7,7 @@ Tout est du confort : rien ici ne lance de commande, ne parle au réseau ni ne n
                   alerte critique +1 ; chaque jour qui passe -2. Le plus haut atteint est gardé : ce qu'il a débloqué reste débloqué. La
                   valeur du moment est CALCULÉE à la lecture (aucune écriture pour la faire descendre).
   Décors          « auto » (la date), « eteint », ou un décor choisi (liste fermée). C'est la page qui les dessine, à sa date.
-  Records         2048, memory, morpion : bornés, et refusés s'ils sont impossibles (voir `plausible`). Un record n'est écrit que s'il bat
+  Records         2048, paires, morpion : bornés, et refusés s'ils sont impossibles (voir `plausible`). Un record n'est écrit que s'il bat
                   l'ancien. Un joueur décidé peut encore mentir : c'est un jeu, il n'y a rien à y gagner.
   Échéances       une mission notée avec une date limite ; l'équipe d'agents peut la faire (mission d'équipe de la 1.0.48) ou on la
                   coche. Rappel la veille à 18 h et le jour même à 9 h : type « echeance », ÉTEINT par défaut.
@@ -51,7 +51,7 @@ DECORS = ("auto", "eteint", "hiver", "printemps", "ete", "automne", "halloween",
 MACHINE = "/etc/machine-id"           # créé au premier démarrage du système : sa date est celle de l'installation
 
 # --- mini-jeux
-JEUX = ("2048", "memory", "morpion")
+JEUX = ("2048", "paires", "morpion")
 PAIRES = (6, 8, 10)
 NIVEAUX_MORPION = ("facile", "normal")
 
@@ -93,16 +93,21 @@ def a_l_heure(jour, h):
     return int(time.mktime((jour.year, jour.month, jour.day, h, 0, 0, 0, 0, -1)))
 
 
+SAUT_S = 3600                      # A72-06 : l'heure bouge de plus d'une heure d'un coup : un saut d'horloge, pas du temps passé
+ABSENCE_MAX_J = 30                 # au démarrage, une absence plus longue compte pour 30 jours (l'heure peut être fausse)
+
+
 def plausible(jeu, b):
     """Le record annoncé est-il possible ? Rend la fiche à garder, ou None. Les bornes viennent des règles du jeu :
       2048     chaque coup ajoute une tuile 2 ou 4 : la somme du plateau est entre 2 et 4 fois (coups + 2) ; faire une tuile T rapporte au
                moins T × (log2 T - 2) points, et jamais plus de (somme du plateau) × (log2 T - 1) ; 16 cases, toutes ≤ T ;
-      memory   au moins un essai par paire ;
+      paires   au moins un essai par paire ;
       morpion  au moins 3 coups par partie gagnée.
     Et personne ne joue plus de 15 coups par seconde (2048), ni ne retourne deux cartes en moins d'un tiers de seconde."""
     d = b.get("duree_s")
-    if not entier(d, 1, 86400):
+    if not entier(d, 1, 10 ** 8):
         return None
+    d = min(d, 86400)                                        # A72-04 : une page laissée ouverte des jours ne fait pas perdre un record
     if jeu == "2048":
         s, t, c = b.get("score"), b.get("tuile"), b.get("coups")
         if not (entier(s, 0, 4_000_000) and entier(t, 4, 131072) and entier(c, 1, 200_000)) or t & (t - 1) or s % 4:
@@ -112,7 +117,7 @@ def plausible(jeu, b):
         if haut < t or bas > 16 * t or s < t * (k - 2) or s > min(haut, 16 * t) * (k - 1) or c > d * 15:
             return None
         return {"score": s, "tuile": t, "coups": c, "duree_s": d}
-    if jeu == "memory":
+    if jeu == "paires":
         p, c = b.get("paires"), b.get("coups")
         if type(p) is not int or p not in PAIRES or not entier(c, p, 500) or c > d * 3:
             return None
@@ -130,7 +135,7 @@ def meilleur(jeu, neuf, ancien):
         return True
     if jeu == "2048":
         return neuf["score"] > ancien["score"]
-    if jeu == "memory":
+    if jeu == "paires":
         return (neuf["coups"], neuf["duree_s"]) < (ancien["coups"], ancien["duree_s"])
     return neuf["serie"] > ancien["serie"]
 
@@ -148,6 +153,7 @@ class Scene:
     def __init__(self, hub):
         self.hub, self.sys = hub, hub.sys
         self.lock = threading.RLock()
+        self._ecart = self.sys.now() - self.sys.monotonic()
         self.debit = Debit(self.sys.monotonic)
         self.d = self._charger()
         self._sale = False
@@ -173,14 +179,14 @@ class Scene:
         a = float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) and 0 <= a <= 100 else 0.0
         haut = max(int(a), c["max"] if entier(c.get("max"), 0, 100) else 0)
         soin = dico(c.get("soin"))
-        chat = {"a": a, "t": min(c["t"], now) if entier(c.get("t"), 1, 2 ** 40) else now, "max": haut,
+        chat = {"a": a, "t": max(min(c["t"], now), now - ABSENCE_MAX_J * 86400) if entier(c.get("t"), 1, 2 ** 40) else now, "max": haut,
                 "acc": c["acc"] if isinstance(c.get("acc"), str) and haut >= ACCESSOIRES.get(c["acc"], 999) else "",
                 "panier": c["panier"] if isinstance(c.get("panier"), str) and haut >= PANIERS.get(c["panier"], 999) else "",
                 "soin": {"j": soin["j"] if lire_jour(soin.get("j")) else "", "c": soin["c"] if entier(soin.get("c"), 0, CARESSES_JOUR) else 0,
                          "g": soin["g"] if entier(soin.get("g"), 0, GAMELLES_JOUR) else 0,
                          "gt": min(soin["gt"], now) if entier(soin.get("gt"), 0, 2 ** 40) else 0}}
         rec, brut = {}, dico(b.get("records"))
-        for jeu, cle, plus in [("2048", "m", {})] + [("memory", str(n), {"paires": n}) for n in PAIRES] \
+        for jeu, cle, plus in [("2048", "m", {})] + [("paires", str(n), {"paires": n}) for n in PAIRES] \
                 + [("morpion", n, {"niveau": n, "duree_s": 86400}) for n in NIVEAUX_MORPION]:
             v = dico(dico(brut.get(jeu)).get(cle))
             x = plausible(jeu, dict(v, **plus))              # les mêmes bornes qu'à l'arrivée
@@ -348,8 +354,19 @@ class Scene:
         return n
 
     # ============================================================================================== le chat
+    def _horloge(self):
+        """(sous self.lock) A72-06 : l'heure de la tour a-t-elle sauté (synchronisation, réglage) ? On compare avec l'horloge qui ne
+        recule jamais : le saut est ajouté aux dates du chat, il ne compte donc ni comme une absence, ni comme une avance."""
+        ecart = self.sys.now() - self.sys.monotonic()
+        saut, self._ecart = ecart - self._ecart, ecart
+        if abs(saut) > SAUT_S:
+            c = self.d["chat"]
+            c["t"] = max(1, int(c["t"] + saut))
+            c["soin"]["gt"] = max(0, int(c["soin"]["gt"] + saut)) if c["soin"]["gt"] else 0
+
     def _affection(self):
         """(sous self.lock) L'affection maintenant : -2 par jour passé, +1 par jour fini sans alerte critique."""
+        self._horloge()
         c, now = self.d["chat"], self.sys.now()
         jours = max(0.0, (now - c["t"]) / 86400)
         if jours < 0.01:
@@ -361,6 +378,7 @@ class Scene:
 
     def _soin(self):
         """(sous self.lock) Les soins d'aujourd'hui (remis à zéro à minuit)."""
+        self._horloge()
         s, auj = self.d["chat"]["soin"], date_de(self.sys.now()).isoformat()
         if s["j"] != auj:
             s.update(j=auj, c=0, g=0)
@@ -500,7 +518,7 @@ class Scene:
         x = plausible(jeu, b)
         if x is None:
             raise ApiError(400, "Ce record n'est pas possible : il n'est pas gardé.", "record")
-        cle = "m" if jeu == "2048" else str(b["paires"]) if jeu == "memory" else b["niveau"]
+        cle = "m" if jeu == "2048" else str(b["paires"]) if jeu == "paires" else b["niveau"]
         l = self.d["records"].setdefault(jeu, {})
         if not meilleur(jeu, x, l.get(cle)):
             self.d = avant

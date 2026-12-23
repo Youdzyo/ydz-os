@@ -597,7 +597,7 @@ try:
         "oublie le mode nuit", "annule le mode absent", "rien", "est-ce que tu peux mettre le mode cinéma ?",
         "pourquoi le mode nuit", "quel mode est actif", "tu mets le mode cinéma ?", "il m'a dit de mettre le mode absent",
         "Justin veut le mode absent", "je pense mettre le mode cinéma ce soir", "mets le mode cinéma demain",
-        "mode cinéma sauf si quelqu'un est là", "réveille le PC demain", "allume l'ordi de Tibo", "mets un minuteur",
+        "mode cinéma sauf si quelqu'un est là", "réveille le PC demain", "allume l'ordi de Sam", "mets un minuteur",
         "lance le minuteur quand je dis", "minuteur ? dix minutes", "on m'a demandé de réveiller le PC",
         "faut-il réveiller le PC", "je ne veux pas de musique", "réveille mon PC ?", "comment mettre le mode absent",
     ]

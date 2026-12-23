@@ -183,7 +183,7 @@ def tout():
     bon = dict(action="record", jeu="2048", score=12000, tuile=1024, coups=700, duree_s=600)
     faux = [dict(bon, **x) for x in ({"score": 3_999_996}, {"score": 12001}, {"score": 10 ** 9}, {"tuile": 1000}, {"tuile": 262144}, {"coups": 10}, {"coups": 199_000, "duree_s": 80000}, {"duree_s": 5}, {"duree_s": 0}, {"score": 4},
                                      {"score": True}, {"tuile": "1024"}, {"score": 12000.0}, {"duree_s": None})]
-    faux += [dict(action="record", jeu="memory", **x) for x in ({"paires": 8, "coups": 7, "duree_s": 40}, {"paires": 7, "coups": 9, "duree_s": 40}, {"paires": 8, "coups": 9, "duree_s": 1}, {"paires": True, "coups": 9, "duree_s": 9})]
+    faux += [dict(action="record", jeu="paires", **x) for x in ({"paires": 8, "coups": 7, "duree_s": 40}, {"paires": 7, "coups": 9, "duree_s": 40}, {"paires": 8, "coups": 9, "duree_s": 1}, {"paires": True, "coups": 9, "duree_s": 9})]
     faux += [dict(action="record", jeu="morpion", **x) for x in ({"niveau": "difficile", "serie": 3, "duree_s": 60}, {"niveau": "facile", "serie": 1000, "duree_s": 9000}, {"niveau": "facile", "serie": 30, "duree_s": 5}, {"niveau": [], "serie": 1, "duree_s": 5})]
     faux += [dict(action="record", jeu=x, score=4) for x in ("pong", None, {}, "__class__")]
     r = [code(n, **x) for x in faux]
@@ -228,8 +228,8 @@ def tout():
     post(n, **dict(bon, score=11000))
     verifier("R3", [r1[1]["texte"], r2[1]["texte"], r3[1]["texte"]] == ["Nouveau record !", None, "Nouveau record !"] and disque(n)["records"]["2048"]["m"]["score"] == 14000 and len(scenes(n)) == k,
              "un record n'est écrit que s'il bat l'ancien", (r1[1]["texte"], r2[1]["texte"], r3[1]["texte"]))
-    post(n, action="record", jeu="memory", paires=6, coups=9, duree_s=30), post(n, action="record", jeu="memory", paires=6, coups=9, duree_s=25), post(n, action="record", jeu="memory", paires=6, coups=12, duree_s=20)
-    verifier("R4", disque(n)["records"]["memory"]["6"]["duree_s"] == 25 and code(n, action="records_effacer") == 200 and disque(n)["records"] == {}, "memory : le moins d'essais, puis le plus vite ; tout s'efface")
+    post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=30), post(n, action="record", jeu="paires", paires=6, coups=9, duree_s=25), post(n, action="record", jeu="paires", paires=6, coups=12, duree_s=20)
+    verifier("R4", disque(n)["records"]["paires"]["6"]["duree_s"] == 25 and code(n, action="records_effacer") == 200 and disque(n)["records"] == {}, "paires : le moins d'essais, puis le plus vite ; tout s'efface")
 
     # ============================================================================================ E. échéances
     n = nouveau(heure(2026, 12, 9, 12))

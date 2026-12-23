@@ -84,6 +84,8 @@ def exiger_preuve_forte_si_pin(node, ctx, quoi):
     exiger_preuve_forte(node, ctx, quoi)
 
 
+RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene)(/|$)")            # A72-01
+
 # Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
 # 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
 # toute app dont le compose sort de ses propres données (apps.touche_hote : réseau de l'hôte, périphérique,
@@ -241,7 +243,12 @@ class Node:
         t.start()
 
     # --- accès ----------------------------------------------------------------
-    def check_access(self, acces, ctx):
+    def check_access(self, acces, ctx, path=""):
+        # A72-01 : l'équipe d'agents et la scène ne s'ouvrent jamais à la signature d'un autre Pi du labo. Le hub ne lit aucune
+        # signature aujourd'hui (server.py) : c'est une seconde barrière, pour le jour où il en lirait une.
+        if self.hub and ctx.get("sig") and not ctx.get("local") and RE_JAMAIS_PAIR.match(path) \
+                and not self.hub.auth.valid(ctx.get("token")):
+            raise ApiError(403, "Cette page est réservée à l'écran de la tour et à tes appareils.", "pairs")
         if acces == "libre" or ctx.get("local") or ctx.get("sig"):
             return
         if acces == "lecture" and self.hub:
@@ -285,7 +292,7 @@ class Node:
             try:
                 if hub_only and not self.hub:
                     raise ApiError(404, "Ce nœud n'est pas le hub. Adresse-toi au Pi qui affiche l'interface.", "pas_hub")
-                self.check_access(acces, ctx)
+                self.check_access(acces, ctx, path)
                 invites = self.hub.invites if self.hub and self.hub.invites.concerne(ctx) else None
                 if invites:                        # 1.0.68 : écran sans code en mode Invités : listes blanches
                     invites.garder(method, path, body)
@@ -1891,24 +1898,20 @@ def h_pc_auto_set(n, r):
 
 # --- scène, jeux et progression (1.0.72) : ydz/scene.py. Lire : « lecture » ; agir : « action » (l'écran de la tour ou une session PIN), sans
 # preuve forte : des choix dans des listes fermées, des nombres bornés, un texte affiché. Le mode Invités n'a aucune de ces routes ; ni
-# l'espace visiteurs, ni un jeton Siri, ni un autre Pi du labo (sa signature ne suffit pas ici).
-def _scene(n, r):
-    if r.ctx.get("sig") and not r.ctx.get("local") and not n.hub.auth.valid(r.ctx.get("token")):
-        raise ApiError(403, "Cette page est réservée à l'écran de la tour et à tes appareils.", "pairs")
-    return n.hub.scene
-
-
+# l'espace visiteurs, ni un jeton Siri, ni un autre Pi du labo (RE_JAMAIS_PAIR). Effacer les records demande le code.
 @route("GET", "/api/scene", "lecture", hub=True)
 def h_scene(n, r):
-    return _scene(n, r).status()
+    return n.hub.scene.status()
 
 
 @route("POST", "/api/scene", "action", hub=True)
 def h_scene_set(n, r):
     from .scene import SANS_JOURNAL as muettes
-    s, a = _scene(n, r), r.b.get("action")
+    s, a = n.hub.scene, r.b.get("action")
     if isinstance(a, str) and a in muettes:
         r.ctx["pas_de_journal"] = True                 # du jeu : pas une ligne au journal d'activité
+    if a == "records_effacer":                          # A72-05 : pas d'un simple toucher sur l'écran de la tour
+        exiger_preuve_forte_si_pin(n, r.ctx, "effacer les records")
     etat, texte = s.agir(r.b, client=_client(r))
     if a not in ("caresse", "record"):
         n.hub.publier()
@@ -1917,12 +1920,12 @@ def h_scene_set(n, r):
 
 @route("GET", "/api/scene/bulletin", "lecture", hub=True)
 def h_scene_bulletin(n, r):
-    return _scene(n, r).bulletin(r.q.get("jour"))
+    return n.hub.scene.bulletin(r.q.get("jour"))
 
 
 @route("GET", "/api/scene/annee", "lecture", hub=True)
 def h_scene_annee(n, r):
-    return _scene(n, r).annee(r.q.get("annee"))
+    return n.hub.scene.annee(r.q.get("annee"))
 
 
 @route("GET", "/api/invites", "lecture", hub=True)

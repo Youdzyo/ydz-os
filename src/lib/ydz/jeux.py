@@ -153,7 +153,7 @@ def lire_liste(texte):
 
 
 def retards(texte):
-    """Les retards (ms) annoncés par le serveur lui-même dans son journal. Une ligne de discussion (« <Tibo> Can't keep up! ») commence
+    """Les retards (ms) annoncés par le serveur lui-même dans son journal. Une ligne de discussion (« <Sam> Can't keep up! ») commence
     autrement : elle n'est pas comptée."""
     out = []
     for l in (texte or "").split("\n")[-2000:]:

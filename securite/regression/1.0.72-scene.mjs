@@ -210,7 +210,7 @@ else {
     let faciles = 0; for (let k = 0; k < 300; k++) { const p = Array(9).fill(""); for (let t = 0; !verdict(p); t ^= 1) p[t ? coupTour(p, "facile") : coupTour(p.map((c) => (c === "X" ? "O" : c === "O" ? "X" : "")), "difficile")] = t ? "O" : "X"; if (verdict(p) === "X") faciles++; }
     verif("M3", !perdues && parties > 500 && faciles > 150, "morpion : difficile, la tour ne perd aucune partie ; facile, on gagne souvent", { perdues, parties, faciles });
   }
-  verif("M4", [6, 8, 10].every((n) => { const l = distribuer(n); return l.length === 2 * n && new Set(l).size === n && [...Array(n).keys()].every((k) => l.filter((x) => x === k).length === 2); }) && MJ.IMAGES.length >= 10, "memory : deux cartes de chaque image, ni plus ni moins");
+  verif("M4", [6, 8, 10].every((n) => { const l = distribuer(n); return l.length === 2 * n && new Set(l).size === n && [...Array(n).keys()].every((k) => l.filter((x) => x === k).length === 2); }) && MJ.IMAGES.length >= 10, "paires : deux cartes de chaque image, ni plus ni moins");
 }
 
 // ================================================================================================ ambiances sonores

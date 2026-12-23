@@ -28,6 +28,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 
 from urllib.parse import urlsplit
 
@@ -176,6 +177,17 @@ def nettoyer(texte, maxlen=200):
     if not isinstance(texte, str):
         return ""
     return RE_CTRL.sub("", texte[:maxlen]).translate(REMPLACE).strip()
+
+
+def nettoyer_nom(texte, maxlen=24):
+    """Un nom d'agent : nettoyer(), sur une ligne, un accent au plus par lettre (A72-08 : des accents empilés débordent)."""
+    out, avant = [], False
+    for c in unicodedata.normalize("NFC", nettoyer(texte, 200)):
+        marque = unicodedata.category(c) in ("Mn", "Me")
+        if not marque or (out and not avant):
+            out.append(c)
+        avant = marque
+    return " ".join("".join(out).split())[:maxlen].strip()
 
 
 def nettoyer_lignes(texte, maxlen=200):
@@ -880,7 +892,7 @@ class Agents:
             liste = self.roster()
             if len(liste) >= MAX_AGENTS:
                 raise ApiError(409, "L'équipe est au complet (%d agents au plus)." % MAX_AGENTS, "trop")
-            nom = nettoyer(nom, 24) or "Agent"
+            nom = nettoyer_nom(nom) or "Agent"
             a = self._defaut(len(liste), nom)
             a["perso"]["sprite"] = personnage_libre({_sprite(x) for x in liste}, len(liste))   # pas deux fois le même
             liste.append(a)
@@ -897,7 +909,7 @@ class Agents:
             if not a:
                 raise ApiError(404, "Agent inconnu.", "agent")
             if "nom" in champs:
-                a["nom"] = nettoyer(champs["nom"], 24) or a["nom"]
+                a["nom"] = nettoyer_nom(champs["nom"]) or a["nom"]
             if couleur_valide(champs.get("couleur")):
                 a["couleur"] = champs["couleur"]
             if "personnalite" in champs:
@@ -943,7 +955,7 @@ class Agents:
             if nom is not None:
                 if not isinstance(nom, str) or len(nom) > 200:
                     raise ApiError(400, "Un nom de 1 à %d caractères." % NOM_AFFICHE_MAX, "nom")
-                n = " ".join(nettoyer(nom, 200).split())
+                n = nettoyer_nom(nom, 200)
                 if n != a.get("nom"):
                     if not 1 <= len(n) <= NOM_AFFICHE_MAX:
                         raise ApiError(400, "Un nom de 1 à %d caractères." % NOM_AFFICHE_MAX, "nom")

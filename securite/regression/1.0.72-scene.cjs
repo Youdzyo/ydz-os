@@ -183,7 +183,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const glisse = async (dx, dy) => { const x = boite.x + boite.width / 2, y = boite.y + boite.height / 2; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await pause(120); };
     await glisse(-90, 0);
     const p1 = await jeu(q, '(m) => ({ g: m.J.deux.g, s: m.J.deux.score, c: m.J.deux.coups, y: scrollY })');
-    await jeu(q, '(m) => { Object.assign(m.J.deux, { g: [2,4,2,4, 4,2,4,2, 2,4,2,4, 4,2,8,8].map((v, i) => (i === 0 ? 512 : v)), score: 4600, coups: 300, t0: Date.now() - 200000 }); }');
+    await jeu(q, '(m) => { Object.assign(m.J.deux, { g: [2,4,2,4, 4,2,4,2, 2,4,2,4, 4,2,8,8].map((v, i) => (i === 0 ? 512 : v)), score: 4600, coups: 300, ms: 200000 }); }');
     await glisse(-90, 0);
     await jeu(q, '(m) => { m.J.deux.g = [512,4,2,4, 4,2,4,2, 2,4,2,4, 4,2,16,16]; }'); await glisse(-90, 0);
     for (let i = 0; i < 30 && !(await jeu(q, '(m) => m.J.deux.fini')); i++) { await jeu(q, '(m) => { m.J.deux.g = [512,4,2,4, 4,2,4,2, 2,4,2,4, 0,2,4,64]; }'); await glisse(-90, 0); }
@@ -191,7 +191,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('F3', p1.g[0] === 4 && p1.s === 4 && p1.c === 1 && p1.y === 0 && r48?.score >= 4600 && r48.tuile === 512, '2048 : le doigt glisse, les tuiles s\'assemblent, la page ne défile pas ; partie finie : record gardé par la tour', [p1, r48]);
     await capture(q, 'tel-jeu-2048-fini.png');
     await q.tap('.mj-fin [data-action="mj-neuf"]'); await q.tap('[data-action="mj-fermer"]');
-    await q.tap('[data-action="mj-ouvrir"][data-v="memory"]'); await q.waitForSelector('.mj-carte');
+    await q.tap('[data-action="mj-ouvrir"][data-v="paires"]'); await q.waitForSelector('.mj-carte');
     await q.tap('[data-action="mj-paires"][data-v="6"]'); await pause(150);
     const cartes = await jeu(q, '(m) => m.J.mem.cartes');
     const deux = [0, cartes.findIndex((c, i) => i > 0 && c !== cartes[0])];
@@ -200,12 +200,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const montrees = await q.evaluate(() => document.querySelectorAll('.mj-carte.vue').length); await pause(1100);
     const cachees = await q.evaluate(() => document.querySelectorAll('.mj-carte.vue').length);
     for (let c = 0; c < 6; c++) for (const i of cartes.map((v, k) => (v === c ? k : -1)).filter((k) => k >= 0)) { await q.tap(`.mj-carte[data-i="${i}"]`); await pause(320); }
-    const rm = await attendre(async () => (await dire()).scene.records.memory?.['6']);
-    verifier('F4', montrees === 2 && cachees === 0 && rm?.coups === 7 && await q.evaluate(() => Boolean(document.querySelector('.mj-fin'))), 'memory : deux cartes retournées puis cachées, six paires trouvées en 7 essais, record gardé', [montrees, cachees, rm]);
+    const rm = await attendre(async () => (await dire()).scene.records.paires?.['6']);
+    verifier('F4', montrees === 2 && cachees === 0 && rm?.coups === 7 && await q.evaluate(() => Boolean(document.querySelector('.mj-fin'))), 'paires : deux cartes retournées puis cachées, six paires trouvées en 7 essais, record gardé', [montrees, cachees, rm]);
     await q.tap('[data-action="mj-fermer"]'); await q.tap('[data-action="mj-ouvrir"][data-v="morpion"]'); await q.waitForSelector('.mj-case');
     await q.tap('.mj-case[data-i="4"]');
     const rep = await attendre(() => jeu(q, "(m) => (m.J.mor.g.filter((v) => v === 'O').length === 1 && m.J.mor.tour === 'X' ? m.J.mor.g : null)"));
-    await jeu(q, "(m) => { Object.assign(m.J.mor, { g: ['X','X','', 'O','O','', '','',''], tour: 'X', t0: Date.now() - 9000 }); }");
+    await jeu(q, "(m) => { Object.assign(m.J.mor, { g: ['X','X','', 'O','O','', '','',''], tour: 'X', ms: 9000 }); }");
     await q.evaluate(() => window.dispatchEvent(new Event('resize'))); await q.waitForSelector('.mj-case[data-i="2"]:not([disabled])'); await q.tap('.mj-case[data-i="2"]');
     const rmo = await attendre(async () => (await dire()).scene.records.morpion?.normal);
     await q.waitForSelector('.mj-fin', { timeout: 6000 }).catch(() => {});
@@ -295,6 +295,29 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await req('POST', '/api/horloge', { action: 'minuteur', duree_s: 1, nom: 'Pâtes' }); vu.sonnerie = await attendre(async () => (await dessus()) === 'sonnerie', 9000);
     await req('POST', '/api/horloge', { action: 'arreter' }); await attendre(async () => (await dessus()) === 'jeu');
     verifier('F14', vu.jeu === 'jeu' && vu.alerte && vu.message && vu.retour && vu.sonnerie, 'un jeu en cours sur l\'écran : alerte critique, message et sonnerie passent par-dessus, puis le jeu est toujours là', vu);
+    // --- A72-09 : un dialogue oublié (le tableau d'honneur) ne cache ni l'alerte critique, ni un message
+    const oublier = () => p.evaluate(() => import('/js/vues/accueil.js').then((m) => m.ouvrirTrophees())).then(() => p.waitForSelector('.calque .dlg-trophees, .calque.dlg-trophees, .calque .trophees-liste'));
+    const milieu = () => p.evaluate(() => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return e?.closest('.alerte-ecran') ? 'alerte' : e?.closest('.ev-message') ? 'message' : e?.closest('.calque') ? 'dialogue' : 'page'; });
+    await oublier(); const c0 = await milieu(); await dire({ crit: true }); const c1 = await attendre(async () => (await milieu()) === 'alerte'); await pause(700); await capture(p, 'ecran-1024-dialogue-alerte.png');
+    // ouvert PENDANT l'alerte (le code pour agir) : il reste, sous la bande rouge ; une minute sans toucher, il se ferme
+    await p.touchscreen.tap(3, 597); await oublier(); await pause(2500); const c2 = await milieu(), bande = await p.evaluate(() => { const e = document.querySelector('.ev-critique'); return Boolean(e) && /84/.test(e.textContent) && document.elementsFromPoint(innerWidth / 2, 20).length > 0 && Number(getComputedStyle(e).zIndex) > 85; });
+    await p.evaluate(() => { const v = Date.now; window.__v = v; Date.now = () => v() + 61000; }); const c3 = await attendre(async () => (await milieu()) === 'alerte'); await p.evaluate(() => { Date.now = window.__v; });
+    await dire({ crit: false }); await attendre(async () => (await milieu()) === 'page');
+    verifier('F19', c0 === 'dialogue' && c1 && c2 === 'dialogue' && bande && c3, 'dialogue resté ouvert, puis alerte critique : l\'alerte est devant ; ouvert pendant l\'alerte, il reste sous la bande rouge, une minute au plus sans toucher', [c0, c1, c2, bande, c3]);
+    await oublier(); const m0 = await milieu(); await dire(); await req('POST', '/api/ecran-vivant', { action: 'message', texte: 'À table !', minutes: 1 }); const m1 = await attendre(async () => (await milieu()) === 'message'); await pause(700); await capture(p, 'ecran-1024-dialogue-message.png');
+    await p.tap('.ev-message'); const m2 = await attendre(async () => (await dessus()) === 'jeu');
+    verifier('F20', m0 === 'dialogue' && m1 && m2 && !(await p.$('.calque')), 'dialogue resté ouvert, puis message : le message est devant ; touché, le jeu est toujours là', [m0, m1, m2]);
+    // --- A72-12 : « Arrêter » visible sans défiler, quel que soit le nom
+    const boutons = {};
+    for (const nom of ['Pâtes', 'Gratin dauphinois au four 200°', 'W'.repeat(30)]) {
+      await dire(); await req('POST', '/api/horloge', { action: 'minuteur', duree_s: 1, nom }); await p.waitForSelector('.sonnerie-arreter', { timeout: 9000 }); await pause(500);
+      boutons[nom.slice(0, 6)] = await p.evaluate(() => { const b = document.querySelector('.sonnerie-arreter').getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.bottom - 4), n = document.querySelector('.sonnerie-nom').getBoundingClientRect(); return { haut: Math.round(b.top), bas: Math.round(b.bottom), vu: Boolean(t?.closest('.sonnerie-arreter')), nom: n.bottom <= b.top + 1 && n.right <= innerWidth && n.left >= 0 }; });
+      if (nom[0] === 'W') await capture(p, 'ecran-1024-sonnerie-nom-large.png');
+      await p.tap('.sonnerie-arreter'); await p.waitForFunction(() => !document.querySelector('.sonnerie'));
+    }
+    verifier('F21', Object.values(boutons).every((b) => b.haut >= 0 && b.bas <= 600 && b.vu && b.nom), 'sonnerie à 1024 × 600 : « Arrêter » entier et touchable sans défiler, même avec le nom le plus large', boutons);
+    await dire(); const sansCode = await req('POST', '/api/scene', { action: 'records_effacer' });
+    verifier('F22', sansCode.s === 401 && (await dire()).scene.records['2048']?.m && jeton && (await req('POST', '/api/scene', { action: 'records_effacer' }, { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton })).s === 200 && !Object.keys((await dire()).scene.records).length, 'effacer les records : refusé à l\'écran sans code, permis avec une session', sansCode);
     // --- mode Invités
     await req('POST', '/api/invites', { duree: '2h' }); await attendre(async () => (await req('GET', '/api/etat')).j.scene?.invites === true);
     const et = (await req('GET', '/api/etat')).j; luesE.length = 0;
@@ -302,7 +325,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await p.waitForSelector('[data-action="sc-ecran-jeux"], .sc-ecran', { timeout: 9000 });
     if (await p.$('.ev-invites [data-action="sc-ecran-jeux"]')) await p.tap('.ev-invites [data-action="sc-ecran-jeux"]');
     await p.waitForSelector('.sc-ecran'); await jeu(p, "(m) => { m.J.ouvert = 'morpion'; m.J.mor = null; }"); await p.waitForSelector('.sc-ecran .mj-case', { timeout: 9000 }).catch(() => {});
-    await jeu(p, "(m) => { Object.assign(m.J.mor, { g: ['X','X','', 'O','O','', '','',''], tour: 'X', t0: Date.now() - 9000 }); }"); await pause(1500); await p.tap('.mj-case[data-i="2"]'); await pause(700);
+    await jeu(p, "(m) => { Object.assign(m.J.mor, { g: ['X','X','', 'O','O','', '','',''], tour: 'X', ms: 9000 }); }"); await pause(1500); await p.tap('.mj-case[data-i="2"]'); await pause(700);
     verifier('F15', refus.every((x) => x === 403) && Object.keys(et.scene).sort().join() === 'avril,chat,decor,invites' && et.minecraft === null && !luesE.length && /Gagné/.test(await texte(p, '.mj-fin')), 'mode Invités : décor et chat seulement, routes refusées ; on peut jouer, rien n\'est lu ni enregistré', [refus, et.scene, luesE]);
     await E.ctx.close();
 
@@ -315,10 +338,10 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       await entier(d, `tel-${o2}.png`, 390); await d.setViewportSize({ width: 390, height: 844 });
     }
     await aller(d, 'jeux');
-    for (const g of ['2048', 'memory', 'morpion']) {
+    for (const g of ['2048', 'paires', 'morpion']) {
       await d.tap(`[data-action="mj-ouvrir"][data-v="${g}"]`); await pause(250);
       if (g === '2048') await jeu(d, '(m) => { Object.assign(m.J.deux, { g: [2,4,8,16, 128,64,32,2, 256,512,4,0, 1024,2,0,0], score: 11812 }); m.jouer2048("bas"); }');
-      if (g === 'memory') await jeu(d, '(m) => { Object.assign(m.J.mem, { trouvees: [0, 3, 5], vues: [m.J.mem.cartes.indexOf(1)], coups: 6 }); }');
+      if (g === 'paires') await jeu(d, '(m) => { Object.assign(m.J.mem, { trouvees: [0, 3, 5], vues: [m.J.mem.cartes.indexOf(1)], coups: 6 }); }');
       if (g === 'morpion') await jeu(d, "(m) => { Object.assign(m.J.mor, { g: ['X','','O','','X','','','','O'], serie: 2 }); }");
       await d.evaluate(() => import('/js/noyau.js').then((m) => m.rendre())); await pause(250);
       pages[`jeu ${g}`] = await d.evaluate(DEFAUTS, '.scene'); await capture(d, `tel-jeu-${g}.png`); await d.tap('[data-action="mj-fermer"]');
@@ -334,6 +357,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await c.goto(`${B}/?demo=1&scene=vide#/scene/missions`); await c.reload(); await pret(c); await c.waitForSelector('.qr-vide'); await pause(300);
     for (const o2 of ['missions', 'chat', 'niveau']) { await aller(c, o2); pages[`PC vide ${o2}`] = await c.evaluate(DEFAUTS, '.scene'); }
     await D2.ctx.close();
+    // --- A72-11 : la mémoire au téléphone, avec le nom le plus large
+    const D3 = await ouvrir(TEL, 'mémoire'), g3 = D3.p; await g3.goto(`${B}/?demo=1#/scene/memoire`); await pret(g3); await g3.waitForSelector('.sc-souvenirs li');
+    await g3.evaluate(() => import('/js/vues/scene.js').then(() => { for (const x of document.querySelectorAll('.sc-souvenirs header b span')) x.textContent = 'W'.repeat(16); })); await pause(200);
+    const large = await g3.evaluate(() => [...document.querySelectorAll('.sc-souvenirs header')].map((h) => { const r = h.querySelector('.btn').getBoundingClientRect(), t = h.querySelector('small').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(t.height)]; }));
+    await capture(g3, 'tel-memoire-nom-large.png'); await D3.ctx.close();
+    verifier('F23', large.length > 1 && large.every(([a, b, h]) => a >= 0 && b <= 390 && h < 30), 'mémoire à 390 px : « effacer » reste à l\'écran, la date sur une ligne, même avec seize W', large);
     // les onglets défilent de côté sur téléphone : ceux qui dépassent sont voulus
     const rates = Object.entries(pages).filter(([, x]) => !propre(x));
     verifier('F16', !rates.length, `téléphone 390 px et PC : rien ne déborde, ne se coupe ni ne se chevauche (${Object.keys(pages).length} vues)`, rates);
@@ -344,10 +373,10 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       const accueil = await x.evaluate(DEFAUTS, '.tableau-ecran'); await capture(x, `ecran-${w}-accueil.png`);
       await x.tap('[data-action="sc-ecran-jeux"]'); await x.waitForSelector('.sc-ecran [data-action="mj-ouvrir"]'); await pause(300); await capture(x, `ecran-${w}-jeux.png`);
       ecrans[w] = [accueil, await x.evaluate(DEFAUTS, '.sc-ecran')];
-      for (const g of ['2048', 'memory', 'morpion']) {
+      for (const g of ['2048', 'paires', 'morpion']) {
         await x.tap(`[data-action="mj-ouvrir"][data-v="${g}"]`); await pause(250);
         if (g === '2048') await jeu(x, '(m) => { Object.assign(m.J.deux, { g: [2,4,8,16, 128,64,32,2, 256,512,4,0, 1024,2,0,0], score: 11812 }); m.jouer2048("bas"); }');
-        if (g === 'memory') await jeu(x, '(m) => { Object.assign(m.J.mem, { trouvees: [0, 3, 5], vues: [m.J.mem.cartes.indexOf(1)], coups: 6 }); }');
+        if (g === 'paires') await jeu(x, '(m) => { Object.assign(m.J.mem, { trouvees: [0, 3, 5], vues: [m.J.mem.cartes.indexOf(1)], coups: 6 }); }');
         if (g === 'morpion') await jeu(x, "(m) => { Object.assign(m.J.mor, { g: ['X','','O','','X','','','','O'], serie: 2 }); }");
         await x.evaluate(() => import('/js/noyau.js').then((m) => m.rendre())); await pause(250);
         const v = await x.evaluate(DEFAUTS, '.sc-ecran'), bas = await x.evaluate(() => document.querySelector('.mj-plateau').getBoundingClientRect().bottom <= innerHeight);
@@ -357,6 +386,16 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     }
     const mauvais = Object.entries(ecrans).filter(([, l]) => l.some((v) => !propre(v)));
     verifier('F17', !mauvais.length, 'écran de la tour 1024 × 600, 1280 × 800, 1920 × 1080 : jeux entiers, sans défilement', mauvais.map(([w, l]) => [w, l.map((v, i) => [i, propre(v) ? 'ok' : v])]));
+    // --- A72-10 : la plaque du niveau n'est plus sous la boîte de dialogue des Bureaux
+    const plaques = {};
+    for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
+      const X = await ouvrir({ viewport: { width: w, height: h }, hasTouch: true }, `bureaux ${w}`), x = X.p;
+      await x.goto(`${B}/?demo=1&affichage=1&tele=scene`); await pret(x); await x.waitForSelector('.bureaux-dialogue'); await pause(2500);
+      plaques[w] = await x.evaluate(() => import('/js/bureaux.js').then((m) => { const s = document.querySelector('.bureaux'), v = (n) => parseFloat(getComputedStyle(s).getPropertyValue(n)), o = s.getBoundingClientRect(), k = v('--bur-l') / 1536, P = m._banc.PLAQUE, b = document.querySelector('.bureaux-dialogue').getBoundingClientRect(), y = o.top + v('--bur-y') + P.y * k;
+        return { haut: Math.round(y), bas: Math.round(y + P.h * k), boite: Math.round(b.top), niveau: m._banc.monde.scene?.niv, dans: y > o.top }; }));
+      await X.ctx.close();
+    }
+    verifier('F24', Object.values(plaques).every((x) => x.niveau > 0 && x.dans && x.bas < x.boite), 'Bureaux à 1024, 1280 et 1920 : la plaque du niveau est au-dessus de la boîte de dialogue', plaques);
     verifier('F18', !errs.length, 'aucune erreur de script, de CSP ni action sans gestionnaire', errs);
   } catch (ex) {
     verifier('FIN', false, 'essai interrompu', String(ex.stack || ex) + ' ' + errs.join(' | '));

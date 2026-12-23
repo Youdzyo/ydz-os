@@ -1907,9 +1907,10 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 @keyframes sonne-halo { from { box-shadow: 0 0 0 0 rgba(217, 113, 63, 0.55); } to { box-shadow: 0 0 0 52px rgba(217, 113, 63, 0); } }
 @keyframes sonne-cloche { 0%, 60%, 100% { transform: rotate(0); } 10% { transform: rotate(15deg); } 20% { transform: rotate(-13deg); } 30% { transform: rotate(9deg); } 40% { transform: rotate(-6deg); } 50% { transform: rotate(3deg); } }
 .sonnerie-quoi { font: 600 22px/1.2 var(--corps); letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent-clair); }
-.sonnerie-nom { font: 500 clamp(40px, 7.5vw, 84px)/1.05 var(--titre); letter-spacing: -0.02em; overflow-wrap: anywhere; max-width: 100%; }
+.sonnerie-nom { font: 500 clamp(40px, 7.5vw, 84px)/1.05 var(--titre); letter-spacing: -0.02em; overflow-wrap: anywhere; max-width: 100%;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: none; padding-bottom: 0.08em; }      /* A72-12 : deux lignes au plus */
 .sonnerie-heure { font: 300 clamp(60px, 12vw, 132px)/1 var(--titre); color: var(--texte-2); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.sonnerie-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; width: 100%; margin-top: 22px; }
+.sonnerie-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; width: 100%; margin-top: 22px; position: sticky; bottom: 0; z-index: 1; }      /* « Arrêter » toujours sous le doigt */
 .sonnerie-actions .btn { flex: 1 1 280px; max-width: 420px; min-height: 88px; padding: 0 34px; border-radius: 28px; font-size: 27px; }
 .sonnerie-actions .btn .ic { width: 32px; height: 32px; }
 .sonnerie-repeter { background: #26211d; }
@@ -1920,7 +1921,8 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
   .sonnerie-actions { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
   .sonnerie-actions .btn { flex: none; max-width: none; min-height: 72px; font-size: 22px; }
 }
-@media (max-height: 560px) and (min-width: 761px) {
+@media (max-height: 640px) and (min-width: 761px) {
+  .sonnerie-nom { font-size: clamp(40px, 6.4vw, 66px); }
   .sonnerie-icone { width: 84px; height: 84px; margin-bottom: 0; }
   .sonnerie-icone .ic { width: 42px; height: 42px; }
   .sonnerie-heure { font-size: 84px; }
