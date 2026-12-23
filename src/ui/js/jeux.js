@@ -28,6 +28,8 @@ export function serveur(x) {
     adresses: liste(x.adresses).filter((a) => a && Object.hasOwn(GENRES_ADRESSE, a.genre) && RE_ADRESSE.test(a.adresse || "")).slice(0, 5),
   };
 }
+/** Une adresse à taper : sa taille suit sa longueur, pour tenir en entier sur une ligne tant que c'est lisible. */
+export const adresse = (a) => `<code class="ju-taper" style="--n:${a.length}">${esc(a)}</code>`;
 export const jeuDe = (s) => JEU[s.genre];
 export const temps = (l) => liste(l).filter((x) => x && RE_PSEUDO.test(x.nom || "")).slice(0, 64)
   .map((x) => ({ nom: x.nom, aujourdhui: entier(x.aujourdhui), j7: entier(x.j7), mois: entier(x.mois), total: entier(x.total), vu: entier(x.vu) }));
@@ -73,7 +75,7 @@ export function pageJeux(e) {
   return `<section class="jn-ecran ju-ecran" data-cle="p-jeux">${tete(`<p></p><span class="pastille ${ton}"><i></i>${nom}</span>`)}
     <div class="ju-e-corps${top ? "" : " seul"}">
       <article class="carte ju-e-rejoindre"><p class="ju-e-jeu">${ic(s.icone)}<b>${jeuDe(s)}</b><span>${esc(versionJeu(s))}</span></p>
-        ${a ? `<div class="ju-e-adresse"><small>Adresse à taper dans le jeu</small><code>${esc(a.adresse)}</code></div>` : ""}
+        ${a ? `<div class="ju-e-adresse"><small>Adresse à taper dans le jeu</small>${adresse(a.adresse)}</div>` : ""}
         ${plus.length ? `<dl class="ju-e-plus">${plus.slice(0, 3).map((x) => `<div><dt>${GENRES_ADRESSE[x.genre][0]}</dt><dd>${esc(x.adresse)}</dd></div>`).join("")}</dl>` : ""}
         <p class="ju-e-joueurs">${ic("users")}<span>${phraseJoueurs(s) || nom}${s.noms.length ? `<small>${s.noms.slice(0, 8).map(esc).join(", ")}${s.noms.length > 8 ? "…" : ""}</small>` : ""}</span></p>
         ${autres.length ? `<ul class="ju-e-autres">${autres.slice(0, 2).map((x) => `<li>${ic(x.icone)}<b>${esc(x.nom)}</b><span>${esc(x.adresses[0]?.adresse || "")}</span><em class="${ETATS[x.etat][0]}">${ETATS[x.etat][1]}</em></li>`).join("")}</ul>` : ""}

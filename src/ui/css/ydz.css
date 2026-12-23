@@ -3608,12 +3608,18 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ju-adresse { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; border-radius: 18px; background: var(--accent-fond); box-shadow: inset 0 0 0 1px var(--accent); }
 .ju-adresse > span, .ju-adresses li > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .ju-adresse small, .ju-adresses small { color: var(--texte-3); font-size: 13.5px; }
-.ju-adresse code { padding: 0; background: none; color: var(--texte); font: 600 23px/1.2 var(--titre); overflow-wrap: anywhere; user-select: text; }
+.ju-adresse code { padding: 0; background: none; color: var(--texte); font: 600 23px/1.2 var(--titre); user-select: text; }
+/* une adresse se lit en entier : elle rétrécit d'abord (--n : nombre de caractères), puis passe à la ligne */
+.ju-adresse > span, .ju-adresses li > span, .ju-e-adresse { container-type: inline-size; }
+.ju-taper { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.ju-adresse .ju-taper { font-size: clamp(16px, calc(142cqw / var(--n)), 23px); }
+.ju-adresses .ju-taper { font-size: clamp(14.5px, calc(158cqw / var(--n)), 16.5px); }
+.ju-e-adresse .ju-taper { font-size: clamp(26px, calc(150cqw / var(--n)), clamp(38px, 4.9vw, 92px)); }
 .ju-adresse .btn { flex: none; }
 .ju-adresses { display: grid; gap: 6px; }
 .ju-adresses li { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 16px; background: var(--surface-2); }
 .ju-adresses li > .ic { flex: none; width: 20px; height: 20px; color: var(--accent-clair); }
-.ju-adresses code { padding: 0; background: none; color: var(--texte); font: 600 16.5px/1.25 var(--corps); overflow-wrap: anywhere; user-select: text; }
+.ju-adresses code { padding: 0; background: none; color: var(--texte); font: 600 16.5px/1.25 var(--corps); user-select: text; }
 .ju-saisie { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .ju-saisie .champ { width: 100%; min-width: 0; }
 .ju-aide { color: var(--texte-3); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -3641,7 +3647,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ju-archives span { flex: 1; min-width: 0; display: grid; }
 .ju-archives small { color: var(--texte-3); font-size: 14px; }
 .ju-archives em { flex: none; color: var(--texte-2); font-style: normal; white-space: nowrap; }
-.ju-chemin { overflow-wrap: anywhere; user-select: text; }
+.ju-chemin { white-space: normal; overflow-wrap: anywhere; user-select: text; }
 .ju-heure { display: flex; align-items: flex-end; gap: 10px; }
 .ju-heure .qr-heure { max-width: 220px; }
 .ju-journal { max-height: 56vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -3663,10 +3669,10 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ju-e-jeu b { white-space: nowrap; }
 .ju-e-jeu span { min-width: 0; color: var(--texte-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ju-e-adresse small { display: block; color: var(--texte-3); font-size: clamp(15px, 1.4vw, 24px); }
-.ju-e-adresse code { display: block; padding: 0; background: none; color: var(--accent-clair); font: 500 clamp(38px, 4.9vw, 92px)/1.1 var(--titre); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ju-e-adresse code { display: block; padding: 0; background: none; color: var(--accent-clair); font-family: var(--titre); font-weight: 500; line-height: 1.1; letter-spacing: -0.03em; }
 .ju-e-plus { display: grid; gap: clamp(4px, 1vh, 12px); font-size: clamp(16px, 1.5vw, 27px); }
 .ju-e-plus div { display: flex; justify-content: space-between; gap: 16px; }
-.ju-e-plus dt { color: var(--texte-3); }
+.ju-e-plus dt { flex: none; color: var(--texte-3); }
 .ju-e-plus dd { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 .ju-e-joueurs { display: flex; align-items: center; gap: 14px; margin-top: auto; font-size: clamp(18px, 1.7vw, 31px); }
 .ju-e-joueurs .ic { flex: none; width: 1.3em; height: 1.3em; color: var(--ok); }
@@ -3676,7 +3682,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ju-e-autres li { display: flex; align-items: center; gap: 10px; }
 .ju-e-autres .ic { flex: none; width: 1.2em; height: 1.2em; color: var(--texte-3); }
 .ju-e-autres b, .ju-e-autres span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ju-e-autres span { flex: 1; color: var(--texte-2); }
+.ju-e-autres span { flex: 1 0 auto; color: var(--texte-2); }
 .ju-e-autres em { flex: none; color: var(--texte-3); font-style: normal; }
 .ju-e-autres em.ok { color: var(--ok); }
 .ju-e-top h2 { display: flex; align-items: center; gap: 12px; font: 600 clamp(18px, 1.7vw, 31px)/1.2 var(--titre); }
@@ -3692,5 +3698,9 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .ju-serveur > header > div { flex: 1 1 60%; }
   .ju-boutons .btn { font-size: 15px; }
   .ju-adresse { flex-wrap: wrap; }
+  .ju-adresse > span { flex: 1 1 100%; }
   .ju-adresse .btn { flex: 1 1 100%; justify-content: center; }
+  .vue-jeux .hz-jours { gap: 4px; margin: 0 -8px; }        /* sept cibles de 44 px dans 390 px */
+  .ju-qui .segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .ju-qui .segments button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 }
