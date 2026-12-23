@@ -5,9 +5,15 @@ passe par le bloc « ecran_vivant » de /api/etat (flux d'événements : l'écra
 GET/POST /api/ecran-vivant.
 
 VOLATIL (jamais écrit sur la carte SD ; un redémarrage du démon oublie tout) :
-  messages    5 au plus, un seul affiché à la fois. Un texte de 120 caractères, nettoyé, jamais exécuté, échappé par la page.
+  veille      « Mettre en veille » de la télécommande : jusqu'à un toucher, un ordre, une sonnerie, une alerte critique ou un
+              message de Justin ; au plus tard à la prochaine fin de la nuit RÉGLÉE de l'écran (jamais à la fin d'un mode), ou après 12 heures. Écran à
+              rétroéclairage : il s'éteint. Autre écran (HDMI) : un calque noir de la page, la sortie vidéo n'est JAMAIS coupée
+              (un écran tactile dont la sortie est coupée pourrait ne plus rendre les touchers) ;
+  messages    5 au plus, un seul affiché à la fois. D'un jeton Siri : 2 au plus par jeton, 4 pour tous, 15 minutes au plus, et ils laissent leur place
+              à un message de Justin, qui passe aussi devant ceux qui attendent. Un texte de 120 caractères, nettoyé, jamais exécuté, échappé par la page.
               1 à 60 minutes (5 par défaut), ou jusqu'à ce qu'on le touche. La durée commence quand l'écran PEUT le montrer :
-              écran en veille, en nuit (réglage ou mode) ou alerte critique : il attend, 12 heures au plus, puis il est oublié.
+              écran en veille, en nuit (réglage ou mode), alerte critique, carte Wi-Fi : il attend, 12 heures au plus. Passé ce
+              délai il n'est plus montré, et la page « Écran » le dit (`non_montres`), avec une ligne au journal.
               Il ne rallume jamais l'écran, sauf `reveiller` (session PIN exigée par la route, jamais un jeton), et la nuit
               dans la limite des 4 rallumages par heure de horloge.py ;
   tele        télécommande : la page demandée (liste FERMÉE), un décalage de pages, un numéro qui change à chaque ordre ;
@@ -35,7 +41,10 @@ TEXTE_MAX, TEXTE_BRUT_MAX = 120, 1000
 MESSAGES_MAX = 5
 MINUTES_MESSAGE = (1, 60)
 MINUTES_DEFAUT = 5
-ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a jamais pu montrer est oublié
+SIRI_MAX, SIRI_TOTAL, SIRI_MINUTES = 2, 4, 15    # messages venus d'un jeton : par jeton, pour tous (B68-06), et durée
+ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a pas pu montrer : l'expéditeur l'apprend (`non_montres`)
+NON_MONTRES_MAX = 5
+VEILLE_MAX_S = 12 * 3600                  # veille posée par la télécommande : jamais plus longtemps
 PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro", "jeux")     # 1.0.69 ; 1.0.70 : jeux
 PAGES_PRIVEES = ("agenda", "courses", "pomodoro", "jeux")      # jamais en mode Invités
 COMMANDES = ("page", "suivante", "precedente", "auto", "veille", "allumer", "luminosite")
@@ -52,6 +61,7 @@ PRESENT_S = 20                            # l'écran donne signe de vie au moins
 ACTIONS = {
     "message": {"texte", "minutes", "reveiller"},
     "message_fermer": {"id"},
+    "message_vu": {"id"},                 # « Compris » : un message jamais montré est retiré de la liste
     "tele": {"commande", "page", "valeur"},
     "veilleuse": {"teinte", "intensite", "minutes"},
     "veilleuse_arreter": set(),
@@ -128,6 +138,10 @@ class EcranVivant:
         self.eveil = None                 # {"message": id ou None, "fin": monotone}
         self.veilleuse = None             # {"id", "teinte", "intensite", "minutes", "fin": monotone}
         self.critique = False             # une alerte critique est en cours (vu par le dernier instantané du hub)
+        self.veille = None                # fin (monotone) de la veille posée par la télécommande
+        self._de_nuit = False             # la nuit RÉGLÉE était en cours au dernier passage (pour voir le matin)
+        self.non_montres = []             # [{id, texte, quand}] : attente trop longue, à dire à l'expéditeur
+        self._passage = self.sys.monotonic()
         self._vu = None                   # dernier signe de vie de l'écran (monotone)
         self._avant = self._pose = None   # veille de l'écran avant de l'avoir tenu allumé, et ce qu'on a posé
         self.debit = Debit(self.sys.monotonic)
@@ -188,20 +202,34 @@ class EcranVivant:
         except Exception:
             return False
 
+    def _nuit_reglee(self):
+        try:
+            return bool(self.hub.maison.nuit(modes=False)["en_cours"])
+        except Exception:
+            return False
+
     def visible(self):
         """L'écran peut-il montrer un message maintenant ? (allumé, hors nuit ou rallumé pour lui, pas d'alerte critique)"""
         if self.critique or self.hub.screen.asleep:
             return False
         return self.eveil is not None or not self._nuit()
 
+    def _carte_wifi(self):
+        c = self.hub.wifi_invite.carte()
+        return c is not None and c["fin"] is not None
+
+    def _lever_veille(self):
+        """Fin de la veille posée par la télécommande (elle seule : la veille ordinaire garde ses règles)."""
+        if self.veille is not None:
+            self.veille = None
+            self.hub.screen.activity()
+            self._ecrire_nuit()
+
     def sortie(self, v):
         """Pour maison._ecrire_nuit : ce que la sortie vidéo doit faire (« jour », « horloge » ou « eteint »)."""
         if self.veilleuse is not None or self.eveil is not None:
             return "jour"
-        sc = self.hub.screen
-        if sc.asleep and not sc.path:                        # écran HDMI mis en veille par la télécommande
-            return "eteint"
-        return v
+        return v                                             # veille de la télécommande : jamais la sortie vidéo (A68-01)
 
     def _ecrire_nuit(self):
         try:
@@ -251,6 +279,17 @@ class EcranVivant:
     def _maj(self):
         """(sous self.lock) Fait passer le temps : fins de message, d'éveil, de veilleuse ; message suivant."""
         t = self.sys.monotonic()
+        ecoule, self._passage = t - self._passage, t
+        nuit, reglee = self._nuit(), self._nuit_reglee()
+        matin, self._de_nuit = self._de_nuit and not reglee, reglee       # B68-03 : la fin d'un mode n'est pas le matin
+        if self.veille is not None:                          # A68-01
+            if not self.hub.screen.asleep:
+                self.veille = None                           # un toucher, une sonnerie, une veilleuse l'a déjà rallumé
+            elif matin or t >= self.veille or self.critique:
+                self._lever_veille()
+        carte = self._carte_wifi()
+        if carte and self.file and self.file[0]["debut"] is not None:
+            self.file[0]["debut"] += ecoule                  # A68-07 : sous la carte Wi-Fi, le temps du message ne court pas
         if self.veilleuse is not None and t >= self.veilleuse["fin"]:
             self.veilleuse = None
             self._relacher()
@@ -266,7 +305,12 @@ class EcranVivant:
                 break
             if t - m["recu"] >= ATTENTE_MAX_S:
                 self._retirer(m)
+                self._pas_montre(m)
                 continue
+            if carte:
+                break
+            if self.veille is not None and m["par"] != "siri" and not nuit:
+                self._lever_veille()                         # A68-01 : jamais pour un jeton, jamais pendant la nuit
             if m["reveiller"] and not m["essaye"] and not self.critique:
                 m["essaye"] = True
                 if not self.visible():
@@ -275,8 +319,17 @@ class EcranVivant:
                 m["debut"], m["depuis"] = t, int(self.sys.now())
             break
 
+    def _pas_montre(self, m):
+        """A68-01 : un message jamais affiché : dit à l'expéditeur (page « Écran ») et au journal, sans son texte."""
+        self.non_montres = (self.non_montres + [{"id": m["id"], "texte": m["texte"], "quand": m["recu_t"]}])[-NON_MONTRES_MAX:]
+        try:
+            self.hub.activite.auto("Message jamais montré : l'écran de la tour est resté éteint ou occupé 12 heures", ok=False,
+                                   categorie="ecran", niveau="warn")
+        except Exception:                                    # noqa: BLE001
+            pass
+
     def tick(self):
-        """Boucle du hub (toutes les 2 s). Ne lève jamais, n'écrit rien sur le disque."""
+        """Boucle du hub (toutes les 2 s). Ne lève jamais, n'écrit rien sur le disque (sauf la ligne d'un message perdu)."""
         try:
             with self.lock:
                 self._maj()
@@ -300,27 +353,27 @@ class EcranVivant:
             sc = self.hub.screen
             return {"message": message,
                     "file": [{"id": x["id"], "texte": x["texte"], "minutes": x["minutes"]} for x in self.file if x is not m],
-                    "attente": len(self.file) - (m is not None),
+                    "attente": len(self.file) - (m is not None), "non_montres": [dict(x) for x in self.non_montres],
                     "tele": dict(self.tele), "eveil": self.eveil is not None,
                     "veilleuse": {"id": v["id"], "teinte": v["teinte"], "intensite": v["intensite"],
                                   "fin": int(round(now + v["fin"] - t))} if v else None,
                     "carrousel": r["carrousel"], "economiseur": r["economiseur"],
                     "ecran": {"present": self.present(), "en_veille": sc.asleep, "nuit": self._nuit(),
-                              "luminosite": sc.luminosite() if sc.path and sc.max else None},
+                              "luminosite": sc.voulue() if sc.path and sc.max else None},
                     "bornes": {"texte": TEXTE_MAX, "messages": MESSAGES_MAX}}
 
     # ------------------------------------------------------------------------------------- actions
-    def agir(self, b, client=None, reveil_permis=False, par="interface"):
+    def agir(self, b, client=None, reveil_permis=False, par="interface", jeton=None):
         """POST /api/ecran-vivant (et raccourcis.py). `reveil_permis` : l'appelant a une session PIN (vérifié par la route).
         Renvoie (état, détails de la réponse)."""
         a = champs(b, ACTIONS)
         plus = {}
         with self.lock:
-            if a not in ("message_fermer", "veilleuse_arreter"):         # éteindre n'est jamais refusé
+            if a not in ("message_fermer", "message_vu", "veilleuse_arreter"):         # éteindre n'est jamais refusé
                 self.debit.compter(client)
             self._maj()
             if a == "message":
-                plus = self._message(b, reveil_permis, par)
+                plus = self._message(b, reveil_permis, par, jeton)
             elif a == "message_fermer":
                 i = b.get("id")
                 if not isinstance(i, str) or not RE_ID.fullmatch(i):
@@ -329,6 +382,11 @@ class EcranVivant:
                 if m is None:
                     raise ApiError(404, "Ce message n'est plus affiché.", "inconnu_id")
                 self._retirer(m)
+            elif a == "message_vu":
+                i = b.get("id")
+                if not any(x["id"] == i for x in self.non_montres):
+                    raise ApiError(404, "Ce message n'est plus dans la liste.", "inconnu_id")
+                self.non_montres = [x for x in self.non_montres if x["id"] != i]
             elif a == "tele":
                 self._telecommande(b)
             elif a == "veilleuse":
@@ -340,7 +398,7 @@ class EcranVivant:
             etat = self.status()
         return etat, plus
 
-    def _message(self, b, reveil_permis, par):
+    def _message(self, b, reveil_permis, par, jeton=None):
         texte = nettoyer_texte(b.get("texte"), TEXTE_MAX)
         minutes = b.get("minutes", MINUTES_DEFAUT)
         if minutes is not None and not entier(minutes, *MINUTES_MESSAGE):
@@ -350,6 +408,16 @@ class EcranVivant:
             raise ApiError(400, "« reveiller » doit valoir vrai ou faux.", "reveiller")
         if reveiller and not reveil_permis:
             raise ApiError(403, "Réveiller l'écran demande ton code PIN.", "reveil_refuse")
+        siri = [m for m in self.file if m["par"] == "siri"]
+        if par == "siri":                                    # A68-06
+            if minutes is None or minutes > SIRI_MINUTES:
+                raise ApiError(400, "Par un raccourci, un message reste %d minutes au plus." % SIRI_MINUTES, "minutes")
+            if sum(m["jeton"] == jeton for m in siri) >= SIRI_MAX:
+                raise ApiError(409, "Déjà %d messages de ce raccourci en attente : attends qu'ils passent." % SIRI_MAX, "plein")
+            if len(siri) >= SIRI_TOTAL:
+                raise ApiError(409, "Déjà %d messages de raccourcis en attente : attends qu'ils passent." % SIRI_TOTAL, "plein")
+        elif len(self.file) >= MESSAGES_MAX and siri:
+            self._retirer(siri[0])                           # un message de Justin prend la place du plus ancien d'un jeton
         if len(self.file) >= MESSAGES_MAX:
             raise ApiError(409, "Déjà %d messages en attente : attends qu'ils passent." % MESSAGES_MAX, "plein")
         ids = {m["id"] for m in self.file}
@@ -357,12 +425,15 @@ class EcranVivant:
         while i in ids:
             i = secrets.token_hex(4)
         m = {"id": i, "texte": texte, "minutes": minutes, "reveiller": reveiller, "essaye": False, "refus_eveil": False,
-             "par": "siri" if par == "siri" else "interface", "recu": self.sys.monotonic(), "debut": None, "depuis": None}
-        self.file.append(m)
+             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None}
+        rang = len(self.file)
+        if par != "siri":                                    # devant ceux d'un jeton qui attendent, jamais devant celui qui s'affiche
+            rang = next((k for k, x in enumerate(self.file) if x["par"] == "siri" and x["debut"] is None), rang)
+        self.file.insert(rang, m)
         self._maj()
         raison = None
         if m["debut"] is None:
-            raison = ("file" if self.file[0] is not m else "alerte" if self.critique else "rallumages" if m["refus_eveil"]
+            raison = ("file" if self.file[0] is not m else "carte" if self._carte_wifi() else "alerte" if self.critique else "rallumages" if m["refus_eveil"]
                       else "nuit" if self._nuit() else "veille")
         return {"message_id": i, "affiche": m["debut"] is not None, "attente_raison": raison, "ecran_absent": not self.present()}
 
@@ -379,6 +450,8 @@ class EcranVivant:
                 raise ApiError(400, "Page inconnue (%s)." % ", ".join(PAGES_TELE), "page")
             if p == "cadre" and not self.hub.photos.resume().get("nombre"):
                 raise ApiError(409, "Le cadre photo n'a pas encore de photo.", "sans_photo")
+            if p == "cadre" and self.hub.invites.actif() and not self.hub.maison.reglages()["cadre_actif"]:
+                raise ApiError(409, "Mode Invités : le cadre photo est éteint, il ne montre rien.", "invites")
             if p in PAGES_PRIVEES and self.hub.invites.actif():
                 raise ApiError(409, "Mode Invités : %s caché%s sur l'écran." % (
                     {"agenda": "l'agenda reste", "courses": "la liste de courses reste", "pomodoro": "le Pomodoro reste",
@@ -404,6 +477,7 @@ class EcranVivant:
         elif c == "veille":
             self.veilleuse = self.eveil = self._avant = self._pose = None
             sc.dormir()
+            self.veille = self.sys.monotonic() + VEILLE_MAX_S
             self._ecrire_nuit()
         if c == "allumer" and self._nuit():
             self.eveil = {"message": None, "fin": self.sys.monotonic() + EVEIL_TELE_S}

@@ -64,8 +64,8 @@ TYPES = [
     ("stockage", "Santé des disques", "Un disque ou une carte SD s'use, fait des erreurs ou passe en lecture seule.", True),
     ("integrite", "Fichiers de YDZ OS modifiés", "Des fichiers du système ont changé depuis l'installation.", True),
     # 1.0.67 : apps maîtrisées
-    ("app_suivi", "Suivi des apps", "Une app redémarre 3 fois en 10 minutes, ne tient pas avec sa limite, manque son horaire, reste "
-                                    "suspendue plus de 24 h ou demande de nouvelles permissions.", True),
+    ("app_suivi", "Suivi des apps", "Une app redémarre 3 fois en 10 minutes, ne tient pas avec sa limite, manque son horaire ou reste "
+                                    "suspendue plus de 24 h.", True),
     # 1.0.69 : rien ne part tant que ces alertes ne sont pas allumées à part (page « Quotidien »)
     ("meteo", "Météo", "Gel, pluie ou canicule annoncés, pour les alertes que tu as allumées (Quotidien › Météo). Une par jour et par "
                        "type au plus.", True),

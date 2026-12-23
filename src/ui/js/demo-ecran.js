@@ -33,7 +33,7 @@ export function vivantDemo() {
   if (V.veilleuse && V.veilleuse.fin <= t()) V.veilleuse = null;
   const m = V.file[0];
   return { message: m ? { id: m.id, texte: m.texte, depuis: m.depuis, fin: m.minutes ? m.depuis + m.minutes * 60 : null, par: m.par } : null,
-    file: V.file.slice(1).map(({ id, texte, minutes }) => ({ id, texte, minutes })), attente: Math.max(0, V.file.length - 1), tele: { ...V.tele }, eveil: false,
+    file: V.file.slice(1).map(({ id, texte, minutes }) => ({ id, texte, minutes })), attente: Math.max(0, V.file.length - 1), non_montres: [], tele: { ...V.tele }, eveil: false,
     veilleuse: V.veilleuse ? { ...V.veilleuse } : null, carrousel: { ...V.carrousel, pages: [...V.carrousel.pages] }, economiseur: { ...V.economiseur },
     ecran: { present: true, en_veille: V.veille, nuit: false, luminosite: V.luminosite }, bornes: { texte: 120, messages: 5 } };
 }
@@ -137,10 +137,10 @@ export function reduireDemo(e) {
 }
 
 // --- carte Wi-Fi invités ---------------------------------------------------------------------------------------------
-const W = { ssid: "Maison-Invités", mdp: "bienvenue2027", securite: "WPA", fin: Q.get("wifi") ? t() + 300 : null, clair: Q.get("wifi") === "clair" };
+const W = { ssid: "Maison-Invités", mdp: "bienvenue2027", securite: "WPA", fin: Q.get("wifi") ? t() + 300 : null, clair: Q.get("wifi") === "clair", note: Q.get("wifi_note") === "1" };
 export function wifiDemo() {
   if (W.fin && W.fin <= t()) W.fin = null;
-  return { ssid: W.ssid || null, securite: W.securite, defini: Boolean(W.ssid && (W.mdp || W.securite === "nopass")), mdp_defini: Boolean(W.mdp), carte: W.fin ? { fin: W.fin, clair: W.clair } : null };
+  return { ssid: W.ssid || null, securite: W.securite, defini: Boolean(W.ssid && (W.mdp || W.securite === "nopass")), mdp_defini: Boolean(W.mdp), note: W.note === true, carte: W.fin ? { fin: W.fin, clair: W.clair } : null };
 }
 // QR code de démonstration, calculé par ydz/qr.py pour « WIFI:T:WPA;S:Maison-Invités;P:bienvenue2027;; » : il se lit vraiment
 const QR_DEMO = "fe37f83fc103e4506ead19ebb7585325dbad163aec17ce7107faaaaafe01824e00be65c23e2e5d04e067c66a17c8a441fbe3a41344ab62fc6d305979537d59bd7fdfde90d24976a5782b44c470944717ef38d82d69f1a726ab0f2abc5eb205517a0d0dae6342fd80740fc47f81ab6bd057c3d15ba8d34fcdd7ac7e36eaa842010425fe3cfe9412b90";
@@ -152,13 +152,14 @@ export function wifiQrDemo() {
 export function wifiAgir(b, noter = () => {}) {
   if (b?.action === "montrer") { if (!wifiDemo().defini) return err(409, "non_defini", "Renseigne d'abord le nom du réseau et le mot de passe."); W.fin = t() + 300; W.clair = b.clair === true; }
   else if (b?.action === "cacher") W.fin = null;
+  else if (b?.action === "note_vue") W.note = false;
   else if (b?.ssid === "") Object.assign(W, { ssid: "", mdp: "", fin: null });
   else {
     if (typeof b?.ssid !== "string" || b.ssid.length > 32) return err(400, "ssid", "Nom de réseau invalide.");
-    if (b.mdp && (b.mdp.length < 8 || b.mdp.length > 63)) return err(400, "mdp", "Mot de passe Wi-Fi invalide (8 à 63 caractères).");
+    if (b.mdp && !/^[\x20-\x7e]{8,63}$/.test(b.mdp)) return err(400, "mdp", "Mot de passe Wi-Fi : de 8 à 63 caractères, sans accent ni émoji (c'est la règle du Wi-Fi).");
     Object.assign(W, { ssid: b.ssid, securite: b.securite || W.securite, fin: null });
     W.mdp = W.securite === "nopass" ? "" : b.mdp || W.mdp;
   }
   noter("Wi-Fi invités");
-  return ok({ ...wifiDemo(), ecran_absent: false });
+  return ok({ ...wifiDemo(), ecran_absent: false, affichee: Boolean(W.fin) });
 }

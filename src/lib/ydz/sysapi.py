@@ -328,15 +328,24 @@ class System:
         except OSError as ex:
             return Res(126, "", str(ex))
 
-    def processus(self, argv, env=None, erreurs=False):
+    def empreinte_fichier(self, path):
+        """1.0.67 : ce qui change quand un fichier est réécrit (taille, date, numéro), sans le lire ; None s'il n'existe pas."""
+        try:
+            st = os.stat(path)
+            return st.st_size, st.st_mtime_ns, st.st_ino
+        except OSError:
+            return None
+
+    def processus(self, argv, env=None, erreurs=False, groupe=False):
         """1.0.58 : lance une commande SANS l'attendre : sa sortie (octets) se lit en flux (p.stdout), et l'appelant
         peut l'arrêter (p.kill). Liste d'arguments, jamais de shell, aucune entrée. `erreurs` : la sortie d'erreur est
         mêlée à la sortie (sinon jetée). Les secrets passent par `env`, jamais dans la ligne de commande."""
         e = dict(os.environ, LC_ALL="C", LANG="C")
         if env:
             e.update(env)
-        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT if erreurs else subprocess.DEVNULL, env=e)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,      # `groupe` (1.0.67) : son propre
+                                stderr=subprocess.STDOUT if erreurs else subprocess.DEVNULL, env=e,      # groupe de processus
+                                start_new_session=groupe)
 
     def tcp_ouvert(self, ip, port, delai=0.5):
         import socket
@@ -877,7 +886,11 @@ class FakeSystem(System):
             return r
         return Res(0, r or "", "")
 
-    def processus(self, argv, env=None, erreurs=False):
+    def empreinte_fichier(self, path):
+        v = self.read(path)
+        return None if v is None else (len(v), hash(v))
+
+    def processus(self, argv, env=None, erreurs=False, groupe=False):
         """Comme System.processus, d'après les mêmes réponses scriptées que run (sortie en octets)."""
         import io
         r = self.run(argv, env=env)

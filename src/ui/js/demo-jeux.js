@@ -29,13 +29,15 @@ function serveurs(inst, mc, app, horsLigne) {
       version: m.version ?? null, en_ligne: etat === "actif" ? m.en_ligne ?? null : id === "minecraft" ? false : null, joueurs: etat === "actif" ? m.joueurs ?? null : 0, max: m.max ?? null, noms: etat === "actif" ? m.noms || [] : [], motd: m.motd ?? null };
   }));
 }
+const revision = (l) => String(l.map((x) => `${x.id}${x.noeud}${x.etat}${x.joueurs}`).join());
 export function jeuxDemo(...a) {
   const l = serveurs(...a);
-  return l.length ? { serveurs: l, veille, ecoute: veille, classement: TEMPS } : null;
+  return l.length ? { r: revision(l), ids: [...new Set(l.map((x) => x.id))].sort() } : null;
 }
 export function jeuxLire(...a) {
   const prochain = (actif, hm) => (actif ? (aHeure(0, hm) > Date.now() / 1000 ? aHeure(0, hm) : aHeure(1, hm)) : null);
-  return { serveurs: serveurs(...a), local: Boolean(a[0].forge?.minecraft), reglages: structuredClone(R), choix: { minutes: [10, 15, 30, 60, 120], garder: [3, 5, 7, 14], jours: JOURS, message: 120 },
+  const l = serveurs(...a);
+  return { serveurs: l, revision: revision(l), local: Boolean(a[0].forge?.minecraft), reglages: structuredClone(R), choix: { minutes: [10, 15, 30, 60, 120], garder: [3, 5, 7, 14], jours: JOURS, message: 120 },
     liste_blanche: { active: LB.active, noms: [...LB.noms] }, arret_auto: veille ? T0 - 5400 : null, ecoute: { active: veille, erreur: null },
     version: { reglee: VERSION, figee: figee(), actuelle: "1.21.1", risques: [] }, reveils: { n: veille ? 2 : 0, max: 6, rien: veille ? 1 : 0, pause_fin: veille ? T0 + 600 : null }, arret_refus: null, redem_saute: null,
     redemarrage_prochain: prochain(R.redemarrage.actif, R.redemarrage.heure),

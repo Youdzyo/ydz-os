@@ -1572,7 +1572,7 @@ try:
     red = http("GET", "/api/etat", None, ECRAN)[1]
     tele = http("POST", "/api/ecran-vivant", {"action": "tele", "commande": "page", "page": "jeux"}, J)[1].get("code")
     verifier("N8", "Tibo" not in pub and "192.168" not in pub and all(set(x) == CLES for x in visiteur.etat_public(hub)["jeux"]), "espace visiteurs : exactement les mêmes champs qu'avant", pub)
-    verifier("N9", plein["jeux"]["classement"][0]["nom"] == "Tibo" and "jeux" not in red and "Tibo" not in json.dumps(red) and set(inv.values()) == {403} and inv_g == inv_d == 403 and tele == "invites" and not s.d.rcon,
+    verifier("N9", set(plein["jeux"]) == {"r", "ids"} and "Tibo" not in json.dumps(plein["jeux"]) and "jeux" not in red and "Tibo" not in json.dumps(red) and set(inv.values()) == {403} and inv_g == inv_d == 403 and tele == "invites" and not s.d.rcon,
              "mode Invités : ni lecture, ni action, ni page des serveurs de jeu", (inv, inv_g, inv_d, tele))
     http("POST", "/api/invites", {"quitter": True}, J)
     np_ = nouveau(role="vault")[1]
@@ -1580,7 +1580,12 @@ try:
     verifier("N10", pair == {404} and np_.apps.avant_commande is None, "nœud pair : ces routes n'existent pas, aucun crochet posé", pair)
     jo = json.dumps(hub.activite.liste(400), ensure_ascii=False)
     verifier("N11", "coucou" not in jo and "Message envoyé dans le jeu" in jo and "Joueur expulsé" in jo and "Témoin-RCON" not in jo, "journal d'activité : libellés fixes, ni message ni pseudo choisi")
-    verifier("N12", len(json.dumps(plein["jeux"])) < 1500, "bloc de l'état : petit (il part toutes les 2 s)", len(json.dumps(plein["jeux"])))
+    g1 = http("GET", "/api/jeux", None, ECRAN)[1]
+    r1 = hub.snapshot(n.status())["jeux"]["r"]
+    s.d.joueurs = ["Tibo", "Alex"]
+    hub.minecraft.mesurer(lambda ip, port: statut(s))
+    r2 = hub.snapshot(n.status())["jeux"]["r"]
+    verifier("N12", len(json.dumps(plein["jeux"])) < 60 and g1["revision"] == r1 != r2, "bloc de l'état : une révision et les identifiants (il part toutes les 2 s) ; elle change quand un joueur arrive", (plein["jeux"], g1["revision"], r1, r2))
     ag = hub.agenda_tour.liste()
     hub.jeux.regler({"action": "regler", "redemarrage": {"actif": True}, "mondes": {"actif": True}})
     ag2 = [t_["nom"] for t_ in hub.agenda_tour.liste()["taches"]]

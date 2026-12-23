@@ -19,7 +19,7 @@ import { galerieOuverte } from "../galerie.js";                                 
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
 import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
 import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
-import { bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
+import { joursMeteo, bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { pageJeux } from "../jeux.js";                                          // 1.0.70
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
@@ -69,7 +69,7 @@ function courbeTemp(nom, h) {
 // Appareils vus sur le réseau de la maison (balayage du hub toutes les 5 min) et via Tailscale.
 function appareils(r) {
   if (!r || !r.appareils) return "";
-  const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}${r.tailscale} à distance</span>` : "";
+  const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}<b class="ts-n">${r.tailscale}</b> <span class="ts-mots">à distance</span></span>` : "";
   // 1.0.58 : pastille quand un appareil inconnu est présent (le nombre seulement : l'écran est vu par qui passe)
   const n = Number.isInteger(r.inconnus_presents) && r.inconnus_presents > 0 ? r.inconnus_presents : 0;
   const inc = n ? `<a class="appareils-inconnus" href="#/reseau" data-cle="pastille-inconnus" aria-label="${n} appareil${n > 1 ? "s" : ""} inconnu${n > 1 ? "s" : ""} sur le réseau">${ic("shield-alert")}${n} inconnu${n > 1 ? "s" : ""}</a>` : "";
@@ -325,7 +325,7 @@ function carteMeteo(m) {
       <div><b class="meteo-temp">${val(m.temp)}<sup>°C</sup></b><p>${esc(m.texte)} · ressenti ${val(m.ressenti)}°</p>
         <p class="meteo-plus">${ic("wind")}${val(m.vent)} km/h${m.humidite != null ? ` · ${ic("droplets")}${val(m.humidite)} %` : ""}</p></div>
     </div>
-    <ul class="meteo-jours">${(m.jours || []).slice(0, 7).map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
+    <ul class="meteo-jours">${joursMeteo().map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     <ul class="meteo-heures">${(m.heures || []).map((h) => `<li><span>${val(h.h)}</span>${ic(h.icone)}<b>${val(h.temp)}°</b><small>${h.pluie ? `${ic("umbrella")}${val(h.pluie)} %` : ""}</small></li>`).join("")}</ul>
   </article>`;
 }
@@ -351,7 +351,9 @@ function carteJour(e) {
   const rp = (e.rappels?.rappels || []).slice().sort((a, b) => (a.fait === b.fait ? 0 : a.fait ? 1 : -1));
   return `<article class="carte jour" data-cle="m-jour">
     <span class="tuile-nom">${ic("calendar")}Aujourd'hui</span>
-    ${auj.length ? `<ul class="agenda-liste">${auj.slice(0, 5).map((ev) => ev.journee_entiere
+    ${auj.length ? `<ul class="agenda-liste">${auj.slice(0, 5).map((ev) => ev.fete === true
+      ? `<li class="jour fete"><span class="agenda-t">${ic(/^anniversaire/i.test(ev.titre) ? "cake" : "calendar")}${esc(String(ev.titre).replace(/^Anniversaire : /, ""))}</span></li>`
+      : ev.journee_entiere
       ? `<li class="jour"><span class="agenda-t"><span class="agenda-h">journée</span>${esc(ev.titre)}${ev.lieu ? `<small>${ic("map-pin")}${esc(ev.lieu)}</small>` : ""}</span></li>`
       : `<li><span class="agenda-h">${esc(ev.heure)}</span>
         <span class="agenda-t">${esc(ev.titre)}${ev.lieu ? `<small>${ic("map-pin")}${esc(ev.lieu)}</small>` : ""}</span></li>`).join("")}</ul>

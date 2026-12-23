@@ -852,6 +852,7 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .accueil-tete .appareils .ic { width: 20px; height: 20px; color: var(--accent); }
 .accueil-tete .appareils b { font: 600 26px var(--titre); color: var(--texte); font-variant-numeric: tabular-nums; }
 .accueil-tete .appareils .appareils-ts { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--trait-fort); }
+.accueil-tete .appareils .ts-n { font: 600 1em var(--corps); color: inherit; }
 .accueil-tete .appareils .appareils-ts .ic { width: 17px; height: 17px; color: var(--ok); }
 @media (max-width: 760px) { .accueil-tete .appareils { order: 3; margin: 6px 0 0; width: 100%; justify-content: center; font-size: 14px; padding: 8px 12px; gap: 8px; } .accueil-tete .appareils b { font-size: 20px; } .accueil-tete .appareils .appareils-ts { margin-left: 4px; padding-left: 10px; } }
 
@@ -2860,6 +2861,8 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .cp-case.choisie .cp-choisir i { background: var(--accent); color: var(--sur-accent); box-shadow: none; }
 .cp-case.choisie .cp-vignette { box-shadow: 0 0 0 3px var(--accent); }
 .cp-reglages .sous-reglage select { width: 100%; }
+.cp-vignettes { display: grid; gap: 8px; justify-items: start; }
+.cp-vignettes .btn { max-width: 100%; height: auto; padding-top: 10px; padding-bottom: 10px; white-space: normal; text-align: left; }
 @media (max-width: 520px) { .cp-reglages .segments.cp-trois { grid-template-columns: minmax(0, 1fr); } }
 
 /* --- photo du jour : tout en haut, le bas reste aux minuteurs, aux rappels et au mode */
@@ -3044,7 +3047,7 @@ a.puce-mois { display: inline-flex; align-items: center; }
 .am-perms-liste.fines small { color: var(--texte-3); font-size: 14.5px; }
 /* journal */
 .am-journal-note { display: flex; gap: 10px; padding: 12px 20px 0; color: var(--texte-2); font-size: 15px; line-height: 1.4; flex: none; }
-.am-journal-note .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--ok); flex: none; }
+.am-journal-note .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--texte-3); flex: none; }
 /* mise à jour groupée */
 .am-choix { display: grid; gap: 4px; }
 .am-choix button { display: grid; grid-template-columns: 28px 40px minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 8px 10px; border-radius: 15px; text-align: left; }
@@ -3109,16 +3112,18 @@ a.puce-mois { display: inline-flex; align-items: center; }
 /* ======================================================================================================================
    1.0.68 — écran vivant : messages, veilleuse, économiseurs, carte Wi-Fi, mode Invités, tableau, télécommande
    ORDRE DES CALQUES de l'écran de la tour, du plus bas au plus haut :
-     page et carrousel 0-7 · économiseur 70 · veilleuse 72 · carte de rappel 74 · carte Wi-Fi 76 · message 78 ·
-     alerte critique en grand 80 · dialogues (code) 85 · veille 90 · sonnerie 95 · lever de soleil 96 · bande d'alerte critique 99
+     page et carrousel 0-7 · économiseur 70 · veilleuse 72 · carte de rappel 74 · message 76 · carte Wi-Fi 78 ·
+     alerte critique en grand 80 (la carte de rappel passe alors à 82) · dialogues (code) 85 · veille 90 · sonnerie 95 · lever de soleil 96 · bande d'alerte critique 99
    Animations : transform et opacity seulement, en pause en veille (html.en-veille) ou page cachée, coupées en « mouvement réduit ».
    ====================================================================================================================== */
 .ev-calque { position: fixed; inset: 0; overflow: hidden; cursor: pointer; pointer-events: auto; background: #000; animation: fondu 0.5s both; }
 .ev-eco { z-index: 70; }
 .ev-veilleuse { z-index: 72; }
 .rappels-ecran { z-index: 74; }
-.ev-wifi { z-index: 76; }
-.ev-message { z-index: 78; }
+.ev-message { z-index: 76; }
+.ev-wifi { z-index: 78; }
+/* A68-02 : pendant une alerte critique, la carte de rappel et « Fait » restent visibles et touchables, dans leur coin */
+.affichage .coque:has(.alerte-ecran) ~ .rappels-ecran { z-index: 82; }
 .affichage .scene:has(> .alerte-ecran) { position: relative; z-index: 80; }      /* la scène est un contexte d'empilement : c'est elle qui monte */
 html.affichage .calques { display: block !important; position: relative; z-index: 85; }
 html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-state: paused !important; }
@@ -3155,7 +3160,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ev-mdp code { background: none; padding: 0; color: var(--texte); font: 500 clamp(22px, 2.4vw, 40px)/1.2 ui-monospace, "DejaVu Sans Mono", monospace; overflow-wrap: anywhere; user-select: text; }
 .ev-aide { color: var(--texte-2); font-size: clamp(17px, 1.7vw, 26px); line-height: 1.4; }
 
-/* veilleuse : la lumière dérive (transform), une seconde teinte respire (opacity) */
+/* veilleuse : un seul calque, immobile ; ecran.js le décale d'un cran par minute */
 .ev-veilleuse, .ev-teintes button { --t1: #ff9d4a; --t2: #ff6a2b; }
 .t-ambre { --t1: #ffb347 !important; --t2: #ff8a1f !important; }
 .t-peche { --t1: #ffb48f !important; --t2: #ff8d6a !important; }
@@ -3163,17 +3168,12 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .t-rose { --t1: #ff9ab0 !important; --t2: #f0607f !important; }
 .t-miel { --t1: #ffd27a !important; --t2: #ffb13d !important; }
 .ev-veilleuse { animation-duration: 2s; }
-.ev-veilleuse > i { position: absolute; left: -25%; top: -25%; width: 150%; height: 150%; will-change: transform, opacity; }
-.ev-veilleuse > i:nth-child(1) { background: radial-gradient(closest-side, var(--t1) 0%, var(--t2) 52%, #3a1206 100%); animation: ev-derive 540s ease-in-out infinite alternate; }
-.ev-veilleuse > i:nth-child(2) { background: var(--t2); opacity: 0.1; animation: ev-respire 380s ease-in-out infinite alternate; }
-.ev-veilleuse.i-faible > i:nth-child(1) { opacity: 0.22; }
-.ev-veilleuse.i-moyenne > i:nth-child(1) { opacity: 0.55; }
-.ev-veilleuse.i-forte > i:nth-child(1) { opacity: 1; }
-.ev-veilleuse.i-faible > i:nth-child(2) { display: none; }
+.ev-veilleuse > i { position: absolute; left: -25%; top: -25%; width: 150%; height: 150%; background: radial-gradient(closest-side, var(--t1) 0%, var(--t2) 52%, #3a1206 100%); }
+.ev-veilleuse.i-faible > i { opacity: 0.22; }
+.ev-veilleuse.i-moyenne > i { opacity: 0.55; }
+.ev-veilleuse.i-forte > i { opacity: 1; }
 .ev-veilleuse .ev-pied { position: absolute; left: 0; right: 0; bottom: 5vh; justify-content: center; color: rgba(40, 14, 4, 0.8); animation: ev-efface 1.5s 7s both; }
 .ev-veilleuse.i-faible .ev-pied { color: rgba(255, 226, 200, 0.7); }
-@keyframes ev-derive { 0% { transform: translate(-9%, -6%) scale(1); } 50% { transform: translate(8%, 3%) scale(1.12); } 100% { transform: translate(-3%, 9%) scale(1.04); } }
-@keyframes ev-respire { from { opacity: 0; } to { opacity: 0.24; } }
 @keyframes ev-efface { to { opacity: 0; } }
 
 /* économiseur « horloge à volets » : un élément animé en continu (la dérive) ; un chiffre qui change tombe une fois */
@@ -3350,17 +3350,27 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .affichage .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
   .accueil-tete :is(.etat-commun, .meteo-mini) { flex: none; }
 }
-@media (min-width: 761px) and (max-width: 1500px) {
+@media (min-width: 761px) and (max-width: 1700px) {
   .accueil-tete { gap: 14px; }
   .accueil-tete .salut > div { max-width: 300px; }
   .accueil-tete .appareils { padding: 8px 14px; gap: 8px; }
   .accueil-tete .appareils > span:not([class]) { display: none; }
-  .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 0; gap: 0; }
+  .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 17px; }
+  .accueil-tete .appareils .ts-mots { display: none; }       /* A68-15 : le chiffre reste, les mots s'en vont */
   .accueil-tete .appareils .appareils-inconnus { margin-left: 0; }
-  .affichage .accueil-tete .horloge { font-size: 54px; }
+  .accueil-tete .horloge { font-size: 54px; }
   .affichage .accueil-tete .meteo-mini { margin-right: 0; }
 }
 
+@media (min-width: 761px) and (max-width: 1100px) {      /* petit écran tactile, interface complète */
+  .accueil-tete { gap: 8px; }
+  .accueil-tete .salut > div { max-width: 226px; }
+  .affichage .accueil-tete .salut > div { max-width: 320px; }     /* 1.0.69 : sur l'écran d'affichage le rendez-vous est déjà caché à cette largeur, le titre a la place de se lire en entier */
+  .accueil-tete .appareils { padding: 8px 10px; gap: 6px; }
+  .accueil-tete .appareils .appareils-ts { padding-left: 6px; }
+  .accueil-tete .horloge { font-size: 40px; }              /* « 20:08 » est bien plus large que « 11:11 » */
+  .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
+}
 /* page « Écran de la tour » */
 .ev-etat { display: flex; align-items: center; gap: 12px; color: var(--texte-2); font-size: 17px; }
 .ev-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -3401,6 +3411,8 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .ev-pages button.actif { background: var(--accent-fond); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--texte); }
 .ev-ecos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .ev-sous { color: var(--texte-3); font-size: 15px; font-weight: 600; margin-bottom: -6px; }
+.ev-note { display: grid; gap: 10px; padding: 14px 16px; border-radius: 16px; background: var(--accent-fond); color: var(--texte); line-height: 1.45; }
+.ev-note .btn { justify-self: start; }
 .ev-champs { display: grid; gap: 12px; }
 .ev-champs label { display: grid; gap: 6px; }
 .ev-champs label > span { color: var(--texte-3); font-size: 14.5px; font-weight: 600; }
@@ -3493,7 +3505,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-mois .ic { width: 18px; height: 18px; }
 .jn-seg.trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .jn-jours { flex: none; font: 600 16px var(--titre); color: var(--texte-2); white-space: nowrap; }
-.jn-jours.jour-j { padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: 14px; }
+.jn-jourj { color: var(--accent-clair); }
 
 /* météo sur 7 jours, soleil, lune */
 .jn-maint { display: flex; align-items: center; gap: 16px; }
@@ -3539,7 +3551,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-tuile.vif small { color: var(--texte-2); }
 
 /* écran de la tour */
-.tbe-haut .tb-compte.jour-j { flex: none; max-width: 260px; }          /* le prénom du jour ne se tasse pas */
+.tbe-haut .tb-compte.jour-j { flex: none; max-width: min(320px, 30vw); }          /* le prénom du jour ne se tasse pas */
 .jn-bouton { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; padding: 0 14px; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); font-size: 17px; font-weight: 600; white-space: nowrap; pointer-events: auto; }
 .jn-bouton:active { background: var(--surface-3); }
 .jn-bouton .ic { width: 21px; height: 21px; color: var(--accent-clair); }
@@ -3591,8 +3603,6 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .meteo-jours b, .meteo-heures b { font-size: 13px; letter-spacing: -0.03em; }
   .meteo-heures small { font-size: 11px; } .meteo-heures small .ic { display: none; }
 }
-
-/* ======================================================================================================================
    1.0.70 — serveurs de jeu (vues/jeux.js, jeux.js). Les onglets, cartes et segments sont ceux de la page « Quotidien ».
    ====================================================================================================================== */
 .ju-col { display: grid; gap: 16px; min-width: 0; align-content: start; }
@@ -3612,7 +3622,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 /* une adresse se lit en entier : elle rétrécit d'abord (--n : nombre de caractères), puis passe à la ligne */
 .ju-adresse > span, .ju-adresses li > span, .ju-e-adresse { container-type: inline-size; }
 .ju-taper { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-.ju-adresse .ju-taper { font-size: clamp(16px, calc(142cqw / var(--n)), 23px); }
+.ju-adresse .ju-taper { font-size: clamp(16px, calc(132cqw / var(--n)), 23px); }
 .ju-adresses .ju-taper { font-size: clamp(14.5px, calc(158cqw / var(--n)), 16.5px); }
 .ju-e-adresse .ju-taper { font-size: clamp(26px, calc(150cqw / var(--n)), clamp(38px, 4.9vw, 92px)); }
 .ju-adresse .btn { flex: none; }
@@ -3703,4 +3713,19 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .vue-jeux .hz-jours { gap: 4px; margin: 0 -8px; }        /* sept cibles de 44 px dans 390 px */
   .ju-qui .segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .ju-qui .segments button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+=======
+/* une fête du jour dans la carte « Aujourd'hui » de l'écran ; à 1024 px, « Services » (illisible à quatre colonnes) lui laisse sa place */
+.agenda-liste li.fete .agenda-t { overflow-wrap: anywhere; font-weight: 600; }
+.agenda-liste li.fete .ic { width: 20px; height: 20px; margin-right: 8px; vertical-align: -3px; color: var(--accent-clair); }
+@media (max-width: 1100px) {
+  .maison.maison4 { grid-template-columns: 1.25fr 1.1fr 1fr; } .maison.maison4 > .services { display: none; }
+  .maison4 .pc .tuile-corps { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .maison4 .conso-chiffres dd { font-size: 17px; }
 }
+@media (max-width: 760px) {      /* la quantité passe sous le nom de l'article */
+  .jn-cocher { display: grid; grid-template-columns: 26px minmax(0, 1fr); column-gap: 12px; row-gap: 0; align-content: center; }
+  .jn-cocher .ic { grid-row: 1 / span 2; align-self: center; } .jn-cocher span:last-child { grid-row: 1 / span 2; }
+  .jn-cocher b { grid-column: 2; max-width: none; font-size: 14.5px; }
+}
+
+/* ===============================================================================================================}

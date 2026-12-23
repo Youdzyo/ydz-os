@@ -45,6 +45,7 @@ import re
 import threading
 import time
 
+from . import journee as JO
 from . import maitrise as MA
 from . import metrics as ME
 from . import minecraft as MC
@@ -1222,7 +1223,8 @@ class Jeux:
         e, r, local = self._etat(), self.reglages(), self.installee() is not None
         v = self._version_reglee()
         m, d = r["mondes"], r["redemarrage"]
-        return {"serveurs": self.serveurs(), "local": local, "reglages": r,
+        noeuds = self.hub.nodes(self.hub.node.status())
+        return {"serveurs": self.serveurs(noeuds), "revision": (self.etat(noeuds) or {}).get("r"), "local": local, "reglages": r,
                 "choix": {"minutes": list(MINUTES), "garder": list(GARDER), "jours": list(MA.JOURS), "message": MESSAGE_MAX},
                 "liste_blanche": self.liste_blanche() if local else None, "arret_auto": e["arret_auto"],
                 "ecoute": {"active": self.ecoute is not None, "erreur": self.ecoute_erreur},
@@ -1236,7 +1238,7 @@ class Jeux:
                 "temps": self.temps.tableau(), "heure": int(self.sys.now())}
 
     def resume(self, noeuds=None):
-        """Bloc « jeux » de /api/etat : None sans serveur de jeu. Petit : il part toutes les 2 s vers chaque écran."""
+        """Ce que montre la page des jeux de l'écran ; None sans serveur de jeu. Sert à la révision (`etat`)."""
         s = self.serveurs(noeuds)
         if not s:
             return None
@@ -1244,6 +1246,12 @@ class Jeux:
                                                 "adresses", "fermee")} for x in s[:6]],
                 "veille": bool(self._etat()["arret_auto"]), "ecoute": self.ecoute is not None,
                 "classement": [{k: x[k] for k in ("nom", "aujourdhui", "j7", "total")} for x in self.temps.tableau()[:8]]}
+
+    def etat(self, noeuds):
+        """Bloc « jeux » de /api/etat, envoyé toutes les 2 s : une révision et les identifiants, comme journee.py. La page lit GET /api/jeux
+        à son ouverture, puis seulement quand la révision change."""
+        d = self.resume(noeuds)
+        return d and {"r": JO.empreinte(d), "ids": sorted({x["id"] for x in d["serveurs"]})}
 
     def semaine(self, jours):
         """Rapport de la semaine : les 5 plus présents sur ces dates (35 jours gardés : une semaine plus vieille n'a plus de détail)."""

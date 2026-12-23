@@ -1,9 +1,11 @@
 // Serveurs de jeu (1.0.70) : l'état reçu, revérifié, et la page « Serveurs de jeu » de l'écran de la tour.
 //
-// Contrat : ydz/jeux.py (bloc « jeux » de /api/etat, GET/POST /api/jeux). Pseudos, version et message d'accueil viennent du jeu : ils
+// Contrat : ydz/jeux.py. L'état envoyé toutes les 2 s ne porte qu'une révision et les identifiants des serveurs (bloc « jeux ») ; la page de
+// l'écran lit GET /api/jeux quand elle s'affiche, puis seulement quand la révision change. Pseudos, version et message d'accueil viennent du jeu : ils
 // sont HOSTILES. Le démon les nettoie ; ici, tout passe par esc(), et un pseudo qui n'en a pas la forme n'est pas montré.
 import { esc, ic } from "./outils.js";
-import { S, btn } from "./noyau.js";
+import { S, btn, rendre } from "./noyau.js";
+import { lire } from "./api.js";
 
 const RE_PSEUDO = /^[A-Za-z0-9_]{3,16}$/;
 const RE_ADRESSE = /^[A-Za-z0-9.-]{1,120}(:\d{1,5})?$/;
@@ -34,12 +36,19 @@ export const jeuDe = (s) => JEU[s.genre];
 export const temps = (l) => liste(l).filter((x) => x && RE_PSEUDO.test(x.nom || "")).slice(0, 64)
   .map((x) => ({ nom: x.nom, aujourdhui: entier(x.aujourdhui), j7: entier(x.j7), mois: entier(x.mois), total: entier(x.total), vu: entier(x.vu) }));
 
-/** Le bloc « jeux » de l'état, ou null (aucun serveur de jeu, ou mode Invités). */
+let lu = null, lecture = false, apres = 0;                  // dernière réponse de /api/jeux ; lecture en cours ; pas de relecture avant
+/** Ce que montre la page de l'écran : null sans serveur de jeu (ou en mode Invités), false tant que rien n'est lu. */
 export function jeux(e = S.etat) {
-  const j = e?.jeux;
-  if (!j || typeof j !== "object") return null;
-  const l = liste(j.serveurs).map(serveur).filter(Boolean);
-  return l.length ? { serveurs: l, veille: j.veille === true, ecoute: j.ecoute === true, classement: temps(j.classement) } : null;
+  const r = e?.jeux?.r;
+  if (typeof r !== "string") { lu = null; return null; }
+  if (lu?.revision !== r && !lecture && Date.now() >= apres) {
+    lecture = true;
+    apres = Date.now() + 2000;                              // la réponse peut être en avance sur l'état : jamais en boucle
+    lire("/api/jeux").then((x) => { if (S.etat?.jeux) lu = x; }, () => { apres = Date.now() + 10000; }).finally(() => { lecture = false; rendre(); });
+  }
+  if (!lu) return false;
+  const l = liste(lu.serveurs).map(serveur).filter(Boolean);
+  return l.length ? { serveurs: l, veille: Boolean(lu.arret_auto), ecoute: lu.ecoute?.active === true, classement: temps(lu.temps) } : null;
 }
 
 /** « 3 h 20 », « 45 min », « moins d'une minute ». */
@@ -68,6 +77,7 @@ export function classement(l, periode, max = 64) {
 export function pageJeux(e) {
   const j = jeux(e);
   const tete = (droite = "") => `<header>${btn("jn-ecran-retour", "Accueil", { icone: "chevron-left", classe: "discret" })}<h1>${j && j.serveurs.length === 1 ? "Comment rejoindre" : "Serveurs de jeu"}</h1>${droite}</header>`;
+  if (j === false) return `<section class="jn-ecran ju-ecran" data-cle="p-jeux">${tete()}<div class="attente">${ic("loader-circle", "tourne")}</div></section>`;
   if (!j) return `<section class="jn-ecran ju-ecran" data-cle="p-jeux">${tete()}<div class="jn-vide">${ic("gamepad-2")}<p><b>Aucun serveur de jeu.</b><br>Installe Minecraft depuis la page Apps.</p></div></section>`;
   const [s, ...autres] = [...j.serveurs].sort((a, b) => (b.id === "minecraft") - (a.id === "minecraft")), [a, ...plus] = s.adresses;
   const [ton, nom] = s.id === "minecraft" && j.veille && s.etat === "arrete" ? ["off", j.ecoute ? "En veille : connecte-toi pour le réveiller" : "En veille"] : ETATS[s.etat];

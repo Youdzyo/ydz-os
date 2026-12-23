@@ -286,7 +286,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await p.goto(`${B}/?billet=${(await req('POST', '/api/ecran/billet', {})).j.billet}&affichage=1`);
     await pret(p);
     await req('POST', '/api/ecran-vivant', { action: 'tele', commande: 'page', page: 'jeux' }, J);
-    r = await attendre(() => p.evaluate(() => document.querySelector('.ju-ecran')?.innerText));
+    r = await attendre(() => p.evaluate(() => { const x = document.querySelector('.ju-ecran')?.innerText || ''; return x.includes('derniers jours') && x; }));
     verifier('Q17', r.r?.includes('192.168.1.20') && r.r.includes('Tibo') && r.r.includes('7 derniers jours') && !r.r.includes('SecretRcon'), "écran de la tour : l'adresse en grand et le classement, demandés depuis le téléphone", r.r);
     await req('POST', '/api/invites', { duree: '2h' });
     r = await attendre(() => p.evaluate(() => !document.querySelector('.ju-ecran') && Boolean(document.querySelector('.ev-invites'))));
