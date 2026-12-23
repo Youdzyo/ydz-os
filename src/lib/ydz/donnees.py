@@ -532,6 +532,13 @@ class Donnees:
             out["jours"] = [{"date": k, "rx": v[0], "tx": v[1]} for k, v in sorted(self.c["jours"].items())]
             out["mois_liste"] = [{"mois": k, "rx": v[0], "tx": v[1]} for k, v in sorted(self.c["mois"].items())]
         out["inventaire"] = [dict(x) for x in INVENTAIRE]
+        try:                                                 # 1.0.73 : les sondes vers Internet, d'après les cibles de Justin
+            mo = round(self.hub.sondes.cout() / 1e6, 1)
+            if mo:
+                out["inventaire"].insert(5, {"cle": "sondes", "nom": "Sondes de disponibilité (cibles sur Internet)", "cadence": "selon chaque cible, 5 min au moins",
+                                             "normal_mo": mo, "eco_mo": mo, "eco": "une par heure et par cible"})
+        except Exception:                                    # noqa: BLE001
+            pass
         out["effets_eco"] = list(EFFETS_ECO)
         out["bornes"] = {"forfait_go": list(FORFAIT_GO), "jour": list(JOUR_REMISE), "eco_debit": list(DEBIT_ECO)}
         try:

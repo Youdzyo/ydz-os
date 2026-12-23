@@ -166,6 +166,23 @@ def libelle(node, path, b, d):
                 "echeance": "Mission à échéance modifiée" if "id" in b else "Mission à échéance ajoutée", "echeance_faite": "Mission à échéance cochée"
                 if b.get("faite") is True else "Mission à échéance rouverte", "echeance_supprimer": "Mission à échéance supprimée",
                 "echeance_lancer": "Mission à échéance confiée aux agents"}.get(a69, "Scène et fun")
+    if path == "/api/pieces":                     # 1.0.73 : jamais un nom de pièce, de cible ni d'invité
+        return "Pièces de la maison modifiées"
+    if path == "/api/sondes":
+        return {"cible": "Sonde modifiée" if "id" in b else "Sonde ajoutée", "supprimer": "Sonde retirée"}.get(a69, "Sondes")
+    if path == "/api/connexions":
+        return {"fermer": "Session fermée à distance", "effacer": "Journal des connexions effacé"}.get(a69, "Connexions")
+    if path == "/api/confirmations":
+        return "Double confirmation : réglage"
+    if path == "/api/codes-invites":
+        return {"creer": "Code d'invité créé", "revoquer": "Code d'invité retiré"}.get(a69, "Codes d'invité")
+    if path == "/api/configuration":
+        return {"exporter": "Configuration exportée", "apercu": "Fichier de configuration lu (aperçu)", "importer": "Configuration importée",
+                "annuler": "Import de configuration annulé"}.get(a69, "Configuration")
+    if path.startswith("/api/invite/"):
+        return {"connexion": "Connexion avec un code d'invité", "deconnexion": "Invité parti"}.get(path[len("/api/invite/"):], {
+            "musique": "Invité : musique", "minuteur": "Invité : minuteur lancé", "minuteur_arreter": "Invité : minuteur arrêté",
+            "message": "Invité : message à l'écran"}.get(a69, "Invité"))
     if path == "/api/pc-auto":
         return "Archive des photos lancée" if a69 == "photos_lancer" else "Réveil, extinction et sauvegarde du PC : réglages"
     if path == "/api/invites":                    # 1.0.68
@@ -464,7 +481,7 @@ class Activite:
             if c in ("pin_requis", "pin_non_defini"):
                 return None                                  # l'interface redemande le code puis rejoue
             err = nettoyer((data or {}).get("erreur") if isinstance(data, dict) else "Erreur")
-            if code == 429 or (path == "/api/auth/connexion" and not (ctx or {}).get("local")):
+            if code == 429 or path == "/api/invite/connexion" or (path == "/api/auth/connexion" and not (ctx or {}).get("local")):
                 o, qui = origine(ctx)
                 if code == 429:
                     return self.refus("429", "Trop d'essais : demande refusée", path, o, qui, err)

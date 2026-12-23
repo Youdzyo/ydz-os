@@ -378,6 +378,43 @@ class System:
             if c is not None:
                 c.close()
 
+    def sonde(self, ip, port, http=None, delai=5.0):
+        """1.0.73 : (code HTTP ou 0, millisecondes) si `ip`:`port` répond, sinon None. `ip` est une adresse déjà résolue par l'appelant : aucun
+        nom n'est cherché ici. Sans `http` : une connexion TCP, fermée aussitôt. Avec `http` (dict tls, hote, chemin) : une requête HEAD ;
+        seule la ligne d'état est lue, aucune redirection suivie, aucun contenu gardé. Le certificat n'est pas vérifié : on chronomètre,
+        on ne confie rien. `delai` vaut pour le tout."""
+        import ssl
+        t0, c = time.monotonic(), None
+        fin = t0 + delai
+        try:
+            c = socket.create_connection((ip, port), timeout=delai)
+            if http is None:
+                return 0, int(round((time.monotonic() - t0) * 1000))
+            if http["tls"]:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+                c.settimeout(max(0.05, fin - time.monotonic()))
+                c = ctx.wrap_socket(c, server_hostname=http["hote"])
+            c.settimeout(max(0.05, fin - time.monotonic()))
+            c.sendall(("HEAD %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: YDZ-sonde\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+                       % (http["chemin"], http["hote"] if port == (443 if http["tls"] else 80) else "%s:%d" % (http["hote"], port))).encode("ascii"))
+            recu = b""
+            while b"\n" not in recu and len(recu) < 1024:
+                if time.monotonic() > fin:
+                    return None
+                c.settimeout(max(0.05, fin - time.monotonic()))
+                b = c.recv(256)
+                if not b:
+                    return None
+                recu += b
+            m = re.match(rb"HTTP/1\.[01] (\d{3})\b", recu)
+            return (int(m.group(1)), int(round((time.monotonic() - t0) * 1000))) if m else None
+        except (OSError, ValueError):
+            return None
+        finally:
+            if c is not None:
+                c.close()
+
     def spawn(self, argv):
         """Lance une commande détachée (extinction, redémarrage…)."""
         try:
@@ -776,6 +813,9 @@ class FakeSystem(System):
         return v() if callable(v) else v
 
     def chrono_http(self, port, https=False, chemin="/", delai=3.0):
+        return None
+
+    def sonde(self, ip, port, http=None, delai=5.0):
         return None
 
     def lire_octets(self, path, maxi=4096, fin=False):

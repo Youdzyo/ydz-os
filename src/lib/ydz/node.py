@@ -3,7 +3,8 @@
 Niveaux d'accès d'une route :
   libre   lecture pour tout le réseau local ;
   action  écran local (127.0.0.1) OU session PIN (hub) OU ordre signé du hub ;
-  agent   écran/CLI local OU ordre signé du hub (routes internes /api/agent/…).
+  agent   écran/CLI local OU ordre signé du hub (routes internes /api/agent/…) ;
+  invite  1.0.73 : une session d'INVITÉ (codes_invites.py), et elle seule. Son jeton n'ouvre aucun autre niveau.
 
 1.0.45 (audit P-01) — « preuve forte ». Le compte de l'écran (ydz-kiosk) n'est pas root : la confiance locale
 seule ne doit jamais suffire à faire exécuter du code choisi par l'appelant en root, ni à changer ce qui le sera.
@@ -21,6 +22,7 @@ from . import auth as authmod
 from . import config, diag
 from .apps import Apps, mask_settings
 from .badge import BadgeLink
+from .connexions import infos as infos_connexion
 from .core import ApiError, Events, Tasks
 from .disque import DisqueSysteme
 from .fan import MODES
@@ -84,7 +86,7 @@ def exiger_preuve_forte_si_pin(node, ctx, quoi):
     exiger_preuve_forte(node, ctx, quoi)
 
 
-RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene)(/|$)")            # A72-01
+RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene|labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite)(/|$)")   # A72-01, 1.0.73
 
 # Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
 # 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
@@ -249,6 +251,11 @@ class Node:
         if self.hub and ctx.get("sig") and not ctx.get("local") and RE_JAMAIS_PAIR.match(path) \
                 and not self.hub.auth.valid(ctx.get("token")):
             raise ApiError(403, "Cette page est réservée à l'écran de la tour et à tes appareils.", "pairs")
+        if acces == "invite":
+            if not self.hub:
+                raise ApiError(404, "Ce nœud n'est pas le hub.", "pas_hub")
+            self.hub.codes_invites.exiger(ctx)               # ni l'écran, ni une session, ni un pair : le jeton d'un invité vivant
+            return
         if acces == "libre" or ctx.get("local") or ctx.get("sig"):
             return
         if acces == "lecture" and self.hub:
@@ -296,6 +303,8 @@ class Node:
                 invites = self.hub.invites if self.hub and self.hub.invites.concerne(ctx) else None
                 if invites:                        # 1.0.68 : écran sans code en mode Invités : listes blanches
                     invites.garder(method, path, body)
+                if self.hub:                       # 1.0.73 : actions lourdes : deux requêtes (bons.py)
+                    self.hub.bons.garder(method, path, body, ctx)
                 res = fn(self, Req(mt.groupdict(), query or {}, body if isinstance(body, dict) else {}, ctx))
                 if isinstance(res, tuple):
                     return res
@@ -751,7 +760,11 @@ def h_auth(n, r):
 
 @route("POST", "/api/auth/verrou", "action", hub=True)
 def h_auth_verrou(n, r):
-    """Réglage du verrouillage automatique (minutes d'inactivité, minutes en arrière-plan)."""
+    """Réglage du verrouillage automatique (minutes d'inactivité, minutes en arrière-plan).
+    1.0.73 : le rendre plus lâche (plus long, ou « jamais ») demande le code, même sur l'écran de la tour."""
+    m = r.b.get("inactivite_min")
+    if type(m) is int and m in authmod.VERROU_CHOIX and (m or 10 ** 6) > (n.hub.auth.verrou()["inactivite_min"] or 10 ** 6):
+        exiger_preuve_forte_si_pin(n, r.ctx, "laisser un appareil déverrouillé plus longtemps")
     try:
         v = n.hub.auth.regler_verrou(r.b.get("inactivite_min"), r.b.get("fond_min"))
     except ValueError as ex:
@@ -761,14 +774,15 @@ def h_auth_verrou(n, r):
 
 @route("POST", "/api/auth/deconnexion-partout", "action", hub=True)
 def h_logout_all(n, r):
-    """Ferme toutes les sessions PIN ouvertes (sur tous les appareils)."""
+    """Ferme toutes les sessions PIN ouvertes (sur tous les appareils). 1.0.73 : et celles des invités."""
     n.hub.auth.logout_partout()
+    n.hub.codes_invites.fermer_tout()
     return {"ok": True}
 
 
 @route("POST", "/api/auth/connexion", hub=True)
 def h_login(n, r):
-    tok, msg, wait = n.hub.auth.login(r.b.get("pin"), r.ctx.get("client"), authmod.canal_de(r.ctx))
+    tok, msg, wait = n.hub.auth.login(r.b.get("pin"), r.ctx.get("client"), authmod.canal_de(r.ctx), infos_connexion(r.ctx))
     if tok:
         return {"ok": True, "jeton": tok, "expire_s": authmod.SESSION_TTL}
     if wait:
@@ -801,7 +815,7 @@ def h_set_pin(n, r):
             raise ApiError(403, "Le premier code PIN se choisit sur l'écran de la tour.", "pin_non_defini")
         if not r.ctx.get("local") and not a.valid(r.ctx.get("token")):
             raise ApiError(401, "Code PIN demandé.", "pin_requis")
-        tok, msg, wait = a.login(r.b.get("ancien"), r.ctx.get("client"), authmod.canal_de(r.ctx))
+        tok, msg, wait = a.login(r.b.get("ancien"), r.ctx.get("client"), authmod.canal_de(r.ctx), dict(infos_connexion(r.ctx), muet=True))
         if not tok:
             raise ApiError(429 if wait else 401, "Ancien code incorrect." if not wait else msg,
                            "trop_d_essais" if wait else "pin_incorrect", attente_s=wait)
@@ -810,6 +824,7 @@ def h_set_pin(n, r):
         a.set_pin(r.b.get("pin"))
     except ValueError as ex:
         raise ApiError(400, str(ex), "pin_invalide")
+    n.hub.codes_invites.fermer_tout("code")
     return {"ok": True}
 
 
@@ -1495,12 +1510,14 @@ def h_visiteur_set(n, r):
     # 1.0.49 (G1-13) : ouvrir l'espace visiteurs publie un lien sur Internet (Tailscale funnel), et l'adresse affichée
     # aux visiteurs est choisie ici : code PIN. FERMER reste libre, comme l'interrupteur d'arrêt /api/visiteur/couper
     # (fermer n'expose rien ; le bloquer ne protégerait de rien puisque « couper » fait la même chose).
-    if r.b.get("actif") or "app" in r.b:
+    if r.b.get("actif") or "app" in r.b or "page" in r.b:
         exiger_preuve_forte(n, r.ctx, "ouvrir l'espace visiteurs ou changer ce qu'il affiche")
     if "actif" in r.b:
         return dict(n.hub.visiteur.regler(bool(r.b["actif"])), ok=True)
     if "app" in r.b:
         return dict(n.hub.visiteur.regler_adresse(r.str("app"), r.str("adresse")), ok=True)
+    if "page" in r.b:                                        # 1.0.73 : la page d'état : ce qu'elle montre, champ par champ
+        return dict(n.hub.visiteur.regler_page(r.b["page"]), ok=True)
     return dict(n.hub.visiteur.status_complet(), ok=True)
 
 
@@ -2086,10 +2103,14 @@ def h_raccourcis_set(n, r):
     a = r.b.get("action")
     if a == "creer":
         exiger_preuve_forte(n, r.ctx, "créer un raccourci Siri")
-        return dict(n.hub.raccourcis.creer(r.b), ok=True)
+        out = n.hub.raccourcis.creer(r.b)
+        n.hub.connexions.noter("jeton_cree", infos_connexion(r.ctx), nom=out["raccourci"]["nom"])      # 1.0.73
+        return dict(out, ok=True)
     if a == "revoquer":
         exiger_preuve_forte_si_pin(n, r.ctx, "révoquer un raccourci Siri")
-        return dict(n.hub.raccourcis.revoquer(r.b), ok=True)
+        out = n.hub.raccourcis.revoquer(r.b)
+        n.hub.connexions.noter("jeton_revoque", infos_connexion(r.ctx), nom=out["revoque"]["nom"])     # 1.0.73
+        return dict(out, ok=True)
     raise ApiError(400, "Action inconnue (creer, revoquer).", "action")
 
 
@@ -2352,6 +2373,157 @@ def h_iphone_set(n, r):
     if r.b.get("effacer") is True:
         return dict(n.hub.iphone.effacer_notifs(), ok=True)
     return dict(n.hub.iphone.regler(r.b), ok=True)
+
+
+# --- home lab et sécurité (1.0.73) : lab.py, sondes.py, bilan.py, connexions.py, bons.py, codes_invites.py, transfert.py -------------------
+#   /api/labo           lire : « lecture » (ce que /api/noeuds donne déjà, mis en ligne et trié).
+#   /api/pieces         lire : « lecture » (ce que /api/appareils donne déjà). Ranger : « action » et le code dès qu'il est choisi.
+#   /api/sondes         lire : « lecture ». Ajouter, changer, retirer une cible : preuve forte STRICTE (le démon s'y connecte).
+#   /api/bilan          lire : le code dès qu'il est choisi (il dit où sont les faiblesses).
+#   /api/connexions     lire et agir : preuve forte STRICTE.
+#   /api/confirmations  lire : « lecture » ; allumer : « action » ; éteindre : preuve forte.
+#   /api/codes-invites  lire et agir : preuve forte STRICTE.
+#   /api/configuration  lire : « lecture » ; exporter, aperçu, importer, annuler : preuve forte STRICTE (et un bon pour les deux derniers).
+#   /api/invite/*       « libre » pour entrer ; le reste au niveau « invite » : la session d'un invité, et elle seule.
+# Aucune n'est ouverte au mode Invités (liste blanche d'invites.py), à l'espace visiteurs (autre serveur), à un jeton Siri (autre préfixe) ni à
+# la signature d'un autre Pi (RE_JAMAIS_PAIR).
+@route("GET", "/api/labo", "lecture", hub=True)
+def h_labo(n, r):
+    from .lab import comparer
+    out = comparer(n.hub)
+    for p in out["pis"]:
+        p["pertes"] = n.hub.decroche.pertes(p["nom"])
+    return dict(out, alerte_wifi=n.hub.notifs.reglages()["types"].get("wifi_noeud") is True)
+
+
+@route("GET", "/api/pieces", "lecture", hub=True)
+def h_pieces(n, r):
+    return n.hub.pieces.status()
+
+
+@route("POST", "/api/pieces", "action", hub=True)
+def h_pieces_set(n, r):
+    exiger_preuve_forte_si_pin(n, r.ctx, "changer les pièces de la maison")
+    return dict(n.hub.pieces.agir(r.b, client=_client(r)), ok=True)
+
+
+@route("GET", "/api/sondes", "lecture", hub=True)
+def h_sondes(n, r):
+    return n.hub.sondes.status()
+
+
+@route("POST", "/api/sondes", "action", hub=True)
+def h_sondes_set(n, r):
+    exiger_preuve_forte(n, r.ctx, "régler les sondes")
+    return dict(n.hub.sondes.agir(r.b, client=_client(r)), ok=True)
+
+
+@route("GET", "/api/bilan", "lecture", hub=True)
+def h_bilan(n, r):
+    if n.hub.auth.pin_set and ecran_seul(n, r.ctx):          # lire ne repousse pas le verrou d'inactivité
+        exiger_preuve_forte(n, r.ctx, "voir le bilan de sécurité")
+    return n.hub.bilan.status()
+
+
+@route("GET", "/api/connexions", "lecture", hub=True)
+def h_connexions(n, r):
+    if ecran_seul(n, r.ctx):
+        exiger_preuve_forte(n, r.ctx, "voir le journal des connexions")
+    moi = n.hub.auth.identite(r.ctx.get("token"))
+    l = [dict(s, invite=None, moi=s["id"] == moi) for s in n.hub.auth.liste()] + [dict(s, moi=False) for s in n.hub.codes_invites.liste()]
+    return {"sessions": l, "journal": n.hub.connexions.journal(), "jours": 30, "verrou": n.hub.auth.verrou()}
+
+
+@route("POST", "/api/connexions", "action", hub=True)
+def h_connexions_set(n, r):
+    """{"action": "fermer", "id"} : une session, de la tour ou d'un invité. {"action": "effacer"} : le journal (avec un bon)."""
+    exiger_preuve_forte(n, r.ctx, "agir sur les connexions")
+    if r.b.get("action") == "effacer" and set(r.b) == {"action"}:
+        n.hub.connexions.effacer(infos_connexion(r.ctx))
+    elif r.b.get("action") == "fermer" and set(r.b) == {"action", "id"}:
+        i = r.b["id"]
+        if not isinstance(i, str) or not (n.hub.auth.fermer(i) or n.hub.codes_invites.fermer(i)):
+            raise ApiError(404, "Cette session est déjà fermée.", "inconnu_id")
+    else:
+        raise ApiError(400, "Action inconnue (fermer, effacer).", "action")
+    return {"ok": True}
+
+
+@route("GET", "/api/confirmations", "lecture", hub=True)
+def h_confirmations(n, r):
+    return n.hub.bons.status()
+
+
+@route("POST", "/api/confirmations", "action", hub=True)
+def h_confirmations_set(n, r):
+    return dict(n.hub.bons.regler(r.b, lambda quoi: exiger_preuve_forte(n, r.ctx, quoi)), ok=True)
+
+
+@route("GET", "/api/codes-invites", "lecture", hub=True)
+def h_codes_invites(n, r):
+    if ecran_seul(n, r.ctx):
+        exiger_preuve_forte(n, r.ctx, "voir les codes d'invité")
+    return n.hub.codes_invites.status()
+
+
+@route("POST", "/api/codes-invites", "action", hub=True)
+def h_codes_invites_set(n, r):
+    exiger_preuve_forte(n, r.ctx, "donner ou retirer un code d'invité")
+    c, plus = n.hub.codes_invites, {}
+    if r.b.get("action") == "creer":
+        plus = c.creer(r.b, infos_connexion(r.ctx))
+    elif r.b.get("action") == "revoquer" and set(r.b) == {"action", "id"}:
+        c.revoquer(r.b["id"], infos_connexion(r.ctx))
+    else:
+        raise ApiError(400, "Action inconnue (creer, revoquer).", "action")
+    return dict(c.status(), ok=True, **plus)
+
+
+@route("GET", "/api/configuration", "lecture", hub=True)
+def h_configuration(n, r):
+    return n.hub.transfert.status()
+
+
+@route("POST", "/api/configuration", "action", hub=True)
+def h_configuration_set(n, r):
+    exiger_preuve_forte(n, r.ctx, "exporter ou importer la configuration")
+    t, a = n.hub.transfert, r.b.get("action")
+    qui = n.hub.auth.identite(r.ctx.get("token")) or "root"
+    if a == "exporter":
+        return dict(t.exporter(r.b, client=_client(r)), ok=True)
+    if a == "apercu":
+        return dict(t.lire(r.b, qui, client=_client(r)), ok=True)
+    if a == "importer":
+        return dict(t.importer(r.b, qui), ok=True)
+    if a == "annuler":
+        return dict(t.annuler(r.b), ok=True)
+    raise ApiError(400, "Action inconnue (exporter, apercu, importer, annuler).", "action")
+
+
+@route("POST", "/api/invite/connexion", "libre", hub=True)
+def h_invite_entrer(n, r):
+    """La porte des invités : un code d'invité, jamais le code PIN. Même limiteur que le code PIN."""
+    if r.ctx.get("local"):
+        raise ApiError(403, "Un code d'invité s'utilise sur le téléphone de l'invité, pas sur l'écran de la tour.", "ecran")
+    return {"ok": True, "jeton": n.hub.codes_invites.connexion(r.b, r.ctx, infos_connexion(r.ctx))}
+
+
+@route("POST", "/api/invite/deconnexion", "invite", hub=True)
+def h_invite_sortir(n, r):
+    n.hub.codes_invites.deconnexion(r.ctx)
+    return {"ok": True}
+
+
+@route("GET", "/api/invite/etat", "invite", hub=True)
+def h_invite_etat(n, r):
+    return n.hub.codes_invites.etat(r.ctx)
+
+
+@route("POST", "/api/invite/action", "invite", hub=True)
+def h_invite_agir(n, r):
+    texte = n.hub.codes_invites.agir(r.b, r.ctx)
+    n.hub.publier()
+    return dict(n.hub.codes_invites.etat(r.ctx), ok=True, texte=texte)
 
 
 __all__ = ["Node", "ROUTES", "mask_settings"]

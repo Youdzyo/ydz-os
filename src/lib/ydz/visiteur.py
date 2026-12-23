@@ -10,6 +10,7 @@ Deux moitiés étanches, et un flux de données À SENS UNIQUE :
 
 Le serveur visiteur ne connaît NI le hub, NI les nœuds, NI l'authentification : il ne sait que lire deux
 fichiers sur le disque et les rendre. Il ne peut donc rien demander à ydzd ni atteindre l'interface d'admin.
+1.0.73 : une seconde page, « état » (page_publique), éteinte au départ, ne montre que ce que Justin y coche.
 Ce qui est publié est strictement la liste blanche de `etat_public()` : jamais de nom d'hôte, d'IP, de MAC,
 de SSID, de version, d'inventaire d'appareils, de journal, d'état du PIN ni de nom Tailscale.
 """
@@ -32,6 +33,7 @@ from .core import ApiError
 DOSSIER_PUBLIC = "/run/ydz/public"           # écrit par ydzd, lu seul par le serveur visiteur
 FICHIER_ETAT = DOSSIER_PUBLIC + "/etat.json"
 FICHIER_CONFIG = DOSSIER_PUBLIC + "/config.json"
+NOM_PAGE = "page.json"                       # 1.0.73 : la page d'état (à côté de FICHIER_ETAT), seulement si Justin l'a allumée
 DOSSIER_COMPTEURS = "/run/ydz-visiteur"      # écrit par le serveur visiteur (compteurs agrégés seulement)
 FICHIER_COMPTEURS = DOSSIER_COMPTEURS + "/compteurs.json"
 
@@ -40,6 +42,9 @@ PORT = 8090                                  # jamais 0.0.0.0, jamais un autre p
 SECRET_LONGUEUR = 24
 RE_SECRET = re.compile(r"^[A-Za-z0-9_-]{%d}$" % SECRET_LONGUEUR)
 LABO = "Home Pi Lab"                         # nom « invité », jamais le vrai nom d'hôte
+# 1.0.73 : page d'état. Ce que Justin peut y mettre : cette liste, et rien d'autre. Éteinte au départ.
+PAGE_DEFAUT = {"actif": False, "tour": False, "jeu": False, "adresse": False, "message": ""}
+PAGE_MESSAGE_MAX = 160
 
 # --- en-têtes de sécurité du serveur visiteur ------------------------------------------------------
 CSP = ("default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'")
@@ -110,6 +115,13 @@ def etat_public(hub):
     uptime = own.get("uptime")
     uptime = int(uptime) if isinstance(uptime, (int, float)) else None
 
+    return {"labo": LABO, "tour": {"etat": _niveau_tour(hub, nodes)},
+            "uptime": uptime, "temperature": temp5, "jeux": jeux_publics(hub, nodes), "maj": int(hub.sys.now())}
+
+
+def jeux_publics(hub, nodes=None):
+    """Les serveurs de jeu, tels qu'on les montre à des amis : jamais un pseudo, jamais une adresse que Justin n'a pas choisie."""
+    nodes = hub.nodes(hub.node.status()) if nodes is None else nodes
     adresses = dict(hub.node.state.get("visiteur_adresses") or {})
     jeux = []
     vus = set()
@@ -134,9 +146,31 @@ def etat_public(hub):
                     info["max"] = int(mc.get("max") or 0)
                     info["motd"] = _texte_propre(mc.get("motd"), 120) or None
             jeux.append(info)
+    return jeux
 
-    return {"labo": LABO, "tour": {"etat": _niveau_tour(hub, nodes)},
-            "uptime": uptime, "temperature": temp5, "jeux": jeux, "maj": int(hub.sys.now())}
+
+def page_reglages(state):
+    """1.0.73 : la page d'état telle que Justin l'a composée, revérifiée champ par champ."""
+    d = state.get("visiteur_page")
+    d = d if isinstance(d, dict) else {}
+    m = d.get("message")
+    return dict({k: d.get(k) is True for k in ("actif", "tour", "jeu", "adresse")}, message=_texte_propre(m, PAGE_MESSAGE_MAX) if isinstance(m, str) else "")
+
+
+def page_publique(hub):
+    """Ce que la page d'état publie : SEULEMENT les cases cochées. None si elle est éteinte (le fichier n'existe alors pas)."""
+    r = page_reglages(hub.node.state)
+    if not r["actif"]:
+        return None
+    nodes = hub.nodes(hub.node.status())
+    out = {"maj": int(hub.sys.now())}
+    if r["tour"]:
+        out["tout_va_bien"] = _niveau_tour(hub, nodes) == "ok"      # vrai ou faux : ni quoi, ni où
+    if r["jeu"]:
+        out["jeux"] = [dict({"nom": j["nom"], "en_ligne": j["en_ligne"]}, **({"adresse": j["adresse"]} if r["adresse"] else {})) for j in jeux_publics(hub, nodes)[:6]]
+    if r["message"]:
+        out["message"] = r["message"]
+    return out
 
 
 # ===================================================================================================
@@ -175,6 +209,12 @@ class Visiteur:
             pass
         actif = self.actif
         self.sys.write(FICHIER_ETAT, json.dumps(etat_public(self.hub), ensure_ascii=False), mode=0o644)
+        page = page_publique(self.hub) if actif else None
+        fichier = os.path.join(os.path.dirname(FICHIER_ETAT), NOM_PAGE)
+        if page is not None:
+            self.sys.write(fichier, json.dumps(page, ensure_ascii=False), mode=0o644)
+        else:
+            self._retirer(fichier)
         # config.json : seulement ce dont le serveur a besoin pour filtrer (actif + secret courant).
         # Le serveur ne sert JAMAIS ce fichier ; il ne fait que le lire pour valider le préfixe /g/<secret>.
         cfg = {"actif": actif, "secret": self._secret() if actif else None}
@@ -184,11 +224,15 @@ class Visiteur:
         self.sys.write(FICHIER_CONFIG, json.dumps(cfg), mode=0o644)
 
     def _effacer_public(self):
-        for f in (FICHIER_ETAT, FICHIER_CONFIG):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+        for f in (FICHIER_ETAT, FICHIER_CONFIG, os.path.join(os.path.dirname(FICHIER_ETAT), NOM_PAGE)):
+            self._retirer(f)
+
+    @staticmethod
+    def _retirer(f):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
 
     # --- funnel (exposition Internet) --------------------------------------------------------------
     def _funnel(self, actif):
@@ -298,6 +342,30 @@ class Visiteur:
             self.ecrire_public()
         return self.status_complet()
 
+    def regler_page(self, b):
+        """1.0.73 : composer la page d'état (preuve forte vérifiée par la route). Les seuls champs donnés changent. Ne publie rien si l'espace
+        visiteurs est fermé : la page en fait partie."""
+        if not isinstance(b, dict) or not b or set(b) - set(PAGE_DEFAUT):
+            raise ApiError(400, "Page d'état : %s." % ", ".join(PAGE_DEFAUT), "page")
+        with self.lock:
+            r = page_reglages(self.state)
+            for k, v in b.items():
+                if k == "message":
+                    if not isinstance(v, str) or len(v) > 4 * PAGE_MESSAGE_MAX:
+                        raise ApiError(400, "Un message de %d caractères au plus." % PAGE_MESSAGE_MAX, "message")
+                    if v.strip():
+                        from .ecran_vivant import nettoyer_texte
+                        v = nettoyer_texte(v, PAGE_MESSAGE_MAX, "message")
+                    r["message"] = v.strip()
+                elif not isinstance(v, bool):
+                    raise ApiError(400, "« %s » doit valoir vrai ou faux." % k, k)
+                else:
+                    r[k] = v
+            self.state.set("visiteur_page", r)
+            if self.actif:
+                self.ecrire_public()
+        return self.status_complet()
+
     # --- lecture -----------------------------------------------------------------------------------
     def _lien(self):
         """Lien public complet (avec secret) à partager. None si l'accès Tailscale n'est pas prêt."""
@@ -333,6 +401,8 @@ class Visiteur:
         """État pour la route protégée /api/visiteur et les réponses d'action : inclut le lien avec secret."""
         s = self.status()
         s["lien_public"] = self._lien() if self.actif else None
+        s["page"] = dict(page_reglages(self.state), lien="%s/etat.html" % s["lien_public"] if s["lien_public"] else None, message_max=PAGE_MESSAGE_MAX,
+                         apercu=page_publique(self.hub))
         return s
 
     # --- boucle ------------------------------------------------------------------------------------
@@ -560,6 +630,13 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._fichier_statique("index.html")
             if reste == "etat.json":
                 return self._etat()
+            if reste in (NOM_PAGE, "etat.html", "page.js"):       # 1.0.73 : la page d'état : introuvable tant qu'elle est éteinte
+                try:
+                    with open(os.path.join(os.path.dirname(FICHIER_ETAT), NOM_PAGE), "rb") as f:
+                        data = f.read(64 * 1024)
+                except OSError:
+                    return self._repondre(404, "Introuvable.")
+                return self._repondre(200, data, "application/json; charset=utf-8") if reste == NOM_PAGE else self._fichier_statique(reste)
             if "/" in reste or ".." in reste or not re.match(r"^[A-Za-z0-9._-]{1,64}$", reste):
                 return self._repondre(404, "Introuvable.")
             return self._fichier_statique(reste)

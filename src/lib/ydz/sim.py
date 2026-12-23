@@ -152,6 +152,13 @@ class SimSystem(FakeSystem):
             return self.term["actif"] == "active" and self.term["ttyd"] and self.exists(TERM_UNITE)
         return System.tcp_ouvert(self, ip, port, delai)
 
+    def _cmd_ss(self, argv, input):
+        """1.0.73 : ports en écoute (bilan de sécurité)."""
+        l = [("0.0.0.0:80", "python3"), ("0.0.0.0:8787", "python3"), ("127.0.0.1:8790", "python3"), ("0.0.0.0:22", "sshd"), ("[::]:22", "sshd")]
+        l += [("*:7681", "ttyd")] if self.term["actif"] == "active" else []
+        l += [("0.0.0.0:25565", "docker-proxy"), ("127.0.0.1:631", "cupsd")]
+        return "".join('LISTEN 0 128 %s 0.0.0.0:* users:(("%s",pid=%d,fd=3))\n' % (a, p, 700 + i) for i, (a, p) in enumerate(l))
+
     def _cmd_journalctl(self, argv, input):
         return "\n".join(self.term["journal"][-20:]) + "\n"
 
@@ -344,6 +351,8 @@ class SimSystem(FakeSystem):
 
     def run(self, argv, input=None, timeout=30, env=None):
         argv = list(argv)
+        if argv[0] == "openssl" and "-base64" in argv:       # 1.0.73 : fichier de configuration : calcul seul, sans fichier ni réseau
+            return System.run(self, argv, input, timeout, env)
         fn = getattr(self, "_cmd_" + argv[0].replace("-", "_").replace(".", "_"), None)
         if fn is None:
             return Res(0, "", "")

@@ -50,6 +50,13 @@ from .presence import Presence
 from .scene import Scene
 from .pc_auto import PcAuto
 from .archive_photos import ArchivePhotos
+from .connexions import Connexions
+from .bons import Bons
+from .codes_invites import CodesInvites
+from .sondes import Sondes
+from .lab import Decroche, Pieces
+from .bilan import Bilan
+from .transfert import Transfert
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
@@ -416,6 +423,15 @@ class Hub:
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
         self.scene = Scene(self)                      # 1.0.72 : chat, décors, records, échéances, niveau, bulletin, récap
+        # 1.0.73 : home lab et sécurité. Rien ne sonde, ne notifie ni ne change un accès tant que Justin ne l'a pas demandé.
+        self.connexions = Connexions(self)            # qui est entré, d'où (30 jours, sous code)
+        self.auth.sur_session = self.connexions.sur_session
+        self.bons = Bons(self)                        # double confirmation des actions lourdes
+        self.codes_invites = CodesInvites(self)       # code d'invité temporaire (sessions à part)
+        self.sondes = Sondes(self)                    # « ma box, mon NAS répondent-ils ? »
+        self.decroche, self.pieces = Decroche(self), Pieces(self)
+        self.bilan = Bilan(self)
+        self.transfert = Transfert(self)              # export et import des réglages
         self.halting = False
         self.pairing = {}                 # nom -> {"ip", "expire", "etat": attente|refuse}
         self.pair_lock = threading.Lock()
@@ -449,6 +465,11 @@ class Hub:
             pass
         try:
             self.scene.arreter()              # 1.0.72 : caresses en attente
+        except Exception:
+            pass
+        try:
+            self.connexions.tick(force=True)  # 1.0.73
+            self.sondes.sauver(force=True)
         except Exception:
             pass
         self.acces.stop.set()
@@ -621,6 +642,11 @@ class Hub:
         self.archive_photos.tick()
         self.pc_auto.tick()
         self.scene.tick()                     # 1.0.72 : une fois par minute ; n'écrit rien au repos
+        self.auth.purger()                    # 1.0.73 : sessions finies, codes d'invité échus, tranches du journal, sondes (rien au repos)
+        self.codes_invites.tick()
+        self.connexions.tick()
+        self.sondes.tick()
+        self.decroche.observer(nodes)
         try:
             self.rapport.tick(nodes)          # 1.0.60 : relevé par minute, écriture au plus une fois par jour
         except Exception:

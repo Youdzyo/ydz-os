@@ -20,6 +20,10 @@
     clé « relais » ;
   - une signature datée d'avant le démarrage du démon est refusée (le cache anti-rejeu est en mémoire : sans cela,
     un ordre capturé pouvait être rejoué dans les 45 s suivant un redémarrage).
+
+1.0.73 : chaque session a un numéro (jamais tiré du jeton), un appareil et une provenance, pour le journal des connexions
+(connexions.py) ; `sur_session` est prévenu des ouvertures, des échecs et des fins, jamais du code tapé. Le verrou d'inactivité peut
+valoir 0 (« jamais ») : la session s'arrête alors au bout de SESSION_TTL, comme toutes.
 """
 import hashlib
 import hmac
@@ -39,7 +43,7 @@ GLOBAL_VERROU = 900        # … verrouillent la connexion par PIN 15 minutes
 SIG_SKEW = 45              # fenêtre des signatures (horloges NTP des Pi)
 PIN_MIN = 6                # longueur minimale d'un NOUVEAU code
 PIN_MAX = 8
-VERROU_CHOIX = (5, 15, 30, 60)          # minutes sans action avant que la session se referme
+VERROU_CHOIX = (0, 5, 15, 30, 60)       # minutes sans action avant que la session se referme (1.0.73 : 0 = jamais)
 VERROU_FOND_CHOIX = (1, 5, 15, 30)      # minutes en arrière-plan (app fermée/cachée) avant de reverrouiller
 VERROU_DEFAUT, VERROU_FOND_DEFAUT = 15, 5
 CANAUX = ("ecran", "relais", "reseau")  # 1.0.49 (G1-05) : un budget d'essais (et un verrou global) par canal
@@ -183,6 +187,21 @@ class RateLimiter:
                 self.alertes.append((res["canal"], "client"))     # 1.0.60 : verrou d'un client (5 essais ratés)
             del self.alertes[:-16]
 
+    def rembourser(self, res):
+        """1.0.73 : la réservation `res` n'a servi ni à réussir ni à rater le code PIN (code d'invité juste) : tout revient comme avant
+        elle, SANS remettre à zéro les ratés de ce client. Sinon, un invité effacerait à volonté ses essais du code de Justin."""
+        with self.lock:
+            self.en_vol.discard(res["key"])
+            client, verrou, globaux = res["avant"]
+            if client is None:
+                self.d.pop(res["key"], None)
+            else:
+                self.d[res["key"]] = client
+            if res["ferme"]:
+                self.verrou_global[res["canal"]], self.globaux[res["canal"]] = verrou, globaux
+            elif self.globaux[res["canal"]]:
+                self.globaux[res["canal"]].pop()
+
     def fail(self, key, canal="reseau"):
         """Un essai raté pour `key` (sans réservation). Renvoie les essais restants."""
         with self.lock:
@@ -205,12 +224,21 @@ class RateLimiter:
 class Auth:
     def __init__(self, sys, state):
         self.sys, self.state = sys, state
-        self.sessions = {}         # jeton -> {"fin": monotonic absolu, "vu": dernière action}
+        self.sessions = {}         # jeton -> {"fin": monotonic absolu, "vu": dernière action, "id", "debut" (epoch), "infos"}
         self.limiter = RateLimiter(sys)
         self.lock = threading.Lock()
         # 1.0.60 : fonction(canal, nature) appelée quand un verrou se ferme : celui du canal entier (« canal ») ou celui
         # d'un client après 5 essais ratés (« client ») ; le hub en fait l'alerte « Code PIN » (voir AlertesPin)
         self.sur_verrou = None
+        self.sur_session = None    # 1.0.73 : fonction(quoi, infos, raison) : « ouverture », « echec », « bloque », « fin »
+
+    def _dire(self, quoi, infos, raison=None):
+        """Prévient le journal des connexions, hors du verrou des sessions. Ne lève jamais."""
+        if self.sur_session and not (infos or {}).get("muet"):
+            try:
+                self.sur_session(quoi, infos or {}, raison)
+            except Exception:                                # noqa: BLE001
+                pass
 
     @property
     def pin_set(self):
@@ -224,7 +252,8 @@ class Auth:
     # --- réglages du verrou --------------------------------------------------------------------------
     def verrou(self):
         v = self.state.get("verrou") or {}
-        m = v.get("inactivite_min") if v.get("inactivite_min") in VERROU_CHOIX else VERROU_DEFAUT
+        m = v.get("inactivite_min")
+        m = m if type(m) is int and m in VERROU_CHOIX else VERROU_DEFAUT
         f = v.get("fond_min") if v.get("fond_min") in VERROU_FOND_CHOIX else VERROU_FOND_DEFAUT
         return {"inactivite_min": m, "fond_min": f}
 
@@ -232,7 +261,7 @@ class Auth:
         v = self.verrou()
         if inactivite_min is not None:
             if inactivite_min not in VERROU_CHOIX or isinstance(inactivite_min, bool):
-                raise ValueError("Durée d'inactivité : 5, 15, 30 ou 60 minutes.")
+                raise ValueError("Durée d'inactivité : 5, 15, 30 ou 60 minutes, ou 0 (jamais).")
             v["inactivite_min"] = inactivite_min
         if fond_min is not None:
             if fond_min not in VERROU_FOND_CHOIX or isinstance(fond_min, bool):
@@ -248,8 +277,7 @@ class Auth:
             raise ValueError("Ce code est trop facile à deviner. Choisis-en un autre.")
         self.state.set("pin", hash_pin(pin))
         self.state.set("pin_court", False)
-        with self.lock:
-            self.sessions.clear()
+        self.logout_partout("code")
 
     @staticmethod
     def _cle(client, canal):
@@ -260,8 +288,8 @@ class Auth:
             return 0
         return max(self.limiter.wait(self._cle(client, canal), canal), self.limiter.wait("*", canal))
 
-    def login(self, pin, client, canal="reseau"):
-        """Retourne (jeton|None, message, attente_s). `canal` : voir canal_de (1.0.49)."""
+    def login(self, pin, client, canal="reseau", infos=None):
+        """Retourne (jeton|None, message, attente_s). `canal` : voir canal_de (1.0.49). `infos` (1.0.73) : appareil et provenance."""
         if not self.pin_set:
             return None, "Aucun code PIN n'est encore défini.", 0
         res = None
@@ -270,6 +298,7 @@ class Auth:
             res, left, motif = self.limiter.reserver(self._cle(client, canal), canal)
             if res is None:
                 w = left
+                self._dire("bloque", dict(infos or {}, muet=False))
                 if motif == "canal":
                     return None, ("Trop d'essais ratés %s : la connexion par code y est bloquée %d min."
                                   % (LIBELLES_CANAL[canal], max(1, (w + 59) // 60))), w
@@ -283,12 +312,8 @@ class Auth:
             if res is not None:
                 self.limiter.terminer(res, ok)
         if not ok:
-            ev = self.limiter.prendre_alerte()
-            if ev and self.sur_verrou:
-                try:
-                    self.sur_verrou(*ev)
-                except Exception:
-                    pass
+            self.alerter()
+            self._dire("echec", dict(infos or {}, muet=False))
             if canal == "racine":
                 return None, "Code incorrect.", 0
             w = self.attente(client, canal)
@@ -298,31 +323,83 @@ class Auth:
         if len(pin) < PIN_MIN and not self.state.get("pin_court"):
             self.state.set("pin_court", True)           # ancien code à 4 chiffres : l'interface demandera d'en changer
         tok = secrets.token_urlsafe(32)
+        self.purger()
+        vieille = None
         with self.lock:
             now = self.sys.monotonic()
-            self.sessions = {t: e for t, e in self.sessions.items() if self._vivante(e, now)}
             if len(self.sessions) > 64:
-                self.sessions.pop(next(iter(self.sessions)))
-            self.sessions[tok] = {"fin": now + SESSION_TTL, "vu": now}
+                vieille = self.sessions.pop(next(iter(self.sessions)))
+            ids = {e.get("id") for e in self.sessions.values()}
+            i = secrets.token_hex(4)
+            while i in ids:
+                i = secrets.token_hex(4)
+            self.sessions[tok] = {"fin": now + SESSION_TTL, "vu": now, "id": i, "debut": int(self.sys.now()), "infos": dict(infos or {})}
+        if vieille:
+            self._dire("fin", vieille.get("infos"), "place")
+        self._dire("ouverture", infos)
         return tok, "ok", 0
 
+    def alerter(self):
+        """Un verrou vient peut-être de se fermer : l'alerte « Code PIN » (voir AlertesPin)."""
+        ev = self.limiter.prendre_alerte()
+        if ev and self.sur_verrou:
+            try:
+                self.sur_verrou(*ev)
+            except Exception:
+                pass
+
     def _vivante(self, e, now):
-        return e["fin"] > now and now - e["vu"] < self.verrou()["inactivite_min"] * 60
+        m = self.verrou()["inactivite_min"]
+        return e["fin"] > now and (not m or now - e["vu"] < m * 60)
+
+    def purger(self):
+        """1.0.73 : oublie les sessions finies (et le dit au journal des connexions)."""
+        with self.lock:
+            now = self.sys.monotonic()
+            finies = [(t, e) for t, e in self.sessions.items() if not self._vivante(e, now)]
+            for t, _ in finies:
+                del self.sessions[t]
+        for _, e in finies:
+            self._dire("fin", e.get("infos"), "duree" if e["fin"] <= now else "inactivite")
+
+    def liste(self):
+        """1.0.73 : les sessions ouvertes, sans leur jeton."""
+        with self.lock:
+            now = self.sys.monotonic()
+            return [{"id": e.get("id"), "debut": e.get("debut"), "vu_s": int(now - e["vu"]), "infos": dict(e.get("infos") or {})}
+                    for e in self.sessions.values() if self._vivante(e, now)]
+
+    def identite(self, token):
+        """1.0.73 : le numéro de la session de ce jeton (None si elle est fermée)."""
+        if not self.valid(token):
+            return None
+        with self.lock:
+            return (self.sessions.get(token) or {}).get("id")
+
+    def fermer(self, ident):
+        """1.0.73 : ferme la session de ce numéro. Faux si elle n'existe plus."""
+        with self.lock:
+            t = next((t for t, e in self.sessions.items() if isinstance(ident, str) and e.get("id") == ident), None)
+            e = self.sessions.pop(t) if t else None
+        if e:
+            self._dire("fin", e.get("infos"), "fermee")
+        return e is not None
 
     def valid(self, token, activite=False):
         """Session ouverte ? `activite` : une action de l'utilisateur repousse le verrou d'inactivité."""
         if not token or not isinstance(token, str):
             return False
+        finie = None
         with self.lock:
             e = self.sessions.get(token)
             now = self.sys.monotonic()
-            if not e or not self._vivante(e, now):
-                if e:
-                    self.sessions.pop(token, None)
-                return False
-            if activite:
+            if e and not self._vivante(e, now):
+                finie = self.sessions.pop(token, None)
+            elif e and activite:
                 e["vu"] = now
-            return True
+        if finie:
+            self._dire("fin", finie.get("infos"), "duree" if finie["fin"] <= now else "inactivite")
+        return bool(e) and finie is None
 
     def reste(self, token):
         """Secondes avant que la session se referme faute d'action (0 si fermée)."""
@@ -331,15 +408,21 @@ class Auth:
             if not e:
                 return 0
             now = self.sys.monotonic()
-            return max(0, int(min(e["fin"] - now, self.verrou()["inactivite_min"] * 60 - (now - e["vu"]))))
+            m = self.verrou()["inactivite_min"]
+            return max(0, int(min(e["fin"] - now, m * 60 - (now - e["vu"])) if m else int(e["fin"] - now)))
 
     def logout(self, token):
         with self.lock:
-            self.sessions.pop(token, None)
+            e = self.sessions.pop(token, None) if isinstance(token, str) else None
+        if e:
+            self._dire("fin", e.get("infos"), "deconnexion")
 
-    def logout_partout(self):
+    def logout_partout(self, raison="partout"):
         with self.lock:
+            l = list(self.sessions.values())
             self.sessions.clear()
+        for e in l:
+            self._dire("fin", e.get("infos"), raison)
 
 
 class AlertesPin:
