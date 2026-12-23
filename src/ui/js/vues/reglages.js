@@ -212,6 +212,9 @@ function ecranPi(vue) {
       <p class="note-fine">${ic("info")}Ouvre un aperçu en direct de ce qu'affiche l'écran de la tour, sans te lever.</p></div>
     ${blocMatinHorloge(a)}
     ${blocCadre(a)}
+    <div class="carte bloc" data-cle="bloc-ciel"><h2 class="bloc-titre">${ic("cloud-sun")}Fond animé</h2>
+      <label class="reglage en-ligne cadre"><span class="reglage-nom">Un ciel derrière l'accueil de la tour</span>${interrupteur("fond-anime", a.fond_anime === true, {}, "Fond animé de l'accueil")}</label>
+      <p class="note-fine">${a.fond_anime ? "Il suit l'heure (aube, jour, crépuscule, nuit) et la météo (pluie, neige, nuages, soleil). En pause quand l'écran dort." : "Éteint par défaut. Il suivrait l'heure et la météo déjà connue de la tour, sans rien télécharger de plus."}</p></div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -240,6 +243,8 @@ function blocMatinHorloge(a) {
         à <input type="time" class="champ" value="${esc(m.fin)}" data-fin="matin-heure" data-cle-heure="matin_fin" aria-label="Fin du rapport du matin"></div>` : ""}
       ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le détail sur l'écran de la tour</span>${interrupteur("matin-detail", m.detail === true, {}, "Montrer le détail sur l'écran de la tour")}
         <small class="note-fine">${m.detail ? "Résultat de la mission, texte des alertes et de l'erreur de sauvegarde : visibles par qui passe devant l'écran." : "Sur l'écran, seulement « Mission terminée », le nombre d'alertes, « Sauvegarde : échec ». Le détail reste sur l'accueil."}</small></label>` : ""}
+      ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Avec la photo du jour</span>${interrupteur("photo-jour", a.photo_jour?.actif === true, {}, "Photo du jour, le matin")}
+        <small class="note-fine">${a.photo_jour?.actif ? "Une photo du cadre en plein écran, avec la date et la météo, juste après le rapport." : "Une photo du cadre en plein écran, de préférence prise ce jour-là une année passée."}</small></label>` : ""}
       <p class="note-fine">${m.actif ? `Une page de plus dans le défilement, de ${esc(m.debut)} à ${esc(m.fin)} : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit.${m.en_cours ? " C'est le moment en ce moment." : ""}` : "Le rapport reste visible depuis l'accueil, à tout moment."}</p>
       <div class="actions">${btn("voir-matin", "Voir le rapport du matin", { icone: "sunrise" })}</div></div>
     <div class="carte bloc" data-cle="bloc-horloge"><h2 class="bloc-titre">${ic("timer")}Minuteur et réveil</h2>
@@ -472,6 +477,7 @@ function blocSauvegarde(vue) {
       <p class="note-fine">Une alerte quand le seuil est passé, puis au plus une tous les 3 jours. Le PC éteint est le cas normal : l'alerte te dit simplement de l'allumer.</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Inclure les données des apps</span>${interrupteur("sv-donnees", s.inclure_donnees_apps, {}, "Inclure les données des apps")}
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
+      ${reglagePhotos(s, vue.sauv?.photos_cadre)}
     </div>
     <div class="carte bloc" data-cle="sv-controles"><h2 class="bloc-titre">${ic("badge-check")}Derniers contrôles</h2>
       ${controles === null ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
@@ -480,6 +486,21 @@ function blocSauvegarde(vue) {
       <p class="note-fine">${ic("info")}Les 10 derniers contrôles : ce qui a été relu sur le PC, et pourquoi ça a raté, en clair. La plus récente sauvegarde vérifiée n'est jamais effacée du PC tant qu'une plus récente n'a pas été vérifiée à son tour.</p>
     </div>
     <p class="note-fine">${ic("info")}Chaque sauvegarde est un fichier <b>ydz-${esc(S.etat.hub)}-AAAAMMJJ-HHMM.tar.gz</b> dans <b>C:\\YDZ-Sauvegardes</b> : /etc/ydz et /var/lib/ydz (réglages, apps, clés). Il contient des mots de passe : garde ce dossier pour toi.</p>`;
+}
+
+// 1.0.65 : « Inclure les photos du cadre » : la taille et le chemin réseau sont dits AVANT d'activer.
+function coutPhotos(p) {
+  if (!p) return "";
+  if (!p.nombre) return "Aucune photo dans le cadre pour l'instant.";
+  return `${p.nombre} photo${p.nombre > 1 ? "s" : ""}, ${octetsFr(p.octets)} de plus à chaque sauvegarde ; avec ${p.garder} sauvegarde${p.garder > 1 ? "s" : ""} gardée${p.garder > 1 ? "s" : ""}, jusqu'à ${octetsFr(p.octets_pc)} sur le PC.`;
+}
+function reglagePhotos(s, p) {
+  const d = s.derniere;
+  return `<label class="reglage en-ligne cadre" data-cle="sv-photos"><span class="reglage-nom">Inclure les photos du cadre</span>${interrupteur("sv-photos", s.inclure_photos === true, {}, "Inclure les photos du cadre")}
+        <small>${s.inclure_photos ? "" : "Éteint : tes originaux restent sur ton téléphone. "}${esc(coutPhotos(p))}${p ? ` ${esc(p.chemin_texte)}` : ""} Les photos sont chiffrées dans l'archive, comme le reste.</small></label>
+      ${p && p.place_ok === false ? `<p class="bandeau warn">${ic("hard-drive")}Il n'y a pas assez de place libre sur la tour pour préparer une archive avec les photos (il en faut environ ${esc(octetsFr(2 * p.octets + 1e9))}, le temps de l'envoi)${s.inclure_photos ? " : la sauvegarde part sans elles" : ""}.</p>` : ""}
+      ${s.inclure_photos && d?.ok ? (d.photos_absentes ? `<p class="bandeau warn">${ic("triangle-alert")}La dernière sauvegarde est partie sans ${d.photos ? "toutes " : ""}les photos du cadre : ${d.photos_absentes === "place" ? "pas assez de place libre sur la tour" : "le dossier des photos n'a pas pu être lu"}.</p>`
+        : `<p class="note-fine">${ic("images")}${Number.isInteger(d.photos) ? `Dans la dernière sauvegarde : ${d.photos} photo${d.photos > 1 ? "s" : ""}.` : "Elles seront dans la prochaine sauvegarde."}</p>`) : ""}`;
 }
 
 // 1.0.58 : ligne « Vérification » du panneau Sauvegarde
@@ -1030,7 +1051,7 @@ const vue = {
     if (section === "donnees") await chargerDonnees(this);
     if (section === "sauvegarde") {               // 1.0.62 : comptes rendus des derniers contrôles
       const sv = await lire("/api/sauvegarde").catch(() => null);
-      if (sv) this.sauv = { controles: sv.controles };   // le reste vient de /api/etat (toujours à jour)
+      if (sv) this.sauv = { controles: sv.controles, photos_cadre: sv.photos_cadre };   // le reste vient de /api/etat (toujours à jour)
     }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
@@ -1238,6 +1259,22 @@ const vue = {
       if (![0, 3, 7, 14, 30].includes(v)) return;
       S.etat.sauvegarde = await agir("/api/sauvegarde", { alerte_jours: v });
       toast(v ? `Alerte après ${v} jours sans sauvegarde réussie.` : "Alerte de retard coupée.", v ? "ok" : undefined);
+    },
+    async "fond-anime"() {                      // 1.0.65
+      const r = await agir("/api/affichage", { fond_anime: !(S.etat.affichage?.fond_anime === true) });
+      Object.assign(S.etat.affichage, r);
+      toast(r.fond_anime ? "Fond animé allumé sur l'accueil de la tour." : "Fond animé éteint.", r.fond_anime ? "ok" : undefined);
+    },
+    async "sv-photos"() {                       // 1.0.65 : on annonce la taille et le chemin, puis on active (code PIN)
+      const actif = S.etat.sauvegarde.inclure_photos === true;
+      if (!actif) {
+        const p = (await lire("/api/sauvegarde").catch(() => null))?.photos_cadre;
+        const oui = await confirmer({ titre: "Inclure les photos du cadre ?", libelle: "Inclure", icone: "images",
+          texte: `${esc(coutPhotos(p) || "La taille des photos n'est pas connue pour l'instant.")}</p><p class="texte">${esc(p?.chemin_texte || "")}</p><p class="texte">Elles sont chiffrées avec le reste : sans ta phrase de restauration, personne ne peut les voir.` });
+        if (!oui) return;
+      }
+      S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_photos: !actif });
+      toast(actif ? "Les photos du cadre ne sont plus dans la sauvegarde." : "Les photos du cadre partiront avec la prochaine sauvegarde.", actif ? undefined : "ok");
     },
     async "sv-donnees"() { S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_donnees_apps: !S.etat.sauvegarde.inclure_donnees_apps }); },
     async "sv-maintenant"() {

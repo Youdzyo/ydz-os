@@ -701,7 +701,7 @@ class Sauvegarde:
 
     def _place_photos(self, octets):
         """L'archive en clair PUIS la chiffrée tiennent-elles ensemble dans le dossier de travail, avec une marge ?"""
-        libre = self.sys.statvfs(self.dossier_tmp)
+        libre = self.sys.statvfs(self.dossier_tmp) or self.sys.statvfs(os.path.dirname(self.dossier_tmp))
         return not libre or libre[1] >= 2 * octets + MARGE_PHOTOS
 
     def regler(self, b):
@@ -1051,14 +1051,23 @@ class Sauvegarde:
             if not self._mac_pc_ok(r):
                 raise ErreurSauvegarde("L'adresse du PC répond avec une autre carte réseau que prévu : "
                                        "sauvegarde annulée (usurpation d'adresse ?).")
-            photos = None
+            photos, suivi = None, {"photos": 0, "rate": False}
+
+            def suivre(lot):
+                """Compte les photos vraiment mises ; une erreur entre deux photos arrête les photos, pas la sauvegarde."""
+                try:
+                    for f in lot:
+                        suivi["photos"] += not f[0].endswith(".json")
+                        yield f
+                except Exception:
+                    suivi["rate"] = True
             if r["inclure_photos"] is True:
                 try:
                     nb_photos, poids = self.hub.photos.poids()
                     if not self._place_photos(poids):
                         absentes = "place"
                     else:
-                        photos = self.hub.photos.pour_sauvegarde()
+                        photos = suivre(self.hub.photos.pour_sauvegarde())
                 except Exception:                # dossier des photos refusé : la configuration part quand même
                     absentes = "illisible"
                 if absentes:
@@ -1070,6 +1079,10 @@ class Sauvegarde:
             try:
                 construire_archive(archive, self.sources, lambda p: exclu(p, incl), extra, photos)
                 taille = os.path.getsize(archive)
+                if photos is not None:
+                    nb_photos = suivi["photos"]
+                    if suivi["rate"]:
+                        absentes = "illisible"
             except OSError as ex:
                 raise ErreurSauvegarde("Archive impossible à créer : %s" % ex)
             self.etape = "Chiffrement"
@@ -1128,7 +1141,7 @@ class Sauvegarde:
         self._enregistrer(err is None, taille=taille, erreur=err, fichier=envoi, t=int(t0), sha256=sha,
                           taille_envoi=taille_envoi, plein=plein, photos=nb_photos, absentes=absentes)
         if err is None and absentes and absentes != deja_absentes:      # une alerte au changement, pas à chaque sauvegarde
-            self.hub.alerte("sauvegarde", "warn", "Sauvegarde faite SANS les photos du cadre : %s." % (
+            self.hub.alerte("sauvegarde", "warn", "Sauvegarde faite sans toutes les photos du cadre : %s." % (
                 "pas assez de place libre sur la tour pour préparer l'archive" if absentes == "place"
                 else "le dossier des photos n'a pas pu être lu"))
         if plein:

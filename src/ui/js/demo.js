@@ -2,7 +2,7 @@
 // (mêmes routes, mêmes formes de JSON, mêmes codes d'erreur). Rien ne sort de la page, rien n'est gardé.
 import DONNEES from "./demo-donnees.js";
 import CATALOGUE_COMPLET from "./demo-catalogue.js";
-import { PHOTOS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
+import { PHOTOS_DEMO, ALBUMS_DEMO, photosDemoAjoutees, rapportDemo, rapportResumeDemo } from "./demo-photos.js";   // 1.0.60
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
@@ -282,22 +282,58 @@ function etat() {
 }
 
 // 1.0.60 : cadre photo (démonstration). ?cadre=1 : le cadre est dans la rotation ; ?cadre=seul : l'écran ne montre que lui.
-const PHOTOS = PHOTOS_DEMO.map(({ scene, ...p }) => p);
+// ?photos=0 : aucun fichier (états vides)
+const PHOTOS = new URLSearchParams(location.search).get("photos") === "0" ? [] : PHOTOS_DEMO.map(({ scene, ...p }) => p);
+const ALBUMS = PHOTOS.length ? ALBUMS_DEMO.map((a) => ({ ...a, photos: a.photos.slice() })) : [];
+let photosTour = 0;                                 // 1.0.65 : change à chaque ajout, retrait ou album modifié
 function photosResume() {
-  return { nombre: PHOTOS.length, version: PHOTOS.map((p) => p.id.slice(0, 4)).join("").slice(0, 12) || "vide" };
+  return { nombre: PHOTOS.length, version: `demo${photosTour}` };
+}
+const albumsPublics = () => ALBUMS.map((a) => ({ id: a.id, nom: a.nom, photos: a.photos.slice(), nombre: a.photos.length })).sort((x, y) => x.nom.localeCompare(y.nom, "fr"));
+/** POST /api/photos/albums (même contrat que photos.regler_album). */
+function albumsAgir(b) {
+  const connues = (l) => [...new Set(Array.isArray(l) ? l : [])].filter((id) => PHOTOS.some((p) => p.id === id));
+  const nom = (v) => String(v || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+  let a;
+  if ("creer" in b) {
+    if (ALBUMS.length >= 20) return err(409, "plein", "Déjà 20 albums : supprimes-en un d'abord.");
+    if (!nom(b.creer)) return err(400, "nom", "Donne un nom à l'album (40 caractères au plus).");
+    if (ALBUMS.some((x) => x.nom.toLowerCase() === nom(b.creer).toLowerCase())) return err(409, "existe", "Un album porte déjà ce nom.");
+    a = { id: id8(), nom: nom(b.creer), photos: connues(b.photos) };
+    ALBUMS.push(a);
+  } else {
+    a = ALBUMS.find((x) => x.id === b.album);
+    if (!a) return err(404, "album", "Album introuvable.");
+    if (b.supprimer === true) ALBUMS.splice(ALBUMS.indexOf(a), 1);
+    if (nom(b.nom)) a.nom = nom(b.nom);
+    if (b.retirer) a.photos = a.photos.filter((id) => !b.retirer.includes(id));
+    if (b.ajouter) a.photos = [...new Set([...a.photos, ...connues(b.ajouter)])];
+  }
+  photosTour += 1;
+  noterAction("creer" in b ? "Album du cadre créé" : b.supprimer ? "Album du cadre supprimé" : "Album du cadre modifié");
+  return ok({ album: a.id, albums: albumsPublics() });
+}
+function photoJourDemo() {
+  const auj = new Date(), md = `-${String(auj.getMonth() + 1).padStart(2, "0")}-${String(auj.getDate()).padStart(2, "0")}`;
+  const passees = PHOTOS.filter((p) => p.date_source === "prise" && p.date?.endsWith(md) && Number(p.date.slice(0, 4)) < auj.getFullYear());
+  const p = passees[0] || PHOTOS[0];
+  const actif = DEMO_REG.photo_jour === true, visible = actif && Boolean(p) && matinDemo().en_cours;
+  return { actif, en_cours: visible, id: visible ? p.id : null, annees: visible && passees.length ? auj.getFullYear() - Number(p.date.slice(0, 4)) : null };
 }
 function photosListe() {
   const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);
   return { photos: PHOTOS.slice().sort((a, b) => b.ajout - a.ajout), nombre: PHOTOS.length, octets, max_photos: 500, max_octets: 2e9,
-    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"] };
+    max_fichier: 12 * 1024 * 1024, max_pixels: 25e6, disque_libre: 171e9, version: photosResume().version, types: ["JPEG", "PNG", "WebP"],
+    albums: albumsPublics(), max_albums: 20 };
 }
 function photoAjouter(fichier) {
   if (!(typeof Blob !== "undefined" && fichier instanceof Blob)) return err(400, "photo_vide", "Envoie le fichier de la photo tel quel.");
   if (!/^image\/(jpeg|png|webp)$/.test(fichier.type)) return err(415, "photo_type", "Ce fichier n'est pas une photo JPEG, PNG ou WebP.");
   if (PHOTOS.length >= 500) return err(409, "plein", "Le cadre est plein : 500 photos au plus. Retire-en d'abord.");
   const id = Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-  const p = { id, type: fichier.type.slice(6), octets: fichier.size, largeur: 1600, hauteur: 1200, ajout: maintenant() };
+  const p = { id, type: fichier.type.slice(6), octets: fichier.size, largeur: 1600, hauteur: 1200, ajout: maintenant(), date: new Date().toISOString().slice(0, 10), date_source: "ajout" };
   PHOTOS.unshift(p);
+  photosTour += 1;
   const r = new FileReader();
   r.onload = () => { photosDemoAjoutees.set(id, String(r.result)); };
   r.readAsDataURL(fichier);
@@ -305,6 +341,8 @@ function photoAjouter(fichier) {
   return ok({ ...p, deja: false });
 }
 function photoRetirer(corps) {
+  photosTour += 1;
+  for (const a of ALBUMS) a.photos = corps.tout === true ? [] : a.photos.filter((id) => id !== corps.id);
   if (corps.tout === true) { const n = PHOTOS.length; PHOTOS.splice(0); noterAction("Toutes les photos du cadre retirées"); return ok({ retirees: n }); }
   const i = PHOTOS.findIndex((p) => p.id === corps.id);
   if (i < 0) return err(404, "photo", "Photo introuvable.");
@@ -319,7 +357,8 @@ function cadreDemo() {
   const a = m(R.cadre_debut), b = m(R.cadre_fin);
   const dedans = !R.cadre_plage || (a < b ? a <= t && t < b : t >= a || t < b);
   return { actif: R.cadre_actif, duree_s: R.cadre_duree_s, ordre: R.cadre_ordre, plage: R.cadre_plage, debut: R.cadre_debut, fin: R.cadre_fin,
-    seul: R.cadre_seul, horloge: R.cadre_horloge, en_cours: R.cadre_actif && dedans };
+    seul: R.cadre_seul, horloge: R.cadre_horloge, en_cours: R.cadre_actif && dedans,
+    source: R.cadre_source.startsWith("album:") && !ALBUMS.some((a) => `album:${a.id}` === R.cadre_source) ? "tout" : R.cadre_source };
 }
 
 
@@ -353,6 +392,8 @@ function affichageDemo(noeuds) {
     nuit: nuitDemo(R, nuit),
     matin: matinDemo(),
     cadre: cadreDemo(),
+    photo_jour: photoJourDemo(),                    // 1.0.65
+    fond_anime: R.fond_anime,                       // 1.0.65 (?fond=1, avec ?ciel=aube|jour|crepuscule|nuit et ?meteo=…)
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
       icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
@@ -381,7 +422,9 @@ function matinDemo() {
 Object.assign(DEMO_REG, { matin_actif: true, matin_debut: "06:30", matin_fin: "10:00", matin_detail: DEMO_Q.get("detail") === "1" });
 Object.assign(DEMO_REG, { cadre_actif: ["1", "seul"].includes(DEMO_Q.get("cadre")), cadre_seul: DEMO_Q.get("cadre") === "seul",
   cadre_duree_s: Number(DEMO_Q.get("cadre_s")) || 30, cadre_ordre: "aleatoire", cadre_plage: false, cadre_debut: "08:00", cadre_fin: "22:00",
-  cadre_horloge: DEMO_Q.get("horloge_cadre") || "bas-droite" });
+  cadre_horloge: DEMO_Q.get("horloge_cadre") || "bas-droite",
+  // 1.0.65 : ?photo_jour=1 (avec ?matin=1 pour la fenêtre du matin), ?fond=1
+  cadre_source: "tout", photo_jour: DEMO_Q.get("photo_jour") === "1", fond_anime: DEMO_Q.get("fond") === "1" });
 
 // 1.0.57 : minuteur et réveil (démonstration). Même contrat que ydz/horloge.py : un minuteur « Pâtes » en cours, deux
 // réveils ; ?sonnerie=1 : le réveil sonne dès l'ouverture (et ?sonnerie=minuteur : un minuteur).
@@ -808,7 +851,7 @@ function histoDemo() {
   });
 }
 const SAUV = {
-  actif: true, mode: "pc_allume", intervalle_h: 20, heure: "04:00", garder: 7, inclure_donnees_apps: false, hote: "192.168.1.23", partage: "YDZ-Sauvegardes",
+  actif: true, mode: "pc_allume", intervalle_h: 20, heure: "04:00", garder: 7, inclure_donnees_apps: false, inclure_photos: DEMO_Q.get("sauvegarde_photos") === "1", hote: "192.168.1.23", partage: "YDZ-Sauvegardes",
   utilisateur: "ydz-sauvegarde", mot_de_passe: "k3QzR8mWv2LpX7nTa9Ye",
   derniere: DEMO_Q.get("sauvegarde") === "plein"      // 1.0.62 : disque du PC plein (mode dégradé)
     ? { t: DEMO_DEBUT - 6 * 24 * H, ok: false, taille: 3_480_000, erreur: "Le disque du PC est plein.", fichier: null }
@@ -897,7 +940,7 @@ function reglerSauvegarde(c) {
   if (c.mode !== undefined && !["pc_allume", "heure"].includes(c.mode)) return err(400, "mode", "Mode inconnu.");
   if (c.intervalle_h !== undefined && !(c.intervalle_h >= 6 && c.intervalle_h <= 72)) return err(400, "intervalle_h", "Écart entre deux sauvegardes : de 6 à 72 heures.");
   if (c.alerte_jours !== undefined && ![3, 7, 14, 30, 0].includes(c.alerte_jours)) return err(400, "alerte_jours", "Alerte après 3, 7, 14 ou 30 jours sans sauvegarde, ou jamais (0).");
-  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "mode", "intervalle_h", "alerte_jours"]) if (c[k] !== undefined) SAUV[k] = c[k];
+  for (const k of ["actif", "heure", "garder", "inclure_donnees_apps", "inclure_photos", "mode", "intervalle_h", "alerte_jours"]) if (c[k] !== undefined) SAUV[k] = c[k];
   return ok(sauvegardeDemo());
 }
 const TYPES_NOTIFS = [
@@ -1909,6 +1952,7 @@ function router(methode, chemin, corps) {
   if (G && voie === "/api/photos") return lu(photosListe());          // 1.0.60 : cadre photo
   if (P && voie === "/api/photos") return photoAjouter(corps);
   if (P && voie === "/api/photos/supprimer") return photoRetirer(corps);
+  if (P && voie === "/api/photos/albums") return albumsAgir(corps);   // 1.0.65
   if (G && voie === "/api/rapport") return lu(rapportDemo());          // 1.0.60 : rapport du mois
   if (G && voie === "/api/rapport/semaine") return lu(rapportSemaineDemo());   // 1.0.64 : rapport de la semaine
   if (G && voie === "/api/alertes") return lu(alertesDemo(requete));   // 1.0.64 : journal des alertes
@@ -2193,7 +2237,12 @@ function router(methode, chemin, corps) {
     HISTO.find((y) => y.id === x.id).annulee = maintenant();
     return ok({ sauvegarde: x.id, nom: x.nom, version_avant: x.version_avant, restaures: x.remplaces, effaces: x.nouveaux, refuses: [], complet: x.complet });
   }
-  if (G && voie === "/api/sauvegarde") return lu({ ...sauvegardeDemo(), controles: controlesDemo(DEMO_DEBUT) });   // 1.0.62
+  if (G && voie === "/api/sauvegarde") {
+    const octets = PHOTOS.reduce((t, p) => t + p.octets, 0);      // 1.0.65 : ce que les photos du cadre ajoutent
+    return lu({ ...sauvegardeDemo(), controles: controlesDemo(DEMO_DEBUT),
+      photos_cadre: { nombre: PHOTOS.length, octets, garder: SAUV.garder, octets_pc: octets * SAUV.garder, place_ok: true, chemin: "maison",
+        chemin_texte: "La tour envoie directement au PC (192.168.1.23), sur le même réseau qu'elle : ça reste dans la maison et n'use pas la 4G." } });
+  }
   if (G && voie === "/api/processus") {                                                                     // 1.0.62
     const nom = q.get("noeud") || "forge";
     if (!N[nom]) return err(404, "noeud", "Nœud inconnu.");

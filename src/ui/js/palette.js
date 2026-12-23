@@ -2,6 +2,7 @@
 // une app installée ou un réglage. 100 % côté interface, lit l'état déjà chargé. Toutes les données
 // externes (noms d'apps) passent par esc().
 
+import { ouvrirGalerie } from "./galerie.js";   // 1.0.65
 import { S, ouvrir, appCatalogue, rendre } from "./noyau.js";
 import { esc, ic } from "./outils.js";
 import { ouvrirHorloge } from "./horloge.js";       // 1.0.57
@@ -35,6 +36,7 @@ function cibles() {
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64
   t.push({ cat: "Page", nom: "Journal des alertes", icone: "bell", aller: () => { location.hash = "#/alertes"; } });   // 1.0.64
+  t.push({ cat: "Outil", nom: "Galerie de photos", icone: "images", aller: () => setTimeout(() => ouvrirGalerie(), 0) });   // 1.0.65
   t.push({ cat: "Réglage", nom: "Photos de l'écran (cadre photo)", icone: "images", aller: () => { location.hash = "#/reglages/photos"; } });
   // 1.0.59 : modes en un bouton (dialogue « ce que ça change », ou retour immédiat pour Normal)
   for (const [id, nom, icone] of MODES_UI) t.push({ cat: "Mode", nom: id === "normal" ? "Mode normal" : `Mode ${nom}`, icone, aller: () => setTimeout(() => ouvrirMode(id), 0) });
