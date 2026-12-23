@@ -1,7 +1,7 @@
 """La scène, le jeu et la progression (1.0.72) : le chat, les décors, les records, les missions à échéance, le niveau de la tour, le
 bulletin des agents, le récap de l'année.
 
-Tout est du confort : rien ici ne lance de commande, ne parle au réseau ni ne notifie tant que Justin ne l'a pas demandé.
+Tout est du confort : rien ici ne lance de commande, ne parle au réseau ni ne notifie tant qu'on ne l'a pas demandé.
 
   Le chat         affection de 0 à 100. Une caresse +1 (4 par jour comptent), une gamelle +3 (2 par jour, 4 h entre deux), un jour sans
                   alerte critique +1 ; chaque jour qui passe -2. Le plus haut atteint est gardé : ce qu'il a débloqué reste débloqué. La
@@ -9,7 +9,7 @@ Tout est du confort : rien ici ne lance de commande, ne parle au réseau ni ne n
   Décors          « auto » (la date), « eteint », ou un décor choisi (liste fermée). C'est la page qui les dessine, à sa date.
   Records         2048, memory, morpion : bornés, et refusés s'ils sont impossibles (voir `plausible`). Un record n'est écrit que s'il bat
                   l'ancien. Un joueur décidé peut encore mentir : c'est un jeu, il n'y a rien à y gagner.
-  Échéances       une mission notée avec une date limite ; l'équipe d'agents peut la faire (mission d'équipe de la 1.0.48) ou Justin la
+  Échéances       une mission notée avec une date limite ; l'équipe d'agents peut la faire (mission d'équipe de la 1.0.48) ou on la
                   coche. Rappel la veille à 18 h et le jour même à 9 h : type « echeance », ÉTEINT par défaut.
   Progression     points et séries calculés à partir du journal des alertes et des cumuls du mois (rapport.py) : aucun relevé de plus.
                   Rien n'enlève de points. Un mois fini est replié en un nombre, puisque rapport.py n'en garde que 13.
@@ -385,7 +385,7 @@ class Scene:
 
     # ============================================================================================== décors
     def anniversaire(self):
-        """La date de naissance de la tour : {date, estimee}. Celle que Justin a donnée ; sinon celle de l'installation du système."""
+        """La date de naissance de la tour : {date, estimee}. Celle donnée dans les réglages ; sinon celle de l'installation du système."""
         f = self.d["reglages"]["fete"]
         if f:
             return {"date": f, "estimee": False}
@@ -692,7 +692,7 @@ class Scene:
                 "heure_edition": EDITION_H}
 
     def _publier_bulletin(self, now):
-        """La notification du soir, si Justin l'a allumée. Une par édition, notée AVANT l'envoi."""
+        """La notification du soir, si elle est allumée. Une par édition, notée AVANT l'envoi."""
         with self.lock:
             der = self.edition(now)
             if not self.d["reglages"]["bulletin_notifier"] or self.d["edition"] >= der.isoformat() \

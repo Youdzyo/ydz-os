@@ -87,7 +87,7 @@ export function creerAmbiances(env = {}) {
   }
   /** Allume une ambiance, depuis un appui. minutes : 0 = sans minuteur. Renvoie vrai si elle joue. */
   function jouer(nom, minutes = 30) {
-    if (!AC || !FONDS[nom] || doc?.hidden) return false;
+    if (!AC || !AMBIANCES.some(([v]) => v === nom) || doc?.hidden) return false;
     let ok = false;
     try { ok = permis() !== false; } catch { ok = false; }
     if (!ok) return false;
