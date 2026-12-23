@@ -222,6 +222,7 @@ class Maison:
         self.reel = type(self.sys).__name__ == "System"
         self.stop = threading.Event()
         self.meteo = None
+        self.previsions = []               # 1.0.69 : (« AAAA-MM-JJTHH », température, pluie %) des 36 h à venir, pour ciel.py
         self.services = None
         self.pc = None                     # {"nom", "en_ligne", "depuis"}
         self.watts_hub = None
@@ -344,7 +345,7 @@ class Maison:
             if v.strip() != r["meteo_ville"]:
                 lat, lon, nom = self._geocoder(v.strip())
                 r.update(meteo_ville=nom, meteo_lat=lat, meteo_lon=lon)
-                self.meteo = None
+                self.meteo, self.previsions = None, []
         self.state.set("affichage", r)
         self._ecrire_nuit()
         if self.reel and "meteo_ville" in b:
@@ -478,13 +479,15 @@ class Maison:
 
     def _meteo_maj(self):
         """1.0.49 (G3-01) : de la réponse d'Open-Meteo, on ne garde que des nombres finis et bornés (sinon None), des
-        heures et dates au bon format, des listes dont la longueur est vérifiée. Le nom de ville est déjà nettoyé."""
+        heures et dates au bon format, des listes dont la longueur est vérifiée. Le nom de ville est déjà nettoyé.
+        1.0.69 : 7 jours au lieu de 3, dans la MÊME requête, au même rythme. `forecast_hours` limite le détail heure par heure à
+        36 h (les 72 h d'avant suivaient `forecast_days`) : la réponse est plus petite qu'avant."""
         r = self.reglages()
         url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
                "&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m"
                "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
-               "&daily=temperature_2m_max,temperature_2m_min,weather_code"
-               "&timezone=auto&forecast_days=3" % (r["meteo_lat"], r["meteo_lon"]))
+               "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max"
+               "&timezone=auto&forecast_days=7&forecast_hours=36" % (r["meteo_lat"], r["meteo_lon"]))
         try:
             code, d = self.sys.http("GET", url, timeout=8)
         except Exception:
@@ -493,7 +496,7 @@ class Maison:
             return
         c = d["current"]
         txt, ico = meteo_texte(c.get("weather_code"), nombre_meteo(c.get("is_day", 1), 0, 1) != 0)
-        heures = []
+        heures, previsions = [], []
         h = d.get("hourly") if isinstance(d.get("hourly"), dict) else {}
         maint = c.get("time") if isinstance(c.get("time"), str) and RE_HEURE_METEO.match(c["time"]) else ""
         temps = liste_meteo(h, "time", 0) or []
@@ -502,7 +505,12 @@ class Maison:
         t2m, pluies = liste_meteo(h, "temperature_2m", n), liste_meteo(h, "precipitation_probability", n)
         if maint and codes is not None and jours_h is not None and t2m is not None:
             for i, t in enumerate(temps[:96]):
-                if not (isinstance(t, str) and RE_HEURE_METEO.match(t)) or t < maint[:13] or len(heures) >= 8:
+                if not (isinstance(t, str) and RE_HEURE_METEO.match(t)) or t < maint[:13]:
+                    continue
+                if len(previsions) < 36:
+                    previsions.append((t[:13], arrondi_meteo(t2m[i], -90, 70),
+                                       arrondi_meteo(pluies[i], 0, 100) if pluies is not None else None))
+                if len(heures) >= 8:
                     continue
                 _, hi = meteo_texte(codes[i], nombre_meteo(jours_h[i], 0, 1) != 0)
                 heures.append({"h": t[11:13] + "h", "temp": arrondi_meteo(t2m[i], -90, 70), "icone": hi,
@@ -514,12 +522,16 @@ class Maison:
         jc, jmin, jmax = liste_meteo(dj, "weather_code", n), liste_meteo(dj, "temperature_2m_min", n), \
             liste_meteo(dj, "temperature_2m_max", n)
         if jc is not None and jmin is not None and jmax is not None:
+            jp, jmm = liste_meteo(dj, "precipitation_probability_max", n), liste_meteo(dj, "precipitation_sum", n)
             for i, t in enumerate(dates[:7]):
                 if not (isinstance(t, str) and RE_DATE_METEO.match(t)):
                     continue
-                _, ji = meteo_texte(jc[i])
-                jours.append({"date": t, "min": arrondi_meteo(jmin[i], -90, 70),
+                jt, ji = meteo_texte(jc[i])
+                mm = nombre_meteo(jmm[i], 0, 2000) if jmm is not None else None
+                jours.append({"texte": jt, "pluie": arrondi_meteo(jp[i], 0, 100) if jp is not None else None,
+                              "mm": round(mm, 1) if mm is not None else None, "date": t, "min": arrondi_meteo(jmin[i], -90, 70),
                               "max": arrondi_meteo(jmax[i], -90, 70), "icone": ji})
+        self.previsions = previsions
         self.meteo = {"ville": ville_propre(r["meteo_ville"]), "temp": arrondi_meteo(c.get("temperature_2m"), -90, 70),
                       "ressenti": arrondi_meteo(c.get("apparent_temperature"), -90, 70), "texte": txt, "icone": ico,
                       "vent": arrondi_meteo(c.get("wind_speed_10m"), 0, 500),

@@ -11,7 +11,7 @@ import { agir } from "../api.js";
 
 const MAX = 200;
 export const EXEMPLES_PARLER = ["mode cinéma pendant 3 heures", "minuteur de 10 minutes pour les pâtes", "comment va la tour",
-  "combien de données", "arrête le minuteur", "mets la musique"];
+  "combien de données", "ajoute du lait à la liste de courses", "combien font 12 fois 7", "250 grammes en onces"];
 const echanges = [];      // [{ dit, rep, ok }] — le plus récent en premier
 
 async function envoyer(dlg, texte) {

@@ -14,6 +14,7 @@ const PERMISSIONS = [
   ["reveiller_pc", "Réveiller le PC", "Le réveil à distance du PC (Wake-on-LAN).", false],
   ["message", "Message sur l'écran", "« Affiche à table » : un texte en grand sur l'écran de la tour, sans jamais le rallumer.", false],
   ["ecran", "Veilleuse de l'écran", "Allumer ou éteindre la veilleuse, même la nuit. Rien d'autre sur l'écran.", false],
+  ["courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais en retirer.", false],
   ["parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", true],
   ["agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", false],
 ];
@@ -21,6 +22,7 @@ const ACTIONS = [["etat", "etat", "État de la tour", {}], ["mode", "mode", "Cha
   ["minuteur", "minuteur", "Lancer un minuteur", { minutes: 10, nom: "Pâtes" }], ["minuteur_arreter", "minuteur", "Arrêter le minuteur", {}],
   ["musique", "musique", "Musique de la tour", { commande: "pause" }], ["reveiller_pc", "reveiller_pc", "Réveiller le PC", {}],
   ["message", "message", "Message sur l'écran", { texte: "À table !", minutes: 5 }], ["veilleuse", "ecran", "Veilleuse de l'écran", { minutes: 30 }],
+  ["courses", "courses", "Ajouter à la liste de courses", { article: "Lait", quantite: "2 litres" }],
   ["parler", "parler", "Parler à la tour", { texte: "mode cinéma pendant 3 heures" }]];
 const IDS = PERMISSIONS.map((p) => p[0]);
 const t0 = maintenant();

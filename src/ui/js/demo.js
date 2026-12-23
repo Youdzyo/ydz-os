@@ -11,6 +11,7 @@ import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesA
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
+import { coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -276,7 +277,8 @@ function etatComplet() {
     iphone: iphoneDemo(),
     musique: musiqueDemo(),
     horloge: horlogeDemo(),
-    quotidien: quotidienDemo(),   // 1.0.63 : rappels
+    quotidien: { ...quotidienDemo(), ...datesDemo() },   // 1.0.63 : rappels ; 1.0.69 : anniversaires
+    courses: coursesDemo(), pomodoro: pomodoroDemo(), ciel: cielDemo(), resume_soir: soirDemo(),   // 1.0.69
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -425,7 +427,7 @@ function affichageDemo(noeuds) {
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
       icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
-      heures, jours: [{ date: j(0), min: 8, max: 16, icone: "cloud-sun" }, { date: j(1), min: 9, max: 14, icone: "cloud-rain" }, { date: j(2), min: 6, max: 13, icone: "sun" }], maj: maintenant() },
+      heures, jours: jours7Demo(), maj: maintenant() },
     pc: { nom: "PC de Justin", en_ligne: true, depuis: DEMO_DEBUT - 2 * 3600 - 840 },
     services: [
       { id: "homeassistant", nom: "Home Assistant", icone: "house-plug", noeud: "forge", etat: "ok" },
@@ -1979,8 +1981,17 @@ function router(methode, chemin, corps) {
       },
     });
   }
-  if (G && voie === "/api/quotidien") return lu(quotidienDemo());     // 1.0.63 : rappels
-  if (P && voie === "/api/quotidien") { const r = quotidienAgir(corps, noterAction); setTimeout(() => diffuser("surEtat", etat()), 0); return r; }
+  // 1.0.69 : page « Quotidien » (demo-journee.js)
+  if (P && voie === "/api/quotidien") { const r = datesAgir(corps, quotidienDemo, noterAction); if (r) { setTimeout(() => diffuser("surEtat", etat()), 0); return r; } }
+  if (G && voie === "/api/quotidien/ics") return icsDemo();
+  if (G && voie === "/api/resume-soir") return lu(soirLireDemo());
+  if (P && ["/api/courses", "/api/pomodoro", "/api/ciel", "/api/resume-soir"].includes(voie)) {
+    const r = { "/api/courses": coursesAgir, "/api/pomodoro": pomodoroAgir, "/api/ciel": cielAgir, "/api/resume-soir": soirAgir }[voie](corps, noterAction);
+    setTimeout(() => diffuser("surEtat", etat()), 0);
+    return r;
+  }
+  if (G && voie === "/api/quotidien") return lu({ ...quotidienDemo(), ...datesDemo() });     // 1.0.63 : rappels
+  if (P && voie === "/api/quotidien") { const r = quotidienAgir(corps, noterAction); if (r.statut === 200) Object.assign(r.json, datesDemo()); setTimeout(() => diffuser("surEtat", etat()), 0); return r; }
   if (G && voie === "/api/horloge") return lu(horlogeDemo());
   if (P && voie === "/api/horloge") return horlogeAgir(corps);
   // Flash info (1.0.49)

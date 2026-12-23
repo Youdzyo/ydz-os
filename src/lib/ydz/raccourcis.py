@@ -36,7 +36,9 @@ Défenses (server.py fait les premières AVANT de lire le corps)
   - journal d'activité : libellés FIXES (nom du raccourci nettoyé, action, résultat), jamais le jeton, jamais le texte dicté.
 
 1.0.68 : « message » (un texte sur l'écran de la tour, décochée par défaut : un message par minute et par jeton, jamais de
-réveil de l'écran) et « ecran » (la veilleuse seulement, décochée par défaut). Tout le reste de l'écran (télécommande, mode
+réveil de l'écran) et « ecran » (la veilleuse seulement, décochée par défaut).
+1.0.69 : « courses » (ajouter à la liste de courses et l'écouter, décochée par défaut) ; les calculs et conversions (calculs.py) vont
+avec « parler » : ils ne touchent à rien. Tout le reste de l'écran (télécommande, mode
 Invités, carte Wi-Fi) reste hors de portée d'un jeton.
 
 Actions : une LISTE FERMÉE, toutes peu sensibles (aucune ne demande aujourd'hui la preuve forte). Rien d'autre n'est
@@ -67,7 +69,9 @@ import time
 import unicodedata
 
 from . import auth as authmod
+from . import calculs
 from .core import ApiError
+from .courses import LECTURES as LECTURES_COURSES, phrase_ajout
 
 CLE = "raccourcis"
 MAX_JETONS = 8
@@ -106,6 +110,8 @@ PERMISSIONS = (
     ("message", "Message sur l'écran", "« Affiche à table » : un texte en grand sur l'écran de la tour, sans jamais le rallumer.",
      False),
     ("ecran", "Veilleuse de l'écran", "Allumer ou éteindre la veilleuse, même la nuit. Rien d'autre sur l'écran.", False),
+    ("courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais en retirer.",
+     False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
 )
@@ -114,19 +120,20 @@ NOMS_PERMISSIONS = {p[0]: p[1] for p in PERMISSIONS}
 # Route -> permission requise. LISTE FERMÉE (la même expression est dans node.py).
 ACTIONS = {"etat": "etat", "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
            "musique": "musique", "reveiller_pc": "reveiller_pc", "message": "message", "veilleuse": "ecran",
-           "parler": "parler"}
+           "courses": "courses", "parler": "parler"}
 CHAMPS = {"etat": set(), "mode": {"mode", "duree"}, "minuteur": {"minutes", "nom"}, "minuteur_arreter": set(),
           "musique": {"commande"}, "reveiller_pc": set(), "message": {"texte", "minutes"},
-          "veilleuse": {"minutes", "eteindre"}, "parler": {"texte"}}
+          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "parler": {"texte"}}
 # Exemple de corps JSON pour le mode d'emploi (l'interface les affiche tels quels).
 EXEMPLES = {"etat": {}, "mode": {"mode": "cinema", "duree": "3h"}, "minuteur": {"minutes": 10, "nom": "Pâtes"},
             "minuteur_arreter": {}, "musique": {"commande": "pause"}, "reveiller_pc": {},
             "message": {"texte": "À table !", "minutes": 5}, "veilleuse": {"minutes": 30},
+            "courses": {"article": "Lait", "quantite": "2 litres"},
             "parler": {"texte": "mode cinéma pendant 3 heures"}}
 LIBELLES_ACTIONS = {"etat": "État de la tour", "mode": "Changer de mode", "minuteur": "Lancer un minuteur",
                     "minuteur_arreter": "Arrêter le minuteur", "musique": "Musique de la tour",
                     "reveiller_pc": "Réveiller le PC", "message": "Message sur l'écran",
-                    "veilleuse": "Veilleuse de l'écran", "parler": "Parler à la tour"}
+                    "veilleuse": "Veilleuse de l'écran", "courses": "Ajouter à la liste de courses", "parler": "Parler à la tour"}
 COMMANDES_MUSIQUE = ("lecture", "pause", "suivant")
 LIBELLES_CANAL = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
 
@@ -357,7 +364,7 @@ POLITESSE_FIN = (("s", "il", "te", "plait"), ("s", "il", "vous", "plait"), ("stp
 # Ce qui ressemble à une action : sans forme complète reconnue, la phrase n'est pas comprise (rien n'est fait).
 MOTS_ACTION = {"mode", "minuteur", "minuterie", "timer", "musique", "chanson", "morceau", "pause", "suivant", "suivante",
                "pc", "ordi", "ordinateur", "sonnerie", "alarme", "veilleuse", "affiche", "afficher", "affichez", "ecris",
-               "ecrire", "ecrivez", "cinema", "absent", "nuit", "travail", "vacances"}
+               "ecrire", "ecrivez", "cinema", "absent", "nuit", "travail", "vacances", "courses"}
 V_MODE = {"mets", "met", "mettre", "passe", "passer", "active", "activer", "lance", "lancer", "enclenche", "repasse",
           "reviens", "remets", "declenche"}
 V_STOP_MODE = {"arrete", "arreter", "stoppe", "stopper", "coupe", "couper", "desactive", "desactiver", "quitte",
@@ -570,15 +577,23 @@ MOTS_TOUR = {"meteo", "agenda", "photo", "photos", "cadre", "heure", "accueil", 
 VERBES_ACTION = (V_MODE | V_STOP_MODE | V_MINUTEUR | V_STOP_MIN | V_MUSIQUE | V_PC) - {"passe", "passer"}
 
 
-def _action_message(texte):
-    """« affiche à table » -> le texte à montrer, ou None. `texte` : la phrase brute, déjà ni question ni refus."""
-    t = texte
+def sans_debut_poli(t):
+    """La phrase telle quelle, sans « dis Siri », « s'il te plaît »… au début."""
     while True:
         m = RE_POLI_DEBUT.match(t)
         if not m or not t[m.end():].strip():
-            break
+            return t
         t = t[m.end():]
-    m = RE_AFFICHE.match(t)
+
+
+# 1.0.69 : des mots qui, dans un article dicté, annoncent une autre demande ou une phrase rapportée : rien n'est ajouté
+INTERDITS_COURSES = (MOTS_RAPPORTES | MOTS_ACTION | {"liste", "lance", "active", "eteins", "allume", "arrete", "supprime", "retire",
+                                                     "enleve"}) - {"nuit", "travail", "vacances", "alarme"}
+
+
+def _action_message(texte):
+    """« affiche à table » -> le texte à montrer, ou None. `texte` : la phrase brute, déjà ni question ni refus."""
+    m = RE_AFFICHE.match(sans_debut_poli(texte))
     if not m:
         return None
     ecris, corps = bool(m.group(2)), RE_POLI_FIN.sub("", m.group(3)).strip()
@@ -593,7 +608,7 @@ def _action_message(texte):
     if not mots or not dit or len(dit) > 120:
         return None
     tous = set(mots)
-    if tous & (MOTS_RAPPORTES | VERBES_ACTION | (MOTS_ACTION - {"vacances", "travail", "nuit", "absent"})):
+    if tous & (MOTS_RAPPORTES | VERBES_ACTION | (MOTS_ACTION - {"vacances", "travail", "nuit", "absent", "courses"})):
         return None
     if not explicite and (len(mots) == 1 and mots[0] in MOTS_PRONOMS or mots[0] in ("moi", "nous", "lui", "leur", "que", "qu")
                           or tous & MOTS_TOUR):
@@ -628,14 +643,24 @@ def intentions(texte):
     m = RE_EQUIPE.match(texte)
     if m:
         return [("agents", {"question": m.group(1)})]
+    # 1.0.69 : un calcul ou une conversion, si TOUTE la phrase en est un (« combien » est une question, « plus » un refus : il
+    # faut donc regarder avant). Ne change rien à la tour.
+    calcul = calculs.repondre(texte)
+    if calcul:
+        return [("calcul", calcul)]
     mots = _sans_politesse(normaliser(texte))
     if not mots:
         return []
+    if tuple(mots) in LECTURES_COURSES:                    # 1.0.69 : « lis la liste de courses »
+        return [("courses_lire", {})]
     question = est_question(texte, mots)
     refus = est_refus(mots)
     lu = lectures(mots, question)
     if question or refus:
         return lu or [("question" if question else "negation", {})]
+    articles = phrase_ajout(RE_POLI_FIN.sub("", sans_debut_poli(texte)), INTERDITS_COURSES)      # 1.0.69
+    if articles:
+        return [("courses", {"articles": articles})]
     action = _action_message(texte)                        # 1.0.68
     if action:
         return [action]
@@ -796,6 +821,7 @@ class Raccourcis:
                 "exemples_phrases": ["mode cinéma pendant 3 heures", "minuteur de 10 minutes pour les pâtes",
                                      "arrête le minuteur", "comment va la tour", "combien de données",
                                      "mets la musique", "réveille mon PC", "affiche à table", "veilleuse",
+                                     "ajoute du lait à la liste de courses", "combien font 12 fois 7",
                                      "quelle heure est-il"]}
 
     # ------------------------------------------------------------------------------------- création, révocation
@@ -1031,6 +1057,8 @@ class Raccourcis:
             if "eteindre" in b and (b["eteindre"] is not True or "minutes" in b):
                 raise erreur(400, "« eteindre » vaut vrai, sans « minutes ».", "eteindre")
             return self._veilleuse(b.get("minutes"), b.get("eteindre") is True, client)
+        if action == "courses":
+            return self._courses([{"nom": b.get("article"), "quantite": b.get("quantite")}], client)
         raise erreur(404, "Action inconnue.", "inconnu")
 
     def _minuteurs_raccourci(self):
@@ -1156,6 +1184,29 @@ class Raccourcis:
             return self._rep("Veilleuse éteinte.", "veilleuse éteinte")
         return self._rep("Veilleuse allumée pour %s." % dire_duree((minutes or 30) * 60), "veilleuse allumée")
 
+    def _courses(self, articles, client):
+        """1.0.69 : la réponse nomme les articles gardés (nettoyés et bornés), le journal non."""
+        try:
+            deja = self.hub.courses.ajouter_plusieurs(articles, client=client)
+        except ApiError as ex:
+            raise erreur(ex.status, ex.message, ex.code)
+        self._publier()
+        n = len(articles)
+        if deja == n:
+            return self._rep("C'est déjà sur la liste de courses." if n == 1 else "Ils sont déjà sur la liste de courses.",
+                             "liste de courses")
+        return self._rep("C'est noté sur la liste de courses." if n == 1 else "C'est noté : %d articles sur la liste de courses." % n,
+                         "liste de courses")
+
+    def phrase_courses(self):
+        l = [x for x in self.hub.courses.status()["articles"] if not x["coche"]]
+        if not l:
+            return "La liste de courses est vide."
+        noms = ["%s%s" % (nettoyer_nom(x["nom"], 60), " (%s)" % x["quantite"] if x["quantite"] else "") for x in l]
+        reste = len(l) - 12
+        return "%d article%s à acheter : %s%s." % (len(l), "s" * (len(l) > 1), ", ".join(noms[:12]),
+                                                   " et %d autre%s" % (reste, "s" * (reste > 1)) if reste > 0 else "")
+
     def _reveiller_pc(self):
         try:
             self.hub.wol.wake("pc")
@@ -1259,7 +1310,7 @@ class Raccourcis:
         besoin = {"aide": "parler", "heure": "parler", "meteo": "parler", "etat": "etat", "donnees": "etat",
                   "mode": "mode", "mode_question": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
                   "musique": "musique", "reveiller_pc": "reveiller_pc", "agents": "agents", "message": "message",
-                  "veilleuse": "ecran"}[ident]
+                  "veilleuse": "ecran", "calcul": "parler", "courses": "courses", "courses_lire": "courses"}[ident]
         if besoin not in permissions:
             return self._rep("Ce raccourci n'a pas le droit de faire ça (%s) : rien n'a été fait." % NOMS_PERMISSIONS[besoin],
                              "%s non permis" % ident.replace("_", " "), ok=False, compris=True, intention=ident)
@@ -1276,8 +1327,14 @@ class Raccourcis:
         if ident == "aide":
             return self._rep("Je comprends : un mode (cinéma, nuit, absent, travail, normal), un minuteur, « arrête le minuteur », "
                              "« comment va la tour », « combien de données », la musique, « réveille mon PC », "
-                             "« affiche à table », « veilleuse », l'heure "
-                             "et la météo.", "aide")
+                             "« affiche à table », « veilleuse », « ajoute du lait à la liste de courses », "
+                             "un calcul ou une conversion, l'heure et la météo.", "aide")
+        if ident == "calcul":                                  # 1.0.69 : recomposé par calculs.py, jamais le texte dicté
+            return self._rep(det["texte"], "calcul", ok=det["ok"])
+        if ident == "courses":
+            return self._courses(det["articles"], client)
+        if ident == "courses_lire":
+            return self._rep(self.phrase_courses(), "liste de courses lue")
         if ident == "heure":
             return self._rep(self.phrase_heure(), "heure")
         if ident == "meteo":

@@ -50,13 +50,13 @@ export function favorisHtml(e = S.etat) {
 }
 
 /** Bande de l'accueil. `ecran` : la version compacte de l'écran d'affichage. */
-export function bandeTableau(e = S.etat, ecran = false) {
+export function bandeTableau(e = S.etat, ecran = false, puces = "") {      // 1.0.69 : `puces` : courses, Pomodoro, fêtes du jour (journee.js)
   const t = tableau(e), notes = t.notes.filter((n) => !faites.has(n.id));
   if (ecran) {
-    const place = 4 - Math.min(2, Math.ceil(t.comptes.length / 2));
-    if (!notes.length && !t.comptes.length && !t.favoris.length) return "";
+    const place = puces && t.comptes.length ? 2 : 4 - Math.min(2, Math.ceil(t.comptes.length / 2) + (puces ? 1 : 0));
+    if (!notes.length && !t.comptes.length && !t.favoris.length && !puces) return "";
     return `<section class="tableau-ecran" data-cle="tableau-ecran" aria-label="Tableau">
-      ${notes.length || t.comptes.length ? `<div class="tbe-haut">${comptesHtml(e, 3)}${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}${notes.length > place ? `<li class="tb-plus">+ ${notes.length - place}</li>` : ""}</ul>` : ""}</div>` : ""}
+      ${notes.length || t.comptes.length || puces ? `<div class="tbe-haut">${puces}${comptesHtml(e, puces ? 2 : 3)}${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}${notes.length > place ? `<li class="tb-plus">+ ${notes.length - place}</li>` : ""}</ul>` : ""}</div>` : ""}
       ${favorisHtml(e)}</section>`;
   }
   return `<section class="bande-tableau" data-cle="bande-tableau" aria-label="Tableau">

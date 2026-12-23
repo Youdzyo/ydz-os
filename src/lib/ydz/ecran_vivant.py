@@ -36,10 +36,11 @@ MESSAGES_MAX = 5
 MINUTES_MESSAGE = (1, 60)
 MINUTES_DEFAUT = 5
 ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a jamais pu montrer est oublié
-PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse")
+PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro")     # 1.0.69 : les deux dernières
+PAGES_PRIVEES = ("agenda", "courses", "pomodoro")      # jamais en mode Invités
 COMMANDES = ("page", "suivante", "precedente", "auto", "veille", "allumer", "luminosite")
 EVEIL_TELE_S = 10 * 60                    # « rallumer » pendant la nuit de l'écran : 10 minutes
-PAGES_CARROUSEL = ("accueil", "cadre", "scene", "agenda", "meteo")
+PAGES_CARROUSEL = ("accueil", "cadre", "scene", "agenda", "meteo", "courses")
 CARROUSEL_S = (30, 600)
 TEINTES = ("bougie", "ambre", "peche", "corail", "rose", "miel")
 INTENSITES = ("faible", "moyenne", "forte")
@@ -378,8 +379,10 @@ class EcranVivant:
                 raise ApiError(400, "Page inconnue (%s)." % ", ".join(PAGES_TELE), "page")
             if p == "cadre" and not self.hub.photos.resume().get("nombre"):
                 raise ApiError(409, "Le cadre photo n'a pas encore de photo.", "sans_photo")
-            if p == "agenda" and self.hub.invites.actif():
-                raise ApiError(409, "Mode Invités : l'agenda reste caché sur l'écran.", "invites")
+            if p in PAGES_PRIVEES and self.hub.invites.actif():
+                raise ApiError(409, "Mode Invités : %s caché%s sur l'écran." % (
+                    {"agenda": "l'agenda reste", "courses": "la liste de courses reste", "pomodoro": "le Pomodoro reste"}[p],
+                    "e" if p == "courses" else ""), "invites")
             if p == "veilleuse":
                 self._allumer_veilleuse({})
             else:
@@ -434,7 +437,7 @@ class EcranVivant:
     def oublier_page(self):
         """Mode Invités : une page qui montre du privé n'est plus demandée."""
         with self.lock:
-            if self.tele["page"] == "agenda" or self.tele["decal"]:
-                self.tele["page"] = None if self.tele["page"] == "agenda" else self.tele["page"]
+            if self.tele["page"] in PAGES_PRIVEES or self.tele["decal"]:
+                self.tele["page"] = None if self.tele["page"] in PAGES_PRIVEES else self.tele["page"]
                 self.tele["decal"] = 0                       # l'écran repart de l'accueil des invités
                 self.tele["n"] += 1

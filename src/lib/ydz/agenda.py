@@ -309,6 +309,7 @@ class Agenda:
         # le hub. Ils s'ajoutent aux événements des calendriers (écran « Aujourd'hui », rapport du matin) ; jamais
         # envoyés nulle part, jamais d'alerte « bientôt » (le rappel a déjà sa carte).
         self.locaux = None
+        self.locaux_journee = None     # 1.0.69 : anniversaires du jour : fonction(instant) -> [titre], posée par le hub
 
     # --- réglages persistants ---------------------------------------------------------------------
     def _calendriers(self):
@@ -436,6 +437,13 @@ class Agenda:
                                     "local": True}))
             except Exception:
                 pass
+        if self.locaux_journee is not None:
+            try:
+                for titre in self.locaux_journee(now)[:MAX_EVENEMENTS]:
+                    occ.append((debut_jour, {"titre": _propre(titre, 120), "lieu": "", "debut": {"journee": True}, "local": True,
+                                             "fete": True}))
+            except Exception:
+                pass
         occ.sort(key=lambda x: x[0])
         aujourdhui, prochain, suivants = [], None, 0
         for e, ev in occ:
@@ -447,7 +455,7 @@ class Agenda:
             elif e >= now:
                 suivants += 1
             # prochain = première occurrence encore à venir (y compris aujourd'hui), non journée entière passée
-            if prochain is None:
+            if prochain is None and not ev.get("fete"):        # 1.0.69 : un anniversaire ne cache pas le prochain rendez-vous
                 fin_ev = e + 86400 if jd else e + 3600
                 if fin_ev >= now:
                     prochain = {"titre": ev["titre"] or "(sans titre)", "debut": e, "lieu": ev["lieu"] or None,

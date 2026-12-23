@@ -19,6 +19,7 @@ import { galerieOuverte } from "../galerie.js";                                 
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
 import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
 import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
+import { bandeJournee, pucesEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
@@ -679,7 +680,8 @@ if (typeof window !== "undefined") {
 
 /** En bas à droite de l'écran : le mode actif et, en mode Invités, sa pastille (l'accueil des invités a la sienne). */
 function coinEcran(e, page) {
-  const mode = e.mode?.actif && e.mode.actif !== "normal" ? pastilleMode(e) : "", inv = invites(e).actif && page !== "invites" ? pastilleInvites(e) : "";
+  const pomo = pastillePomodoro(e, page), pose = pomodoro(e).mode_pose;              // 1.0.69 : la séance dit déjà le mode Travail qu'elle a posé
+  const mode = pomo + (e.mode?.actif && e.mode.actif !== "normal" && !pose ? pastilleMode(e) : ""), inv = invites(e).actif && page !== "invites" ? pastilleInvites(e) : "";
   return mode || inv ? `<div class="mode-ecran">${inv}${mode}</div>` : "";
 }
 
@@ -714,12 +716,16 @@ function rendreAffichage(e, tete) {
     ? pageMusique(e, MORCEAUX)
     : liste[page] === "invites"
     ? pageInvites(e, favorisHtml(e))
+    : liste[page] === "courses"
+    ? pageCourses(e)
+    : liste[page] === "pomodoro"
+    ? pagePomodoro(e)
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-       ${bandeTableau(e, true)}
+       ${bandeTableau(e, true, pucesEcran(e))}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${["matin", "invites", "musique", "jour"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+    ${["matin", "invites", "musique", "jour", "courses", "pomodoro"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -804,6 +810,7 @@ export default {
     ${bandeauRetardSauvegarde(e)}
     ${bandeHorloge(e)}
     ${bandeRappels(e)}
+    ${bandeJournee(e)}
     ${bandeTableau(e)}
     ${bandeModes(e)}
     ${bandeParler()}

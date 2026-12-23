@@ -130,6 +130,7 @@ class Modes:
         self.state = hub.node.state
         self.lock = threading.RLock()
         self._debits = {}
+        self.version = 0                 # 1.0.69 : +1 à chaque changement de mode (pomodoro.py : « quelqu'un l'a-t-il changé ? »)
         self.retenues = []               # Cinéma : alertes non critiques en attente (persistées : CLE_RETENUES)
         self.retenues_perdues = {"warn": 0, "info": 0}
         self.retenues_mode = "cinema"    # 1.0.63 : mode qui a retenu la file (Cinéma ou Travail), pour le résumé
@@ -315,7 +316,12 @@ class Modes:
             self._debit(client)
             return self.changer(mode, duree, jusqua=jusqua, retour=retour)
 
-    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None):
+    def imposer(self, mode, debut=None, fin=None, duree=None, plus=None):
+        """1.0.69 (pomodoro.py, appel interne) : un mode avec une fin exacte (et, pour revenir au mode d'avant, son début).
+        `plus` : clés d'état à écrire dans la même écriture."""
+        return self.changer(mode, duree, exact=(debut, fin), plus=plus)
+
+    def changer(self, mode, duree=None, origine="manuel", jusqua=None, retour=None, exact=None, plus=None):
         """Passe au mode `mode` (le mode actif est d'abord défait). Une écriture ; aucune si rien ne change.
         A59-11 : le verrou de Donnees entoure la lecture et l'écriture de ses réglages (ordre : Modes, puis Donnees,
         puis State ; Donnees ne prend jamais celui de Modes)."""
@@ -323,6 +329,8 @@ class Modes:
             now = int(self.sys.now())
             cur = self.etat()
             if mode == "normal" and cur["id"] == "normal":
+                if plus:
+                    self.state.set_plusieurs(plus)
                 return self.status()
             en_cours, apres = {}, []
             remis = self._restaurer(cur, en_cours, apres) if cur["id"] != "normal" else []
@@ -335,11 +343,13 @@ class Modes:
                     avant[k] = self._lire(k, en_cours)
                     pose[k] = v
                     self._poser(k, v, en_cours, apres)
-                nouveau.update(debut=now, fin=self.fin_pour(duree, now, jusqua, retour), duree=duree, avant=avant,
-                               pose=pose, chaleur=False)
+                debut, fin = exact if exact else (None, self.fin_pour(duree, now, jusqua, retour))
+                nouveau.update(debut=now if debut is None else debut, fin=fin, duree=duree, avant=avant, pose=pose, chaleur=False)
             en_cours[CLE] = nouveau
+            en_cours.update(plus or {})
             sortie_cinema = cur["id"] in ("cinema", "travail")
             self.state.set_plusieurs(en_cours)
+            self.version += 1
             self._touches = set()
             for f in apres:
                 try:
@@ -405,6 +415,7 @@ class Modes:
                  "touches": [k for k in e["touches"] if k in REGLAGES["absent"]], "chaleur": False,
                  "apres_vacances": True}
             self.state.set(CLE, n)
+            self.version += 1
         self._appliquer_ecran()
         try:
             self.hub.alerte("mode", "warn", FIN_VACANCES)          # journal, interface

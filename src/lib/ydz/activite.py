@@ -123,6 +123,8 @@ def libelle(node, path, b, d):
         a = b.get("action") if isinstance(b.get("action"), str) else None
         if a == "regler":
             return "Rappel modifié" if "id" in b else "Rappel ajouté"
+        if a == "anniversaire":                   # 1.0.69
+            return "Anniversaire modifié" if "id" in b else "Anniversaire ajouté"
         return {"supprimer": "Rappel supprimé", "fait": "Rappel fait"}.get(a, "Rappels")
     if path == "/api/ecran-vivant":               # 1.0.68 : écran vivant (jamais le texte d'un message)
         return {"message": "Message envoyé à l'écran de la tour", "message_fermer": "Message fermé sur l'écran de la tour",
@@ -136,6 +138,16 @@ def libelle(node, path, b, d):
                 "favori": "Minuteur favori modifié" if m else "Minuteur favori ajouté",
                 "favori_supprimer": "Minuteur favori supprimé"}.get(
                     b.get("action") if isinstance(b.get("action"), str) else None, "Tableau de l'écran")
+    a69 = b.get("action") if isinstance(b.get("action"), str) else None
+    if path == "/api/courses":                    # 1.0.69 : jamais le nom d'un article
+        return {"ajouter": "Liste de courses : article ajouté", "vider_coches": "Liste de courses : articles cochés retirés",
+                "supprimer": "Liste de courses : article retiré"}.get(a69, "Liste de courses modifiée")
+    if path == "/api/pomodoro":
+        return {"demarrer": "Pomodoro démarré", "arreter": "Pomodoro arrêté", "passer": "Pomodoro : phase passée"}.get(a69, "Pomodoro : réglages")
+    if path == "/api/ciel":
+        return "Alertes météo : réglages" if a69 == "alertes" else "Luminosité de l'écran selon le soleil : réglage"
+    if path == "/api/resume-soir":
+        return "Résumé du soir : réglages"
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)

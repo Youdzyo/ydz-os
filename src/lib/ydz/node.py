@@ -1756,6 +1756,70 @@ def h_tableau_set(n, r):
     return dict(etat, ok=True)
 
 
+# --- quotidien, suite (1.0.69) : liste de courses, Pomodoro, soleil et lune, alertes météo, résumé du soir, export .ics.
+# Lire : « lecture » ; changer : « action » (l'écran de la tour ou une session PIN), sans preuve forte : des textes affichés, des
+# choix dans des listes fermées, aucune destination, rien d'exécuté. En mode Invités, l'écran n'a accès à aucune de ces routes.
+@route("GET", "/api/courses", "lecture", hub=True)
+def h_courses(n, r):
+    return n.hub.courses.status()
+
+
+@route("POST", "/api/courses", "action", hub=True)
+def h_courses_set(n, r):
+    if r.b.get("action") == "cocher":
+        r.ctx["pas_de_journal"] = True                 # un article coché n'écrit que la liste, pas une ligne de journal
+    etat, plus = n.hub.courses.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True, **plus)
+
+
+@route("GET", "/api/pomodoro", "lecture", hub=True)
+def h_pomodoro(n, r):
+    return n.hub.pomodoro.status()
+
+
+@route("POST", "/api/pomodoro", "action", hub=True)
+def h_pomodoro_set(n, r):
+    etat = n.hub.pomodoro.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True)
+
+
+@route("GET", "/api/ciel", "lecture", hub=True)
+def h_ciel(n, r):
+    return n.hub.ciel.status()
+
+
+@route("POST", "/api/ciel", "action", hub=True)
+def h_ciel_set(n, r):
+    etat = n.hub.ciel.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True)
+
+
+@route("GET", "/api/resume-soir", "lecture", hub=True)
+def h_resume_soir(n, r):
+    """Avec l'aperçu : ce que le message dirait maintenant."""
+    return dict(n.hub.resume_soir.status(), apercu=n.hub.resume_soir.apercu())
+
+
+@route("POST", "/api/resume-soir", "action", hub=True)
+def h_resume_soir_set(n, r):
+    etat = n.hub.resume_soir.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True)
+
+
+@route("GET", "/api/quotidien/ics", "lecture", hub=True)
+def h_quotidien_ics(n, r):
+    """Les rappels, réveils qui se répètent et anniversaires, en .ics (ydz/ics.py). Composé à la demande, jamais écrit sur le
+    disque, jamais publié à une adresse : il faut une session PIN ou l'écran de la tour."""
+    from .ics import NOM, fichier
+    from .photos import Fichier
+    return Fichier(fichier(n.hub), "text/calendar; charset=utf-8",
+                   {"Content-Disposition": 'attachment; filename="%s"' % NOM, "Cache-Control": "no-store"})
+
+
 @route("GET", "/api/invites", "lecture", hub=True)
 def h_invites(n, r):
     return n.hub.invites.status()
@@ -1924,7 +1988,7 @@ def h_raccourcis_set(n, r):
 # Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
 # pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
 # Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
-RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|parler"
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|parler"
 
 
 @route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)

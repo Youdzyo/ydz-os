@@ -39,6 +39,10 @@ from .ecran_vivant import EcranVivant
 from .tableau import Tableau
 from .invites import Invites
 from .agenda_tour import AgendaTour
+from .courses import Courses
+from .pomodoro import Pomodoro
+from .ciel import Ciel
+from .resume_soir import ResumeSoir
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
@@ -387,6 +391,11 @@ class Hub:
         self.ecran_vivant = EcranVivant(self)         # 1.0.68 : messages, télécommande, carrousel, veilleuse, économiseur
         self.tableau = Tableau(self)                  # 1.0.68 : post-it, comptes à rebours, minuteurs favoris
         self.invites = Invites(self)                  # 1.0.68 : mode Invités de l'écran (filtre fait par le démon)
+        self.courses = Courses(self)                  # 1.0.69 : liste de courses partagée
+        self.pomodoro = Pomodoro(self)                # 1.0.69 : Pomodoro, lié au mode Travail
+        self.ciel = Ciel(self)                        # 1.0.69 : soleil, lune, luminosité du soir, alertes météo
+        self.resume_soir = ResumeSoir(self)           # 1.0.69 : un message le soir, éteint par défaut
+        self.agenda.locaux_journee = self.quotidien.anniversaires_du_jour
         self.voisins.mode_absent = self.modes.absent
         self.apps_avis = AvisApps(self)               # 1.0.67 : horaires, limites retirées, suspensions, boucles de chaque Pi
         self.alertes_sante = AlertesSante(self)       # 1.0.66 : courant, stockage, intégrité de chaque Pi
@@ -559,6 +568,9 @@ class Hub:
             self.invites.tick()               # 1.0.68 : fin du mode Invités (une écriture)
         except Exception:
             pass
+        self.pomodoro.tick()                  # 1.0.69 : fin d'une phase (ne lève jamais, comme les deux suivants)
+        self.ciel.tick()                      # luminosité du soir, alertes météo (une écriture par alerte)
+        self.resume_soir.tick()               # le message du soir (une écriture par jour, s'il est allumé)
         try:
             self.musique.tick()               # 1.0.63 : volume de nuit (deux écritures par nuit au plus)
         except Exception:
@@ -865,6 +877,8 @@ class Hub:
                 "ecran_vivant": self._bloc(self.ecran_vivant.status),       # 1.0.68
                 "tableau": self._bloc(self.tableau.status),                 # 1.0.68 : post-it, comptes à rebours, favoris
                 "invites": self._bloc(self.invites.status),                 # 1.0.68
+                "courses": self._bloc(self.courses.status), "pomodoro": self._bloc(self.pomodoro.status),      # 1.0.69
+                "ciel": self._bloc(self.ciel.status), "resume_soir": self._bloc(self.resume_soir.status),      # 1.0.69
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),

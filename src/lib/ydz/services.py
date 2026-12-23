@@ -178,6 +178,8 @@ class Screen:
         self.asleep = False
         self.path = None
         self._lum = None                  # 1.0.68 : luminosité de la télécommande (en mémoire, jamais écrite)
+        self.soleil = None                # 1.0.69 : luminosité baissée après le coucher du soleil (ciel.py), en mémoire
+        self.sur_manuel = None            # 1.0.69 : fonction(durable), appelée quand Justin règle la luminosité lui-même
         self._find()
         self._apply()
 
@@ -200,12 +202,24 @@ class Screen:
             self.sys.write_sys(self.path + "/bl_power", 0)
             self.sys.write_sys(self.path + "/brightness", max(1, self.max * pct // 100))
 
+    def reglee(self):
+        """Le réglage de Justin (Réglages › Général), sans la télécommande ni le soleil."""
+        return int(self.state.get("ecran_lum", 80))
+
     def luminosite(self):
-        return self._lum if self._lum is not None else int(self.state.get("ecran_lum", 80))
+        if self.soleil is not None:
+            return self.soleil
+        return self._lum if self._lum is not None else self.reglee()
+
+    def _a_la_main(self, durable):
+        self.soleil = None
+        if self.sur_manuel is not None:
+            self.sur_manuel(durable)
 
     def eclairer(self, pct):
         """1.0.68 : télécommande de l'écran : jusqu'au prochain réglage ou redémarrage du démon, sans rien écrire."""
         self._lum = pct
+        self._a_la_main(False)
         self.activity()
         self._apply()
 
@@ -241,6 +255,7 @@ class Screen:
                 raise ApiError(400, "La luminosité va de 5 à 100.", "luminosite")
             self._lum = None
             self.state.set("ecran_lum", luminosite)
+            self._a_la_main(True)
         if veille_min is not None:
             if not isinstance(veille_min, int) or isinstance(veille_min, bool) or not 0 <= veille_min <= 240:
                 raise ApiError(400, "La veille va de 0 (jamais) à 240 minutes.", "veille")

@@ -23,6 +23,8 @@ import rapport from "./vues/rapport.js";                                    // 1
 import ecran from "./vues/ecran.js";                                        // 1.0.68 : télécommande de l'écran de la tour
 import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites, ordreRecent } from "./ecran.js";   // 1.0.68
 import { actionsTableau } from "./tableau.js";                              // 1.0.68 : post-it, comptes à rebours, favoris
+import journee from "./vues/journee.js";                                    // 1.0.69 : page « Quotidien »
+import { actionsJournee, etatJournee } from "./journee.js";                 // 1.0.69 : courses, Pomodoro (écran de la tour, accueil)
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
@@ -38,7 +40,7 @@ import { bandeauEco, actionsModes } from "./vues/donnees.js";                   
 import { actionsGalerie } from "./vues/photos.js";                              // 1.0.65 : galerie du cadre photo
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran, quotidien: journee };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
 // accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
 const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
@@ -125,6 +127,7 @@ const globales = {
     ...actionsQuotidien, // 1.0.63 : rappels (panneau, « Fait »)
     ...actionsEcran,     // 1.0.68 : message, veilleuse, carte Wi-Fi, mode Invités (écran de la tour)
     ...actionsTableau,   // 1.0.68 : post-it, minuteurs favoris
+    ...actionsJournee,   // 1.0.69 : cocher un article, Pomodoro, pages « Courses » et « Pomodoro » de l'écran
     ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
@@ -325,6 +328,7 @@ function etatRecu(e) {
   // 1.0.57 : une sonnerie rallume l'écran ; 1.0.63 : un lever de soleil, une carte de rappel qui sonne aussi
   const reveille = e.horloge?.sonnerie || e.horloge?.aube || e.horloge?.rappel_son;
   if (S.veille && reveille) sortirVeille();
+  etatJournee(e);                                    // 1.0.69 : sonnerie d'un changement de phase du Pomodoro
   etatEcran(e);                                      // 1.0.68 : télécommande, économiseur, mode Invités
   if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille && !reveille) {
     // L'écran dort : on arrête les mises à jour, un voile attend le prochain appui.

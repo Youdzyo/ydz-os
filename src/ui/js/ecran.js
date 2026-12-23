@@ -26,12 +26,14 @@ const Q = new URLSearchParams(typeof location !== "undefined" ? location.search 
 export const PAGES = [                        // télécommande : liste FERMÉE (la même que le démon)
   ["accueil", "Accueil", "house"], ["cadre", "Cadre photo", "images"], ["scene", "Bureaux", "bot"],
   ["agenda", "Agenda", "calendar"], ["musique", "Musique", "music"], ["veilleuse", "Veilleuse", "lightbulb"],
+  ["courses", "Courses", "shopping-basket"], ["pomodoro", "Pomodoro", "timer"],                                     // 1.0.69
 ];
-export const PAGES_CARROUSEL = [["accueil", "Accueil"], ["cadre", "Cadre photo"], ["scene", "Bureaux"], ["agenda", "Agenda"], ["meteo", "Météo et maison"]];
+export const PRIVEES = ["agenda", "courses", "pomodoro"];      // jamais en mode Invités (le démon refuse aussi)
+export const PAGES_CARROUSEL = [["accueil", "Accueil"], ["cadre", "Cadre photo"], ["scene", "Bureaux"], ["agenda", "Agenda"], ["meteo", "Météo et maison"], ["courses", "Courses"]];
 export const TEINTES = [["bougie", "Bougie"], ["ambre", "Ambre"], ["peche", "Pêche"], ["corail", "Corail"], ["rose", "Rose"], ["miel", "Miel"]];
 export const INTENSITES = [["faible", "Faible"], ["moyenne", "Moyenne"], ["forte", "Forte"]];
 export const ECONOMISEURS = [["aucun", "Rien", "circle-slash"], ["volets", "Horloge à volets", "clock"], ["etoiles", "Ciel étoilé", "sparkles"], ["aquarium", "Aquarium", "fish"]];
-const NOM_PAGE = { accueil: "tour", cadre: "photos", scene: "agents", agenda: "jour", musique: "musique", meteo: "maison" };
+const NOM_PAGE = { accueil: "tour", cadre: "photos", scene: "agents", agenda: "jour", musique: "musique", meteo: "maison", courses: "courses", pomodoro: "pomodoro" };
 const PAUSE_MS = 120000;                      // un toucher met le carrousel en pause 2 minutes
 
 const texte = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
@@ -166,6 +168,7 @@ export function pagesVivantes(base, e) {
   if (seul) l = [...new Set(["invites", ...l.filter((p) => p !== "invites" && permise(p))])];
   const voulue = v.tele.page && nom(v.tele.page);
   if (voulue && permise(voulue) && !l.includes(voulue)) l = [...l, voulue];
+  if (enVisite() && permise(E.visite) && !l.includes(E.visite)) l = [...l, E.visite];
   return l;
 }
 const C = { i: 0, depuis: 0 };
@@ -173,6 +176,7 @@ const modulo = (a, n) => ((a % n) + n) % n;
 /** Rang de la page que la télécommande ou le carrousel impose, ou null. `defaut` : rang sans eux. */
 export function rangVivant(liste, e, defaut) {
   const v = vivant(e);
+  if (enVisite() && liste.includes(E.visite)) return liste.indexOf(E.visite);      // 1.0.69 : ouverte d'un toucher, sur cet écran
   const p = v.tele.page && (invites(e).restreint && v.tele.page === "accueil" ? "invites" : NOM_PAGE[v.tele.page]);
   if (p && liste.includes(p)) return liste.indexOf(p);
   if (galerieOuverte() && liste.includes("photos")) return liste.indexOf("photos");
@@ -191,7 +195,16 @@ const efface = (e) => Boolean(critique(e) || sonnerieEnCours(e) || e?.horloge?.a
 // ------------------------------------------------------------------------------------------------ une fois par seconde
 /** Un ordre de la télécommande vient d'arriver : la page change tout de suite, sans attendre une transition. */
 export const ordreRecent = () => Date.now() - E.ordre < 1500;
-const E = { ordre: 0, geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
+/** 1.0.69 : « Courses » ou « Pomodoro » touché sur l'écran : sa page reste tant qu'on la touche, puis l'écran reprend sa place après
+    2 minutes. Rien n'est envoyé à la tour. */
+const enVisite = () => Boolean(E.visite) && Date.now() - E.geste < PAUSE_MS;
+export function visiter(page) {
+  E.visite = page;
+  E.ordre = Date.now();                       // sans transition, comme un ordre de la télécommande
+  if (!page && vivant().tele.page) agir("/api/ecran-vivant", { action: "tele", commande: "auto" }).catch(() => {});
+  rendre();
+}
+const E = { visite: null, ordre: 0, geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
 const sansToucher = () => Date.now() - Math.max(E.geste, E.debut || 0);
 function economiseurVoulu(e) {
   if (!ecranTour() || S.veille || deNuit(e) || document.hidden) return null;
@@ -238,6 +251,7 @@ export function etatEcran(e) {
   E.restreint = i.restreint;
   if (v.tele.n !== E.n) {
     E.n = v.tele.n;
+    E.visite = null;
     C.depuis = E.ordre = Date.now();
     if (ecranTour()) {
       E.eco = null; E.geste = 0; E.debut = Date.now();       // un ordre vaut un toucher pour l'économiseur, pas pour le carrousel
@@ -252,7 +266,7 @@ if (typeof document !== "undefined") {
   const avaler = (ev) => { ev.preventDefault(); ev.stopPropagation(); E.avale = Date.now() + 700; };
   document.addEventListener("pointerdown", (ev) => {
     if (ev.isTrusted === false) return;
-    const surCalque = ev.target?.closest?.(".ev-message, .ev-wifi, .ev-veilleuse, .sonnerie, .aube, .rappels-ecran, .calques");
+    const surCalque = ev.target?.closest?.(".jn-ecran, .ev-message, .ev-wifi, .ev-veilleuse, .sonnerie, .aube, .rappels-ecran, .calques");
     E.geste = Date.now();
     if (E.eco) { E.eco = null; avaler(ev); rendre(); return; }
     if (S.affichage && E.kiosque === false && !surCalque && !invites().restreint && !S.veille) {

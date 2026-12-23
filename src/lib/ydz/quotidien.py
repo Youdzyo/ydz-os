@@ -34,6 +34,12 @@ Modes (modes.py) : la sonnerie courte ne joue qu'en mode Normal, et jamais la nu
 la tour ne la montre qu'une fois la nuit finie). Vacances : rien ne sonne sur la tour, la notification téléphone part si
 elle est cochée. Travail, Cinéma : sans sonnerie ; leurs notifications sont retenues comme les autres.
 
+Anniversaires et dates qui reviennent (1.0.69) : le MÊME mécanisme, avec une fréquence de plus, « annee » : un prénom, un jour et
+un mois, l'année de départ si on veut l'âge, une carte le jour même et, au choix, N jours avant. Une liste à part (40 au plus, clé
+« anniversaires » de l'état : une version plus ancienne l'ignore sans l'effacer), publiée à part des rappels ; les cartes, « Fait »,
+la sonnerie, la notification (décochée au départ), le rattrapage et les modes sont ceux d'un rappel. Le 29 février tombe le 28 les
+années ordinaires, comme dans tableau.py.
+
 Écritures sur la carte SD (clé « quotidien » de l'état) : à la création, la modification, la suppression, au déclenchement
 et à « Fait » ; jamais une écriture par minute. Rien de cet état ne va à l'espace visiteurs (liste blanche de
 visiteur.etat_public).
@@ -60,11 +66,18 @@ DATE_MAX_JOURS = 366              # un rendez-vous : d'aujourd'hui à un an
 PURGE_JOURS = 7                   # un rendez-vous passé (et sans carte) disparaît 7 jours après
 DEBIT_MAX, DEBIT_FENETRE = 30, 60
 RE_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+CLE_ANNIV = "anniversaires"       # 1.0.69
+MAX_ANNIV = 40
+GENRES_ANNIV = ("anniversaire", "date")   # « Léa » (l'âge) ; « Contrôle technique » (une date qui revient)
+AVANCES = (0, 1, 2, 3, 7, 14)     # rappel N jours avant, en plus du jour même (0 : non)
+ANNEE_MIN = 1900
+JOURS_MOIS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 ACTIONS = {
     "regler": {"id", "nom", "heure", "icone", "frequence", "jours", "jour_mois", "date", "depart", "annonce", "notifier",
                "actif"},
     "supprimer": {"id"},
     "fait": {"id"},
+    "anniversaire": {"id", "genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier", "actif"},
 }
 LIBELLES_ICONES = {"poubelle": "Poubelle", "plante": "Plante", "courses": "Courses", "rendez-vous": "Rendez-vous",
                    "sport": "Sport", "autre": "Autre"}
@@ -95,9 +108,35 @@ def dernier_du_mois(a, m):
     return (suivant - _dt.timedelta(days=1)).day
 
 
+def fete_le(r, d):
+    """1.0.69 : l'anniversaire `r` tombe-t-il le jour `d` ? (29 février : le 28 les années ordinaires)"""
+    if (r["mois"], r["jour"]) == (2, 29) and dernier_du_mois(d.year, 2) == 28:
+        return (d.month, d.day) == (2, 28)
+    return (d.month, d.day) == (r["mois"], r["jour"])
+
+
+def prochaine_fete(r, auj):
+    """Le prochain jour (aujourd'hui compris) où tombe l'anniversaire `r`."""
+    for a in (auj.year, auj.year + 1):
+        d = _dt.date(a, r["mois"], min(r["jour"], dernier_du_mois(a, r["mois"])))
+        if d >= auj:
+            return d
+
+
+def age_le(r, d):
+    """« 30 ans » (ou depuis combien d'années), si l'année est connue."""
+    return d.year - r["annee"] if r["annee"] and d.year > r["annee"] else None
+
+
+def titre_fete(r, nom):
+    return "Anniversaire : %s" % nom if r["genre"] == "anniversaire" and not nom.lower().startswith("anniversaire") else nom
+
+
 def tombe_le(r, d):
     """Le rappel `r` a-t-il une échéance le jour `d` (datetime.date) ?"""
     f = r["frequence"]
+    if f == "annee":                                      # le jour même, et `avance` jours avant
+        return fete_le(r, d) or bool(r["avance"]) and fete_le(r, d + _dt.timedelta(days=r["avance"]))
     if f == "jour":
         return True
     if f == "date":
@@ -154,6 +193,28 @@ class Quotidien:
                 "annonce": r["annonce"], "notifier": r["notifier"], "actif": r["actif"],
                 "modifie": min(r["modifie"], int(now)) if entier(r.get("modifie"), 0, 2 ** 40) else 0}
 
+    @staticmethod
+    def _anniv(i, genre, nom, jour, mois, annee, avance, heure, annonce, notifier, actif, modifie):
+        """Un anniversaire : la même forme qu'un rappel, plus sa date."""
+        return {"id": i, "nom": nom, "heure": heure, "icone": "anniversaire", "frequence": "annee", "jours": [], "jour_mois": None,
+                "date": None, "depart": None, "annonce": annonce, "notifier": notifier, "actif": actif, "modifie": modifie,
+                "genre": genre, "jour": jour, "mois": mois, "annee": annee, "avance": avance}
+
+    def _propre_anniv(self, r, now):
+        """Un anniversaire lu de l'état, revérifié ; None s'il est abîmé."""
+        try:
+            if not (RE_ID.fullmatch(r["id"]) and r["genre"] in GENRES_ANNIV and isinstance(r["nom"], str) and len(r["nom"]) <= NOM_BRUT_MAX
+                    and nettoyer_nom(r["nom"]) and entier(r["mois"], 1, 12) and entier(r["jour"], 1, JOURS_MOIS[r["mois"] - 1])
+                    and (r["annee"] is None or entier(r["annee"], ANNEE_MIN, 9999)) and type(r["avance"]) is int
+                    and r["avance"] in AVANCES and RE_HEURE.fullmatch(r["heure"]) and r["annonce"] in ANNONCES
+                    and isinstance(r["notifier"], bool) and isinstance(r["actif"], bool)):
+                return None
+        except (KeyError, TypeError):
+            return None
+        return self._anniv(r["id"], r["genre"], nettoyer_nom(r["nom"]), r["jour"], r["mois"], r["annee"], r["avance"], r["heure"],
+                           r["annonce"], r["notifier"], r["actif"],
+                           min(r["modifie"], int(now)) if entier(r.get("modifie"), 0, 2 ** 40) else 0)
+
     def _lire(self):
         now = self.sys.now()
         d = self.state.get(CLE)
@@ -163,6 +224,14 @@ class Quotidien:
             x = self._propre(r, now)
             if x is not None and len(rappels) < MAX_RAPPELS and all(y["id"] != x["id"] for y in rappels):
                 rappels.append(x)
+                corrige = corrige or (entier(r.get("modifie"), 0, 2 ** 40) and r["modifie"] > now)
+        an = self.state.get(CLE_ANNIV)                          # 1.0.69
+        n = 0
+        for r in an.get("liste") if isinstance(an, dict) and isinstance(an.get("liste"), list) else []:
+            x = self._propre_anniv(r, now)
+            if x is not None and n < MAX_ANNIV and all(y["id"] != x["id"] for y in rappels):
+                rappels.append(x)
+                n += 1
                 corrige = corrige or (entier(r.get("modifie"), 0, 2 ** 40) and r["modifie"] > now)
         ids = {r["id"] for r in rappels}
         faits = {k: v for k, v in (d.get("faits") if isinstance(d.get("faits"), dict) else {}).items()
@@ -183,8 +252,14 @@ class Quotidien:
         return {"rappels": rappels, "faits": faits, "cartes": cartes, "corrige": corrige}
 
     def _ecrire(self, d):
-        self.state.set(CLE, {"rappels": [dict(r, jours=list(r["jours"])) for r in d["rappels"]],
-                             "faits": dict(d["faits"]), "cartes": [dict(c) for c in d["cartes"]]})
+        v = {"rappels": [dict(r, jours=list(r["jours"])) for r in d["rappels"] if r["frequence"] != "annee"],
+             "faits": dict(d["faits"]), "cartes": [dict(c) for c in d["cartes"]]}
+        an = {"liste": [{k: r[k] for k in ("id", "genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier", "actif",
+                                           "modifie")} for r in d["rappels"] if r["frequence"] == "annee"]}
+        if an["liste"] or self.state.get(CLE_ANNIV) is not None:
+            self.state.set_plusieurs({CLE: v, CLE_ANNIV: an})   # une seule écriture
+        else:
+            self.state.set(CLE, v)
         try:                                   # l'agenda du jour (rendez-vous) se recalcule tout de suite
             self.hub.agenda._version += 1
         except Exception:
@@ -228,6 +303,18 @@ class Quotidien:
                 out.append((int(c), r["nom"] or "Rendez-vous"))
         return sorted(out)
 
+    def anniversaires_du_jour(self, t):
+        """1.0.69, pour agenda.py : ce qui tombe le jour local de l'instant t -> [« Anniversaire : Léa (30 ans) »]."""
+        j = jour_local(t)
+        with self.lock:
+            d = self._lire()
+        out = []
+        for r in d["rappels"]:
+            if r["frequence"] == "annee" and r["actif"] and fete_le(r, j):
+                a = age_le(r, j)
+                out.append("%s%s" % (titre_fete(r, r["nom"]), " (%d an%s)" % (a, "s" * (a > 1)) if a else ""))
+        return out
+
     # =========================================================================================== contexte
     def _mode(self):
         try:
@@ -269,16 +356,36 @@ class Quotidien:
             r = par_id[c["id"]]
             cartes.append({"id": c["id"], "nom": r["nom"], "icone": r["icone"], "heure": r["heure"], "depuis": c["depuis"],
                            "son": c["son"] and now - c["depuis"] < SON_S, "date": r["date"]})
-        auj = jour_local(now).isoformat()
-        return {"rappels": [{"id": r["id"], "nom": r["nom"], "heure": r["heure"], "icone": r["icone"],
+        jour = jour_local(now)
+        for c in cartes:                                       # 1.0.69 : « aujourd'hui », « dans 3 jours », recalculé à la lecture
+            r = par_id[c["id"]]
+            if r["frequence"] == "annee":
+                fete = self._fete_de_la_carte(r, next(x["cle"] for x in d["cartes"] if x["id"] == c["id"]), jour)
+                c["anniversaire"] = {"genre": r["genre"], "jours": (fete - jour).days, "age": age_le(r, fete)}
+        auj = jour.isoformat()
+        anniv = []
+        for r in d["rappels"]:
+            if r["frequence"] == "annee":
+                fete = prochaine_fete(r, jour)
+                anniv.append(dict({k: r[k] for k in ("id", "genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier",
+                                                     "actif")}, prochain=fete.isoformat(), jours=(fete - jour).days,
+                                  age=age_le(r, fete)))
+        return {"anniversaires": sorted(anniv, key=lambda x: (x["jours"], x["nom"])),
+                "rappels": [{"id": r["id"], "nom": r["nom"], "heure": r["heure"], "icone": r["icone"],
                              "frequence": r["frequence"], "jours": list(r["jours"]), "jour_mois": r["jour_mois"],
                              "date": r["date"], "depart": r["depart"], "annonce": r["annonce"], "notifier": r["notifier"],
                              "actif": r["actif"], "prochain": self.prochain(r, now),
                              "passe": r["frequence"] == "date" and (r["id"] in d["faits"] or r["date"] < auj)}
-                            for r in d["rappels"]],
+                            for r in d["rappels"] if r["frequence"] != "annee"],
                 "cartes": cartes, "attente_matin": nuit and bool(cartes), "muet": self.muet(), "heure": int(now),
-                "bornes": {"rappels": MAX_RAPPELS, "nom": NOM_MAX, "rattrapage_h": RATTRAPAGE_S // 3600,
+                "bornes": {"rappels": MAX_RAPPELS, "anniversaires": MAX_ANNIV, "avances": list(AVANCES), "nom": NOM_MAX, "rattrapage_h": RATTRAPAGE_S // 3600,
                            "date_jours": DATE_MAX_JOURS}}
+
+    @staticmethod
+    def _fete_de_la_carte(r, cle, jour):
+        """Le jour de fête dont parle une carte (« cle » : le jour où elle est apparue) : ce jour-là, ou `avance` jours après."""
+        d = lire_date(cle[:10]) or jour
+        return d if fete_le(r, d) else d + _dt.timedelta(days=r["avance"])
 
     # =========================================================================================== la route
     def _debit(self, client):
@@ -301,7 +408,7 @@ class Quotidien:
             raise ApiError(400, "Corps invalide.", "champ")
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
-            raise ApiError(400, "Action inconnue (regler, supprimer, fait).", "action")
+            raise ApiError(400, "Action inconnue (regler, anniversaire, supprimer, fait).", "action")
         en_trop = set(b) - {"action"} - ACTIONS[action]
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
@@ -311,6 +418,8 @@ class Quotidien:
             d = self._lire()
             if action == "regler":
                 self._regler(d, b, now)
+            elif action == "anniversaire":
+                self._regler_anniv(d, b, now)
             else:
                 i = b.get("id")
                 if not isinstance(i, str) or not RE_ID.fullmatch(i):
@@ -373,7 +482,7 @@ class Quotidien:
             i = b["id"]
             if not isinstance(i, str) or not RE_ID.fullmatch(i):
                 raise ApiError(400, "« id » invalide.", "id")
-            r = next((x for x in d["rappels"] if x["id"] == i), None)
+            r = next((x for x in d["rappels"] if x["id"] == i and x["frequence"] != "annee"), None)
             if r is None:
                 raise ApiError(404, "Ce rappel n'existe pas.", "inconnu_id")
             avant = dict(r, jours=list(r["jours"]))
@@ -381,7 +490,7 @@ class Quotidien:
             for k in ("nom", "heure", "frequence"):
                 if k not in b:
                     raise ApiError(400, "Indique « %s »." % k, k)
-            if len(d["rappels"]) >= MAX_RAPPELS:
+            if sum(x["frequence"] != "annee" for x in d["rappels"]) >= MAX_RAPPELS:
                 raise ApiError(409, "Déjà %d rappels : supprime-en un d'abord." % MAX_RAPPELS, "plein")
             r = {"id": self._nouvel_id(d), "nom": "", "heure": "08:00", "icone": "autre", "frequence": "jour",
                  "jours": [], "jour_mois": None, "date": None, "depart": None, "annonce": "visuel", "notifier": False,
@@ -432,6 +541,59 @@ class Quotidien:
             d["rappels"].append(r)
         self._ecrire(d)
 
+    def _regler_anniv(self, d, b, now):
+        """1.0.69. Sans « id » : crée (nom, jour et mois requis). Avec : modifie les seuls champs donnés."""
+        if "id" in b:
+            if not isinstance(b["id"], str) or not RE_ID.fullmatch(b["id"]):
+                raise ApiError(400, "« id » invalide.", "id")
+            r = next((x for x in d["rappels"] if x["id"] == b["id"] and x["frequence"] == "annee"), None)
+            if r is None:
+                raise ApiError(404, "Cette date n'existe plus.", "inconnu_id")
+        else:
+            for k in ("nom", "jour", "mois"):
+                if k not in b:
+                    raise ApiError(400, "Indique « %s »." % k, k)
+            if sum(x["frequence"] == "annee" for x in d["rappels"]) >= MAX_ANNIV:
+                raise ApiError(409, "Déjà %d dates : supprime-en une d'abord." % MAX_ANNIV, "plein")
+            r = None
+        n = dict(r) if r else self._anniv(self._nouvel_id(d), "anniversaire", "", 1, 1, None, 0, "09:00", "visuel", False, True, 0)
+        n.update({k: b[k] for k in b if k not in ("action", "id")})
+        if n["genre"] not in GENRES_ANNIV:
+            raise ApiError(400, "« genre » : anniversaire ou date.", "genre")
+        if not isinstance(n["nom"], str) or len(n["nom"]) > NOM_BRUT_MAX or not nettoyer_nom(n["nom"]):
+            raise ApiError(400, "Donne un prénom ou un nom (%d caractères au plus)." % NOM_MAX, "nom")
+        n["nom"] = nettoyer_nom(n["nom"])
+        if not entier(n["mois"], 1, 12):
+            raise ApiError(400, "« mois » : de 1 à 12.", "mois")
+        if not entier(n["jour"], 1, JOURS_MOIS[n["mois"] - 1]):
+            raise ApiError(400, "Ce jour n'existe pas dans ce mois.", "jour")
+        auj = jour_local(now)
+        if n["annee"] is not None:
+            if not entier(n["annee"], ANNEE_MIN, auj.year):
+                raise ApiError(400, "« annee » : de %d à %d, ou rien." % (ANNEE_MIN, auj.year), "annee")
+            if (n["mois"], n["jour"]) == (2, 29) and dernier_du_mois(n["annee"], 2) == 28:
+                raise ApiError(400, "Il n'y a pas eu de 29 février cette année-là.", "annee")
+            if (n["annee"], n["mois"], n["jour"]) > (auj.year, auj.month, auj.day):
+                raise ApiError(400, "Cette date est dans le futur.", "annee")
+        if type(n["avance"]) is not int or n["avance"] not in AVANCES:
+            raise ApiError(400, "« avance » : %s jours." % ", ".join(map(str, AVANCES)), "avance")
+        if not isinstance(n["heure"], str) or not RE_HEURE.fullmatch(n["heure"]):
+            raise ApiError(400, "« heure » : de la forme 09:00.", "heure")
+        if n["annonce"] not in ANNONCES:
+            raise ApiError(400, "« annonce » : visuel ou son.", "annonce")
+        for k in ("notifier", "actif"):
+            if not isinstance(n[k], bool):
+                raise ApiError(400, "« %s » doit valoir vrai ou faux." % k, k)
+        if n == r:
+            return                                       # rien ne change : aucune écriture
+        if r is None or any(n[k] != r[k] for k in ("jour", "mois", "avance", "heure", "actif")):
+            n["modifie"] = int(now)                      # jamais de carte pour une heure déjà passée au moment du réglage
+        if r is None:
+            d["rappels"].append(n)
+        else:
+            d["rappels"] = [n if x is r else x for x in d["rappels"]]
+        self._ecrire(d)
+
     # =========================================================================================== boucle
     def tick(self):
         """Boucle du hub (toutes les 2 s) ; le calcul ne se fait qu'une fois par minute. Ne lève jamais."""
@@ -477,7 +639,7 @@ class Quotidien:
                     oubliees += 1
                     continue
                 son = r["annonce"] == "son" and son_permis and now - c < SON_S
-                if any(x["id"] == r["id"] for x in d["cartes"]):
+                if any(x["id"] == r["id"] for x in d["cartes"]) and r["frequence"] != "annee":
                     remplacees += 1                       # 1.0.64 : la carte d'avant n'a jamais eu « Fait » : manquée
                 d["cartes"] = [x for x in d["cartes"] if x["id"] != r["id"]]
                 d["cartes"].append({"id": r["id"], "depuis": int(now), "son": son, "cle": cle})
@@ -530,6 +692,19 @@ class Quotidien:
             except Exception:
                 pass
 
+    @staticmethod
+    def _nom_envoye(r, nom, now):
+        """Le nom dans une notification ; pour un anniversaire : « Anniversaire : Léa, dans 3 jours, 30 ans »."""
+        if r["frequence"] != "annee":
+            return nom
+        j = jour_local(now)
+        fete = prochaine_fete(r, j)
+        n, a = (fete - j).days, age_le(r, fete)
+        if n > r["avance"]:                              # vue après minuit : la fête était hier
+            return titre_fete(r, nom)
+        return titre_fete(r, nom) + "%s%s" % (", aujourd'hui" if n == 0 else ", demain" if n == 1 else ", dans %d jours" % n,
+                         ", %d an%s" % (a, "s" * (a > 1)) if a else "")
+
     def _notifier(self, l, now):
         """A63-11 : UNE notification pour tous les rappels de la même minute (« 3 rappels : … », noms nettoyés par
         agents.texte_alerte, bornée). Refusée par le budget (10 par heure) : comptée, et une ligne au journal par heure
@@ -538,7 +713,7 @@ class Quotidien:
             return
         try:
             from .agents import texte_alerte
-            noms = [texte_alerte(r["nom"], 40) or "Rappel" for r in l]
+            noms = [self._nom_envoye(r, texte_alerte(r["nom"], 40) or "Rappel", now) for r in l]
             texte = "Rappel : %s" % noms[0] if len(noms) == 1 else "%d rappels : %s" % (len(noms), ", ".join(noms))
             if len(texte) > 300:
                 texte = texte[:299].rstrip() + "…"

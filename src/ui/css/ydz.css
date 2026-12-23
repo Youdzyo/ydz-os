@@ -3436,3 +3436,142 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
   .ev-veilleuse .ev-pied { opacity: 0; }
   .eco-poisson { left: 14vw; } .eco-poisson.b { left: 62vw; } .eco-poisson.c { left: 38vw; } .eco-poisson.d { left: 78vw; } .eco-bulle { bottom: 30vh; }
 }
+
+/* ======================================================================================================================
+   1.0.69 — quotidien : courses, Pomodoro, dates, météo sur 7 jours, soleil et lune, résumé du soir (vues/journee.js, journee.js)
+   ====================================================================================================================== */
+.jn-onglets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.jn-onglets a { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 6px 8px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-weight: 600; font-size: 16px; }
+.jn-onglets .ic { width: 21px; height: 21px; color: var(--accent-clair); }
+.jn-onglets a.actif { background: var(--accent-fond); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--texte); }
+.jn-une { display: grid; width: 100%; max-width: 760px; margin: 0 auto; }
+.jn-deux { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.jn-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.jn-tete .bloc-titre { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.jn-compte { color: var(--texte-3); font-size: 15px; white-space: nowrap; }
+.jn-seg { display: flex; width: 100%; }
+.jn-seg button { flex: 1 1 auto; padding: 0 8px; min-height: 46px; font-size: 15.5px; }
+.jn-centre { justify-content: center; }
+.jn-suite { text-align: center; color: var(--texte-2); font-size: 16px; }
+.jn-suite.pale { color: var(--texte-3); font-size: 15px; }
+
+/* liste de courses */
+.jn-saisie { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 0.42fr) auto; grid-auto-flow: column; gap: 8px; align-items: center; }
+.jn-saisie .champ { min-width: 0; width: 100%; }
+.jn-liste { display: grid; gap: 6px; }
+.jn-article { display: flex; align-items: center; gap: 2px; min-width: 0; padding-right: 4px; border-radius: 16px; background: var(--surface-2); }
+.jn-cocher { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 6px 8px 6px 14px; border-radius: 16px; text-align: left; pointer-events: auto; }
+.jn-cocher:active { background: var(--surface-3); }
+.jn-cocher .ic { width: 26px; height: 26px; color: var(--accent-clair); }
+.jn-cocher span { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.jn-cocher b { flex: none; max-width: 40%; color: var(--accent-clair); font-size: 15.5px; overflow-wrap: anywhere; }
+.jn-article.coche { background: transparent; box-shadow: inset 0 0 0 1px var(--trait); }
+.jn-article.coche span { color: var(--texte-3); text-decoration: line-through; font-weight: 500; }
+.jn-article.coche :is(.ic, b) { color: var(--texte-3); }
+.jn-article .btn.rond { flex: none; width: 44px; min-height: 44px; }
+
+/* Pomodoro : un anneau qui se remplit (la valeur --p change une fois par seconde, aucune animation) */
+.jn-cadran { --p: 0%; --c: var(--accent); position: relative; display: grid; place-items: center; width: 250px; max-width: 100%; aspect-ratio: 1; margin: 6px auto; border-radius: 50%; background: conic-gradient(var(--c) var(--p), var(--surface-3) 0); }
+.jn-cadran.pause, .jn-cadran.longue { --c: #7fc3a9; }
+.jn-cadran::before { content: ""; position: absolute; inset: 14px; border-radius: 50%; background: var(--fond-cadran, var(--surface)); }
+.jn-cadran > div { position: relative; display: grid; justify-items: center; gap: 8px; }
+.jn-cadran small { display: inline-flex; align-items: center; gap: 8px; color: var(--texte-2); font-size: 17px; font-weight: 600; }
+.jn-cadran small .ic { color: var(--c); }
+.jn-cadran b { font: 500 52px/1 var(--titre); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.jn-points { display: flex; gap: 7px; }
+.jn-points i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--trait-fort); }
+.jn-points i.fait { background: var(--accent); box-shadow: none; }
+.jn-points i.ici { box-shadow: inset 0 0 0 2.5px var(--accent); }
+.jn-reglage { display: grid; gap: 6px; }
+.jn-reglage p { color: var(--texte-2); font-size: 15px; font-weight: 600; }
+
+/* dates */
+.jn-date-rang { display: grid; grid-template-columns: 0.7fr 1.2fr 1.3fr; gap: 10px; }
+.jn-date-rang .qr-heure { flex: none; }
+.jn-date-rang em { font-style: normal; font-weight: 500; }
+.jn-mois { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; padding-right: 10px; }
+.jn-mois .ic { width: 18px; height: 18px; }
+.jn-jours { flex: none; font: 600 16px var(--titre); color: var(--texte-2); white-space: nowrap; }
+.jn-jours.jour-j { padding: 6px 12px; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-size: 14px; }
+
+/* météo sur 7 jours, soleil, lune */
+.jn-maint { display: flex; align-items: center; gap: 16px; }
+.jn-maint > .ic { width: 54px; height: 54px; color: var(--accent); stroke-width: 1.5; }
+.jn-maint > b { font: 400 46px/1 var(--titre); letter-spacing: -0.04em; }
+.jn-maint p { color: var(--texte-2); line-height: 1.35; min-width: 0; }
+.jn-maint small { color: var(--texte-3); font-size: 14.5px; }
+.jn-jours7 { display: grid; }
+.jn-jours7 li { display: grid; grid-template-columns: 44px 26px 62px 34px minmax(40px, 1fr) 38px; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--trait); }
+.jn-jours7 li:first-child { border-top: 0; }
+.jn-j-nom { font-weight: 600; text-transform: capitalize; }
+.jn-jours7 li > .ic { width: 24px; height: 24px; color: var(--accent-clair); }
+.jn-j-pluie { display: inline-flex; align-items: center; gap: 4px; color: #8fbfe6; font-size: 14.5px; white-space: nowrap; }
+.jn-j-pluie .ic { width: 14px; height: 14px; }
+.jn-jours7 small { color: var(--texte-3); font-size: 16px; text-align: right; }
+.jn-jours7 b { font-weight: 600; text-align: right; }
+.jn-barre { position: relative; height: 7px; border-radius: 7px; background: var(--surface-3); }
+.jn-barre i { position: absolute; top: 0; bottom: 0; min-width: 7px; border-radius: 7px; background: linear-gradient(90deg, #7fb2dc, var(--accent)); }
+.jn-arc { width: min(300px, 100%); margin: 0 auto; overflow: visible; }
+.jn-arc path { fill: none; stroke: var(--trait-fort); stroke-width: 2; stroke-dasharray: 4 5; }
+.jn-arc .sol { stroke-dasharray: none; stroke-width: 1.5; }
+.jn-arc circle { fill: var(--accent); }
+.jn-soleil { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.jn-soleil dt { display: inline-flex; align-items: center; gap: 6px; color: var(--texte-3); font-size: 14.5px; }
+.jn-soleil dt .ic { width: 18px; height: 18px; color: var(--accent-clair); }
+.jn-soleil dd { font: 500 21px var(--titre); }
+.jn-lune-rang { display: flex; align-items: center; gap: 18px; padding-top: 14px; border-top: 1px solid var(--trait); }
+.jn-lune-rang b { font-size: 18px; } .jn-lune-rang p { color: var(--texte-2); } .jn-lune-rang small { color: var(--texte-3); font-size: 14.5px; line-height: 1.45; display: block; margin-top: 4px; }
+.jn-lune { flex: none; width: 84px; height: 84px; }
+.jn-lune circle { fill: #2b2724; } .jn-lune path { fill: #efe6d6; }
+.jn-alerte { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--trait); }
+.jn-apercu { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--surface-2); }
+.jn-apercu p { white-space: pre-line; color: var(--texte-2); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* accueil : quatre tuiles */
+.bande-journee { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.jn-tuile { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 66px; padding: 10px 14px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); }
+.jn-tuile > .ic { width: 25px; height: 25px; color: var(--accent-clair); }
+.jn-tuile > span { display: grid; min-width: 0; }
+.jn-tuile b, .jn-tuile small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jn-tuile small { color: var(--texte-3); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.jn-tuile.vif { background: var(--accent-fond); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.jn-tuile.vif small { color: var(--texte-2); }
+
+/* écran de la tour */
+.jn-puces { flex: none !important; max-width: none !important; }
+.jn-puces button.tb-compte { min-height: 56px; pointer-events: auto; text-align: left; }
+.jn-puces button.tb-compte:active { background: var(--surface-3); }
+.jn-pastille { pointer-events: auto; }
+.jn-pastille em { font: 600 17px var(--titre) !important; color: var(--texte) !important; font-variant-numeric: tabular-nums; }
+.jn-pastille.travail { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.jn-pastille:is(.pause, .longue) { box-shadow: inset 0 0 0 1.5px #7fc3a9; }
+.jn-ecran { flex: 1 1 auto !important; display: flex; flex-direction: column; gap: 16px; min-height: 0; pointer-events: auto; }
+.jn-ecran header { display: flex; align-items: center; gap: 16px; min-height: 56px; }
+.jn-ecran h1 { font: 500 clamp(26px, 2.8vw, 46px)/1.1 var(--titre); letter-spacing: -0.03em; }
+.jn-ecran header p { flex: 1; color: var(--texte-3); font-size: 19px; }
+.jn-e-courses .jn-liste { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-content: start; overflow-y: auto; scrollbar-width: none; max-height: calc(100vh - 190px); }
+.jn-e-courses .jn-cocher { min-height: 62px; font-size: 20px; }
+.jn-plus { color: var(--texte-3); }
+.jn-vide { display: flex; align-items: center; gap: 20px; margin: auto; font-size: 22px; color: var(--texte-2); line-height: 1.45; }
+.jn-vide .ic { width: 64px; height: 64px; color: var(--accent); stroke-width: 1.4; }
+.jn-e-corps { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6vw; }
+.jn-e-pomodoro .jn-cadran { --fond-cadran: var(--fond); flex: none; width: min(58vh, 40vw); margin: 0; }
+.jn-e-pomodoro .jn-cadran::before { inset: 2.6vh; }
+.jn-e-pomodoro .jn-cadran b { font-size: min(12vh, 8.4vw); }
+.jn-e-pomodoro .jn-cadran small { font-size: 22px; }
+.jn-e-pomodoro .jn-points i { width: 14px; height: 14px; }
+.jn-e-cote { display: grid; gap: 14px; max-width: 42vw; }
+.jn-e-cote h2 { font: 500 clamp(26px, 3vw, 52px)/1.1 var(--titre); letter-spacing: -0.03em; }
+.jn-e-cote p { color: var(--texte-2); font-size: clamp(17px, 1.6vw, 26px); }
+.jn-e-mode { display: flex; align-items: center; gap: 10px; color: #7fc3d9 !important; }
+.jn-e-boutons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.jn-e-boutons .btn { min-height: 62px; font-size: 19px; }
+@media (max-width: 1000px) { .jn-deux { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .jn-onglets a { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 2px; font-size: 13.5px; }
+  .bande-journee { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .jn-tuile { padding: 10px 12px; gap: 10px; }
+  .jn-jours7 li { grid-template-columns: 40px 24px 56px 30px minmax(30px, 1fr) 34px; gap: 6px; }
+  .jn-seg { flex-wrap: wrap; }
+  .jn-seg button { flex: 1 1 0; min-width: 44px; padding: 0 4px; white-space: nowrap; font-size: 15px; }
+}
