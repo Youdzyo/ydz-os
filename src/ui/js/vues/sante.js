@@ -46,7 +46,7 @@ const surLaTour = () => Boolean(session.auth?.local) && !(session.demo && new UR
 // ------------------------------------------------------------------------------------------------ diagnostic
 function ligneControle(r) {
   const e = dans(ETATS, r.etat, ETATS.non_verifie);
-  return `<li class="${e[1]}" data-cle="sa-${esc(r.id)}" data-etat="${esc(r.etat)}">${ic(e[0])}<div>
+  return `<li class="${e[1]}" data-cle="sc-${esc(r.id)}" data-etat="${esc(r.etat)}">${ic(e[0])}<div>
     <b>${esc(r.nom)}</b><span class="visuel-cache">, ${e[2]}</span>
     <small>${esc(r.phrase)}</small>
     ${r.conseil ? `<p>${esc(r.conseil)}</p>` : ""}
