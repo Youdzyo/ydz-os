@@ -64,7 +64,7 @@ TRAVAIL_MAX_S = 24 * 3600
 RE_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 RE_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 # 1.0.63 : mode Vacances : alertes renforcées (liste FERMÉE) -> priorité haute
-RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature", "raccourci", "disque", "noeud", "alimentation", "stockage")   # A63-14
+RENFORCEES = ("nouvel_appareil", "pin", "sauvegarde", "temperature", "raccourci", "disque", "noeud")   # A63-14 (1.0.66 : la santé du Pi décide elle-même, voir sante.AlertesSante)
 # A63-05 : mode Travail : passent toujours, même en avertissement (matériel de la tour)
 PASSENT_TRAVAIL = ("noeud", "temperature", "disque", "alimentation", "stockage", "integrite")   # 1.0.66 : santé du Pi
 FIN_VACANCES = "Le mode Vacances est terminé : la tour reste en mode Absent jusqu'à ton retour."

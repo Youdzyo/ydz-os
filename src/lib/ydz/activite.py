@@ -195,7 +195,8 @@ def libelle(node, path, b, d):
             else "Album du cadre modifié"
     if path.startswith("/api/sante/"):        # 1.0.66 : santé du Pi
         return {"diagnostic": "Diagnostic lancé", "essai-ecriture": "Essai de vitesse d'écriture",
-                "paquets": "Compte des mises à jour du système"}.get(path[len("/api/sante/"):], "Santé du Pi") + _noeud(b)
+                "paquets": "Compte des mises à jour du système",
+                "integrite/accepter": "Fichiers modifiés acceptés (« J'ai fait ce changement »)"}.get(path[len("/api/sante/"):], "Santé du Pi") + _noeud(b)
     if path == "/api/maj/ydz/verifier":
         return "Recherche de mises à jour de YDZ OS"
     if path == "/api/maj/ydz/installer":

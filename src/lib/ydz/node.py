@@ -596,6 +596,13 @@ def a_sante_integrite(n, r):
     return n.sante.integrite.detail()
 
 
+@route("POST", "/api/agent/sante/integrite/accepter", "agent")
+def a_sante_accepter(n, r):
+    exiger_preuve_forte(n, r.ctx, "accepter des fichiers modifiés")
+    n.sante.integrite.accepter(r.b.get("sig"))
+    return dict(n.sante.integrite.detail(), ok=True)
+
+
 @route("POST", "/api/agent/sante/essai-ecriture", "agent")
 def a_sante_essai(n, r):
     exiger_preuve_forte_si_pin(n, r.ctx, "essayer la vitesse d'écriture du disque")
@@ -604,7 +611,8 @@ def a_sante_essai(n, r):
 
 @route("POST", "/api/agent/sante/paquets", "agent")
 def a_sante_paquets(n, r):
-    return _task(n.sante.paquets.lancer())
+    t = n.sante.paquets.lancer()
+    return _task(t) if t else {"ok": True, "cache": True}
 
 
 # =============================================================================
@@ -1165,15 +1173,15 @@ def h_processus(n, r):
 # --- santé (1.0.66) : diagnostic, alimentation, stockage, fiche matériel, agenda de la tour, journal du service ------------
 def _noeud_sante(n, v):
     noeud = v if v is not None else n.name
-    if not isinstance(noeud, str) or not re.match(r"^[a-z0-9-]{1,32}$", noeud):
+    if not isinstance(noeud, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", noeud):
         raise ApiError(400, "Nœud invalide.", "noeud")
     return noeud
 
 
-def _sante_agent(n, noeud, methode, chemin, timeout=15):
+def _sante_agent(n, noeud, methode, chemin, timeout=15, corps=None):
     """Relais vers le Pi demandé. Un Pi resté sur une version plus ancienne ne connaît pas ces routes : on le dit."""
     try:
-        return n.hub.agent(noeud, methode, "/api/agent/sante" + chemin, {}, timeout=timeout)
+        return n.hub.agent(noeud, methode, "/api/agent/sante" + chemin, corps or {}, timeout=timeout)
     except ApiError as ex:
         if ex.status == 404 and ex.code == "inconnu":
             raise ApiError(409, "%s n'a pas encore cette fonction : mets d'abord YDZ OS à jour sur ce Pi." % n.hub.aff(noeud),
@@ -1226,6 +1234,17 @@ def h_sante_integrite(n, r):
     exiger_preuve_forte_si_pin(n, r.ctx, "voir la liste des fichiers modifiés")
     noeud = _noeud_sante(n, r.q.get("noeud"))
     return dict(filtrer_integrite(_sante_agent(n, noeud, "GET", "/integrite")), noeud=noeud)
+
+
+@route("POST", "/api/sante/integrite/accepter", "action", hub=True)
+def h_sante_accepter(n, r):
+    """« J'ai fait ce changement » : la liste affichée (`sig`) devient la référence. Preuve forte STRICTE ; noté au journal
+    d'activité comme toute action."""
+    from .sante import filtrer_integrite
+    exiger_preuve_forte(n, r.ctx, "accepter des fichiers modifiés")
+    noeud = _noeud_sante(n, r.b.get("noeud"))
+    sig = r.b.get("sig") if isinstance(r.b.get("sig"), str) else ""
+    return dict(filtrer_integrite(_sante_agent(n, noeud, "POST", "/integrite/accepter", timeout=60, corps={"sig": sig[:12]})), ok=True, noeud=noeud)
 
 
 @route("POST", "/api/sante/essai-ecriture", "action", hub=True)

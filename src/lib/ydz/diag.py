@@ -181,8 +181,9 @@ def run(node, sauf=()):
     log = s.read("/var/log/ydz/install.log", "") or ""
     fails = [ln for ln in log.splitlines() if "ÉCHEC" in ln][-5:]
     if fails:
-        out.append(_c("install", "Installation", "warn", " ; ".join(f[-110:] for f in fails),
-                      "Relance « sudo bash /opt/ydz/install.sh » avec Internet branché."))
+        out.append(dict(_c("install", "Installation", "warn", " ; ".join(f[-110:] for f in fails),
+                           "Relance « sudo bash /opt/ydz/install.sh » avec Internet branché."),
+                        nb=sum(1 for ln in log.splitlines() if "ÉCHEC" in ln)))
     elif log:
         out.append(_c("install", "Installation", "ok", "aucune étape en échec"))
     for e in node.apps.errors:

@@ -16,6 +16,7 @@ RE_CONTROLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-
 MOTS = (r"(?:mot[ _-]?de[ _-]?passe|mdp|pass(?:word|wd|phrase)|secret|token|jeton|api[ _-]?key|private[ _-]?key|auth[ _-]?key|"
         r"authorization|credential[s]?|(?<![a-zà-ÿ])(?:pass|pwd|phrase|billet|cl[eé](?:[ _-][a-z]+)?|cookie|set-cookie|psk|pin|"
         r"code[ _-]?pin|signature|x-ydz-sig|sujet|topic))")
+LIGNE_MAX = 1000                       # rien n'est cherché au-delà : le coût reste proportionnel à la longueur (A66-11)
 MOTIFS = (
     (re.compile(r"-----BEGIN [^-]{0,40}-----.*", re.S), M),
     (re.compile(r"\bydzr_[A-Za-z0-9_-]+"), "ydzr_" + M),
@@ -28,13 +29,24 @@ MOTIFS = (
     (re.compile(r"\bydz-[a-z]{12,}\b"), "ydz-" + M),                                              # sujet ntfy tiré au hasard
     # mot de passe, phrase : la valeur peut contenir des espaces, on masque jusqu'à la fin de la ligne
     (re.compile(r"(?i)(\b(?:mot[ _-]?de[ _-]?passe|pass(?:word|wd|phrase)|phrase)[\"']?\s*[=:]\s*).+"), r"\1" + M),
+    # identifiants sans schéma (nom:secret@hôte), puis outils en ligne de commande
+    (re.compile(r"(?<![\w.:@/-])([\w.+-]{1,64}):([^\s:@/]{1,128})@(?=[\w.-])"), r"\1:" + M + "@"),
+    (re.compile(r"(?i)(\bsshpass\b[^\n]{0,40}?\s-p\s*)(\"[^\"]*\"?|'[^']*'?|\S+)"), r"\1" + M),
+    (re.compile(r"(?i)(\bcurl\b[^\n]{0,200}?\s(?:-u|--user)[\s=]*)(\"[^\"]*\"?|'[^']*'?|\S+)"), r"\1" + M),
+    (re.compile(r"(?i)(\b(?:password|passwd|passphrase|mdp)\s+)(\"[^\"]*\"?|'[^']*'?|\S+)"), r"\1" + M),
+    (re.compile(r"(\b[A-Za-z][A-Za-z0-9_]{0,60}_(?:PW|PASS|PASSWORD|PASSWD|SECRET|TOKEN|KEY)\s*[=:]\s*)(\"[^\"]*\"?|'[^']*'?|\S+)", re.I),
+     r"\1" + M),
     # valeur entre guillemets, puis valeur nue (jusqu'à la prochaine séparation)
     (re.compile(r"(?i)(\b[\w.-]{0,30}" + MOTS + r"[\w.-]{0,20}[\"']?\s*[=:]\s*)(\"[^\"]*\"?|'[^']*'?)"), r"\1" + M),
     (re.compile(r"(?i)(\b[\w.-]{0,30}" + MOTS + r"[\w.-]{0,20}[\"']?\s*[=:]\s*)(?!" + M + r")[^\s,;)}\]\"']+"), r"\1" + M),
     (re.compile(r"(?i)(--?[\w-]{0,20}" + MOTS + r"[\w-]{0,20}\s+)(?!" + M + r")\S+"), r"\1" + M),
 )
 RE_MAC = re.compile(r"(?i)(?<![0-9a-f:-])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:-])")
-RE_IP4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)")
+RE_IP4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+RE_VERSION_AVANT = re.compile(r"(?i)(?:\bydzd|\bydz[ _-]?os|\bversions?|\bpaquet|\bydz-)[ :«]{0,3}$")      # « YDZ OS 1.0.16.1 » : une version (A66-09)
+RE_COURRIEL = re.compile(r"(?i)(?<![\w.+-])[\w.+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,6}")
+RE_TAILNET = re.compile(r"(?i)(?<![\w.-])(?:[a-z0-9-]{1,63}\.){1,5}ts\.net\b")
+TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 RE_IP6 = re.compile(r"(?i)(?<![0-9a-z:.])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%\w+)?(?![0-9a-z:])")
 # Longue suite sans espace mêlant lettres et chiffres (ou hexadécimale) : clé, jeton, empreinte, identifiant
 RE_LONG = re.compile(r"(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+=-]{20,}(?![A-Za-z0-9_+=-])")
@@ -51,6 +63,14 @@ def ip_publique(texte):
 
 
 def _ip(m):
+    if "." in m.group(0) and ":" not in m.group(0):
+        if RE_VERSION_AVANT.search(m.string[max(0, m.start() - 14):m.start()]):
+            return m.group(0)
+        try:
+            if ipaddress.ip_address(m.group(0)) in TAILSCALE:
+                return "[adresse Tailscale]"
+        except ValueError:
+            pass
     return "[adresse publique]" if ip_publique(m.group(0)) else m.group(0)
 
 
@@ -61,9 +81,11 @@ def _long(m):
 
 def masquer(texte):
     """`texte` sans caractère de contrôle, les secrets reconnaissables remplacés par « •••• »."""
-    t = RE_CONTROLE.sub(" ", RE_ANSI.sub("", str(texte or "")))
+    t = "\n".join(l[:LIGNE_MAX] for l in str(texte or "")[:64 * LIGNE_MAX].split("\n")[:400])
+    t = RE_CONTROLE.sub(" ", RE_ANSI.sub("", t))
     for rx, par in MOTIFS:
         t = rx.sub(par, t)
+    t = RE_TAILNET.sub("[nom Tailscale]", RE_COURRIEL.sub("[adresse courriel]", t))
     t = RE_MAC.sub("[adresse MAC]", t)
     t = RE_IP4.sub(_ip, t)
     t = RE_IP6.sub(_ip, t)

@@ -84,6 +84,7 @@ class SimSystem(FakeSystem):
         f["/sys/class/net/eth0/statistics/tx_bytes"] = lambda: "%d\n" % (610_000_000 + int((time.time() - self.t0) * 7_000))
         f["/proc/sys/kernel/random/boot_id"] = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0\n"
         f["/proc/mounts"] = self._mounts
+        f["/run/systemd/timesync/synchronized"] = ""        # 1.0.66
         f["/proc/swaps"] = "Filename Type Size Used Priority\n/dev/zram0 partition 2097148 0 100\n"
         f["/etc/timezone"] = "Europe/Paris\n"
         f["/etc/fstab"] = "PARTUUID=aaaa-01 /boot/firmware vfat defaults 0 2\nPARTUUID=aaaa-02 / ext4 defaults,noatime 0 1\n"

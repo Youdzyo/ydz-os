@@ -24,7 +24,7 @@ from .core import ApiError
 from .integrite import Abandon, Integrite
 from .masque import masquer, propre
 from .materiel import Alimentation, CAUSES, Demarrage, Materiel, Paquets
-from .sante_stockage import USURE_ALERTE, SanteStockage
+from .sante_stockage import RE_DISQUE, USURE_ALERTE, SanteStockage
 
 ETATS = ("ok", "surveiller", "probleme", "non_verifie", "info")
 PAUSE_S = 60.0                     # entre deux diagnostics
@@ -78,13 +78,19 @@ def liste(f, maxi=20):
     return g
 
 
-def programme(v):
-    """{"nom": nom court, "pct": part, "genre": mot} -> « java 41,0 % (app) »."""
+def programme(v, catalogue):
+    """{"nom", "pct", "genre", "app"} -> « java 41,0 % (Minecraft) ». Un programme choisit lui-même son nom court : il n'entre
+    dans le fichier que pour le système, YDZ, l'écran et les apps du catalogue ; sinon, seulement « programme d'une app »."""
     from .processus import GENRES, nom_propre
     if not isinstance(v, dict) or v.get("genre") not in GENRES:
         return None
     p = nombre(0, 100, " %")(v.get("pct"))
-    return "%s %s (%s)" % (nom_propre(v.get("nom"))[:16], p, v["genre"]) if p else None
+    if not p:
+        return None
+    app = v.get("app") if isinstance(v.get("app"), str) and v["app"] in catalogue else None
+    if v["genre"] in ("app", "conteneur") and not app:
+        return "programme d'une app %s" % p
+    return "%s %s (%s)" % (nom_propre(v.get("nom"))[:16], p, propre(catalogue[app]["nom"], 40) if app else v["genre"])
 
 
 SERVICES = {"ydzd": ("Service principal", "ydzd.service"), "ecran": ("Écran", "ydz-kiosk.service"),
@@ -97,11 +103,13 @@ CONTROLES_MATERIEL = {"config": "Fichier ydz.conf", "nom": "Nom d'hôte", "usb":
                       "zram": "Mémoire compressée (zram)", "avahi-daemon": "Découverte réseau (avahi)",
                       "unattended-upgrades": "Mises à jour de sécurité automatiques", "install": "Installation",
                       "catalogue": "Catalogue d'apps", "appairage": "Appairage avec le hub"}
-APPS = lambda v: None                # listes d'apps : validées à part, avec le catalogue (composer)      # noqa: E731
+APPS = lambda v: None                # listes d'apps et de programmes : validées à part, avec le catalogue (composer)      # noqa: E731
+PROGRAMMES = lambda v: None          # noqa: E731
+VERSIONS = liste(VERSION)
 
 BLANCHE = {   # contrôle -> [(clé du fait, libellé, validateur)] : RIEN d'autre n'entre dans le fichier
     "processeur": [("total", "Processeur occupé", PCT), ("coeurs", "Cœurs", entier(1, 256)),
-                   ("programmes", "Les plus gourmands", liste(programme, 8))],
+                   ("programmes", "Les plus gourmands", PROGRAMMES)],
     "heure": [("synchronisee", "Heure synchronisée", oui_non)],
     "passerelle": [("route", "Route vers Internet", oui_non), ("repond", "Le routeur répond", oui_non)],
     "dns": [("ok", "Noms de sites résolus", oui_non)],
@@ -114,7 +122,7 @@ BLANCHE = {   # contrôle -> [(clé du fait, libellé, validateur)] : RIEN d'aut
     "alimentation": [("sous_tension", "Manque de courant en ce moment", oui_non),
                      ("deja", "A manqué de courant depuis le démarrage", oui_non), ("episodes", "Épisodes vus", entier(0, 10 ** 6)),
                      ("chaleur", "Bridé par la chaleur", oui_non), ("tension", "Tension d'entrée", nombre(1, 30, " V", 2))],
-    "stockage": [("disques", "Disques contrôlés", entier(0, 64)), ("usure", "Usure la plus forte", entier(0, 100, " %")),
+    "stockage": [("disques", "Disques contrôlés", entier(0, 64)), ("usure", "Usure la plus forte", entier(0, 100, " %")), ("usure_estimee", "Usure estimée", oui_non),
                  ("erreurs", "Erreurs de lecture ou d'écriture (24 h)", entier(0, 10 ** 5)),
                  ("lecture_seule", "Un disque en lecture seule", oui_non), ("panne", "Un disque annonce une panne", oui_non)],
     "docker": [("installe", "Docker installé", oui_non), ("repond", "Docker répond", oui_non), ("version", "Version", VERSION),
@@ -128,13 +136,14 @@ BLANCHE = {   # contrôle -> [(clé du fait, libellé, validateur)] : RIEN d'aut
     "sauvegarde": [("active", "Sauvegarde activée", oui_non), ("dernier_succes", "Dernière réussie", date),
                    ("derniere_ok", "La dernière a réussi", oui_non), ("verifiee", "Dernière vérifiée", mot("oui", "non", "impossible", "annulee")),
                    ("retard_jours", "Retard", entier(0, 10 ** 5, " jours")), ("pc_plein", "Disque du PC plein", oui_non)],
-    "maj_ydz": [("installee", "Version installée", VERSION), ("attente", "Versions en attente", liste(VERSION)),
+    "maj_ydz": [("installee", "Version installée", VERSION), ("attente", "Versions en attente", VERSIONS),
                 ("nuit", "Installation de nuit", oui_non), ("erreur", "Dernière recherche en erreur", oui_non)],
     "paquets": [("nb", "Mises à jour du système en attente", entier(0, 10 ** 5)), ("securite", "Dont sécurité", entier(0, 10 ** 5)),
                 ("compte_le", "Compté le", date), ("redemarrage", "Redémarrage nécessaire", oui_non)],
-    "demarrage": [("depuis_s", "Allumé depuis", duree), ("cause", "Cause du dernier démarrage", mot(*CAUSES))],
-    "integrite": [("etat", "Fichiers de YDZ OS", mot("ok", "modifie", "reference", "refaite")), ("fichiers", "Fichiers contrôlés", entier(0, 10 ** 5)),
-                  ("modifies", "Modifiés", entier(0, 10 ** 5)), ("ajoutes", "Ajoutés", entier(0, 10 ** 5)), ("disparus", "Disparus", entier(0, 10 ** 5))],
+    "demarrage": [("depuis_s", "Allumé depuis", duree), ("cause", "Arrêt d'avant", mot(*CAUSES)),
+                  ("puce", "Valeur brute power_reset (non interprétée)", entier(0, 2 ** 32 - 1))],
+    "integrite": [("etat", "Fichiers de YDZ OS", mot("ok", "modifie", "unites", "reference", "refaite")), ("fichiers", "Fichiers contrôlés", entier(0, 10 ** 5)),
+                  ("unites", "Réglages de services changés", entier(0, 10 ** 5)), ("modifies", "Modifiés", entier(0, 10 ** 5)), ("ajoutes", "Ajoutés", entier(0, 10 ** 5)), ("disparus", "Disparus", entier(0, 10 ** 5))],
     "materiel": [(k, v, mot("ok", "warn", "err", "info")) for k, v in CONTROLES_MATERIEL.items()]
                 + [("autres_pi", "Autres Pi en ligne", entier(0, 64)), ("autres_pi_absents", "Autres Pi hors ligne", entier(0, 64))],
 }
@@ -159,7 +168,7 @@ def _pl(n, un, plusieurs=None):
 def c_processeur(n):
     m = n.processeur.mesurer()
     total = m["total_pct"]
-    faits = {"total": total, "coeurs": m["coeurs"], "programmes": [{k: p[k] for k in ("nom", "pct", "genre")} for p in m["processus"]]}
+    faits = {"total": total, "coeurs": m["coeurs"], "programmes": [{k: p[k] for k in ("nom", "pct", "genre", "app")} for p in m["processus"]]}
     if total < 85:
         return C("ok", "Le processeur est occupé à %d %%." % round(total), **faits)
     charge = (n._raw.get("charge") or [0, 0, 0])[2]
@@ -171,10 +180,10 @@ def c_processeur(n):
 
 
 def c_heure(n):
-    r = n.sys.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5)
-    if not r.ok or r.out.strip() not in ("yes", "no"):
+    # témoin posé par systemd-timesyncd (A66-15 : rien à lancer) ; sans son dossier, un autre programme règle l'heure
+    ok = n.sys.exists("/run/systemd/timesync/synchronized")
+    if not ok and not n.sys.exists("/run/systemd/timesync"):
         return C("non_verifie", "Le système n'a pas dit si l'heure est synchronisée.")
-    ok = r.out.strip() == "yes"
     return C("ok", "L'heure est synchronisée avec Internet.", synchronisee=True) if ok else \
         C("surveiller", "L'heure n'est pas synchronisée : réveils, rappels et sauvegardes peuvent se décaler.",
           "Vérifie qu'Internet marche ; l'heure se remet seule en quelques minutes.", synchronisee=False)
@@ -254,17 +263,19 @@ def c_memoire(n):
 
 
 def c_temperature(n):
+    from .notifs import TEMP_CRIT, TEMP_WARN
     t = n.collector._temp()
     if t is None:
         return C("non_verifie", "La température n'a pas pu être lue.")
-    if t >= 70:
-        return C("probleme" if t >= 80 else "surveiller", "Le Pi est à %d °C : %s." % (round(t), "trop chaud, il ralentit" if t >= 80
+    if t >= TEMP_WARN:                       # mêmes seuils que le veilleur (75 et 80 °C)
+        return C("probleme" if t >= TEMP_CRIT else "surveiller", "Le Pi est à %d °C : %s." % (round(t), "trop chaud, il ralentit" if t >= TEMP_CRIT
                  else "c'est chaud"), "Vérifie que le ventilateur tourne et que l'air circule autour de la tour.", degres=t)
     return C("ok", "Le Pi est à %d °C." % round(t), degres=t)
 
 
-CONSEIL_ALIM = ("Utilise le bloc d'alimentation officiel Raspberry Pi 27 W (5 V, 5 A) et un câble USB-C court. Débranche les disques "
-                "USB gourmands pour essayer.")
+CONSEIL_ALIM = ("Vérifie l'alimentation 5 V 5 A et son câble : court, assez gros, bien serré aux deux bouts. Débranche les disques USB "
+                "gourmands pour essayer.")
+CONSEIL_ALIM_COURT = "Vérifie l'alimentation 5 V 5 A et son câble."
 
 
 def c_alimentation(n):
@@ -278,8 +289,9 @@ def c_alimentation(n):
     if a["sous_tension"]:
         return C("probleme", "Le Pi manque de courant en ce moment%s." % volts, CONSEIL_ALIM, **faits)
     if a["deja_sous_tension"]:
-        return C("surveiller", "Le Pi a manqué de courant depuis son démarrage (%s vu%s)."
-                 % (_pl(max(1, a["episodes"]), "épisode"), "s" if a["episodes"] > 1 else ""), CONSEIL_ALIM, **faits)
+        return C("surveiller", "Le Pi a manqué de courant depuis son démarrage%s."
+                 % (" (%s vu%s)" % (_pl(a["episodes"], "épisode"), "s" if a["episodes"] > 1 else "") if a["episodes"] else
+                    ", à un moment inconnu (souvent au branchement des disques)"), CONSEIL_ALIM, **faits)
     if a["chaleur"]:
         return C("surveiller", "Le Pi ralentit à cause de la chaleur.", "Vérifie le ventilateur et l'air autour de la tour.", **faits)
     return C("ok", "Le courant est suffisant%s." % volts, **faits)
@@ -293,7 +305,8 @@ def c_stockage(n):
     usures = [d["usure_pct"] for d in ds if d["usure_pct"] is not None]
     erreurs = sum(d["erreurs"] or 0 for d in ds) if s._compte else None
     seule, panne = bool(s.seule_maintenant()), any(d["sain"] is False for d in ds)
-    faits = {"disques": len(ds), "usure": max(usures) if usures else None, "erreurs": erreurs, "lecture_seule": seule, "panne": panne}
+    faits = {"disques": len(ds), "usure": max(usures) if usures else None, "erreurs": erreurs, "lecture_seule": seule, "panne": panne,
+             "usure_estimee": any(d["usure_estimee"] for d in ds) if usures else None}
     remplacer = "Vérifie tes sauvegardes, puis prévois de remplacer ce disque."
     if panne:
         return C("probleme", "Un disque annonce lui-même une panne proche.", remplacer, **faits)
@@ -306,7 +319,8 @@ def c_stockage(n):
     if usures and max(usures) >= USURE_ALERTE:
         return C("probleme" if max(usures) >= 95 else "surveiller", "Un disque est usé à %d %%." % max(usures), remplacer, **faits)
     if usures:
-        return C("ok", "Les disques vont bien (usure la plus forte : %d %%)." % max(usures), **faits)
+        return C("ok", "Les disques vont bien (usure la plus forte : %d %%%s)." % (max(usures), " estimés" if faits["usure_estimee"] else ""),
+                 **faits)
     return C("ok", "Aucune erreur vue. L'usure n'est pas disponible sur %s." % ("ce disque" if len(ds) == 1 else "ces disques"), **faits)
 
 
@@ -361,7 +375,7 @@ def c_apps(n):
     inst = n.apps._installed()
     boucle = sorted({c["app"] for c in cs if c.get("etat") == "restarting" and c.get("app") in cat})
     morts = sorted({c["app"] for c in cs if c.get("etat") == "dead" and c.get("app") in cat} |
-                   {i for i in inst if i in cat and n.apps._statut.get(i)})
+                   {i for i in inst if i in cat and (n.apps._statut.get(i) or {}).get("niveau") == "crit"})
     marche = {c.get("app") for c in cs if c.get("etat") in ("running", "restarting")}
     arret = sorted(i for i in inst if i in cat and i not in marche and i not in morts)
     ailleurs = sum(1 for c in cs if c.get("etat") == "restarting" and c.get("app") not in cat)
@@ -455,11 +469,9 @@ def c_demarrage(n):
         s = int(float((n.sys.read("/proc/uptime", "") or "").split()[0]))
     except (ValueError, IndexError):
         return C("non_verifie", "La durée depuis le démarrage n'a pas pu être lue.")
-    faits = {"depuis_s": s, "cause": d["cause"]}
+    faits = {"depuis_s": s, "cause": d["cause"], "puce": n.sante.demarrage.puce()}
     phrase = "Allumé depuis %s. %s" % (duree(s), d["texte"])
-    if d["cause"] in ("propre", "inconnue"):
-        return C("ok" if d["cause"] == "propre" else "info", phrase, **faits)
-    return C("surveiller", phrase, "Si tu n'as pas débranché la tour toi-même : vérifie le bloc d'alimentation, le câble et la multiprise.", **faits)
+    return C("ok" if d["cause"] == "propre" else "info", phrase, **faits)
 
 
 def c_integrite(n):
@@ -468,12 +480,14 @@ def c_integrite(n):
     except Abandon as ex:
         return C("non_verifie", "Les fichiers de YDZ OS n'ont pas pu être vérifiés (%s)." % ex)
     faits = {"etat": r["etat"], "fichiers": r["fichiers"], "modifies": len(r["modifies"]), "ajoutes": len(r["ajoutes"]),
-             "disparus": len(r["disparus"])}
+             "disparus": len(r["disparus"]), "unites": r["unites"]}
     if r["etat"] == "modifie":
-        return C("probleme", "%s de YDZ OS modifié%s, ajouté%s ou disparu%s sans mise à jour."
-                 % ((_pl(r["nb"], "fichier").capitalize(),) + ("s" if r["nb"] > 1 else "",) * 3),
-                 "Si ce n'est pas toi : change ton code PIN et envoie le fichier de diagnostic à ton assistant. Réinstaller la dernière "
-                 "version remet les bons fichiers.", **faits)
+        return C("probleme", "%s du système %s changé depuis l'installation." % (_pl(r["nb"], "fichier").capitalize(), "ont" if r["nb"] > 1
+                 else "a"), "« Voir la liste » (fiche du Pi, plus bas) dit lesquels. Si c'est toi : « J'ai fait ce changement ». Sinon, "
+                 "installer la prochaine version remet les bons fichiers.", **faits)
+    if r["etat"] == "unites":
+        return C("surveiller", "%s de service (systemd) changé%s depuis l'installation." % (_pl(r["unites"], "réglage").capitalize(),
+                 "s" if r["unites"] > 1 else ""), "Normal si tu l'as fait toi-même : « Voir la liste », puis « J'ai fait ce changement ».", **faits)
     if r["etat"] == "refaite":
         return C("surveiller", "La liste de référence des fichiers était abîmée : elle vient d'être refaite.", "Rien à faire si cela "
                  "n'arrive qu'une fois.", **faits)
@@ -489,6 +503,8 @@ def c_materiel(n):
     rang = {"err": 3, "warn": 2, "info": 0, "ok": 1}
     faits = {}
     for x in reste:                                     # le pire l'emporte si un contrôle revient deux fois
+        if x["id"] == "install" and x["etat"] == "warn":          # jamais le texte d'install.log (A66-08)
+            x["detail"] = _pl(x.get("nb") or 1, "étape en échec", "étapes en échec")
         if rang[x["etat"]] >= rang.get(faits.get(x["id"]), -1):
             faits[x["id"]] = x["etat"]
     faits["autres_pi"] = sum(1 for x in pi if x["etat"] == "ok")
@@ -498,9 +514,9 @@ def c_materiel(n):
         return C("ok", "Écran, ventilateur, badge et réglages de démarrage : rien à signaler.", **faits)
     p = pire[0]
     plus = " (et %s)" % _pl(len(pire) - 1, "autre point", "autres points") if len(pire) > 1 else ""
-    return dict(C("probleme" if p["etat"] == "err" else "surveiller", propre("%s : %s%s." % (p["nom"], p["detail"], plus), 300),
+    return dict(C("probleme" if p["etat"] == "err" else "surveiller", propre(masquer("%s : %s%s." % (p["nom"], p["detail"], plus)), 300),
                   propre(p["conseil"], 400) or None if p["conseil"] else None, **faits),
-                details=[{"nom": propre(x["nom"], 60), "etat": x["etat"], "detail": propre(x["detail"], 300)} for x in pire][:12])
+                details=[{"nom": propre(x["nom"], 60), "etat": x["etat"], "detail": propre(masquer(x["detail"]), 300)} for x in pire][:12])
 
 
 # (identifiant, nom, délai en secondes, hub seulement, fonction). Le processeur d'abord : le reste ne fausse pas sa mesure.
@@ -604,7 +620,7 @@ def filtrer_diagnostic(d):
     ent = lambda v: v if type(v) is int and 0 <= v < 2 ** 40 else None      # noqa: E731
     res = []
     for r in (d.get("resultats") if isinstance(d.get("resultats"), list) else [])[:len(CONTROLES)]:
-        if not isinstance(r, dict) or r.get("id") not in NOMS or any(x["id"] == r["id"] for x in res):
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or r["id"] not in NOMS or any(x["id"] == r["id"] for x in res):
             continue
         faits = r.get("faits") if isinstance(r.get("faits"), dict) else {}
         o = {"id": r["id"], "nom": NOMS[r["id"]], "etat": r["etat"] if r.get("etat") in ETATS else "non_verifie",
@@ -634,7 +650,8 @@ def valeurs_blanches(champs, faits):
             continue
         t = valide(v)
         if t is not None:
-            out.append((cle, libelle, t))
+            # dernier filet : masquage, sauf une version déjà validée (« 1.0.16.1 » n'est pas une adresse, A66-09)
+            out.append((cle, libelle, t if valide in (VERSION, VERSIONS) else masquer(t)))
     return out
 
 
@@ -646,8 +663,8 @@ def composer(diag_, fiche, catalogue, maintenant):
     """(texte, dict JSON) du fichier. Ne lit que `faits` et la fiche, à travers la liste blanche."""
     def champs(ident):
         # les listes d'apps : identifiants du catalogue -> noms du catalogue
-        return [(c, l, (lambda v: ", ".join(_apps(catalogue, v)) or None) if ident == "apps" and c in ("en_panne", "boucle", "arretees")
-                 else f) for c, l, f in BLANCHE[ident]]
+        speciaux = {APPS: lambda v: ", ".join(_apps(catalogue, v)) or None, PROGRAMMES: liste(lambda x: programme(x, catalogue), 8)}
+        return [(c, l, speciaux.get(f, f)) for c, l, f in BLANCHE[ident]]
     entete = valeurs_blanches(FICHE, fiche)
     j = {"format": 1, "quand": date(int(maintenant)), "tour": {c: t for c, _, t in entete}, "controles": []}
     lignes = ["DIAGNOSTIC YDZ OS", "Fait le %s" % date(int(maintenant)), "",
@@ -665,9 +682,7 @@ def composer(diag_, fiche, catalogue, maintenant):
         lignes.append("[%s] %s" % (MOTS_ETAT[r["etat"]], NOMS[r["id"]]))
         lignes += ["    %s : %s" % (l, t) for _, l, t in vals]
         j["controles"].append({"id": r["id"], "etat": r["etat"], "faits": {c: t for c, _, t in vals}})
-    propre_json = lambda o: {k: propre_json(v) for k, v in o.items()} if isinstance(o, dict) else \
-        [propre_json(x) for x in o] if isinstance(o, list) else masquer(o) if isinstance(o, str) else o      # noqa: E731
-    return "\n".join(masquer(l) for l in lignes) + "\n", propre_json(j)
+    return "\n".join(lignes) + "\n", j
 
 
 # ======================================================================================== un Pi
@@ -681,7 +696,7 @@ class Sante:
         self.demarrage = Demarrage(node.sys, node.state)
         self.paquets = Paquets(node.sys, node.state, node.tasks)
         self.stockage = SanteStockage(node.sys, node.state, node.storage, node.tasks)
-        self.integrite = Integrite(node.sys, node.base)
+        self.integrite = Integrite(node.sys, node.base, state=node.state)
         self.diagnostic = Diagnostic(node)
         self.stop = self.integrite.stop
 
@@ -750,98 +765,177 @@ class Sante:
 # ======================================================================================== les alertes (hub)
 class AlertesSante:
     """Alertes d'alimentation, de stockage et d'intégrité, pour chaque Pi, d'après ce qu'il publie dans son état.
-    Mémoire des alertes déjà données : state « sante_alertes » (écrit seulement à chaque alerte), et une copie en mémoire
-    qui fait foi si le disque est passé en lecture seule (sinon la même alerte repartirait toutes les 2 s)."""
-    ALIM_S, LECTURE_SEULE_S, ERREURS_S, PANNE_S = 6 * 3600, 6 * 3600, JOUR, 7 * JOUR
+
+    Principe (A66) : une installation ou un redémarrage sur une tour saine ne produit AUCUNE alerte. Seul ce qui se passe
+    pendant que la tour tourne en produit une.
+
+    Mémoire : state « sante_alertes » : {clé: date avant laquelle la même cause se tait}. La copie en mémoire fait foi ; elle
+    est écrite au plus une fois toutes les 10 min, TOUS Pi confondus : un Pi appairé bogué ou hostile ne peut pas user le
+    disque du hub (A66-04). Une alerte refusée (budget plein, mode Cinéma) se tait une heure seulement, puis revient (A66-06)."""
+    HEURE = 3600
+    ALIM_EN_COURS_S, ALIM_PASSEE_S = HEURE, 6 * HEURE
+    INTEGRITE_S = 6 * HEURE
+    STOCKAGE_S = HEURE                          # par Pi et par gravité, avant même de regarder les causes
+    CAUSES_S = {"ro": 6 * HEURE, "panne": 7 * JOUR, "erreurs": JOUR, "usure": 90 * JOUR}
+    FENETRE_MAX = 90 * JOUR
     PALIERS = (USURE_ALERTE, 90, 100)
+    ECRITURE_S = 600
+    CLES_MAX, DISQUES_MAX = 200, 16
+    MOTS = {"ro": "passé en lecture seule, plus rien ne s'y enregistre", "panne": "annonce une panne proche",
+            "erreurs": "fait des erreurs de lecture ou d'écriture", "usure": "est usé"}
 
     def __init__(self, hub):
         self.hub, self.sys, self.state = hub, hub.sys, hub.node.state
         d = self.state.get("sante_alertes")
-        self.vu = {k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(d, dict) else {}
+        self.vu = {k: v for k, v in d.items() if isinstance(k, str) and type(v) is int} if isinstance(d, dict) else {}
+        self.connus = {}                        # Pi -> (démarrage, épisodes) au premier regard : le passé ne s'alerte pas
+        self.sigs = {}                          # Pi -> dernière différence d'intégrité dite
+        s = self.state.get("sante_integrite_dites")
+        if isinstance(s, dict):
+            self.sigs = {k: v for k, v in s.items() if isinstance(k, str) and isinstance(v, str)}
+        self._sale, self._ecrit = False, None
 
-    def _attendre(self, cle, duree_s):
-        """Vrai si la dernière alerte `cle` a moins de `duree_s` (une horloge revenue en arrière ne bloque rien)."""
-        t = (self.vu.get(cle) or {}).get("t")
-        return type(t) is int and 0 <= self.sys.now() - t < duree_s
+    # --- mémoire ---------------------------------------------------------------------------------------------------
+    def muette(self, cle):
+        """La cause `cle` doit-elle se taire ? (une horloge revenue en arrière ne bloque jamais plus que la fenêtre)"""
+        reste = self.vu.get(cle, 0) - self.sys.now()
+        return 0 < reste <= self.FENETRE_MAX
 
-    def _noter(self, cle, **v):
-        self.vu[cle] = dict(v, t=int(self.sys.now()))
-        if len(self.vu) > 200:
-            for k in sorted(self.vu, key=lambda k: self.vu[k].get("t") or 0)[:50]:
+    def _noter(self, cle, duree_s):
+        self.vu[cle] = int(self.sys.now() + duree_s)
+        if len(self.vu) > self.CLES_MAX:
+            for k in sorted(self.vu, key=self.vu.get)[:self.CLES_MAX // 4]:
                 del self.vu[k]
+        self._sale = True
+
+    def sauver(self, force=False):
+        mono = self.sys.monotonic()
+        if not self._sale or (not force and self._ecrit is not None and mono - self._ecrit < self.ECRITURE_S):
+            return
+        self._ecrit, self._sale = mono, False
         try:
-            self.state.set("sante_alertes", dict(self.vu))
+            self.state.set_plusieurs({"sante_alertes": dict(self.vu), "sante_integrite_dites": dict(self.sigs)})
+        except Exception:                       # disque en lecture seule : la mémoire suffit
+            self._sale = True
+
+    def _vacances(self):
+        try:
+            return self.hub.modes.actif() == "vacances"
         except Exception:
-            pass
+            return False
 
-    def _dire(self, type_, niveau, texte, cle, noeud, **v):
-        self._noter(cle, **v)                       # d'abord noté : même si l'envoi échoue, jamais en rafale
-        self.hub.alerte(type_, niveau, texte, noeud=noeud, cle_limite=(type_, cle, self.vu[cle]["t"]))
+    def _dire(self, type_, niveau, texte, noeud, fenetres):
+        """Une alerte ; `fenetres` : {clé: secondes de silence}. Refusée par les notifications : une heure seulement."""
+        parti = self.hub.alerte(type_, niveau, texte, noeud=noeud, cle_limite=(type_, noeud, int(self.sys.now())))
+        for cle, s in fenetres.items():
+            self._noter(cle, s if parti else min(s, self.HEURE))
+        return parti
 
+    # --- à chaque tour de boucle -------------------------------------------------------------------------------------
     def observer(self, noeuds):
         for n in noeuds:
             s = n.get("sante")
-            if not n.get("en_ligne") or not isinstance(s, dict) or not isinstance(n.get("nom"), str):
+            nom = n.get("nom")
+            if not n.get("en_ligne") or not isinstance(s, dict) or not isinstance(nom, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", nom):
                 continue
-            nom = n["nom"]
             for fn, cle in ((self._alimentation, "alimentation"), (self._stockage, "stockage"), (self._integrite, "integrite")):
                 try:
                     fn(nom, self.hub.aff(nom), s.get(cle))
                 except Exception as ex:
                     print("ydzd : alertes de santé : %r" % ex, flush=True)
+        self.sauver()
 
     def _alimentation(self, nom, aff, a):
-        if not isinstance(a, dict) or a.get("connu") is not True or a.get("deja_sous_tension") is not True:
+        """En ce moment : au plus une par heure tant que cela dure (critique en mode Vacances). Un épisode vu puis fini : au
+        plus une par 6 h. Un manque d'AVANT (déjà là au premier regard) : montré dans la page, jamais annoncé."""
+        if not isinstance(a, dict) or a.get("connu") is not True:
             return
-        ep = a["episodes"] if type(a.get("episodes")) is int and a["episodes"] > 0 else 1
-        boot = str(a.get("boot") or "")[:8]
-        cle = "alim:" + nom
-        v = self.vu.get(cle) or {}
-        if (v.get("boot"), v.get("ep")) == (boot, ep) or self._attendre(cle, self.ALIM_S):
-            return
-        quand = "manque de courant en ce moment" if a.get("sous_tension") is True else "a manqué de courant"
-        self._dire("alimentation", "warn", "%s %s%s. Vérifie le bloc d'alimentation (l'officiel 27 W) et le câble USB-C."
-                   % (aff, quand, " (%d fois depuis le démarrage)" % ep if ep > 1 else ""), cle, nom, boot=boot, ep=ep)
+        ep = a["episodes"] if type(a.get("episodes")) is int and 0 <= a["episodes"] < 10 ** 7 else 0
+        ici = (str(a.get("boot") or "")[:8], ep)
+        connu = self.connus.setdefault(nom, ici)
+        if a.get("sous_tension") is True:
+            cle = "alim:" + nom
+            if not self.muette(cle):
+                self.connus[nom] = ici
+                self._dire("alimentation", "crit" if self._vacances() else "warn", "%s manque de courant en ce moment. %s"
+                           % (aff, CONSEIL_ALIM_COURT), nom, {cle: self.ALIM_EN_COURS_S, "alimp:" + nom: self.ALIM_PASSEE_S})
+        elif ep > (connu[1] if connu[0] == ici[0] else 0) and not self.muette("alimp:" + nom):
+            self.connus[nom] = ici
+            self._dire("alimentation", "warn", "%s a manqué de courant%s. %s" % (aff, " (%d fois depuis le démarrage)" % ep if ep > 1
+                       else "", CONSEIL_ALIM_COURT), nom, {"alimp:" + nom: self.ALIM_PASSEE_S})
+
+    def _causes(self, nom, l):
+        """[(identifiant, nom affiché, cause, critique ?, fenêtre, détail)] encore à dire. D'un autre Pi, seul l'identifiant
+        du disque, validé, peut entrer dans un texte ; son nom est ignoré."""
+        moi, out = nom == self.hub.node.name, []
+        for d in (l if isinstance(l, list) else [])[:self.DISQUES_MAX]:
+            ident = d.get("id") if isinstance(d, dict) else None
+            if not isinstance(ident, str) or not RE_DISQUE.fullmatch(ident):
+                continue
+            dn = "« %s »" % propre(d["nom"], 40) if moi and isinstance(d.get("nom"), str) and d["nom"] else ident
+            e, u = d.get("erreurs"), d.get("usure_pct")
+            if d.get("lecture_seule") is True:
+                out.append((ident, dn, "ro", True, "ro", None))
+            if d.get("sain") is False:
+                out.append((ident, dn, "panne", True, "panne", None))
+            if type(e) is int and e > 0:
+                out.append((ident, dn, "erreurs", self._vacances(), "erreurs", None))
+            if type(u) is int and u >= USURE_ALERTE:
+                est = d.get("usure_estimee") is not False           # inconnue ou déduite : jamais critique
+                out.append((ident, dn, "usure", self._vacances() and not est, "usure%d" % max(x for x in self.PALIERS if u >= x),
+                            "%d %%%s" % (min(100, u), " (estimation)" if est else "")))
+        return [c for c in out if not self.muette("%s:%s:%s" % (c[4], nom, c[0]))]
 
     def _stockage(self, nom, aff, l):
-        for d in (l if isinstance(l, list) else [])[:16]:
-            if not isinstance(d, dict) or not re.match(r"^[a-zA-Z0-9/_-]{1,40}$", str(d.get("id") or "")):
-                continue
-            ident, dn = "%s:%s" % (nom, d["id"]), propre(d.get("nom"), 40) or "Disque"
-            cle = "ro:" + ident
-            if d.get("lecture_seule") is True and not self._attendre(cle, self.LECTURE_SEULE_S):
-                self._dire("stockage", "crit", "%s : le disque « %s » est passé en lecture seule, la tour ne peut plus rien y enregistrer"
-                           % (aff, dn), cle, nom)
-            cle = "panne:" + ident
-            if d.get("sain") is False and not self._attendre(cle, self.PANNE_S):
-                self._dire("stockage", "crit", "%s : le disque « %s » annonce une panne proche. Vérifie tes sauvegardes et remplace-le."
-                           % (aff, dn), cle, nom)
-            e, cle = d.get("erreurs"), "err:" + ident
-            if type(e) is int and e > 0 and not self._attendre(cle, self.ERREURS_S):
-                self._dire("stockage", "warn", "%s : %s de lecture ou d'écriture en 24 h sur le disque « %s ». Vérifie son câble."
-                           % (aff, _pl(e, "erreur"), dn), cle, nom)
-            u, cle = d.get("usure_pct"), "usure:" + ident
-            if type(u) is int and u >= USURE_ALERTE:
-                p = max(x for x in self.PALIERS if u >= x)
-                if ((self.vu.get(cle) or {}).get("palier") or 0) < p:
-                    self._dire("stockage", "warn", "%s : le disque « %s » est usé à %d %%. Prévois de le remplacer."
-                               % (aff, dn, min(100, u)), cle, nom, palier=p)
+        """UNE alerte par Pi et par tour, au plus une par heure et par gravité, quel que soit le nombre de disques."""
+        causes = self._causes(nom, l)
+        crit = any(c[3] for c in causes)
+        plafond = "stock-%s:%s" % ("crit" if crit else "warn", nom)
+        if not causes or self.muette(plafond):
+            return
+        disques = {}
+        for ident, dn, cause, _, _, detail in causes:
+            disques.setdefault(ident, (dn, []))[1].append(self.MOTS[cause] + (" à %s" % detail if detail else ""))
+        if len(disques) == 1:
+            dn, mots = next(iter(disques.values()))
+            texte = "%s : le disque %s %s" % (aff, dn, ", ".join(mots))
+        else:
+            texte = "%s : %d disques à surveiller (%s)" % (aff, len(disques), ", ".join(v[0] for v in list(disques.values())[:4])
+                                                          + ("…" if len(disques) > 4 else ""))
+        fenetres = {"%s:%s:%s" % (c[4], nom, c[0]): self.CAUSES_S[c[2]] for c in causes}
+        self._dire("stockage", "crit" if crit else "warn", texte + ". Détail dans la page Santé.", nom,
+                   dict(fenetres, **{plafond: self.STOCKAGE_S}))
 
     def _integrite(self, nom, aff, i):
+        """Au plus une par Pi et par 6 h, et une seule fois pour les mêmes changements. Un réglage de service systemd : simple
+        avertissement. Exception, pour le hub lui-même seulement : des fichiers changés passent malgré un avertissement
+        récent sur un réglage de service."""
         if not isinstance(i, dict):
             return
-        cle = "integrite:" + nom
-        if i.get("etat") == "modifie" and type(i.get("nb")) is int and i["nb"] > 0:
-            sig = str(i.get("sig") or "")[:12]
-            if (self.vu.get(cle) or {}).get("sig") != sig:
-                self._dire("integrite", "crit", "%s : des fichiers du système ont été modifiés (%d) sans mise à jour. Regarde la page Santé."
-                           % (aff, i["nb"]), cle, nom, sig=sig)
-        elif i.get("etat") == "refaite":
-            sig = "refaite-%s" % i.get("t")
-            if (self.vu.get(cle) or {}).get("sig") != sig:
-                self._dire("integrite", "warn", "%s : la liste de référence des fichiers du système était abîmée, elle a été refaite"
-                           % aff, cle, nom, sig=sig)
+        etat, nb, unites = i.get("etat"), i.get("nb"), i.get("unites")
+        sig = i.get("sig") if isinstance(i.get("sig"), str) and re.fullmatch(r"[0-9a-f]{12}", i["sig"]) else "?"
+        if etat == "modifie" and type(nb) is int and 0 < nb < 10 ** 6:
+            niveau = "crit"
+            texte = "%s : %d fichier%s du système %s changé depuis l'installation. Détail dans la page Santé." \
+                % (aff, nb, "s" if nb > 1 else "", "ont" if nb > 1 else "a")
+        elif etat == "unites" and type(unites) is int and 0 < unites < 10 ** 6:
+            niveau, texte = "warn", "%s : %d réglage%s de service (systemd) changé%s depuis l'installation. Détail dans la page Santé." \
+                % (aff, unites, "s" if unites > 1 else "", "s" if unites > 1 else "")
+        elif etat == "refaite":
+            niveau, sig = "warn", "refaite-%s" % (i["t"] if type(i.get("t")) is int else "?")
+            texte = "%s : la liste de référence des fichiers du système était abîmée, elle a été refaite." % aff
+        else:
+            return
+        cle, crit = "integ:" + nom, "integc:" + nom
+        if self.sigs.get(nom) == sig or self.muette(crit) or (self.muette(cle) and not (niveau == "crit" and nom == self.hub.node.name)):
+            return
+        fenetres = {cle: self.INTEGRITE_S}
+        if niveau == "crit":
+            fenetres[crit] = self.INTEGRITE_S
+        if self._dire("integrite", niveau, texte, nom, fenetres):
+            if len(self.sigs) >= 32:
+                self.sigs.pop(next(iter(self.sigs)))
+            self.sigs[nom] = sig
 
 
 def filtrer_status(d):
@@ -864,7 +958,8 @@ def filtrer_status(d):
 def filtrer_integrite(d):
     d = d if isinstance(d, dict) else {}
     ent = lambda v: v if type(v) is int and 0 <= v < 2 ** 40 else None      # noqa: E731
-    out = {"etat": d.get("etat") if d.get("etat") in ("ok", "modifie", "reference", "refaite") else None,
+    out = {"etat": d.get("etat") if d.get("etat") in ("ok", "modifie", "unites", "reference", "refaite") else None,
+           "unites": ent(d.get("unites")), "sig": d["sig"] if isinstance(d.get("sig"), str) and re.fullmatch(r"[0-9a-f]{12}", d["sig"]) else None,
            "version": VERSION(d.get("version")), "nb": ent(d.get("nb")), "t": ent(d.get("t")), "fichiers": ent(d.get("fichiers"))}
     for k in ("modifies", "ajoutes", "disparus"):
         out[k] = [propre(x, 160) for x in d.get(k)[:200] if isinstance(x, str)] if isinstance(d.get(k), list) else []

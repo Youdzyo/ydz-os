@@ -425,6 +425,10 @@ class Hub:
         except Exception:
             pass
         try:
+            self.alertes_sante.sauver(force=True)      # 1.0.66 : alertes de santé déjà données
+        except Exception:
+            pass
+        try:
             self.journal_alertes.sauver()              # 1.0.64 : alertes en attente d'écriture
         except Exception:
             pass

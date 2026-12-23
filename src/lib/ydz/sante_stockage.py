@@ -1,10 +1,12 @@
 """Santé du stockage (1.0.66) : usure, erreurs, remontage en lecture seule, température, essai de vitesse d'écriture.
 
 Relevé au plus une fois par heure (fil de fond de sante.py). Sources, dans l'ordre, sans rien installer :
-  - lecture seule : /proc/mounts ;
+  - lecture seule : /proc/mounts, seulement « / » et les disques de données de YDZ, et l'alerte seulement pour un passage
+    d'écriture à lecture seule VU par ydzd ;
   - usure : carte SD / eMMC -> /sys/block/mmcblkN/device/{life_time,pre_eol_info} (beaucoup de cartes SD ne les donnent
     pas) ; NVMe et SSD -> `smartctl` s'il est installé (storage.Storage.smart, déjà utilisé par la page Stockage), sinon
-    `nvme` pour un NVMe ; sinon « non disponible sur ce disque » ;
+    `nvme` pour un NVMe ; sinon « non disponible sur ce disque ». Un disque qui n'a rien lu ni écrit depuis le dernier
+    relevé n'est pas interrogé : on ne réveille pas un disque en veille pour lui demander comment il va ;
   - erreurs d'entrée-sortie : le journal du noyau des dernières 24 h (journalctl -k, 2000 lignes au plus) : on COMPTE les
     lignes reconnues par disque, on ne garde ni ne publie jamais leur texte.
 Essai d'écriture : seulement à la demande, 16 Mo, au plus un par heure, refusé si la place manque ; le fichier n'a plus de
@@ -25,7 +27,9 @@ ESSAI_PAUSE_S = 3600
 ESSAI_PLACE = 200 * 1000 * 1000          # il doit rester au moins 200 Mo APRÈS l'essai
 DOSSIER_ETAT = "/var/lib/ydz"
 CMD_NOYAU = ["journalctl", "-k", "-b", "--since=-24h", "-p", "err", "-n", "2000", "--no-pager", "-q", "-o", "cat"]
-RE_DISQUE = re.compile(r"^(sd[a-z]{1,2}|nvme\d{1,2}n\d{1,2}|mmcblk\d{1,2})$")
+RE_DISQUE = re.compile(r"(?:sd[a-z]{1,2}|nvme\d{1,2}n\d{1,2}|mmcblk\d{1,2}|md\d{1,3})")        # à employer avec fullmatch
+RACINE_DONNEES = "/srv/ydz/"
+FS_LECTURE_SEULE = ("iso9660", "udf", "squashfs")
 RE_ERREURS = (re.compile(r"I/O error, dev (\w{3,16})\b"), re.compile(r"Buffer I/O error on dev(?:ice)? (\w{3,16})\b"),
               re.compile(r"EXT4-fs error \(device (\w{3,16})\)"), re.compile(r"\b(mmcblk\d+): (?:.*\b)?error\b"),
               re.compile(r"\b(nvme\d+n\d+): (?:.*\b)?(?:error|timeout)\b"))
@@ -36,7 +40,7 @@ SANS_USURE = "non disponible sur ce disque"
 def disque_de(peripherique):
     """« sda2 », « /dev/mmcblk0p2 », « nvme0n1p1 » -> le disque entier (« sda »…), ou None."""
     p = str(peripherique or "").rsplit("/", 1)[-1]
-    m = re.match(r"^((?:nvme\d+n\d+|mmcblk\d+))(?:p\d+)?$", p) or re.match(r"^(sd[a-z]{1,2})\d*$", p)
+    m = re.fullmatch(r"(nvme\d+n\d+|mmcblk\d+|md\d+)(?:p\d+)?", p) or re.fullmatch(r"(sd[a-z]{1,2})\d*", p)
     return m.group(1) if m else None
 
 
@@ -53,19 +57,28 @@ def compter_erreurs(texte):
     return out
 
 
-def lecture_seule(mounts):
-    """/proc/mounts -> {disque: True} pour les disques du système ou de données montés en lecture seule."""
+def montages_suivis(mounts):
+    """/proc/mounts -> {disque: monté en lecture seule ?} pour « / » et les disques de données montés par YDZ (/srv/ydz/…)
+    seulement. Une clé protégée, un CD, une image ISO sous /media ou /mnt ne regardent pas ce contrôle (A66-02)."""
     out = {}
     for ligne in (mounts or "").splitlines():
         p = ligne.split()
-        if len(p) < 4 or not p[0].startswith("/dev/"):
+        if len(p) < 4 or not (p[1] == "/" or p[1].startswith(RACINE_DONNEES)) or p[2] in FS_LECTURE_SEULE:
             continue
-        if not (p[1] == "/" or p[1].startswith(("/srv/ydz/", "/mnt/", "/media/"))):
-            continue
-        if "ro" in p[3].split(","):
-            d = disque_de(p[0])
-            out[d or propre(p[0], 40)] = True
+        d = disque_de(p[0]) if p[0].startswith("/dev/") else None       # écarte loop, sr et le reste
+        if d:
+            out[d] = out.get(d, False) or "ro" in p[3].split(",")
     return out
+
+
+def voulu_ro(fstab, mounts, disque):
+    """Ce disque est-il en lecture seule PARCE QU'ON L'A DEMANDÉ ? Vrai si /etc/fstab dit « ro » pour ses montages suivis, ou
+    ne les connaît pas."""
+    points = [p[1] for p in (l.split() for l in (mounts or "").splitlines()) if len(p) > 3 and disque_de(p[0]) == disque
+              and (p[1] == "/" or p[1].startswith(RACINE_DONNEES)) and "ro" in p[3].split(",")]
+    options = {p[1]: p[3].split(",") for p in (l.split() for l in (fstab or "").splitlines())
+               if len(p) > 3 and not p[0].startswith("#")}
+    return not any(x in options and "ro" not in options[x] for x in points)
 
 
 def usure_mmc(life_time, pre_eol):
@@ -105,16 +118,15 @@ def lire_nvme(texte):
 
 def verdict(mo_s, genre):
     """Phrase claire pour une vitesse d'écriture (Mo/s)."""
-    if genre == "sd":
-        if mo_s >= 20:
-            return "ok", "correct pour une carte SD"
-        return ("warn", "un peu lent pour une carte SD") if mo_s >= 8 else ("err", "lent : carte SD usée ?")
-    nom = {"nvme": "un SSD NVMe", "usb": "un SSD USB", "ssd": "un SSD", "hdd": "un disque dur"}.get(genre, "ce disque")
-    if mo_s >= (60 if genre != "nvme" else 150):
+    # seuils à étalonner sur la tour : 16 Mo avec synchronisation donne des chiffres plutôt pessimistes (A66-12)
+    nom = {"sd": "une carte SD", "nvme": "un SSD NVMe", "usb": "un SSD USB", "ssd": "un SSD", "hdd": "un disque dur"}.get(genre, "ce disque")
+    bon, bas = {"sd": (10, 4), "nvme": (150, 40), "hdd": (40, 15)}.get(genre, (60, 20))
+    if mo_s >= bon:
         return "ok", "correct pour %s" % nom
-    if mo_s >= 20:
-        return "warn", "un peu lent pour %s : la tour est peut-être occupée, ou le disque est branché sur un port USB 2 (noir)" % nom
-    return "err", "très lent pour %s : câble, port USB ou disque fatigué ?" % nom
+    piste = {"usb": "essaie un port USB 3 (bleu) ou un autre câble", "sd": "une carte SD ralentit en vieillissant"}.get(
+        genre, "la tour est peut-être occupée")
+    return ("warn", "plus lent que prévu pour %s : %s" % (nom, piste)) if mo_s >= bas else \
+        ("err", "bien plus lent que prévu pour %s : %s" % (nom, piste))
 
 
 class SanteStockage:
@@ -124,6 +136,8 @@ class SanteStockage:
         self.t = None                       # date du dernier relevé
         self._mono = None
         self._compte = None                 # le journal du noyau a-t-il pu être lu ?
+        self._en_ecriture = set()           # disques suivis vus montés en écriture depuis le démarrage du démon
+        self._activite = {}                 # disque -> (compteurs de /sys/block/<d>/stat, dernière réponse du disque)
         self._essai = None                  # monotonic du dernier essai d'écriture
         self.verrou = threading.Lock()
 
@@ -146,21 +160,32 @@ class SanteStockage:
                 return t
         return None
 
+    def _compteurs(self, d):
+        return (self.sys.read("/sys/block/%s/stat" % d, "") or "").split() or None
+
+    def _rien_fait(self, d):
+        """Aucune lecture ni écriture depuis le dernier relevé (A66-12) : la dernière réponse du disque vaut encore."""
+        a = self._activite.get(d)
+        return bool(a and a[0] and a[0] == self._compteurs(d))
+
     def _un(self, d, erreurs, seule):
         ident, genre = d["id"], d["type"]
         o = {"id": ident, "genre": genre, "genre_nom": GENRES.get(genre, "Disque"), "systeme": bool(d["systeme"]),
              "nom": "Système" if d["systeme"] else propre(d.get("nom") or d.get("modele") or "Disque", 40),
-             "modele": propre(d.get("modele") or "", 40), "taille": d.get("taille"), "usure_pct": None, "usure_note": None,
+             "modele": propre(d.get("modele") or "", 40), "taille": d.get("taille"), "usure_pct": None, "usure_note": None, "usure_estimee": False,
              "sain": None, "secteurs": None, "temp": None,
              "erreurs": None if erreurs is None else erreurs.get(ident, 0), "lecture_seule": bool(seule.get(ident))}
         if genre == "sd":
             b = "/sys/block/%s/device/" % ident
             o["usure_pct"] = usure_mmc(self.sys.read(b + "life_time", ""), self.sys.read(b + "pre_eol_info", ""))
+        elif self._rien_fait(ident):
+            o.update(self._activite[ident][1])
         else:
             s = self.storage.smart(d["chemin"]) if self.sys.which("smartctl") else None
             if s:
                 u = s.get("usure_pct")
                 o.update(usure_pct=min(100, u) if type(u) is int and u >= 0 else None,
+                         usure_estimee=s.get("usure_estimee") is True,
                          sain=s["sain"] if isinstance(s.get("sain"), bool) else None,
                          secteurs=s["secteurs_realloues"] if type(s.get("secteurs_realloues")) is int else None,
                          temp=s["temp"] if type(s.get("temp")) is int and 0 < s["temp"] < 120 else None)
@@ -169,6 +194,7 @@ class SanteStockage:
                 v = lire_nvme(r.out) if r.ok else None
                 if v:
                     o.update(usure_pct=None if v["usure_pct"] is None else min(100, v["usure_pct"]), temp=v["temp"])
+            self._activite[ident] = (self._compteurs(ident), {k: o[k] for k in ("usure_pct", "usure_estimee", "sain", "secteurs", "temp")})
         if o["temp"] is None:
             o["temp"] = self._temperature(ident)
         if o["usure_pct"] is None:
@@ -183,10 +209,10 @@ class SanteStockage:
             self._mono = self.sys.monotonic()
             r = self.sys.run(CMD_NOYAU, timeout=20)
             erreurs = compter_erreurs(r.out) if r.ok else None
-            seule = lecture_seule(self.sys.read("/proc/mounts", ""))
+            seule = self.seule_maintenant()
             out = []
             for d in self.storage.disks():
-                if not RE_DISQUE.match(str(d.get("id"))) or len(out) >= 12:
+                if not RE_DISQUE.fullmatch(str(d.get("id"))) or len(out) >= 12:
                     continue
                 # un lecteur de cartes vide ou une clé jamais montée n'intéresse personne ici
                 if not (d["systeme"] or d["montage"] or d["miroir"] or any(p["montage"] for p in d["partitions"])):
@@ -195,18 +221,32 @@ class SanteStockage:
             self.disques, self._compte, self.t = out, erreurs is not None, int(self.sys.now())
             return out
 
+    def passes_en_ro(self):
+        """Disques suivis en lecture seule que ce démon avait VUS en écriture (une lecture de /proc/mounts) : eux seuls
+        donnent une alerte."""
+        m = montages_suivis(self.sys.read("/proc/mounts", ""))
+        self._en_ecriture |= {d for d, ro in m.items() if not ro}
+        return {d: True for d, ro in m.items() if ro and d in self._en_ecriture}
+
     def seule_maintenant(self):
-        """Lecture seule, relue à chaque appel (une lecture de /proc/mounts)."""
-        return lecture_seule(self.sys.read("/proc/mounts", ""))
+        """Pour l'affichage et le diagnostic : aussi un disque déjà en lecture seule au démarrage du démon, si /etc/fstab le
+        voulait en écriture (système de fichiers abîmé). Un montage « ro » voulu n'y est jamais."""
+        mounts = self.sys.read("/proc/mounts", "")
+        out = self.passes_en_ro()
+        ro = [d for d, v in montages_suivis(mounts).items() if v and d not in out]
+        if ro:
+            fstab = self.sys.read("/etc/fstab", "")
+            out.update({d: True for d in ro if not voulu_ro(fstab, mounts, d)})
+        return out
 
     def resume(self):
         """Ce qui part dans l'état du nœud : le strict nécessaire aux alertes du hub."""
-        seule = self.seule_maintenant()
-        out = [{"id": d["id"], "nom": d["nom"], "usure_pct": d["usure_pct"], "erreurs": d["erreurs"], "sain": d["sain"],
+        seule = self.passes_en_ro()
+        out = [{"id": d["id"], "nom": d["nom"], "usure_pct": d["usure_pct"], "usure_estimee": d["usure_estimee"], "erreurs": d["erreurs"], "sain": d["sain"],
                 "lecture_seule": bool(seule.get(d["id"]))} for d in self.disques]
         vus = {d["id"] for d in out}
-        out += [{"id": k, "nom": "Système" if k == self._racine() else k, "usure_pct": None, "erreurs": None, "sain": None,
-                 "lecture_seule": True} for k in seule if k not in vus]
+        out += [{"id": k, "nom": "Système" if k == self._racine() else k, "usure_pct": None, "usure_estimee": False,
+                 "erreurs": None, "sain": None, "lecture_seule": True} for k in seule if k not in vus]
         return out
 
     def _racine(self):

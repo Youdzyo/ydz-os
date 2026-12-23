@@ -3,8 +3,9 @@
 Alimentation : l'état de sous-tension et de bridage est lu par le relevé habituel (metrics.Collector), au plus une fois par
 minute : `vcgencmd get_throttled` s'il est là, sinon les fichiers du noyau (attribut get_throttled du firmware, ou alarme
 du capteur « rpi_volt », qui ne dit que la sous-tension). Un « épisode » = passage de « courant suffisant » à « manque de
-courant » ; un manque trop bref pour être vu (entre deux lectures) est rattrapé par le bit « depuis le démarrage » et
-compte pour un : le compteur est donc un MINIMUM. Écrit dans l'état seulement quand il change, au plus toutes les 10 min.
+courant » VU par ydzd ; un manque trop bref (entre deux lectures) est rattrapé par le bit « depuis le démarrage » quand ce
+bit APPARAÎT pendant que ydzd tourne. Un bit déjà posé au premier relevé (creux au branchement des disques, avant ydzd) est
+seulement montré : ni épisode, ni date, ni alerte (A66-01). Le compteur est donc un MINIMUM. Écrit dans l'état seulement quand il change, au plus toutes les 10 min.
 
 Paquets en attente : `apt-get -s dist-upgrade` = SIMULATION d'après les listes déjà présentes sur le disque. Jamais
 d'`apt update` ici (c'est de la 4G), jamais d'installation, aucun cache écrit. Le nombre vaut donc ce que valent les
@@ -24,6 +25,7 @@ FICHIERS_THROTTLED = ("/sys/devices/platform/soc/soc:firmware/get_throttled",
 RE_THROTTLED = re.compile(r"^(?:throttled=)?(?:0x)?([0-9a-fA-F]{1,8})$")
 BITS = ((0, "sous_tension"), (1, "limite_freq"), (2, "bride"), (3, "temp_limite"),
         (16, "deja_sous_tension"), (17, "deja_limite_freq"), (18, "deja_bride"), (19, "deja_temp_limite"))
+DEMARRAGE_S = 600
 ECRITURE_S = 600                  # compteur d'épisodes : au plus une écriture toutes les 10 min
 CMD_TENSION = ["vcgencmd", "pmic_read_adc", "EXT5V_V"]
 CMD_FIRMWARE = ["vcgencmd", "bootloader_version"]
@@ -34,7 +36,7 @@ LISTES_APT = "/var/lib/apt/lists"
 CMD_A_TAPER = "sudo apt update && sudo apt full-upgrade"
 PAQUETS_MAX_AFFICHES = 40
 JOUR = 86400
-PAQUETS_REESSAI_S = 300           # à la demande : au plus une fois toutes les 5 min
+PAQUETS_REESSAI_S = 3600          # à la demande : au plus une fois par heure, sinon le dernier compte (A66-07)
 RE_INST = re.compile(r"^Inst ([a-z0-9][a-z0-9.+-]{0,80})(?::[a-z0-9]+)? (?:\[[^\]]*\] )?\(([^)]*)\)")
 
 
@@ -86,19 +88,30 @@ class Alimentation:
         self.episodes = min(entier(e.get("episodes")) or 0, 10 ** 6) if meme else 0
         self.dernier = entier(e.get("dernier"))
         self._avant = False
+        self._deja = None                            # bit « depuis le démarrage » au relevé d'avant (None : premier relevé)
         self._sale, self._ecrit = False, None
         self.courant = None                          # dernier état lu (dict de lire_throttled)
 
     def observer(self, th):
         """À chaque tour de boucle, avec le dernier état lu : ne fait quelque chose que s'il a changé."""
         self.courant = th
-        now = bool(th and th.get("sous_tension"))
+        if not th:
+            return
+        now, deja = bool(th.get("sous_tension")), bool(th.get("deja_sous_tension"))
         if now and not self._avant:
             self._episode()
-        elif th and th.get("deja_sous_tension") and self.episodes == 0:
-            self._episode()                          # trop bref pour être vu, mais le Pi s'en souvient
-        self._avant = now
+        elif deja and self._deja is False and not now and not self._demarre_encore():
+            self._episode()                          # trop bref pour être vu, mais le bit vient d'apparaître
+        self._avant, self._deja = now, deja or now
         self.sauver()
+
+    def _demarre_encore(self):
+        """Les 10 premières minutes d'allumage : un creux bref quand disques et apps se lancent ensemble est montré, pas
+        annoncé (sinon la même alerte reviendrait à chaque redémarrage)."""
+        try:
+            return float((self.sys.read("/proc/uptime", "") or "").split()[0]) < DEMARRAGE_S
+        except (ValueError, IndexError):
+            return False
 
     def _episode(self):
         self.episodes += 1
@@ -213,33 +226,25 @@ class Materiel:
 
 # =================================================================================================== dernier démarrage
 CAUSES = {
-    "propre": "La tour avait été éteinte ou redémarrée normalement.",
-    "coupure": "Le Pi s'est arrêté d'un coup : courant coupé, plantage, ou bouton d'alimentation maintenu.",
-    "sous_tension": "Le Pi a redémarré parce que le courant a manqué.",
-    "surtension": "Le Pi a redémarré à cause d'une tension trop haute.",
-    "chaleur": "Le Pi a redémarré parce qu'il était trop chaud.",
-    "chien_de_garde": "Le Pi était bloqué : son chien de garde l'a redémarré.",
-    "inconnue": "La cause n'est pas connue.",
+    "propre": "Arrêt normal avant ce démarrage.",
+    "coupure": "Arrêt brutal avant ce démarrage : le Pi ne s'est pas éteint normalement.",
+    "inconnue": "On ne sait pas encore comment le Pi s'était arrêté : YDZ le saura au prochain démarrage.",
 }
-RAISONS_PMIC = ((1, "sous_tension"), (2, "chaleur"), (0, "surtension"), (4, "chien_de_garde"))
 
 
 class Demarrage:
-    """Pourquoi le Pi a démarré, quand on peut le savoir : la marque laissée par ydzd quand le système s'arrête normalement
-    (state « demarrage »), sinon la puce d'alimentation du Pi 5 (valeur donnée par le firmware). Une écriture par
-    démarrage du Pi et une par arrêt."""
+    """Comment le Pi s'était arrêté, d'après la seule marque de ydzd (state « demarrage ») : posée quand le système s'arrête
+    normalement, absente sinon. Au premier lancement : inconnue. Une écriture par démarrage du Pi et une par arrêt.
+    A66-10 : ce que rapporte la puce d'alimentation du Pi 5 (power_reset) peut dater d'une vieille coupure et n'a pas été
+    vérifié sur la tour : il va seulement dans le fichier de diagnostic, en nombre brut."""
 
     def __init__(self, sys, state):
         self.sys, self.state = sys, state
         self.boot = (sys.read(BOOT_ID, "") or "").strip()[:36]
         self.cause = None
 
-    def _pmic(self):
-        v = _entier_dt(self.sys.lire_octets(DT + "/chosen/power/power_reset", 4))
-        for bit, nom in RAISONS_PMIC:
-            if v is not None and v >> bit & 1:
-                return nom
-        return None
+    def puce(self):
+        return _entier_dt(self.sys.lire_octets(DT + "/chosen/power/power_reset", 4))
 
     def noter(self):
         """Au démarrage du démon (fil de fond)."""
@@ -250,8 +255,7 @@ class Demarrage:
             if e.get("propre"):                       # le démon seul avait été arrêté pendant un arrêt annulé
                 self.state.set("demarrage", {"boot": self.boot, "cause": self.cause, "propre": False})
             return self.cause
-        # la marque d'arrêt normal passe d'abord : après un simple redémarrage, la puce garde la raison d'une coupure plus vieille
-        self.cause = "propre" if e.get("propre") is True else self._pmic() or ("coupure" if e.get("boot") else "inconnue")
+        self.cause = "propre" if e.get("propre") is True else "coupure" if e.get("boot") else "inconnue"
         if self.boot:
             self.state.set("demarrage", {"boot": self.boot, "cause": self.cause, "propre": False})
         return self.cause
@@ -281,9 +285,12 @@ class Paquets:
     def __init__(self, sys, state, tasks):
         self.sys, self.state, self.tasks = sys, state, tasks
         self._essai = None
+        self._dernier = None          # dernier compte, en mémoire : l'état n'est réécrit que si le compte change (A66-07)
         self.verrou = threading.Lock()
 
     def _etat(self):
+        if self._dernier:
+            return self._dernier
         e = self.state.get("paquets_attente")
         return e if isinstance(e, dict) and type(e.get("t")) is int else {}
 
@@ -308,13 +315,17 @@ class Paquets:
                                  self.sys.date_fichier(LISTES_APT)) if d]
             e = {"t": int(self.sys.now()), "nb": len(l), "securite": sum(1 for p in l if p["securite"]),
                  "noms": [p["nom"] for p in l][:PAQUETS_MAX_AFFICHES], "listes": max(dates) if dates else None}
-            self.state.set("paquets_attente", e)
+            avant = self.state.get("paquets_attente")
+            avant = avant if isinstance(avant, dict) else {}
+            if any(avant.get(k) != e[k] for k in ("nb", "securite", "noms")):
+                self.state.set("paquets_attente", e)
+            self._dernier = e
             return e
 
     def lancer(self):
-        """À la demande, en tâche de fond."""
+        """À la demande, en tâche de fond ; None si le dernier compte a moins d'une heure (il est alors resservi)."""
         if self._essai is not None and self.sys.monotonic() - self._essai < PAQUETS_REESSAI_S:
-            raise ApiError(429, "Le compte vient d'être refait : réessaie dans cinq minutes.", "trop_vite")
+            return None
 
         def job(task):
             e = self.compter()

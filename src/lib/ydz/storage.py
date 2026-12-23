@@ -147,6 +147,7 @@ def parse_smart(text):
         # 1.0.66 : usure d'un SSD SATA/USB : les fabricants donnent « ce qui reste » (100 neuf -> 0) sous ces quatre noms
         if RE_USURE_SSD.search(str(a.get("name") or "")) and type(a.get("value")) is int and 0 < a["value"] <= 100:
             out["usure_pct"] = max(out["usure_pct"] or 0, 100 - a["value"])
+            out["usure_estimee"] = True        # A66-12 : déduite du nom d'un attribut, pas une valeur normalisée
     nv = d.get("nvme_smart_health_information_log") or {}
     if "percentage_used" in nv:
         out["usure_pct"] = nv["percentage_used"]

@@ -228,9 +228,10 @@ try:
         attendus.append(ident)
         verifier("D6", r_["etat"] == etat and (r_["conseil"] or etat not in ("probleme", "surveiller")), "%s : %s" % (ident, titre), r_)
         return r_
+    SYNC = "/run/systemd/timesync/synchronized"
     cas("heure", "ok", "synchronisée", lambda s, n: None)
-    cas("heure", "surveiller", "pas synchronisée", lambda s, n: s.rep.update({("timedatectl",): "no\n"}))
-    cas("heure", "non_verifie", "outil absent", lambda s, n: s.absents.add("timedatectl"))
+    cas("heure", "surveiller", "pas synchronisée", lambda s, n: (s.files.pop(SYNC), s.files.update({"/run/systemd/timesync/x": ""})))
+    cas("heure", "non_verifie", "outil absent", lambda s, n: s.files.pop(SYNC))
     cas("passerelle", "ok", "répond", lambda s, n: None)
     cas("passerelle", "info", "muette", lambda s, n: s.rep.update({("ping",): Res(1)}))
     cas("passerelle", "probleme", "aucune", lambda s, n: setattr(s, "passerelle", lambda: None))
@@ -250,7 +251,7 @@ try:
     cas("memoire", "probleme", "pleine", lambda s, n: s.files.update({"/proc/meminfo": MEM % (300000, 2000000)}))
     T = "/sys/class/thermal/thermal_zone0/temp"
     cas("temperature", "ok", "50 °C", lambda s, n: s.files.update({T: "50000\n"}))
-    cas("temperature", "surveiller", "72 °C", lambda s, n: s.files.update({T: "72000\n"}))
+    cas("temperature", "surveiller", "76 °C", lambda s, n: s.files.update({T: "76000\n"}))
     cas("temperature", "probleme", "84 °C", lambda s, n: s.files.update({T: "84000\n"}))
     cas("temperature", "non_verifie", "illisible", lambda s, n: s.files.update({T: ""}))
     alim = lambda v: lambda s, n: n.sante.alimentation.observer(MT.lire_bits(v))      # noqa: E731
@@ -292,7 +293,7 @@ try:
     cas("paquets", "surveiller", "redémarrage", lambda s, n: s.files.update({"/run/reboot-required": ""}))
     cas("paquets", "non_verifie", "apt occupé", lambda s, n: s.rep.update({("apt-get",): Res(100)}))
     cas("demarrage", "info", "cause inconnue", lambda s, n: None)
-    cas("demarrage", "surveiller", "coupure", lambda s, n: setattr(n.sante.demarrage, "cause", "coupure"))
+    cas("demarrage", "info", "arrêt brutal", lambda s, n: setattr(n.sante.demarrage, "cause", "coupure"))
     cas("demarrage", "ok", "normal", lambda s, n: setattr(n.sante.demarrage, "cause", "propre"))
 
     def cpu(charge, l15, java):
@@ -432,9 +433,9 @@ try:
         val[0] = "0x50000"
         minutes(4)
     r6 = n.sante.alimentation.resume()
-    verifier("A5", avant == 0 and len(premier) == 1 and premier[0]["niveau"] == "warn" and "27 W" in premier[0]["texte"] and len(alims()) == 1
-             and r6["episodes"] == 6 and not any(a["type"] == "tour" for a in n.alertes), "première sous-tension : un avertissement ; cinq autres dans la "
-             "demi-heure : aucun de plus, compteur à 6, pas de « Tour en alerte » en double", (len(alims()), r6, n.alertes))
+    verifier("A5", avant == 0 and len(premier) == 1 and premier[0]["niveau"] == "warn" and "5 V 5 A" in premier[0]["texte"] and len(alims()) == 1
+             and r6["episodes"] == 6 and any(a["type"] == "tour" and a["niveau"] == "crit" for a in n.alertes), "première sous-tension : un avertissement ; cinq autres dans la "
+             "demi-heure : aucun de plus, compteur à 6 ; « Tour en alerte » jamais supprimée", (len(alims()), r6, n.alertes))
     ecr = [p for p in w if p.endswith("etat.json")]
     avancer(s, 6 * 3600)
     n.tick()
@@ -460,12 +461,12 @@ try:
     n.alertes.clear()
     pair = {"nom": "vault", "en_ligne": True, "sante": {"alimentation": {"connu": True, "sous_tension": False, "deja_sous_tension": True, "episodes": 2, "boot": "abc"},
                                                        "stockage": [{"id": "sda", "nom": "<b>films</b>", "erreurs": 3, "usure_pct": 91, "sain": False, "lecture_seule": True}, "x", None],
-                                                       "integrite": {"etat": "modifie", "nb": 2, "sig": "zz"}}}
+                                                       "integrite": {"etat": "modifie", "nb": 2, "unites": 0, "sig": "0123456789ab"}}}
     n.hub.alertes_sante.observer([pair])
     n.hub.alertes_sante.observer([pair, {"nom": "vault", "en_ligne": True, "sante": {"alimentation": 5, "stockage": {"a": 1}, "integrite": []}}])
     ty = [(a["type"], a["niveau"]) for a in n.alertes]
-    verifier("A10", sorted(ty) == sorted([("alimentation", "warn"), ("stockage", "crit"), ("stockage", "crit"), ("stockage", "warn"), ("stockage", "warn"), ("integrite", "crit")]),
-             "alertes d'un autre Pi : une fois chacune, réponses malformées ignorées", ty)
+    verifier("A10", sorted(ty) == sorted([("stockage", "crit"), ("integrite", "crit")]) and "films" not in str(n.alertes),
+             "alertes d'un autre Pi : une par type (stockage groupé), épisodes d'avant ignorés, réponses malformées ignorées", ty)
 
     # --- cause du démarrage
     s, n = nouveau()
@@ -481,7 +482,7 @@ try:
     s.files[MT.DT + "/chosen/power/power_reset"] = b"\0\0\0\2"
     c4 = nouveau(s)[1].sante.demarrage.noter()
     c5 = nouveau(s)[1].sante.demarrage.noter()
-    verifier("A11", (c1, c2, c3, c4, c5) == ("inconnue", "coupure", "propre", "sous_tension", "sous_tension"), "cause du dernier démarrage", (c1, c2, c3, c4, c5))
+    verifier("A11", (c1, c2, c3, c4, c5) == ("inconnue", "coupure", "propre", "coupure", "coupure") and nouveau(s)[1].sante.demarrage.puce() == 2, "cause du dernier démarrage", (c1, c2, c3, c4, c5))
 
     # --- fiche matériel
     s.files[MT.DT + "/serial-number"] = "10000000deadbeef\0"
@@ -500,7 +501,7 @@ try:
            "I/O error, dev loop0, sector 1\n")
     verifier("S2", SS.compter_erreurs(LOG) == {"sda": 2, "nvme0n1": 1} and SS.compter_erreurs("I/O error, dev sda, x\n" * 5000)["sda"] == 999,
              "erreurs du noyau comptées par disque, compte borné", SS.compter_erreurs(LOG))
-    verifier("S3", SS.lecture_seule("/dev/sda2 / ext4 ro,noatime 0 0\n/dev/sdb1 /srv/ydz/films ext4 rw,errors=remount-ro 0 0\n/dev/sda1 /boot/firmware vfat ro 0 0\n") == {"sda": True},
+    verifier("S3", SS.montages_suivis("/dev/sda2 / ext4 ro,noatime 0 0\n/dev/sdb1 /srv/ydz/films ext4 rw,errors=remount-ro 0 0\n/dev/sda1 /boot/firmware vfat ro 0 0\n/dev/sdc1 /media/cle vfat ro 0 0\n/dev/loop3 /srv/ydz/iso ext4 ro 0 0\n/dev/sr0 /srv/ydz/cd iso9660 ro 0 0\n") == {"sda": True, "sdb": False},
              "lecture seule : le système, pas « errors=remount-ro » ni /boot")
     from ydz.storage import parse_smart
     sm = parse_smart(json.dumps({"smart_status": {"passed": True}, "ata_smart_attributes": {"table": [{"id": 231, "name": "SSD_Life_Left", "value": 12, "raw": {"value": 1}}]}}))
@@ -585,7 +586,7 @@ try:
     e3 = code(n.sante.stockage.essayer)
     verifier("S10", t.state == "ok" and "Mo/s" in t.message and e1.status == e2.status == 429 and ok is None and e3.code == "place" and not appels,
              "un par heure (même après un redémarrage du démon), refusé sans place avant d'écrire", (t.message, e1, e2, ok, e3))
-    verifier("S11", SS.verdict(95, "usb") == ("ok", "correct pour un SSD USB") and SS.verdict(5, "sd")[1] == "lent : carte SD usée ?", "verdicts en clair")
+    verifier("S11", SS.verdict(95, "usb") == ("ok", "correct pour un SSD USB") and SS.verdict(3, "sd")[1].startswith("bien plus lent que prévu pour une carte SD") and "USB" not in SS.verdict(60, "nvme")[1], "verdicts en clair")
 
     # ================================================================================================ P. paquets
     s, n = nouveau()
@@ -599,8 +600,8 @@ try:
              "compte par simulation locale : jamais d'update ni d'installation", (e, cmds))
     d1 = p.du()
     avancer(s, 86401)
-    verifier("P2", d1 is False and p.du() and code(p.lancer) is None and code(p.lancer).status == 429 and p.status()["commande"] == "sudo apt update && sudo apt full-upgrade",
-             "une fois par jour, et à la demande (toutes les 5 min au plus) ; la commande est montrée, pas lancée")
+    verifier("P2", d1 is False and p.du() and p.lancer() is not None and p.lancer() is None and p.status()["commande"] == "sudo apt update && sudo apt full-upgrade",
+             "une fois par jour, et à la demande (une fois par heure au plus) ; la commande est montrée, pas lancée")
 
     # ================================================================================================ G. agenda
     s, n = nouveau()
@@ -684,6 +685,7 @@ try:
              "mises à jour : fin de paquets.log, masquée", r["lignes"])
     s.rep[("journalctl", "-u")] = Res(124, "", "délai")
     s.rep[("journalctl", "--list-boots")] = "pas du json"
+    j._demarrages = None
     r = j.lire("ydzd", "tout")
     verifier("J8", r["lignes"] == [] and r["note"] and r["demarrages"] == [], "journal muet : dit, sans erreur")
     t0 = time.time()
@@ -709,12 +711,12 @@ try:
     shutil.copy(os.path.join(BASE, "systemd", "ydz-terminal.service"), IN.UNITES)
     r = i.verifier()
     verifier("I2", r["etat"] == "modifie" and r["modifies"] == ["ui/js/outils.js"] and len(r["ajoutes"]) == 2 and "systemd:ydz-intrus.service" in r["ajoutes"]
-             and r["disparus"] == ["bin/ydz-visiteur"] and r["nb"] == 4 and "\n" not in str(i.detail()["ajoutes"][0]), "modifié, ajouté, disparu ; __pycache__ et l'unité du terminal (identique au modèle) ignorés", r)
+             and r["disparus"] == ["bin/ydz-visiteur"] and r["nb"] == 3 and r["unites"] == 1 and "\n" not in str(i.detail()["ajoutes"][0]), "modifié, ajouté, disparu ; __pycache__ et l'unité du terminal (identique au modèle) ignorés", r)
     n.tick()
     n.tick()
     al = [a for a in n.alertes if a["type"] == "integrite"]
     snap = json.dumps(n.hub.snapshot(n.status()), ensure_ascii=False, default=str)
-    verifier("I3", len(al) == 1 and al[0]["niveau"] == "crit" and "(4)" in al[0]["texte"] and "outils" not in al[0]["texte"] and "ydz-intrus" not in snap,
+    verifier("I3", len(al) == 1 and al[0]["niveau"] == "crit" and "3 fichiers" in al[0]["texte"] and "outils" not in al[0]["texte"] and "ydz-intrus" not in snap,
              "une alerte critique avec le nombre, jamais la liste (ni dans la notification, ni dans /api/etat)", al)
     verifier("I4", controle(n, "integrite")["etat"] == "probleme", "le diagnostic le dit")
     n2 = nouveau(s)[1]
@@ -738,8 +740,10 @@ try:
     r = i.verifier()
     verifier("I7", ab and r["etat"] == "reference", "paquet en cours de copie : rien n'est conclu ; paquet installé sans changement de version : nouvelle référence", r)
     s.files[IN.FICHIER] = s.files[IN.FICHIER].replace('"ui/js/outils.js"', '"ui/js/outils2.js"')
+    n.state.set("integrite_modifie", False)
     r = i.verifier()
     n.alertes.clear()
+    avancer(s, 6 * 3600 + 1)
     n.tick()
     s.files[IN.FICHIER] = "{abîmé"
     r2 = i.verifier()
@@ -773,6 +777,270 @@ try:
         n.sante.fond()
     verifier("I11", not w and not s.lancees and n.sante.integrite.resultat and n.sante.stockage.t, "fil de fond : rien de refait dans l'heure, aucune écriture", (w, s.lancees))
 
+    # ================================================================================================ A66. corrections de l'audit
+    def tours(s, n, nb, sec=2):
+        for _ in range(nb):
+            avancer(s, sec)
+            n.tick()
+
+    def sante(n):
+        return [a for a in n.alertes if a["type"] in ("alimentation", "stockage", "integrite", "tour")]
+    # cas central : la mise à jour s'installe sur une tour saine qui a déjà : le bit 16, un montage « ro » voulu, une unité
+    # modifiée à la main et un fichier d'éditeur
+    for f in os.listdir(IN.UNITES):
+        os.unlink(os.path.join(IN.UNITES, f))
+    open(os.path.join(IN.UNITES, "ydz-kiosk.service"), "w").write("[Service]\n# retouchée à la main\n")
+    val = ["0x50000"]
+    s = Sys66()
+    s.rep[("vcgencmd", "get_throttled")] = lambda a: "throttled=%s\n" % val[0]
+    s, n = nouveau(s)
+    MONTS = "/dev/nvme0n1p2 / ext4 rw,noatime 0 0\n/dev/sdb1 /media/justin/CLE vfat ro 0 0\n/dev/sr0 /media/cd iso9660 ro 0 0\n/dev/loop7 /mnt/iso udf ro 0 0\n/dev/sdc1 /srv/ydz/archives ext4 ro 0 0\n"
+    s.files["/proc/mounts"] = MONTS
+    s.files["/etc/fstab"] = "PARTUUID=a / ext4 defaults 0 1\nUUID=b /srv/ydz/archives ext4 ro,nofail 0 2\n"
+    n.hub.modes.agir({"mode": "vacances", "retour": "2027-03-20"})
+    n.alertes.clear()
+    n.sante.fond()
+    tours(s, n, 60)
+    n.sante.fond()
+    tours(s, n, 60, 600)
+    n.sante.fond()
+    s2, n2 = nouveau(s)                       # redémarrage du démon, puis du Pi
+    s.files[MT.BOOT_ID] = "f00d\n"
+    s3, n3 = nouveau(s)
+    for m in (n2, n3):
+        m.sante.demarrage.noter()
+        m.sante.fond()
+        tours(s, m, 60)
+    r = [controle(n, "disque")["etat"], controle(n, "stockage")["etat"]]
+    verifier("A66", not sante(n) and not sante(n2) and not sante(n3) and r == ["ok", "ok"], "installation et redémarrages sur une tour saine (bit 16 déjà là, disque « ro » voulu, "
+             "unité retouchée, mode Vacances) : AUCUNE alerte", (sante(n), sante(n2), sante(n3), r))
+    # A66-01
+    a = n.sante.alimentation.resume()
+    ph = controle(n, "alimentation")["phrase"]
+    n.hub.modes.agir({"mode": "normal"})
+    n.alertes.clear()
+    val[0] = "0x50005"
+    tours(s, n, 121, 120)                     # 4 h de sous-tension continue
+    al = [x for x in n.alertes if x["type"] == "alimentation"]
+    verifier("A66-01", a["deja_sous_tension"] and a["episodes"] == 0 and a["dernier"] is None and "moment inconnu" in ph and 4 <= len(al) <= 5 and {x["niveau"] for x in al} == {"warn"}
+             and "en ce moment" in al[0]["texte"] and any(x["type"] == "tour" for x in n.alertes), "bit 16 déjà là : montré sans date ; sous-tension en cours : une alerte par heure, « Tour en alerte » gardée", (a, ph, len(al)))
+    val[0] = "0x0"
+    s, n = nouveau()
+    s.rep[("vcgencmd", "get_throttled")] = lambda a: "throttled=%s\n" % val[0]
+    tours(s, n, 40)
+    val[0] = "0x10000"
+    tours(s, n, 40)
+    b1 = [x["niveau"] for x in n.alertes if x["type"] == "alimentation"]
+    n.hub.modes.agir({"mode": "vacances", "retour": "2027-03-20"})
+    n.alertes.clear()
+    val[0] = "0x10001"
+    tours(s, n, 40)
+    b2 = [x["niveau"] for x in n.alertes if x["type"] == "alimentation"]
+    verifier("A66-01b", b1 == ["warn"] and b2 == ["crit"], "bit 16 qui APPARAÎT : un avertissement ; en cours, malgré la fenêtre de 6 h et en Vacances : critique", (b1, b2))
+    n.hub.modes.agir({"mode": "normal"})
+    s6 = Sys66()
+    s6.files["/proc/uptime"] = "40.0 0\n"
+    s6, n6 = nouveau(s6)
+    tours(s6, n6, 40)
+    s6.rep[("vcgencmd", "get_throttled")] = "throttled=0x10000\n"
+    tours(s6, n6, 60)
+    verifier("A66-01c", not sante(n6) and n6.sante.alimentation.resume()["deja_sous_tension"], "creux bref dans les 10 premières minutes d'allumage (disques qui se lancent) : montré, pas annoncé", sante(n6))
+    # A66-02
+    s, n = nouveau()
+    s.files["/proc/mounts"] = MONTS
+    tours(s, n, 3)
+    s.files["/proc/mounts"] = MONTS.replace("/ ext4 rw", "/ ext4 ro")
+    tours(s, n, 100)
+    x1 = [x for x in n.alertes if x["type"] == "stockage"]
+    s4, n4 = nouveau()
+    s4.files["/proc/mounts"] = MONTS.replace("/ ext4 rw", "/ ext4 ro")
+    tours(s4, n4, 5)
+    verifier("A66-02", len(x1) == 1 and x1[0]["niveau"] == "crit" and "Système" in x1[0]["texte"] and not [x for x in n4.alertes if x["type"] == "stockage"]
+             and controle(n4, "disque")["etat"] == "probleme", "seul un passage d'écriture à lecture seule VU alerte ; « / » déjà « ro » malgré fstab : dit par le diagnostic", x1)
+    # A66-03 / 05 / 13 : intégrité
+    s, n = nouveau()
+    i = n.sante.integrite
+    i.verifier()
+    for f in ("bin/ydz~", ".DS_Store", "lib/ydz/auth.py.swp", "ui/a.orig", "ui/b.rej"):
+        open(os.path.join(BASE, f), "w").write("x")
+    e0 = i.verifier()["etat"]
+    os.makedirs(os.path.join(IN.UNITES, "ydz-kiosk.service.d"))
+    open(os.path.join(IN.UNITES, "ydz-kiosk.service.d", "override.conf"), "w").write("[Service]\n")
+    r = i.verifier()
+    n.tick()
+    u = [x for x in n.alertes if x["type"] == "integrite"]
+    cu = controle(n, "integrite")
+    verifier("A66-03", e0 == "ok" and r["etat"] == "unites" and [x["niveau"] for x in u] == ["warn"] and "PIN" not in u[0]["texte"] and cu["etat"] == "surveiller" and "code" not in cu["conseil"],
+             "fichiers d'éditeur ignorés ; « systemctl edit » : simple avertissement", (e0, r, u))
+    cible = os.path.join(BASE, "lib", "ydz", "auth.py")
+    orig = open(cible).read()
+    open(cible, "a").write("\n# changé\n")
+    r = i.verifier()
+    n.tick()
+    c = [x for x in n.alertes if x["type"] == "integrite"][-1]
+    ref0 = s.files[IN.FICHIER]
+    e1, e2 = code(i.accepter, "0" * 12), code(i.accepter, None)
+    garde = s.files[IN.FICHIER] == ref0
+    acc = i.accepter(r["sig"])
+    verifier("A66-03b", c["niveau"] == "crit" and c["texte"] == "Pi One : 1 fichier du système a changé depuis l'installation. Détail dans la page Santé." and e1.status == 409 and e2.status == 400 and garde
+             and acc["etat"] == "reference" and i.verifier()["etat"] == "ok", "« J'ai fait ce changement » : seulement pour la liste affichée ; texte factuel", (c["texte"], e1, e2, acc["etat"]))
+    for h_ in ("20270401-040000", "20270402-040000", "20270403-040000"):
+        os.makedirs(os.path.join(PQ.SAUVEGARDES, h_))
+        json.dump({"en_cours": False, "annulee": None}, open(os.path.join(PQ.SAUVEGARDES, h_, PQ.MANIFESTE), "w"))
+    e3 = i.verifier()["etat"]
+    open(cible, "a").write("\n# encore\n")
+    e4 = i.verifier()["etat"]
+    shutil.rmtree(PQ.SAUVEGARDES)
+    e5 = i.verifier()["etat"]
+    s.files[IN.FICHIER] = "{abîmé"
+    r6 = i.verifier()
+    i2 = nouveau(s)[1].sante.integrite
+    del s.files[IN.FICHIER]
+    e7 = i2.verifier()["etat"]
+    e8 = i2.accepter(i2.resultat["sig"])["etat"]
+    verifier("A66-05", (e3, e4, e5, r6["etat"], e7, e8) == ("reference", "modifie", "modifie", "modifie", "modifie", "reference") and i2.verifier()["etat"] == "ok",
+             "purge des sauvegardes, référence abîmée ou effacée : l'état « modifié » reste, seul le bouton le lève", (e3, e4, e5, r6, e7, e8))
+    open(cible, "w").write(orig)
+    i2.accepter(i2.verifier()["sig"])
+    s.rep[("systemctl", "list-units")] = "ydz-paquet-20270404-040000.service loaded active running x\n"
+    try:
+        i2.verifier()
+        ab = False
+    except IN.Abandon:
+        ab = True
+    del s.rep[("systemctl", "list-units")]
+    s5, n5 = nouveau()
+    calculs, vrai_w = [], s5.write
+    vraies = n5.sante.integrite.empreintes
+    n5.sante.integrite.empreintes = lambda *a, **k: (calculs.append(1), vraies(*a, **k))[1]
+
+    def ecrit(p, d, mode=None):
+        if p == IN.FICHIER:
+            raise OSError(30, "ro")
+        return vrai_w(p, d, mode)
+    s5.write = ecrit
+    import contextlib
+    import io
+    tampon = io.StringIO()
+    with contextlib.redirect_stdout(tampon):
+        for _ in range(12 * 60):
+            avancer(s5, 60)
+            n5.sante.fond()
+    verifier("A66-13", ab and 11 <= len(calculs) <= 13 and tampon.getvalue().count("\n") == 1, "pas de contrôle pendant une installation ; référence impossible à écrire : un essai par heure, une ligne au journal", (ab, len(calculs), tampon.getvalue()[:200]))
+    # A66-04
+    s, n = nouveau()
+    n.tick()
+    w = ecritures(s)
+    n.alertes.clear()
+    for k_ in range(1800):
+        n.hub.alertes_sante.observer([{"nom": "vault", "en_ligne": True, "sante": {
+            "alimentation": {"connu": True, "sous_tension": k_ % 2 == 0, "episodes": k_, "boot": str(k_)},
+            "integrite": {"etat": "modifie", "nb": 1, "unites": 0, "sig": "%012x" % k_, "t": k_},
+            "stockage": [{"id": "sd%s%s" % (chr(97 + k_ % 26), chr(97 + k_ // 26 % 26)), "nom": "URGENT appelle le 0899", "lecture_seule": True, "sain": False, "erreurs": 3, "usure_pct": 99},
+                         {"id": "sda\nPIEGE", "sain": False}, {"id": ["x"], "sain": False}]}}])
+        avancer(s, 2)
+    nbe, ty = len([p_ for p_ in w if p_.endswith("etat.json")]), [x["type"] for x in n.alertes]
+    fd = [SA.filtrer_diagnostic({"resultats": [{"id": x}]})["resultats"] for x in (["x"], {"a": 1}, None, 5)]
+    verifier("A66-04", nbe <= 7 and ty.count("integrite") == 1 and ty.count("stockage") <= 2 and ty.count("alimentation") <= 2 and "0899" not in str(n.alertes) and "PIEGE" not in str(n.alertes) and fd == [[]] * 4,
+             "Pi appairé hostile, 1 h : au plus une écriture par 10 min, alertes plafonnées, son texte n'entre nulle part, pas d'erreur 500", (nbe, ty))
+    # A66-06
+    s, n = nouveau()
+    n.tick()
+    dq = [{"id": "sd" + x, "nom": "Disque " + x, "lecture_seule": True, "sain": False, "erreurs": 4, "usure_pct": 92, "usure_estimee": False} for x in "abc"]
+    pair = {"nom": "vault", "en_ligne": True, "sante": {"stockage": dq}}
+    n.alertes.clear()
+    vraie = n.hub.alerte
+    refus = [True]
+    n.hub.alerte = lambda *a, **k: (vraie(*a, **k), False)[1] if refus[0] else (vraie(*a, **k), True)[1]
+    n.hub.alertes_sante.observer([pair])
+    avancer(s, 600)
+    n.hub.alertes_sante.observer([pair])
+    un = len(n.alertes)
+    refus[0] = False
+    avancer(s, 3001)
+    n.hub.alertes_sante.observer([pair])
+    avancer(s, 3700)
+    n.hub.alertes_sante.observer([pair])
+    verifier("A66-06", un == 1 and len(n.alertes) == 2 and "3 disques à surveiller (sda, sdb, sdc)" in n.alertes[0]["texte"], "refusée : elle revient une heure plus tard ; trois disques : UNE alerte", [x["texte"] for x in n.alertes])
+    # A66-07
+    s, n = nouveau()
+    s.rep[("apt-get",)] = INST
+    n.sante.paquets.compter()
+    w = ecritures(s)
+    for _ in range(24 * 12):
+        avancer(s, 300)
+        n.sante.paquets.lancer()
+    verifier("A66-07", not w and sum(1 for a_ in s.lancees if a_[0] == "apt-get") <= 25 and n.sante.paquets.status()["t"] > s.t - 3700, "demandé toutes les 5 min pendant 24 h : un compte par heure, aucune écriture", len(w))
+    # A66-08
+    s, n = nouveau()
+    s.files["/var/log/ydz/install.log"] = "ÉCHEC : nmcli password MotDePasseWifi\nÉCHEC : tailscale --authkey=tskey-auth-abcdefgh\n"
+    n.conf.errors = ["clé=ValeurSecrete99"]
+    r = json.dumps(controle(n, "materiel"), ensure_ascii=False)
+    verifier("A66-08", "2 étapes en échec" in r and "MotDePasse" not in r and "tskey" not in r and "ValeurSecrete" not in r, "contrôle « Matériel » : jamais le texte d'install.log, le reste masqué", r)
+    # A66-09
+    d9 = {"en_cours": False, "fin": int(s.t), "resultats": [{"id": "maj_ydz", "etat": "ok", "faits": {"installee": "1.0.16.1", "attente": ["1.0.67", "1.0.18.1"]}}]}
+    t9 = SA.fichier({"diagnostic": d9, "fiche": {"version": "1.0.20.1"}}, n.apps.catalog, s.t, "texte")[0].decode()
+    verifier("A66-09", all(x in t9 for x in ("1.0.16.1", "1.0.18.1", "1.0.20.1")) and "1.0.16.1" in masquer("ydzd 1.0.16.1 : nœud forge") and "1.0.16.1" not in masquer("client 1.0.16.1"), "une version à quatre nombres n'est pas une adresse", t9[:300])
+    # A66-10
+    s, n = nouveau()
+    s.files[MT.DT + "/chosen/power/power_reset"] = b"\0\0\0\2"
+    n.sante.demarrage.noter()
+    r = controle(n, "demarrage")
+    n.sante.diagnostic.lancer(attendre=True)
+    t10 = SA.fichier(n.sante.pour_fichier(), n.apps.catalog, s.t, "texte")[0].decode()
+    verifier("A66-10", r["etat"] == "info" and "courant" not in r["phrase"] and "power_reset (non interprétée) : 2" in t10, "cause : seulement la marque de YDZ ; la puce en nombre brut dans le fichier", (r, t10[-900:]))
+    # A66-11
+    CAS = ["rsync justin:MonSecret1@nas.exemple.org:/x", 'nmcli password "MonSecret1 long"', "sshpass -p MonSecret1 ssh x", "curl -s -u justin:MonSecret1 http://x", "ADMIN_PW=MonSecret1",
+           "DB_PASS: MonSecret1", "API_KEY='MonSecret1 x'", "passwd MonSecret1", "MA_TOKEN=MonSecret1", "nom justin.x@MonSecret1.com", "nom forge.MonSecret1.ts.net", "x_SECRET=MonSecret1"]
+    f11 = [c_ for c_ in CAS if "MonSecret1" in masquer(c_)]
+    t0 = time.time()
+    for x in ("1.2.3." * 1400, "a:" * 4000, "a@" * 4000, "A_" * 4000 + "KEY", "curl " * 1600, "a." * 4000 + "ts.ne", "sshpass " * 1000):
+        for _ in range(20):
+            masquer(x)
+    dt = time.time() - t0
+    verifier("A66-11", not f11 and "100.101" not in masquer("pair 100.101.102.103") and dt < 3, "nouveaux motifs masqués ; coût borné (140 lignes hostiles en %.2f s)" % dt, (f11, dt))
+    # A66-12
+    s, n = nouveau()
+    s.files["/sys/block/nvme0n1/stat"] = "1 2 3 4\n"
+    n.sante.stockage.relever()
+    s.lancees.clear()
+    avancer(s, 3700)
+    l1 = n.sante.stockage.relever()
+    k1 = [a_ for a_ in s.lancees if a_[0] in ("smartctl", "nvme")]
+    s.files["/sys/block/nvme0n1/stat"] = "9 2 3 4\n"
+    avancer(s, 3700)
+    n.sante.stockage.relever()
+    k2 = [a_ for a_ in s.lancees if a_[0] in ("smartctl", "nvme")]
+    n.hub.modes.agir({"mode": "vacances", "retour": "2027-03-20"})
+    niv = {}
+    for est in (True, False):
+        n.alertes.clear()
+        n.hub.alertes_sante.vu.clear()
+        n.hub.alertes_sante.observer([{"nom": "vault", "en_ligne": True, "sante": {"stockage": [{"id": "sda", "usure_pct": 91, "usure_estimee": est}]}}])
+        niv[est] = [(x["niveau"], "estimation" in x["texte"]) for x in n.alertes]
+    verifier("A66-12", not k1 and k2 and l1[0]["temp"] and niv == {True: [("warn", True)], False: [("crit", False)]} and sm["usure_estimee"] is True,
+             "disque sans activité : pas interrogé ; usure déduite : « estimation », jamais critique", (k1, len(k2), niv))
+    # doute 3
+    pr = lambda x: SA.programme(x, n.apps.catalog)      # noqa: E731
+    verifier("A66-D3", pr({"nom": "java", "pct": 5, "genre": "app", "app": "minecraft"}) == "java 5,0 % (Minecraft)" and pr({"nom": "secret", "pct": 5, "genre": "app", "app": "zz"}) == "programme d'une app 5,0 %"
+             and pr({"nom": "secret", "pct": 5, "genre": "conteneur"}) == "programme d'une app 5,0 %" and pr({"nom": "dockerd", "pct": 5, "genre": "systeme"}).startswith("dockerd"), "nom de programme : système et apps du catalogue seulement")
+    # A66-14
+    s, n = nouveau()
+    for _ in range(3):
+        n.hub.journal_service.lire("ydzd", "tout")
+    k3 = sum(1 for a_ in s.lancees if "--list-boots" in a_)
+    ctx = {"local": True, "interne": True}
+    verifier("A66-14", k3 == 1 and n.dispatch("GET", "/api/sante", {"noeud": "forge\n"}, {}, ctx)[0] == 400, "liste des démarrages gardée 10 min ; « forge\\n » refusé", k3)
+    # A66-15
+    s, n = nouveau()
+    n.tick()
+    n.apps._statut["minecraft"] = {"niveau": "warn", "texte": "x"}
+    r1 = controle(n, "apps")["etat"]
+    n.apps._statut["minecraft"] = {"niveau": "crit", "texte": "x"}
+    s.lancees.clear()
+    controle(n, "heure")
+    verifier("A66-15", r1 == "ok" and controle(n, "apps")["etat"] == "probleme" and not s.lancees and "27 W" not in SA.CONSEIL_ALIM, "avertissement de dossiers : pas « en panne » ; heure lue sans commande ; conseil 5 V 5 A", r1)
+
     # ================================================================================================ R. accès
     s, n = nouveau()
     n.tick()
@@ -795,7 +1063,8 @@ try:
             return ex.code, json.loads(ex.read() or b"{}"), ex.headers
     LECT = ["/api/sante", "/api/sante/diagnostic", "/api/sante/fichier", "/api/sante/integrite", "/api/sante/agenda", "/api/sante/journal",
             "/api/agent/sante", "/api/agent/sante/diagnostic", "/api/agent/sante/fichier", "/api/agent/sante/integrite"]
-    ACT = ["/api/sante/diagnostic", "/api/sante/essai-ecriture", "/api/sante/paquets", "/api/agent/sante/diagnostic", "/api/agent/sante/essai-ecriture", "/api/agent/sante/paquets"]
+    ACT = ["/api/sante/diagnostic", "/api/sante/essai-ecriture", "/api/sante/paquets", "/api/sante/integrite/accepter", "/api/agent/sante/diagnostic", "/api/agent/sante/essai-ecriture",
+           "/api/agent/sante/paquets", "/api/agent/sante/integrite/accepter"]
     connues = {(m, rx.pattern) for m, rx, _, _, _ in ROUTES if "sante" in rx.pattern}
     verifier("R1", connues == {("GET", "^%s$" % x) for x in LECT} | {("POST", "^%s$" % x) for x in ACT}, "l'essai connaît toutes les nouvelles routes", connues)
     # sans code PIN, sur l'écran : tout sauf le journal
@@ -818,7 +1087,7 @@ try:
             break
         time.sleep(0.1)
     cx = {x: http(x, ECRAN) for x in ("/api/sante/fichier", "/api/sante/journal", "/api/sante/integrite", "/api/agent/sante/fichier", "/api/agent/sante/integrite")}
-    cy = {x: http(x, ECRAN, {}) for x in ("/api/sante/essai-ecriture", "/api/agent/sante/essai-ecriture")}
+    cy = {x: http(x, ECRAN, {}) for x in ("/api/sante/essai-ecriture", "/api/agent/sante/essai-ecriture", "/api/sante/integrite/accepter", "/api/agent/sante/integrite/accepter")}
     verifier("R4", ce == 200 and de["ok"] and all(v[0] == 401 and v[1]["code"] == "pin_requis" for v in list(cx.values()) + list(cy.values())),
              "écran de la tour : le diagnostic se lance sans code ; fichier, journal, liste des fichiers et essai d'écriture demandent le code",
              (ce, {k_: v_[0] for k_, v_ in {**cx, **cy}.items()}))
@@ -838,8 +1107,9 @@ try:
     # nœud pair : seulement un ordre signé du hub
     sv, nv = nouveau(Sys66("vault"), conf="noeuds=forge,vault\nrole=vault\n")
     AG = [("GET", x) for x in LECT if x.startswith("/api/agent")] + [("POST", x) for x in ACT if x.startswith("/api/agent")]
+    ACC = ("POST", "/api/agent/sante/integrite/accepter")
     sans = {nv.dispatch(m, x, {}, {}, {"client": "192.168.1.50"})[0] for m, x in AG}
-    avec = {nv.dispatch(m, x, {}, {}, {"client": "192.168.1.20", "sig": True})[0] for m, x in AG}
+    avec = {nv.dispatch(m, x, {}, {}, {"client": "192.168.1.20", "sig": True})[0] for m, x in AG if (m, x) != ACC} | ({200} if nv.dispatch(*ACC, {}, {}, {"client": "192.168.1.20", "sig": True})[0] == 400 else {0})
     hubseul = {nv.dispatch("GET", x, {}, {}, {"local": True})[0] for x in LECT if not x.startswith("/api/agent")}
     verifier("R9", sans == {401} and avec == {200} and hubseul == {404}, "autre Pi : ordre signé du hub seulement, routes du hub absentes", (sans, avec, hubseul))
     vrai_agent = n.hub.agent

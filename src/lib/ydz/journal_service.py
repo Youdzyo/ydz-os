@@ -25,6 +25,7 @@ SERVICES = {                       # mot du client -> (nom affiché, unité fixe
 GRAVITES = {"tout": ("Tout", None), "attention": ("Attention et erreurs", "warning"), "erreurs": ("Erreurs", "err")}
 LIGNES = 300
 LIGNE_MAX = 400
+DEMARRAGES_S = 600                 # la liste des démarrages est gardée 10 min (longue à calculer sur un gros journal)
 CARACTERES = 60_000
 FICHIER_OCTETS = 96 * 1024
 DEBIT, FENETRE = 6, 60.0
@@ -133,6 +134,7 @@ class JournalService:
         self.sys = sys
         self.verrou = threading.Lock()
         self._lectures = []
+        self._demarrages = None              # (monotonic, liste)
 
     def _debit(self):
         t = self.sys.monotonic()
@@ -163,8 +165,11 @@ class JournalService:
             elif not r.ok:
                 note = "Le journal du système n'a pas pu être lu."
         lignes, coupe = borner(lignes)
-        d = self.sys.run(CMD_DEMARRAGES, timeout=12)
+        mono = self.sys.monotonic()
+        if self._demarrages is None or mono - self._demarrages[0] >= DEMARRAGES_S:
+            d = self.sys.run(CMD_DEMARRAGES, timeout=12)
+            self._demarrages = (mono, lire_demarrages(d.out) if d.ok else [])
         return {"service": service, "gravite": gravite, "lignes": lignes, "coupe": coupe, "note": note,
-                "demarrages": lire_demarrages(d.out) if d.ok else [],
+                "demarrages": self._demarrages[1],
                 "services": [{"id": k, "nom": v[0]} for k, v in SERVICES.items()],
                 "gravites": [{"id": k, "nom": v[0]} for k, v in GRAVITES.items()], "lu": int(self.sys.now())}
