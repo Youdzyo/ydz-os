@@ -3051,7 +3051,7 @@ a.puce-mois { display: inline-flex; align-items: center; }
 .am-perms-liste.fines small { color: var(--texte-3); font-size: 14.5px; }
 /* journal */
 .am-journal-note { display: flex; gap: 10px; padding: 12px 20px 0; color: var(--texte-2); font-size: 15px; line-height: 1.4; flex: none; }
-.am-journal-note .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--ok); flex: none; }
+.am-journal-note .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--texte-3); flex: none; }
 /* mise à jour groupée */
 .am-choix { display: grid; gap: 4px; }
 .am-choix button { display: grid; grid-template-columns: 28px 40px minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 8px 10px; border-radius: 15px; text-align: left; }

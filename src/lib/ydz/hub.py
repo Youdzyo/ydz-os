@@ -427,6 +427,10 @@ class Hub:
         except Exception:
             pass
         try:
+            self.apps_avis.sauver()                    # 1.0.67 : avis des apps déjà dits
+        except Exception:
+            pass
+        try:
             self.alertes_sante.sauver(force=True)      # 1.0.66 : alertes de santé déjà données
         except Exception:
             pass

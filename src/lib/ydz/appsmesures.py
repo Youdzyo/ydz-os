@@ -16,9 +16,11 @@ Remises à zéro : les compteurs d'un conteneur repartent de zéro quand il red�
 démarrage et la dernière valeur lue : même démarrage -> l'écart ; nouveau démarrage -> la valeur entière ; conteneur jamais
 vu, mais démarré avant la dernière lecture (premier passage de la 1.0.67) -> point de départ, rien n'est compté. Jamais de
 chiffre négatif, jamais de saut au-delà de ce qu'une carte réseau peut transporter. Ce qui passe entre la dernière lecture
-et l'arrêt d'un conteneur (une minute au plus) n'est pas compté.
+et l'arrêt d'un conteneur (une minute au plus) n'est pas compté. Le trafic entre deux conteneurs d'une même app est compté
+des deux côtés ; les téléchargements d'images sont faits par Docker, hors de tout conteneur : attribués à aucune app.
 
-Écriture : /var/lib/ydz/apps-mesures.json (0600), au plus une fois par heure, et à l'arrêt du démon. 35 jours, 64 apps et 128
+Écriture : /var/lib/ydz/apps-mesures.json (0600), au plus une fois par heure, et à l'arrêt du démon, si quelque chose a
+changé. 35 jours, 64 apps et 128
 conteneurs au plus.
 """
 import calendar
@@ -40,13 +42,12 @@ INSPECT_S = 300                # `docker inspect` : au plus toutes les 5 minutes
 INSPECT_ANOMALIE_S = 30        # … ou 30 s quand un conteneur vient de changer (redémarrage, démarrage récent)
 ECRITURE_S = 3600
 REPONSE_S = 300                # une mesure du temps de réponse par app toutes les 5 minutes au plus
-REPONSE_FOND_S = 3600          # sans personne devant la page : une par heure
 REPONSE_DELAI = 3.0
-REPONSES_PAR_TOUR = 8
 BOUCLE_N, BOUCLE_S = 3, 600    # « redémarre en boucle » : 3 redémarrages en 10 minutes
 FORMAT = ('{"id":{{json .Id}},"pid":{{.State.Pid}},"debut":{{json .State.StartedAt}},"redem":{{.RestartCount}},'
           '"oom":{{.State.OOMKilled}},"etat":{{json .State.Status}},"code":{{.State.ExitCode}},'
-          '"reseau":{{json .HostConfig.NetworkMode}}}')
+          '"reseau":{{json .HostConfig.NetworkMode}},"politique":{{json .HostConfig.RestartPolicy.Name}},'
+          '"nano":{{.HostConfig.NanoCpus}},"memoire":{{.HostConfig.Memory}}}')
 RE_ID = re.compile(r"[0-9a-f]{64}")
 RE_APP = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
 RE_JOUR = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -80,8 +81,17 @@ def lire_inspect(texte):
         out[d["id"]] = {"pid": d["pid"] if entier(d.get("pid"), 1, 2 ** 31) else None, "debut": epoch(d.get("debut")),
                         "redem": d["redem"] if entier(d.get("redem"), 0, 10 ** 9) else 0, "oom": d.get("oom") is True,
                         "etat": str(d.get("etat") or "")[:20], "code": d["code"] if entier(d.get("code"), -1, 65535) else None,
-                        "reseau": str(d.get("reseau") or "")[:120]}
+                        "reseau": str(d.get("reseau") or "")[:120],
+                        # A67-07 : ce que Docker applique VRAIMENT (0 : aucune limite) ; None si Docker ne l'a pas dit
+                        "politique": str(d["politique"])[:20] if isinstance(d.get("politique"), str) else None,
+                        "nano": d["nano"] if entier(d.get("nano"), 0, 2 ** 60) else None,
+                        "memoire": d["memoire"] if entier(d.get("memoire"), 0, 2 ** 60) else None}
     return out
+
+
+def fini_normalement(f):
+    """Service « une fois » (init-droits…) : terminé avec le code 0, et Docker ne doit pas le relancer."""
+    return f["etat"] == "exited" and f["code"] == 0 and f["politique"] in (None, "", "no", "on-failure")
 
 
 def inspecter(sys, ids, timeout=15):
@@ -97,6 +107,7 @@ class Mesures:
         self.sys, self.conteneurs, self.ids, self.installees, self.catalogue = sys, conteneurs, ids, installees, catalogue
         self.lock = threading.RLock()
         self.fiches = {}               # identifiant -> fiche de `docker inspect`
+        self.muets = set()             # conteneurs en marche dont le groupe de contrôle ne se lit pas (cgroups v1…)
         self.usage = {}                # identifiant -> [(mono, µs de processeur)…2, mémoire]
         self.boucles = {}              # app -> [instants (mono) des redémarrages récents]
         self.reponses = {}             # app -> {"t", "ms", "code", "mono"}
@@ -185,10 +196,12 @@ class Mesures:
             anomalie = self.anomalie()
             self._change = False
             self._lu = mono
-            neufs = [c for c in suivis if c not in self.fiches or not self._groupe(c)]
+            neufs = self._neufs(suivis)
+            avant = (json.dumps(self.jours), json.dumps(self.redem), json.dumps(self.der))
             if suivis and (self._inspecte is None or neufs or anomalie or mono - self._inspecte >= INSPECT_S):
                 self._inspecte = mono
                 self.fiches.update(inspecter(self.sys, sorted(suivis)))
+                self.muets = {c for c in self._en_marche(suivis) if not self._groupe(c)}
             for t in (self.fiches, self.usage):
                 for c in [c for c in t if c not in suivis]:
                     t.pop(c)
@@ -202,13 +215,25 @@ class Mesures:
             for c in [c for c in self.der if c not in suivis]:
                 self.der.pop(c)
             self.t = now
-            self._sale = True
+            if avant != (json.dumps(self.jours), json.dumps(self.redem), json.dumps(self.der)):      # A67-05 : rien de neuf, rien d'écrit
+                self._sale = True
             for a in list(self.boucles):
                 self.boucles[a] = [x for x in self.boucles[a] if mono - x < BOUCLE_S]
                 if not self.boucles[a]:
                     del self.boucles[a]
         self.sauver()
         return redemarrees
+
+    def _en_marche(self, suivis):
+        marche = {c.get("nom") for c in self.conteneurs() if c.get("etat") in ("running", "paused")}
+        ids = self.ids()
+        return [c for c in suivis if (ids.get(c) or {}).get("nom") in marche]
+
+    def _neufs(self, suivis):
+        """Conteneurs dont la fiche manque ou ne correspond plus. A67-05 : un conteneur ARRÊTÉ n'a plus de processus, il n'est pas
+        « neuf » ; un groupe de contrôle illisible sur ce système n'est redemandé qu'au rythme normal (5 min)."""
+        marche = set(self._en_marche(suivis))
+        return [c for c in suivis if c not in self.fiches or (c in marche and c not in self.muets and not self._groupe(c))]
 
     def _groupe(self, c):
         """Chemin du groupe de contrôle du conteneur, vérifié : son processus principal est bien le sien. None sinon."""
@@ -292,9 +317,7 @@ class Mesures:
     def perimee(self):
         """Page ouverte : un conteneur vient-il d'être remplacé (sa fiche ne correspond plus) ? 3 s au moins entre deux."""
         with self.lock:
-            marche = {c.get("nom") for c in self.conteneurs() if c.get("etat") == "running"}
-            return (self._inspecte is None or self.sys.monotonic() - self._inspecte >= 3) and any(
-                self.ids().get(c, {}).get("nom") in marche and not self._groupe(c) for c in self._suivis())
+            return (self._inspecte is None or self.sys.monotonic() - self._inspecte >= 3) and bool(self._neufs(self._suivis()))
 
     def echantillon(self):
         """Relit processeur et mémoire (page ouverte) : de simples lectures de fichiers, aucune commande."""
@@ -312,11 +335,11 @@ class Mesures:
         ch = w.get("chemin", "/")
         return w["port"], w.get("schema") == "https", ch if isinstance(ch, str) and RE_CHEMIN_WEB.fullmatch(ch) else "/"
 
-    def mesurer_reponses(self, actives, page):
-        """Temps de réponse de la page web de chaque app active, sur 127.0.0.1 et le port du CATALOGUE seulement."""
+    def mesurer_reponses(self, actives):
+        """Temps de réponse de la page web de chaque app active, sur 127.0.0.1 et le port du CATALOGUE seulement. A67-05 :
+        uniquement quand la page « Santé des apps » est ouverte, jamais en fond."""
         mono = self.sys.monotonic()
-        age = REPONSE_S if page else REPONSE_FOND_S
-        a_faire = [a for a in actives if self.web(a) and (a not in self.reponses or mono - self.reponses[a]["mono"] >= age)][:MAX_APPS if page else REPONSES_PAR_TOUR]
+        a_faire = [a for a in actives if self.web(a) and (a not in self.reponses or mono - self.reponses[a]["mono"] >= REPONSE_S)][:MAX_APPS]
         if not a_faire or (self._fil_reponses is not None and self._fil_reponses.is_alive()):
             return False
 
@@ -352,7 +375,9 @@ class Mesures:
             hote = bool(fs) and not any(self.mesurable(f) for f in fs)
             rep = self.reponses.get(app_id)
             limite = jour_de(self.sys.now() - (JOURS_REDEM - 1) * 86400)
+            actifs = self._en_marche(cs)
             return {"depuis": max(marche) if marche else None, "conteneurs": len(cs),
+                    "mesure": not actifs or any(c not in self.muets for c in actifs),
                     "redemarrages": sum(f["redem"] for f in fs) if fs else None,
                     "redemarrages_7j": sum(v.get(app_id, 0) for j, v in self.redem.items() if j >= limite),
                     "cpu": round(max(0.0, min(float(coeurs), cpu)), 2) if cpu is not None else None,
@@ -360,6 +385,13 @@ class Mesures:
                     "donnees": None if hote else {"rx": (jour or [0, 0])[0], "tx": (jour or [0, 0])[1]},
                     "web": self.web(app_id) is not None,
                     "reponse": {k: rep[k] for k in ("t", "ms", "code")} if rep else None}
+
+    def limites_reelles(self, app_id):
+        """[(nano, mémoire)] de chaque conteneur en marche dont la fiche est à jour : ce que Docker applique."""
+        with self.lock:
+            cs = [c for c, a in self._suivis().items() if a == app_id]
+            return [(self.fiches[c]["nano"], self.fiches[c]["memoire"]) for c in self._en_marche(cs)
+                    if c in self.fiches and (c in self.muets or self._groupe(c)) and self.fiches[c]["nano"] is not None]
 
     def en_boucle(self, app_id):
         mono = self.sys.monotonic()
