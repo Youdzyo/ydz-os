@@ -97,7 +97,7 @@ export function bandeScene(e = S.etat) {
 // ------------------------------------------------------------------------------------------------ écran de la tour : les mini-jeux
 let jeux = null;
 const chargerJeux = () => { if (!jeux) import("./mini-jeux.js").then((m) => { jeux = m; if (!invites().restreint) lire("/api/scene").then((r) => { m.poserRecords(r?.records); rendre(); }).catch(() => {}); rendre(); }).catch(() => {}); return jeux; };
-export const boutonJeux = (e = S.etat) => (laScene(e) ? `<button type="button" class="jn-bouton sc-ouvre" data-action="sc-ecran-jeux" data-cle="jn-p-jouer">${ic("joystick")}<span>Jouer</span></button>` : "");
+export const boutonJeux = (e = S.etat) => (laScene(e) ? `<button type="button" class="jn-bouton sc-ouvre" aria-label="Mini-jeux" data-action="sc-ecran-jeux" data-cle="jn-p-jouer">${ic("joystick")}<span>Jouer</span></button>` : "");
 export function pageDetente() {
   const m = chargerJeux();
   return `<section class="jn-ecran sc-ecran" data-cle="p-detente"><header>${btn("sc-ecran-retour", "Accueil", { icone: "chevron-left", classe: "discret" })}<h1>Mini-jeux</h1></header>${m ? m.rendreJeux(true) : `<p class="jn-vide">${ic("loader-circle", "tourne")}</p>`}</section>`;
