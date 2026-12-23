@@ -17,6 +17,9 @@ import { bandeParler } from "./parler.js";                                      
 import { ciel } from "../ciel.js";                                               // 1.0.65 : fond animé
 import { galerieOuverte } from "../galerie.js";                                  // 1.0.65 : galerie du cadre
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
+import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
+import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
+import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
@@ -28,6 +31,7 @@ function phrase(e) {
   if (e.tour.etat === "crit") return ["Attention requise", e.tour.alertes[0]?.texte || "", "crit"];
   if (e.tour.alertes.length) return ["À surveiller", e.tour.alertes.map((a) => a.texte).join(" · "), "warn"];
   if (horsLigne.length) return ["À surveiller", `${horsLigne.map((n) => NOM(n.nom)).join(", ")} hors ligne`, "warn"];
+  if (invites(e).restreint) return ["Tout va bien", jour(), "ok"];          // 1.0.68 : mode Invités : aucun nœud dans l'état
   const actifs = e.noeuds.filter((n) => n.en_ligne).length;
   return ["Tout va bien", `${actifs} nœud${actifs > 1 ? "s" : ""} en ligne · ${jour()}`, "ok"];
 }
@@ -213,6 +217,9 @@ const PAGES = ["tour", "maison", "reseau", "agents"];
 // 1.0.60 : le cadre photo, dans sa plage horaire et s'il a des photos : une page de plus (en dernier), ou la seule page
 // (« seulement le cadre photo »). Une sonnerie ou une alerte critique passe par-dessus (voir rendreAffichage).
 export function pagesAffichees(e) {
+  return pagesVivantes(pagesOrdinaires(e), e);      // 1.0.68 : carrousel, télécommande, mode Invités
+}
+function pagesOrdinaires(e) {
   const cadre = e?.affichage?.cadre?.en_cours === true && (e?.photos?.nombre > 0 || Boolean(e.affichage.cadre_vide));   // 1.0.65 : un album vide se dit
   // 1.0.65 : la photo du jour, juste après le rapport du matin (même fenêtre) : une page de plus, jamais à sa place
   const jourP = photoDuJourVisible(e) ? ["photo-jour"] : [];
@@ -226,14 +233,18 @@ export function pageCible() {
   const a = S.etat?.affichage;
   const r = a?.rotation_s || 0;
   const liste = pagesAffichees(S.etat);
+  if (!S.affichage || deNuit(S.etat)) return 0;
+  return rangVivant(liste, S.etat, rangOrdinaire(a, r, liste));       // 1.0.68
+}
+function rangOrdinaire(a, r, liste) {
   // 1.0.24 : une page épinglée (Réglages > Écran) l'emporte sur le défilement et sur le défaut « tour ».
   const fixe = a?.page_fixe;
-  if (S.affichage && fixe && liste.includes(fixe) && !a?.nuit?.en_cours) return liste.indexOf(fixe);
+  if (fixe && liste.includes(fixe)) return liste.indexOf(fixe);
   // 1.0.65 : la galerie est ouverte : l'écran reste sur le cadre (elle se referme après 60 s sans toucher)
-  if (S.affichage && galerieOuverte() && !a?.nuit?.en_cours && liste.includes("photos")) return liste.indexOf("photos");
+  if (galerieOuverte() && liste.includes("photos")) return liste.indexOf("photos");
   // 1.0.65 : sans défilement, la photo du jour alterne avec la première page (le rapport du matin), 45 s chacune
-  if (S.affichage && !r && !a?.nuit?.en_cours && liste.includes("photo-jour")) return Math.floor(Date.now() / 45000) % 2;
-  if (!S.affichage || !r || a?.nuit?.en_cours) return 0;
+  if (!r && liste.includes("photo-jour")) return Math.floor(Date.now() / 45000) % 2;
+  if (!r) return 0;
   const q = new URLSearchParams(location.search);
   const force = q.get("page");   // aperçu : ?page=1
   if (force !== null) return Math.min(liste.length - 1, Math.max(0, Number(force) || 0));
@@ -347,16 +358,6 @@ function carteJour(e) {
     ${rp.length ? `<h3 class="jour-sous">${ic("list-todo")}Rappels</h3>
       <ul class="rappels-liste">${rp.slice(0, 5).map((r) => `<li class="${r.fait ? "fait" : ""}">${ic(r.fait ? "circle-check" : "square")}<span>${esc(r.texte)}</span></li>`).join("")}
       ${rp.length > 5 ? `<li class="rappels-plus">+ ${rp.length - 5}</li>` : ""}</ul>` : ""}
-  </article>`;
-}
-
-// 1.0.18 : QR code Wi-Fi invités — seulement si Justin l'a explicitement mis sur l'écran (le QR expose le mot de passe).
-function carteWifiQr(w) {
-  if (!w?.qr_svg) return "";
-  return `<article class="carte wifi-qr" data-cle="m-wifiqr">
-    <span class="tuile-nom">${ic("qr-code")}Wi-Fi invités</span>
-    <div class="wifi-qr-img">${w.qr_svg}</div>
-    <span class="tuile-pied">${esc(w.ssid || "")} · scanne pour te connecter</span>
   </article>`;
 }
 
@@ -676,19 +677,24 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => { if (document.hidden && scene) scene.arreter(); });
 }
 
+/** En bas à droite de l'écran : le mode actif et, en mode Invités, sa pastille (l'accueil des invités a la sienne). */
+function coinEcran(e, page) {
+  const mode = e.mode?.actif && e.mode.actif !== "normal" ? pastilleMode(e) : "", inv = invites(e).actif && page !== "invites" ? pastilleInvites(e) : "";
+  return mode || inv ? `<div class="mode-ecran">${inv}${mode}</div>` : "";
+}
+
 function rendreAffichage(e, tete) {
   const a = e.affichage || {};
-  if (a.nuit?.en_cours) return vueNuit(e, a);
+  if (deNuit(e)) return vueNuit(e, a);
   const liste = pagesAffichees(e);
-  const nb = (a.rotation_s && !a.page_fixe) ? liste.length : 1;
+  const nb = e.ecran_vivant?.carrousel?.actif || (a.rotation_s && !a.page_fixe) ? liste.length : 1;
   const page = Math.min(pageAffichage(), liste.length - 1);
-  const qr = e.wifi_invite?.qr_svg;
-  const aPerso = e.agenda?.actif || e.rappels?.rappels?.length || qr;
+  const aPerso = e.agenda?.actif || e.rappels?.rappels?.length;
   const ton = e.tour.etat === "crit" ? "crit" : e.tour.etat === "warn" ? "warn" : "";
   if (liste[page] === "photo-jour" || liste[page] === "photos") {
     // 1.0.60 : le cadre photo occupe tout l'écran ; l'alerte critique, la sonnerie, le minuteur et le mode restent par-dessus
     return `${liste[page] === "photos" ? pagePhotos(e) : pagePhotoJour(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
-      ${e.tour.etat === "crit" ? alerteGrande(e) : ""}${pastilleMinuteur(e)}${e.mode?.actif && e.mode.actif !== "normal" ? `<div class="mode-ecran">${pastilleMode(e)}</div>` : ""}`;
+      ${e.tour.etat === "crit" ? alerteGrande(e) : ""}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
   }
   const corps = rangs(liste[page] === "matin"
     ? pageMatin(e)
@@ -696,17 +702,24 @@ function rendreAffichage(e, tete) {
     ? vueIphoneEcran(e)
     : liste[page] === "maison"
     ? (aPerso
-      ? `<section class="maison ${qr ? "maison5" : "maison4"}" data-cle="p-maison">${carteMeteo(a.meteo)}${carteServices(a.services, e.maj_apps)}${carteJour(e)}<div class="maison-col">${tuilePC(a.pc)}${carteConso(a.conso)}</div>${qr ? carteWifiQr(e.wifi_invite) : ""}</section>`
+      ? `<section class="maison maison4" data-cle="p-maison">${carteMeteo(a.meteo)}${carteServices(a.services, e.maj_apps)}${carteJour(e)}<div class="maison-col">${tuilePC(a.pc)}${carteConso(a.conso)}</div></section>`
       : `<section class="maison" data-cle="p-maison">${carteMeteo(a.meteo)}${carteServices(a.services, e.maj_apps)}<div class="maison-col">${tuilePC(a.pc)}${carteConso(a.conso)}</div></section>`)
     : liste[page] === "reseau"
     ? `<section class="maison ecran-reseau" data-cle="p-reseau">${carteAppareilsEcran(e.reseau_maison)}${carteDebitEcran(e.reseau_maison?.debit, e.reseau_maison?.controle)}<div class="maison-col">${tuileWifi(e.reseau_maison?.wifi)}${tuilePihole(e.pihole)}</div></section>`
     : liste[page] === "agents"
     ? vueBureaux(e)
+    : liste[page] === "jour"
+    ? pageAgenda(e, comptesHtml(e, 3))
+    : liste[page] === "musique"
+    ? pageMusique(e, MORCEAUX)
+    : liste[page] === "invites"
+    ? pageInvites(e, favorisHtml(e))
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
+       ${bandeTableau(e, true)}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${liste[page] === "matin" ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${e.mode?.actif && e.mode.actif !== "normal" ? `<div class="mode-ecran">${pastilleMode(e)}</div>` : ""}`;
+    ${["matin", "invites", "musique", "jour"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -791,6 +804,7 @@ export default {
     ${bandeauRetardSauvegarde(e)}
     ${bandeHorloge(e)}
     ${bandeRappels(e)}
+    ${bandeTableau(e)}
     ${bandeModes(e)}
     ${bandeParler()}
     ${bandeSuivi(e)}

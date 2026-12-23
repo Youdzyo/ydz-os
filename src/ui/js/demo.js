@@ -7,6 +7,7 @@ import { photosDe } from "./albums.js";                                         
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
 import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviDemo as suiviAppsDemo, donneesAppsDemo, reglerDemo } from "./demo-apps.js";   // 1.0.67
+import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesAgir, reduireDemo, wifiDemo as wifiCarteDemo, wifiQrDemo, wifiAgir } from "./demo-ecran.js";   // 1.0.68
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
@@ -222,7 +223,8 @@ function infosAgir(b) {
   return ok(infosDemo());
 }
 
-function etat() {
+const etat = () => reduireDemo(etatComplet());        // 1.0.68 : mode Invités (?invites=1)
+function etatComplet() {
   tic();
   const alertes = [];
   const noeuds = ORDRE.map((nom) => {
@@ -268,7 +270,8 @@ function etat() {
     visiteur: visiteurDemo(false),
     agenda: agendaVue(),
     rappels: { rappels: RAPPELS },
-    wifi_invite: wifiInviteSnapshot(),
+    wifi_invite: wifiCarteDemo(),
+    ecran_vivant: vivantDemo(), tableau: tableauDemo(), invites: invitesDemo(),   // 1.0.68
     agents: agentsSnapshot(),
     iphone: iphoneDemo(),
     musique: musiqueDemo(),
@@ -1105,43 +1108,6 @@ function agendaVue() {
 function agendaComplet() {
   return { ...agendaVue(), calendriers: AGENDA_CALS, alerte_min: AGENDA_ALERTE };
 }
-let WIFI_INV = { ssid: "Maison-Invites", securite: "WPA", mdp: "mot-de-passe-invite", ecran: true };
-function wifiInviteStatut() {
-  return { ssid: WIFI_INV.ssid || null, securite: WIFI_INV.securite, defini: Boolean(WIFI_INV.ssid && (WIFI_INV.mdp || WIFI_INV.securite === "nopass")),
-    mdp_defini: Boolean(WIFI_INV.mdp), mdp_masque: WIFI_INV.mdp ? "••••••" : "", ecran: Boolean(WIFI_INV.ecran) };
-}
-function chargeWifi() {
-  if (!WIFI_INV.ssid) return null;
-  const ech = (v) => String(v).replace(/([\\;,:"])/g, "\\$1");
-  const t = WIFI_INV.securite === "nopass" || !WIFI_INV.mdp ? "nopass" : "WPA";
-  return `WIFI:T:${t};S:${ech(WIFI_INV.ssid)};` + (t !== "nopass" ? `P:${ech(WIFI_INV.mdp)};` : "") + ";";
-}
-// QR « d'aperçu » : une matrice d'allure réaliste (motifs de détection + bruit déterministe tiré de la charge).
-// La démonstration ne sort pas de la page ; le vrai QR scannable est fabriqué sur le Pi (lib/ydz/qr.py).
-function qrDemoSvg(charge, taille = 360) {
-  const n = 29, marge = 4, tot = n + 2 * marge, u = taille / tot;
-  let h = 2166136261;
-  for (const c of charge) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  const bit = (x, y) => { let v = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ h) >>> 0; return (v % 100) < 48 ? 1 : 0; };
-  const finder = (x, y) => (x === 0 || x === 6 || y === 0 || y === 6 || (x >= 2 && x <= 4 && y >= 2 && y <= 4)) ? 1 : 0;
-  const dansFinder = (x, y) => (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
-  let d = "";
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    let on = 0;
-    if (x < 7 && y < 7) on = finder(x, y);
-    else if (x >= n - 7 && y < 7) on = finder(x - (n - 7), y);
-    else if (x < 7 && y >= n - 7) on = finder(x, y - (n - 7));
-    else if (!dansFinder(x, y)) on = bit(x, y);
-    if (on) d += `M${((x + marge) * u).toFixed(2)} ${((y + marge) * u).toFixed(2)}h${u.toFixed(2)}v${u.toFixed(2)}h${(-u).toFixed(2)}z`;
-  }
-  return `<svg class="qr-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${taille} ${taille}" width="${taille}" height="${taille}" role="img" aria-label="QR code Wi-Fi (aperçu)" shape-rendering="crispEdges"><rect width="${taille}" height="${taille}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`;
-}
-function wifiInviteSnapshot() {
-  const s = wifiInviteStatut();
-  if (s.ecran && s.defini) s.qr_svg = qrDemoSvg(chargeWifi());
-  return s;
-}
-
 // iPhone (1.0.20) : notifications iOS (ANCS) + musique (AMS) en BLE, affichage seul. Simulé dans la page.
 // (?iphone=0 pour voir l'état « coupé ».)
 let IPHONE = {
@@ -2099,23 +2065,17 @@ function router(methode, chemin, corps) {
     if (a === "vider") { RAPPELS = RAPPELS.filter((x) => !x.fait); return ok({ rappels: RAPPELS }); }
     return err(400, "action", "Action inconnue.");
   }
-  if (G && voie === "/api/wifi-invite") return lu(wifiInviteStatut());
-  if (G && voie === "/api/wifi-invite/qr") {
-    if (!WIFI_INV.ssid || (WIFI_INV.securite !== "nopass" && !WIFI_INV.mdp)) return err(409, "non_defini", "Renseigne d'abord le nom du réseau et le mot de passe.");
-    return lu({ ssid: WIFI_INV.ssid, securite: WIFI_INV.securite, svg: qrDemoSvg(chargeWifi()) });
-  }
-  if (P && voie === "/api/wifi-invite") {
-    if ("ssid" in corps) {
-      if (!corps.ssid) { WIFI_INV.ssid = ""; WIFI_INV.mdp = ""; }
-      else if (typeof corps.ssid !== "string" || corps.ssid.length > 32) return err(400, "ssid", "Nom de réseau invalide.");
-      else WIFI_INV.ssid = corps.ssid.trim();
-    }
-    if ("securite" in corps) { if (!["WPA", "nopass"].includes(corps.securite)) return err(400, "securite", "Sécurité invalide."); WIFI_INV.securite = corps.securite; }
-    if ("mdp" in corps) { if (!corps.mdp) WIFI_INV.mdp = ""; else if (corps.mdp.length > 63) return err(400, "mdp", "Mot de passe trop long."); else WIFI_INV.mdp = corps.mdp; }
-    if ("ecran" in corps) { if (typeof corps.ecran !== "boolean") return err(400, "ecran", "Champ « ecran » invalide."); WIFI_INV.ecran = corps.ecran; }
-    noterAction("Réglage du Wi-Fi invités");
-    return ok(wifiInviteStatut());
-  }
+  // 1.0.68 : écran vivant, tableau, mode Invités, carte Wi-Fi (demo-ecran.js)
+  const suivre = (r) => { setTimeout(() => diffuser("surEtat", etat()), 0); return r; };
+  if (G && voie === "/api/wifi-invite") return lu(wifiCarteDemo());
+  if (G && voie === "/api/wifi-invite/qr") return wifiQrDemo();
+  if (P && voie === "/api/wifi-invite") return suivre(wifiAgir(corps, noterAction));
+  if (G && voie === "/api/ecran-vivant") return lu(vivantDemo());
+  if (P && voie === "/api/ecran-vivant") return suivre(vivantAgir(corps));
+  if (G && voie === "/api/tableau") return lu(tableauDemo());
+  if (P && voie === "/api/tableau") return suivre(tableauAgir(corps, noterAction));
+  if (G && voie === "/api/invites") return lu(invitesDemo());
+  if (P && voie === "/api/invites") return suivre(invitesAgir(corps, noterAction));
 
   // iPhone (1.0.20) : notifications iOS + musique (BLE, affichage seul)
   if (G && voie === "/api/iphone") return lu(iphoneDemo());

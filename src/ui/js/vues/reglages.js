@@ -670,7 +670,7 @@ function blocVisiteurs(vue) {
 }
 
 // ------------------------------------------------------------------------------- perso (1.0.18)
-// Agenda du jour (iCloud, lecture seule), rappels du jour, Wi-Fi invités (QR code).
+// Agenda du jour (iCloud, lecture seule), rappels du jour.
 const ALERTES_AGENDA = [[0, "Jamais"], [5, "5 min avant"], [10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 h"]];
 const quandMaj = (t) => (t ? `à jour ${ilYA(t)}` : "pas encore lu");
 
@@ -711,38 +711,9 @@ function blocRappels(vue) {
   </div>`;
 }
 
-function blocWifiInvite(vue) {
-  const w = S.etat.wifi_invite || {};
-  const ouvert = w.securite === "nopass";
-  return `<div class="carte bloc" data-cle="pe-wifi">
-    <h2 class="bloc-titre">${ic("qr-code")}Wi-Fi invités</h2>
-    <p class="texte">Un QR code que tes amis scannent pour rejoindre le Wi-Fi sans taper le mot de passe. Entre le réseau que tu veux partager (par exemple ton Wi-Fi « invités » de la box).</p>
-    <div class="ligne-champ"><span class="libelle-champ">Réseau</span><input class="champ" type="text" value="${esc(vue.donnees.wiSsid ?? (w.ssid || ""))}" data-champ="wiSsid" placeholder="Nom du réseau (SSID)" aria-label="Nom du réseau Wi-Fi" maxlength="32"></div>
-    <div class="segments">${[["WPA", "Avec mot de passe"], ["nopass", "Réseau ouvert"]].map(([id, nom]) => `<button type="button" class="${(w.securite === id ? id : (w.securite || "WPA")) === id ? "actif" : ""}" data-action="wi-securite" data-s="${id}">${nom}</button>`).join("")}</div>
-    ${ouvert ? "" : `<div class="ligne-champ">${champ("wiMdp", vue.donnees.wiMdp ?? "", { type: "secret", placeholder: w.mdp_defini ? "Mot de passe enregistré — laisse vide pour le garder" : "Mot de passe du Wi-Fi", label: "Mot de passe du Wi-Fi", max: 63 })}</div>`}
-    <div class="actions">${btn("wi-enregistrer", "Enregistrer", { icone: "check", classe: "plein" })}${w.defini ? btn("wi-qr", "Afficher le QR code", { icone: "qr-code" }) : ""}${w.defini ? btn("wi-retirer", "Retirer", { icone: "trash-2", classe: "discret danger-texte" }) : ""}</div>
-    <p class="note-fine">${ic("lock")}Le mot de passe est gardé sur la tour et n'est jamais réaffiché : il ne sert qu'à fabriquer le QR code.</p>
-    ${w.defini ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le QR sur l'écran de la tour</span>${interrupteur("wi-ecran", w.ecran, {}, "Afficher le QR sur l'écran")}
-      <small>${w.ecran ? "Le QR code apparaît sur la page « maison » de l'écran." : "Coupé par défaut : le QR affiché à l'écran expose le mot de passe du Wi-Fi à qui le regarde."}</small></label>
-    ${w.ecran ? `<p class="bandeau warn">${ic("triangle-alert")}Le QR est visible par toute personne devant l'écran de la tour : elle peut rejoindre ton Wi-Fi invités en le scannant.</p>` : ""}` : ""}
-  </div>`;
-}
-
+// 1.0.68 : la carte Wi-Fi invités est réglée et montrée depuis la page « Écran de la tour » (vues/ecran.js)
 function blocPerso(vue) {
-  return `${blocAgenda(vue)}${blocRappels(vue)}${blocWifiInvite(vue)}`;
-}
-
-function ouvrirQrWifi(d) {
-  ouvrir({
-    classe: "qr-dialogue",
-    rendu: () => `${enteteDialogue("Wi-Fi invités", { icone: "qr-code", sous: `${esc(d.ssid || "")} · fais scanner ce code` })}
-      <div class="dlg-corps qr-corps">
-        <div class="qr-grand">${d.svg}</div>
-        <p class="texte">Tes amis ouvrent l'appareil photo de leur téléphone et visent ce code : ils rejoignent le Wi-Fi sans taper le mot de passe.</p>
-      </div>
-      <footer class="dlg-pied">${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
-    actions: {},
-  });
+  return `${blocAgenda(vue)}${blocRappels(vue)}<a class="carte bloc ev-renvoi" href="#/ecran" data-cle="pe-ecran">${ic("qr-code")}<span><b>Wi-Fi invités, messages, veilleuse</b><small>Tout ce qui concerne l'écran a sa page : Écran de la tour.</small></span>${ic("chevron-right", "pale")}</a>`;
 }
 
 // ------------------------------------------------------------------------ journal d'activité (1.0.12)
@@ -1466,41 +1437,6 @@ const vue = {
     async "rp-basculer"({ id }) { S.etat.rappels = await agir("/api/rappels", { action: "basculer", id }); },
     async "rp-retirer"({ id }) { S.etat.rappels = await agir("/api/rappels", { action: "retirer", id }); },
     async "rp-vider"() { S.etat.rappels = await agir("/api/rappels", { action: "vider" }); },
-    async "wi-securite"({ s }) {
-      S.etat.wifi_invite = await agir("/api/wifi-invite", { securite: s });
-    },
-    async "wi-enregistrer"() {
-      const ssid = (this.donnees.wiSsid ?? "").trim();
-      const w = S.etat.wifi_invite || {};
-      if (!ssid && !w.ssid) { toast("Entre d'abord le nom du réseau.", "erreur"); return; }
-      const corps = {};
-      if (ssid) corps.ssid = ssid;
-      if (this.donnees.wiMdp) corps.mdp = this.donnees.wiMdp;
-      S.etat.wifi_invite = await agir("/api/wifi-invite", corps);
-      this.donnees.wiSsid = undefined;
-      this.donnees.wiMdp = "";
-      toast("Wi-Fi invités enregistré.", "ok");
-    },
-    async "wi-qr"() {
-      try {
-        const d = await lire("/api/wifi-invite/qr");
-        ouvrirQrWifi(d);
-      } catch (e) {
-        toast(e.code === "non_defini" ? "Renseigne d'abord le réseau et le mot de passe." : (e.message || "Impossible d'afficher le QR."), "erreur");
-      }
-    },
-    async "wi-ecran"() {
-      const w = S.etat.wifi_invite || {};
-      const voulu = !w.ecran;
-      if (voulu && !(await confirmer({ titre: "Montrer le QR sur l'écran ?", texte: "Le QR code apparaîtra sur l'écran de la tour. Toute personne devant l'écran pourra le scanner et rejoindre ton Wi-Fi invités.", libelle: "Afficher", icone: "qr-code", danger: true }))) return;
-      S.etat.wifi_invite = await agir("/api/wifi-invite", { ecran: voulu });
-      toast(voulu ? "QR affiché sur l'écran de la tour." : "QR retiré de l'écran.", voulu ? "ok" : undefined);
-    },
-    async "wi-retirer"() {
-      if (!(await confirmer({ titre: "Retirer le Wi-Fi invités ?", texte: "Le réseau et son mot de passe sont effacés. Le QR ne sera plus disponible.", libelle: "Retirer", danger: true, icone: "trash-2" }))) return;
-      S.etat.wifi_invite = await agir("/api/wifi-invite", { ssid: "", ecran: false });
-      toast("Wi-Fi invités retiré.");
-    },
     assistant() { ouvrirAssistant(); },
   },
 };

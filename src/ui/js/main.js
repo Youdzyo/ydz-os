@@ -20,6 +20,9 @@ import alertes from "./vues/alertes.js";                                  // 1.0
 import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
 import rapport from "./vues/rapport.js";                                    // 1.0.60 : rapport du mois
+import ecran from "./vues/ecran.js";                                        // 1.0.68 : télécommande de l'écran de la tour
+import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites } from "./ecran.js";   // 1.0.68
+import { actionsTableau } from "./tableau.js";                              // 1.0.68 : post-it, comptes à rebours, favoris
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
@@ -35,7 +38,7 @@ import { bandeauEco, actionsModes } from "./vues/donnees.js";                   
 import { actionsGalerie } from "./vues/photos.js";                              // 1.0.65 : galerie du cadre photo
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
-const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
+const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes, sante, ecran };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
 // Sur téléphone, la barre du bas n'affiche que ce set principal (1.0.37) ; les autres pages restent
 // accessibles par la recherche/palette (icône loupe) et les raccourcis. Sur PC, tout le menu s'affiche.
 const RAIL_PHONE = new Set(["accueil", "apps", "stockage", "reseau", "reglages"]);
@@ -80,7 +83,8 @@ function coque() {
   if (S.affichage) {
     // Écran d'affichage (kiosque sans souris ni tactile) : le tableau de bord seul, sans menu.
     const anim = `${S.sortie ? " page-sortie" : ""}${S.entree ? " page-entree" : ""}`;
-    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>${panneauMusique()}${voileQuotidien()}${voileSonnerie()}`;
+    return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>
+      ${invites().restreint || dialogues.length ? `<div class="calques">${rendreDialogues()}</div>` : ""}${panneauMusique()}${voileQuotidien()}${calquesEcran()}${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}${voileSonnerie()}`;
   }
   return `
   <div class="coque">
@@ -93,7 +97,7 @@ function coque() {
       </div>
       <button type="button" class="rail-verrou ${ver.ton}" data-action="verrou">${ic(ver.icone)}<span>${ver.texte}</span></button>
     </nav>
-    <main class="scene vue-${S.route.vue}" data-cle="vue-${S.route.vue}-${esc(S.route.args.join("-"))}">${bandeauPin()}${bandeauEco()}${S.etat ? v.rendu(S.route.args) : ""}</main>
+    <main class="scene vue-${S.route.vue}" data-cle="vue-${S.route.vue}-${esc(S.route.args.join("-"))}">${bandeauPin()}${bandeauEco()}${invites().actif && S.route.vue !== "ecran" ? `<a class="ev-ligne-invites" href="#/ecran" data-cle="ev-ligne">${pastilleInvites()}<span>L'écran de la tour cache ce qui est privé.</span>${ic("chevron-right", "pale")}</a>` : ""}${S.etat ? v.rendu(S.route.args) : ""}</main>
   </div>
   <div class="calques">${rendreDialogues()}</div>
   <div class="messages" aria-live="polite">${messages.map((m) => `<div class="message ${m.niveau}" data-cle="m${m.id}" data-action="fermer-message" data-id="${m.id}">
@@ -101,6 +105,7 @@ function coque() {
   ${panneauMusique()}
   ${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}
   ${voileQuotidien()}
+  ${calquesEcran()}
   ${voileSonnerie()}`;
 }
 
@@ -118,6 +123,8 @@ const globales = {
     ...actionsModes,     // 1.0.59 : boutons de mode (accueil, écran de la tour, pastille, palette)
     ...actionsParler,    // 1.0.61 : « Parler à la tour » (bande de l'accueil)
     ...actionsQuotidien, // 1.0.63 : rappels (panneau, « Fait »)
+    ...actionsEcran,     // 1.0.68 : message, veilleuse, carte Wi-Fi, mode Invités (écran de la tour)
+    ...actionsTableau,   // 1.0.68 : post-it, minuteurs favoris
     ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
@@ -177,7 +184,7 @@ let appsARelire = false;   // A62-07 : relecture forcée demandée pendant un ch
 const APPS_CALME_MS = 60000;
 async function charger(force = false) {
   if (force === true) appsARelire = true;
-  if (chargement || S.veille || document.hidden) return;
+  if (chargement || S.veille || document.hidden || invites().restreint) return;       // 1.0.68 : mode Invités : rien de plus à lire
   chargement = true;
   try {
     const v = vueCourante();
@@ -220,7 +227,7 @@ function changerPage(cible) {
   }, 260);
 }
 setInterval(() => {
-  if (!S.affichage || !S.etat || enTransition) return;
+  if (!S.affichage || !S.etat || enTransition || S.veille) return;
   const p = pageCible();
   if (p !== S.pageAff) changerPage(p);
 }, 250);
@@ -318,6 +325,7 @@ function etatRecu(e) {
   // 1.0.57 : une sonnerie rallume l'écran ; 1.0.63 : un lever de soleil, une carte de rappel qui sonne aussi
   const reveille = e.horloge?.sonnerie || e.horloge?.aube || e.horloge?.rappel_son;
   if (S.veille && reveille) sortirVeille();
+  etatEcran(e);                                      // 1.0.68 : télécommande, économiseur, mode Invités
   if (session.auth.local && !session.demo && e.ecran?.en_veille && !S.veille && !reveille) {
     // L'écran dort : on arrête les mises à jour, un voile attend le prochain appui.
     S.veille = true;
@@ -356,9 +364,10 @@ function sortirVeille() {
 setInterval(() => {
   if (!S.veille || !session.auth.local || session.demo) return;
   api.lire("/api/horloge").then((h) => {
-    if ((h?.sonnerie || h?.aube || h?.rappel_son) && S.etat) { S.etat = { ...S.etat, horloge: h }; sortirVeille(); }
+    // 1.0.68 : `ecran_veille` faux : la tour a rallumé l'écran (télécommande, message, veilleuse)
+    if ((h?.sonnerie || h?.aube || h?.rappel_son || h?.ecran_veille === false) && S.etat) { S.etat = { ...S.etat, horloge: h }; sortirVeille(); }
   }).catch(() => {});
-}, 3000);
+}, 1500);                                            // 1.0.68 : 1,5 s (3 s avant) : un ordre de la télécommande suit en moins de 2 s
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) canal.suspendre();
@@ -477,6 +486,7 @@ async function lancer() {
   suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);
+  etatEcran(premier);
   const etroit = Math.min(window.innerWidth, window.innerHeight) < 600;
   S.clavier = !S.affichage && (params.has("clavier") ? params.get("clavier") === "1" : session.auth.local && !(session.demo && etroit));
   if (S.clavier) installerClavier();
