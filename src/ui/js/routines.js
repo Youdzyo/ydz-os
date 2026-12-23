@@ -11,7 +11,7 @@ export const liste = (v) => (Array.isArray(v) ? v : []);
 export const objet = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 export const icone = (v) => (ICONES.includes(v) ? v : "sparkles");
 export const JOURS = [["lun", "L", "lundi"], ["mar", "M", "mardi"], ["mer", "M", "mercredi"], ["jeu", "J", "jeudi"], ["ven", "V", "vendredi"], ["sam", "S", "samedi"], ["dim", "D", "dimanche"]];
-export const DUREES = { "1h": "1 heure", "2h": "2 heures", "3h": "3 heures", "4h": "4 heures", "7h": "Jusqu'à 7 h" };
+export const DUREES = { "1h": "1\u00a0heure", "2h": "2\u00a0heures", "3h": "3\u00a0heures", "4h": "4\u00a0heures", "7h": "Jusqu'à 7\u00a0h" };
 export const PAGES = { accueil: "Accueil", cadre: "Cadre photo", scene: "Bureaux", agenda: "Agenda", musique: "Musique", courses: "Courses", pomodoro: "Pomodoro", jeux: "Serveurs de jeu", routines: "Routines" };
 export const TEINTES = { bougie: "Bougie", ambre: "Ambre", peche: "Pêche", corail: "Corail", rose: "Rose", miel: "Miel" };
 export const INTENSITES = { faible: "Faible", moyenne: "Moyenne", forte: "Forte" };
@@ -22,7 +22,7 @@ export const TYPES = {
   message: ["Message sur l'écran", "message-square", { texte: "", minutes: 5 }], pc: ["Réveiller le PC", "laptop", { cible: "pc" }], app: ["Démarrer ou arrêter une app", "layout-grid", { sens: "demarrer" }],
   notification: ["M'envoyer une notification", "bell", { texte: "" }], attendre: ["Attendre", "hourglass", { minutes: 10 }],
 };
-export const minutes = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`);
+export const minutes = (m) => (m < 60 ? `${m}\u00a0min` : `${Math.floor(m / 60)}\u00a0h${m % 60 ? `\u00a0${String(m % 60).padStart(2, "0")}` : ""}`);
 const nomDe = (l, id, defaut) => liste(l).find((x) => x?.id === id)?.nom || defaut;
 
 /** Une action en une phrase (texte brut : à passer par esc). */
@@ -74,7 +74,7 @@ export function pageRoutines(e) {
     ${l.length ? `<div class="rt-boutons n${Math.min(l.length, 12)}">${l.slice(0, 12).map(bouton).join("")}</div>` : `<div class="jn-vide">${ic("workflow")}<p><b>Aucune routine pour cet écran.</b><br>Dans une routine, allume « Sur l'écran de la tour, sans code ».</p></div>`}</section>`;
 }
 /** Le bouton de l'accueil de l'écran : seulement s'il y a quelque chose à montrer. */
-export const boutonEcran = (e = S.etat) => (boutons(e).length ? `<button type="button" class="jn-bouton" data-action="rt-ouvrir-ecran" data-cle="jn-p-routines">${ic("workflow")}<span>Routines</span></button>` : "");
+export const boutonEcran = (e = S.etat) => (boutons(e).length ? `<button type="button" class="jn-bouton rt-ouvre" aria-label="Routines" data-action="rt-ouvrir-ecran" data-cle="jn-p-routines">${ic("workflow")}<span>Routines</span></button>` : "");
 /** La bande de l'accueil du téléphone et du PC : les mêmes boutons. */
 export function bandeRoutines(e = S.etat) {
   const l = boutons(e);

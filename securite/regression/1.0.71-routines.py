@@ -392,7 +392,7 @@ def tout():
     envoi = [a for a in n.alertes if a["type"] == "routine"]
     avant = (h.horloge.status()["minuteurs"][0]["nom"], h.musique.reglages(), h.ecran_vivant.status()["veilleuse"]["teinte"], len(h.ecran_vivant.file), s.pc.paquets, s.containers["ydz-jellyfin-jellyfin-1"]["state"])
     ec = n.r.status()["routines"][0]["en_cours"]
-    verifier("R5", texte == "Routine lancée." and avant == ("Pâtes", {"allumee": True, "volume": 12}, "ambre", 1, 3, "running") and ec["etape"] == 10 and h.modes.actif() == "normal",
+    verifier("R5", texte == "Routine lancée." and avant == ("Pâtes", {"allumee": True, "volume": 12}, "ambre", 1, 3, "running") and ec["etape"] == 9 and h.modes.actif() == "normal",
              "les actions se font dans l'ordre, par les modules existants ; l'attente retient la suite", (texte, avant, ec))
     verifier("R6", len(envoi) == 1 and envoi[0]["texte"] == "Notification d'une routine" and envoi[0]["texte_envoi"] == "‹b›Sam‹/b›" and "Sam" not in json.dumps(h.activite.liste(99), ensure_ascii=False),
              "notification : libellé fixe au journal, texte nettoyé envoyé", envoi)
@@ -406,7 +406,7 @@ def tout():
     agir(n, "lancer", id=i)
     agir(n, "arreter", non, False, id=i)
     tour(n, 1900)
-    verifier("R8", h.modes.actif() == "cinema" and "Arrêtée à l'étape 2 sur 2." in dits(n) and err(agir, n, "arreter", id=i) == "pas_en_cours", "arrêt en cours de route, même depuis l'écran : la suite ne part pas", dits(n))
+    verifier("R8", h.modes.actif() == "cinema" and "Arrêtée à l'étape 1 sur 2." in dits(n) and err(agir, n, "arreter", id=i) == "pas_en_cours", "arrêt en cours de route, même depuis l'écran : la suite ne part pas", dits(n))
     s.docker_rate = True
     i = routine(n, "Rate", [{"type": "app", "app": "pihole", "sens": "demarrer"}, {"type": "mode", "mode": "nuit", "duree": None}])
     c = err(agir, n, "lancer", id=i)

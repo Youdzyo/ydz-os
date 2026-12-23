@@ -365,7 +365,7 @@ class Routines:
         try:
             while c in self.courantes:
                 if c["stop"]:
-                    return self._finir(c, None, "Arrêtée à l'étape %d sur %d." % (c["i"] + 1, len(c["actions"])))
+                    return self._finir(c, None, "Arrêtée à l'étape %d sur %d." % (self._rang(c), len(c["actions"])))
                 try:
                     if not self._prete(c):
                         return
@@ -380,6 +380,11 @@ class Routines:
                     return self._echec(c, "erreur inattendue.")
         finally:
             c["verrou"].release()
+
+    @staticmethod
+    def _rang(c):
+        """Le numéro de l'étape en cours : une attente ou une app qui démarre compte tant qu'elle n'est pas finie."""
+        return min(c["i"] + (0 if c["jusqua"] is not None else 1), len(c["actions"]))
 
     def _echec(self, c, message):
         a = c["actions"][min(c["i"], len(c["actions"]) - 1)]
@@ -537,7 +542,7 @@ class Routines:
         for r in self.liste():
             c = encours.get(r["id"])
             l.append(dict(r, actions=self._actions_dites(r["actions"]), prochaine=self.prochaine(r),
-                          en_cours={"etape": min(c["i"], len(c["actions"]) - 1) + 1, "sur": len(c["actions"]), "depuis": c["debut"]} if c else None))
+                          en_cours={"etape": self._rang(c), "sur": len(c["actions"]), "depuis": c["debut"]} if c else None))
         with self.lock:
             journal = [dict(x) for x in reversed(self.journal)]
         return {"routines": l, "suspendu": self.suspendu(), "journal": journal, "options": self.options(), "modeles": [dict(m) for m in MODELES]}
