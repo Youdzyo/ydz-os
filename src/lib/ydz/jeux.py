@@ -36,6 +36,7 @@ import threading
 import time
 
 from . import maitrise as MA
+from . import metrics as ME
 from . import minecraft as MC
 from . import mondes as MO
 from . import reveil_jeu as RJ
@@ -261,6 +262,7 @@ class Jeux:
         self._annonces = set()
         self._redem = {}
         self._plantes = {}
+        self._marque_a = None                                 # monotone : quand la marque « arrêté par moi » a été posée
         self._reveils = []
         self._reveille = None                                 # monotone : dernier réveil par connexion, pas encore vérifié
         self._fils = {}
@@ -609,8 +611,10 @@ class Jeux:
                 self.apps._step(task, self.apps._dc(APP, "stop", timeout=300), "L'arrêt")
             finally:
                 self._interne.oui = False
+            with self.verrou:
+                self._marque_a = self.sys.monotonic()
+                self._noter(arret_auto=max(1, int(self.sys.now())))
             self.apps._refresh()
-            self._noter(arret_auto=max(1, int(self.sys.now())))
             self._vide = None
             self.hub.activite.auto("Serveur Minecraft arrêté : personne n'y jouait depuis %d minutes" % minutes, categorie="jeux_serveur")
             return "Personne ne jouait : le serveur est arrêté."
@@ -629,10 +633,12 @@ class Jeux:
         r = r or self.reglages()
         with self.verrou:
             marque = self._etat()["arret_auto"]
-            if marque and self.maitrise.tourne(APP) and not self._occupee():      # démarré ailleurs que dans YDZ
+            # `_refresh` demande un « docker ps » au prochain tour, il ne le fait pas : d'ici là, l'état dit encore « en marche »
+            frais = self._marque_a is None or self.apps.collector._t_dock > self._marque_a
+            if marque and frais and self.maitrise.tourne(APP) and not self._occupee():      # démarré ailleurs que dans YDZ
                 self._noter(arret_auto=None)
                 marque = None
-            voulue = bool(marque and self.ecouter and r["reveil"]["actif"] and self.maitrise._etats(APP) and not self._occupee()
+            voulue = bool(marque and frais and not self.maitrise.tourne(APP) and self.ecouter and r["reveil"]["actif"] and self.maitrise._etats(APP) and not self._occupee()
                           and not self.fermee_par_horaire())
             if not voulue:
                 self._fermer_ecoute()
@@ -726,6 +732,8 @@ class Jeux:
             return
 
         def job(task):
+            if "running" not in self._etats_frais():          # arrêté à la main à l'instant : « restart » le rallumerait
+                return "Le serveur est arrêté : il le reste."
             try:
                 self.console("save-all flush", 120)
             except ApiError as ex:                            # docker l'enregistre aussi en s'arrêtant
@@ -795,10 +803,20 @@ class Jeux:
         self.hub.activite.auto("Monde Minecraft archivé (%s)" % MO.RAISONS[raison], categorie="jeux_monde")
         return texte
 
+    def _etats_frais(self):
+        """L'état des conteneurs demandé à Docker maintenant : le dernier relevé peut dater d'avant un démarrage."""
+        r = self.sys.run(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=15)
+        if not r.ok:
+            raise ApiError(503, "Docker ne répond pas : rien n'a été fait.", "docker")
+        l = ME.parse_docker_ps(r.out)
+        self.apps.collector._slow["docker"] = {"dispo": True, "conteneurs": l}
+        self.apps.collector.ids = ME.ids_docker(r.out)
+        return [c["etat"] for c in l if c["app"] == APP]
+
     def _archiver(self, task, raison):
         from .disque import octets_fr, reserve_configuree
         self._local()
-        etats = self.maitrise._etats(APP)
+        etats = self._etats_frais()
         if "paused" in etats:
             raise ApiError(409, "Le serveur est suspendu : reprends-le d'abord, pour qu'il enregistre le monde.", "suspendue")
         if "restarting" in etats:

@@ -513,6 +513,17 @@ try:
     verifier("E5", s.d.verbes().count("up -d") == 1 and n.j.ecoute is None and any("connexion de Tibo (pseudo non vérifié)" in x for x in auto(n)), "un seul démarrage, l'écoute ne revient pas tant que le serveur tourne, noté au journal", auto(n))
     tour(n, 60, 12)
     verifier("E6", etat_app(n) == "arrete" and n.j.ecoute is not None, "de nouveau vide : arrêté, puis écoute reprise")
+    s, n = nouveau()
+    n.j.ecouter, n.j.port_jeu = True, port_libre()
+    agir(n, "regler", **TOUT)
+    while "stop" not in s.d.verbes():
+        tour(n)
+    n.j._tour = None
+    s.m += 1
+    n.j.tick()                            # la boucle repasse avant le « docker ps » suivant : l'état dit encore « en marche »
+    perime, m1, f1 = n.apps.maitrise.tourne("minecraft"), n.j._etat()["arret_auto"], n.j.ecoute
+    tour(n, 5)
+    verifier("E6b", perime and m1 and f1 is None and n.j.ecoute is not None, "état de Docker périmé juste après l'arrêt : la marque reste, l'écoute attend un relevé neuf", (perime, m1, f1))
     # une autre commande rend le port et efface la marque
     for nom, f in (("demarrer", lambda n: n.apps.start("minecraft")), ("arreter", lambda n: n.apps.stop("minecraft")), ("redemarrer", lambda n: n.apps.restart("minecraft")),
                    ("mettre à jour", lambda n: n.apps.update("minecraft")), ("desinstaller", lambda n: n.apps.uninstall("minecraft"))):
@@ -667,6 +678,13 @@ try:
         tour(n, 20)
     verifier("R5", s.d.verbes() == ["restart"] and not [c for c in s.d.rcon if c.startswith("tellraw")], "serveur vide : redémarré sans annonce inutile", s.d.rcon)
 
+    s, n = nouveau(heure(2026, 12, 23, 4, 59))
+    agir(n, "regler", redemarrage={"actif": True})
+    n.apps.stop("minecraft")              # pas encore vu par le relevé
+    s.t, s.m, n.j._tour = heure(2026, 12, 23, 5, 0, 1), s.m + 61, None
+    n.j.tick()
+    verifier("R6", n.apps.maitrise.tourne("minecraft") and s.d.verbes() == ["stop"], "arrêté à la main juste avant l'heure : l'état périmé ne le fait pas rallumer", s.d.verbes())
+
     # ================================================================================================ M. archives des mondes
     s, n = nouveau()
     data = s.donnees + "/minecraft/data"
@@ -696,6 +714,16 @@ try:
     agir(n, "monde_archiver")
     verifier("M5", not s.d.rcon and len(MO.lister(d)) == 2, "serveur arrêté : copie directe, sans console")
     n.apps.start("minecraft")
+    tour(n)
+    n.apps.stop("minecraft")
+    tour(n)
+    n.apps.start("minecraft")            # pas encore vu par le relevé
+    s.d.rcon.clear()
+    s.t += 5
+    perime = n.apps.maitrise.tourne("minecraft")
+    agir(n, "monde_archiver")
+    verifier("M5b", not perime and s.d.rcon == ["save-off", "save-all flush", "save-on"], "serveur démarré à l'instant : l'archive redemande l'état à Docker et fige l'enregistrement", (perime, s.d.rcon))
+    os.remove(d + "/" + MO.lister(d)[0]["nom"])
     tour(n)
     s.vfs["/"] = (32 * 10 ** 9, 10 ** 8)
     s.d.rcon.clear()
