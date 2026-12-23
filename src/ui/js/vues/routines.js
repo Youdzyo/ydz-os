@@ -41,7 +41,7 @@ function champsAction(d, o) {
       + (a.commande === "page" ? p("page", liste(o.pages).map((x) => [x, PAGES[x] || x]), "Page") : "");
     case "message": return texte("Texte à afficher", "120 caractères au plus. Un message ne rallume jamais l'écran : la nuit, il attend.") + p("minutes", [1, 5, 10, 30, 60].map((m) => [m, minutes(m)]), "Pendant");
     case "pc": return p("cible", liste(o.pcs).map((x) => [x.id, x.nom]), "Lequel");
-    case "app": return liste(o.apps).length ? p("sens", [["demarrer", "Démarrer"], ["arreter", "Arrêter"]], "Que faire") + p("app", liste(o.apps).map((x) => [x.id, x.nom]), "App installée sur la tour") : `<p class="texte">Aucune app n'est installée sur la tour.</p>`;
+    case "app": return liste(o.apps).length ? p("sens", [["demarrer", "Démarrer"], ["arreter", "Arrêter"]], "Que faire") + p("app", liste(o.apps).map((x) => [x.id, x.nom]), "App installée sur la tour") + (a.app === "minecraft" ? `<p class="note-fine">${ic("info")}Lancée toute seule (heure fixe, automatisation), la tour ne démarre pas Minecraft si tu l'as arrêté à la main, si son horaire le ferme, ou si sa version est « LATEST » sans archive du monde avant. Elle ne l'arrête que si elle est sûre que personne ne joue.</p>` : "") : `<p class="texte">Aucune app n'est installée sur la tour.</p>`;
     case "notification": return texte("Texte de la notification", "Envoyée par Discord ou ntfy, si l'un des deux est réglé (Réglages › Notifications).");
     case "attendre": return p("minutes", [1, 2, 5, 10, 15, 20, 30, 45, 60].map((m) => [m, minutes(m)]), "Avant l'étape suivante");
     default: return "";
@@ -142,6 +142,14 @@ function editerRoutine(vue, r) {
 }
 
 // ================================================================================================ éditeur « si… alors… »
+const COPIE = "Un appareil de ton réseau peut se faire passer pour ton téléphone : n'accroche rien d'important à ses allées et venues, et jamais ta sécurité.";
+/** Les actions fortes (PC, app) qu'un autre que Justin pourrait provoquer, et la phrase qui le dit (la même que celle du démon). */
+function risque(x, vue, o) {
+  const s = x.declencheur, q = x.quoi, l = q?.action ? [q.action] : liste(liste(vue.d.routines).find((r) => r.id === q?.routine)?.actions);
+  const t = l.map((a) => a.type).filter((y) => liste(o.fortes).includes(y)), qui = objet(o.qui)[s?.type];
+  if (!t.length || !qui || liste(o.securite).includes(s.alerte)) return "";
+  return `Attention : ${qui} peut déclencher cette automatisation sans ton code. Elle pourra alors ${[["pc", "réveiller un PC"], ["app", "démarrer ou arrêter une app"]].filter(([k]) => t.includes(k)).map((y) => y[1]).join(" et ")}.`;
+}
 const SI = { heure: ["Une heure", "clock"], soleil: ["Le soleil", "sunset"], mode: ["Un mode", "layers"], telephone: ["Mon téléphone", "smartphone"], pc: ["Le PC", "laptop"], alerte: ["Une alerte", "bell"], joueur: ["Un joueur Minecraft", "gamepad-2"], temperature: ["Pi trop chaud", "thermometer"] };
 const TOUS = () => JOURS.map((j) => j[0]);
 const departSi = (t, o) => ({ heure: { type: "heure", heure: "07:30", jours: TOUS() }, soleil: { type: "soleil", quand: "coucher", decalage: 0, jours: TOUS() }, mode: { type: "mode", mode: "nuit" }, telephone: { type: "telephone", sens: "arrivee" },
@@ -151,21 +159,21 @@ function champsSi(d, o) {
   switch (s.type) {
     case "heure": return `<label class="qr-heure"><span>À</span><input class="champ" type="time" value="${esc(d.donnees.sHeure)}" data-champ="sHeure" data-rendre aria-label="Heure"></label>${joursHtml("s-jour", s.jours)}`;
     case "soleil": return p("quand", [["lever", "Lever", "sunrise"], ["coucher", "Coucher", "sunset"]], "Moment") + p("decalage", liste(o.decalages).map((m) => [m, m ? `${m > 0 ? "+" : "−"}${Math.abs(m)} min` : "Pile"]), "Décalage") + joursHtml("s-jour", s.jours);
-    case "mode": return p("mode", liste(o.modes).map((m) => [m.id, m.nom]), "La tour passe en mode");
-    case "telephone": return p("sens", [["arrivee", "Il arrive"], ["depart", "Il part"]], "Quand") + (o.telephone ? "" : `<p class="bandeau warn">${ic("triangle-alert")}Le suivi du téléphone est éteint : rien ne partira. <a href="#/routines/presence">Le régler</a></p>`);
-    case "pc": return p("sens", [["allume", "Il s'allume"], ["eteint", "Il s'éteint"]], "Quand");
-    case "alerte": return p("alerte", liste(o.alertes).map((a) => [a.id, a.nom]), "Type d'alerte");
+    case "mode": return p("mode", liste(o.modes).map((m) => [m.id, m.nom]), "La tour passe en mode") + `<p class="note-fine">${ic("info")}Si ce mode vient d'un raccourci Siri ou du départ de ton téléphone, elle ne fait que ce que ce lanceur a le droit de faire ; le reste est sauté, et le journal le dit.</p>`;
+    case "telephone": return p("sens", [["arrivee", "Il arrive"], ["depart", "Il part"]], "Quand") + `<p class="note-fine">${ic("info")}${COPIE}</p>` + (o.telephone ? "" : `<p class="bandeau warn">${ic("triangle-alert")}Le suivi du téléphone est éteint : rien ne partira. <a href="#/routines/presence">Le régler</a></p>`);
+    case "pc": return p("sens", [["allume", "Il s'allume"], ["eteint", "Il s'éteint"]], "Quand") + `<p class="note-fine">${ic("info")}Si un raccourci Siri l'a réveillé, elle ne fait que ce que ce raccourci a le droit de faire.</p>`;
+    case "alerte": return p("alerte", liste(o.alertes).map((a) => [a.id, a.nom]), "Type d'alerte") + (liste(o.securite).includes(s.alerte) ? `<p class="note-fine">${ic("shield-check")}Alerte de sécurité : elle ne peut que t'envoyer une notification, car n'importe qui peut la provoquer.</p>` : "");
     case "temperature": return p("seuil", liste(o.seuils).map((t) => [t, `${t} °C`]), "À partir de") + `<p class="note-fine">${ic("info")}Elle ne repart qu'une fois le Pi redescendu de 5 °C.</p>`;
     default: return `<p class="texte">Quand quelqu'un se connecte au serveur Minecraft.</p>`;
   }
 }
 function editerAuto(vue, a) {
   const oa = objet(vue.d.options), o = { ...oa, ...objet(vue.d.options_autos) }, neuf = !a;
-  const x = a ? copie(a) : { nom: "", declencheur: null, quoi: null, delai_min: 5, vacances: false, absent: true };
+  const x = a ? copie(a) : { nom: "", declencheur: null, quoi: null, delai_min: 5, vacances: false, absent: true, tiers: false };
   ouvrir({
     classe: "large rt-dlg", x, donnees: { sNom: x.nom, sHeure: x.declencheur?.heure || "07:30" },
     rendu(d) {
-      const s = d.x.declencheur, q = d.x.quoi, r = q?.routine && liste(vue.d.routines).find((y) => y.id === q.routine);
+      const s = d.x.declencheur, q = d.x.quoi, r = q?.routine && liste(vue.d.routines).find((y) => y.id === q.routine), danger = risque(d.x, vue, o);
       return `${enteteDialogue(neuf ? "Nouvelle automatisation" : "Modifier l'automatisation", { icone: "zap" })}<div class="dlg-corps rt-corps">
         <div class="jn-reglage"><p>Nom</p>${champ("sNom", d.donnees.sNom, { max: 30, placeholder: "Lumière du soir", label: "Nom de l'automatisation" })}</div>
         <h3 class="rt-si"><em>Si</em><span>${s ? esc(phraseSi(s.type === "heure" ? { ...s, heure: d.donnees.sHeure } : s, o)) : "…"}</span></h3>
@@ -174,20 +182,21 @@ function editerAuto(vue, a) {
         <h3 class="rt-si"><em>Alors</em><span>${r ? `lancer « ${esc(r.nom)} »` : q?.action ? esc(phrase(q.action, oa)) : "…"}</span></h3>
         ${liste(vue.d.routines).length ? groupe("Une routine", puces("s-routine", vue.d.routines.map((y) => [y.id, y.nom, icone(y.icone)]), q?.routine, "Routine")) : ""}
         <div class="actions">${btn("s-action", q?.action ? "Changer l'action" : "Une seule action", { icone: q?.action ? "pencil" : "plus" })}</div>
+        ${danger ? `<div class="rt-danger"><p class="bandeau warn">${ic("triangle-alert")}${esc(danger)}</p>${option("Permettre quand même", "Sans ça, elle ne peut pas être enregistrée.", interrupteur("s-marque", d.x.tiers, { k: "tiers" }, "Permettre quand même"))}</div>` : ""}
         ${groupe("Pas deux fois en moins de", puces("s-delai", liste(o.delais).map((m) => [m, minutes(m)]), d.x.delai_min, "Délai minimal"))}
         ${option("Aussi en mode Absent", "", interrupteur("s-marque", d.x.absent, { k: "absent" }, "Aussi en mode Absent"))}
         ${option("Aussi en mode Vacances", "", interrupteur("s-marque", d.x.vacances, { k: "vacances" }, "Aussi en mode Vacances"))}
         ${neuf ? "" : `<div class="actions">${btn("s-supprimer", "Supprimer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}
-      </div><footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("s-ok", "Enregistrer", { icone: "check", classe: "plein", off: !s || !q })}</footer>`;
+      </div><footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("s-ok", "Enregistrer", { icone: "check", classe: "plein", off: !s || !q || Boolean(danger) && !d.x.tiers })}</footer>`;
     },
     actions: {
-      "s-type"({ v }) { if (SI[v] && this.x.declencheur?.type !== v) this.x.declencheur = departSi(v, o); },
-      "s-set"({ k, v }) { this.x.declencheur[k] = ["decalage", "seuil"].includes(k) ? Number(v) : v; },
+      "s-type"({ v }) { if (SI[v] && this.x.declencheur?.type !== v) { this.x.declencheur = departSi(v, o); this.x.tiers = false; } },
+      "s-set"({ k, v }) { this.x.tiers = false; this.x.declencheur[k] = ["decalage", "seuil"].includes(k) ? Number(v) : v; },
       "s-jour"({ j }) { const l = bascule(this.x.declencheur.jours, j); if (l.length) this.x.declencheur.jours = l; else toast("Garde au moins un jour.", "erreur"); },
-      "s-routine"({ v }) { this.x.quoi = { routine: v }; },
-      async "s-action"() { const b = await editerAction(this.x.quoi?.action || null, oa, true); if (b) this.x.quoi = { action: b }; },
+      "s-routine"({ v }) { this.x.quoi = { routine: v }; this.x.tiers = false; },
+      async "s-action"() { const b = await editerAction(this.x.quoi?.action || null, oa, true); if (b) { this.x.quoi = { action: b }; this.x.tiers = false; } },
       "s-delai"({ v }) { this.x.delai_min = Number(v); },
-      "s-marque"({ k }) { if (k === "absent" || k === "vacances") this.x[k] = !this.x[k]; },
+      "s-marque"({ k }) { if (["absent", "vacances", "tiers"].includes(k)) this.x[k] = !this.x[k]; },
       async "s-supprimer"() {
         if (!(await confirmer({ titre: `Supprimer « ${a.nom} » ?`, texte: "La routine qu'elle lance, elle, reste.", libelle: "Supprimer", danger: true }))) return;
         await vue.envoyer({ action: "auto_supprimer", id: a.id });
@@ -196,7 +205,7 @@ function editerAuto(vue, a) {
       async "s-ok"() {
         const y = this.x, s = y.declencheur.type === "heure" ? { ...y.declencheur, heure: this.donnees.sHeure } : y.declencheur;
         if (s.type === "heure" && !RE_HEURE.test(s.heure || "")) { toast("Choisis une heure.", "erreur"); return; }
-        await vue.envoyer({ action: "auto", ...(neuf ? {} : { id: a.id }), nom: String(this.donnees.sNom || "").trim(), declencheur: s, quoi: y.quoi.action ? { action: propre(y.quoi.action, oa) } : { routine: y.quoi.routine }, delai_min: y.delai_min, vacances: y.vacances, absent: y.absent });
+        await vue.envoyer({ action: "auto", ...(neuf ? {} : { id: a.id }), nom: String(this.donnees.sNom || "").trim(), declencheur: s, quoi: y.quoi.action ? { action: propre(y.quoi.action, oa) } : { routine: y.quoi.routine }, delai_min: y.delai_min, vacances: y.vacances, absent: y.absent, tiers: Boolean(risque(y, vue, o)) && y.tiers });
         this.fermer();
       },
     },
@@ -222,8 +231,8 @@ function ongletRoutines(vue) {
 function carteAuto(vue, a, o, oa) {
   const q = objet(a.quoi), quoi = q.routine ? `lancer « ${liste(vue.d.routines).find((r) => r.id === q.routine)?.nom || "routine disparue"} »` : phrase(q.action, oa);
   return `<li class="carte rt-auto${a.actif && !a.pause ? "" : " off"}" data-cle="rt-a-${a.id}"><button type="button" class="rt-corps-carte" data-action="rt-auto" data-id="${a.id}"><b>${esc(a.nom)}</b>
-      <span class="rt-ligne"><em>Si</em><span>${esc(phraseSi(a.declencheur, o))}</span></span><span class="rt-ligne"><em>Alors</em><span>${esc(quoi)}</span></span>${a.prochaine ? `<span class="rt-marques"><i>${ic("clock")}${esc(quand(a.prochaine))}</i></span>` : ""}</button>${interrupteur("rt-auto-actif", a.actif, { id: a.id }, `Activer ${a.nom}`)}
-      ${a.pause ? `<div class="bandeau warn">${ic("triangle-alert")}En pause, ${esc(ilYA(a.pause.t))} : ${a.pause.raison === "boucle" ? "elle se relançait elle-même." : "3 échecs de suite."}<div class="actions">${btn("rt-reprendre", "Relancer", { icone: "play", d: { id: a.id } })}</div></div>` : ""}</li>`;
+      <span class="rt-ligne"><em>Si</em><span>${esc(phraseSi(a.declencheur, o))}</span></span><span class="rt-ligne"><em>Alors</em><span>${esc(quoi)}</span></span>${liste(a.sautees).length ? `<span class="rt-marques"><i class="rate">${ic("triangle-alert")}Sautera : ${esc(a.sautees.map((t) => (TYPES[t]?.[0] || t).toLowerCase()).join(", "))}. Ouvre-la pour le permettre.</i></span>` : a.tiers ? `<span class="rt-marques"><i class="rate">${ic("users")}D'autres que toi peuvent la déclencher</i></span>` : ""}${a.prochaine ? `<span class="rt-marques"><i>${ic("clock")}${esc(quand(a.prochaine))}</i></span>` : ""}</button>${interrupteur("rt-auto-actif", a.actif, { id: a.id }, `Activer ${a.nom}`)}
+      ${a.pause ? `<div class="bandeau warn">${ic("triangle-alert")}En pause${a.pause.t ? `, ${esc(ilYA(a.pause.t))}` : ""} : ${a.pause.raison === "boucle" ? "elle se relançait elle-même, ou rallumait le PC dès qu'il s'éteint." : "3 échecs de suite."}<div class="actions">${btn("rt-reprendre", "Relancer", { icone: "play", d: { id: a.id } })}</div></div>` : ""}</li>`;
 }
 function ongletAutos(vue) {
   const oa = objet(vue.d.options), o = { ...oa, ...objet(vue.d.options_autos) }, l = liste(vue.d.autos);
@@ -232,7 +241,7 @@ function ongletAutos(vue) {
     <div class="actions">${btn("rt-auto-creer", "Nouvelle automatisation", { icone: "plus", classe: "plein", off: l.length >= (o.max || 20) })}</div></div>
     <div class="rt-col">${bloc("suspendre", "pause", "Tout suspendre", `<p class="texte">Plus rien de cette page ne se lance tout seul : automatisations, routines à heure fixe, mode Absent automatique, sauvegarde de la nuit, réveil et extinction du PC. Les boutons, eux, marchent toujours.</p>
       <div class="actions">${vue.d.suspendu ? btn("rt-suspendre", "Tout reprendre", { icone: "play", classe: "plein", d: { v: 0 } }) : btn("rt-suspendre", "Tout suspendre", { icone: "pause", d: { v: 1 } })}</div>`)}
-    ${bloc("garde", "shield-check", "Garde-fous", `<ul class="rt-puces-texte"><li>Rien ne part au démarrage de la tour. Ce qui a été manqué est perdu, sauf une heure passée depuis moins de 5 minutes.</li><li>Une automatisation qui se relancerait elle-même est coupée. Deux peuvent s'enchaîner, pas trois.</li><li>Au plus ${Number(o.par_heure)} départs par heure et ${Number(o.par_jour)} par jour pour chacune. Après 3 échecs de suite, elle se met en pause.</li></ul>`)}</div></div>`;
+    ${bloc("garde", "shield-check", "Garde-fous", `<ul class="rt-puces-texte"><li>Rien ne part au démarrage de la tour. Ce qui a été manqué est perdu, sauf une heure passée depuis moins de 5 minutes.</li><li>Une automatisation qui se relancerait elle-même est coupée. Deux peuvent s'enchaîner, pas trois.</li><li>Au plus ${Number(o.par_heure)} départs par heure et ${Number(o.par_jour)} par jour pour chacune.</li><li>Réveiller un PC, démarrer ou arrêter une app : si quelqu'un d'autre que toi peut provoquer le déclencheur, il faut le permettre à part. Une alerte de sécurité ne peut que te prévenir.</li><li>Un message ou une veilleuse que tu n'as pas lancé toi-même compte comme un raccourci Siri : 15 minutes pour un message, 60 pour la veilleuse, en nombre limité.</li><li>Après 3 échecs de suite, elle se met en pause.</li></ul>`)}</div></div>`;
 }
 function ongletPresence(vue) {
   const p = vue.p;
@@ -242,16 +251,17 @@ function ongletPresence(vue) {
   const change = (d.nuit_debut ?? r.nuit_debut) !== r.nuit_debut || (d.nuit_fin ?? r.nuit_fin) !== r.nuit_fin;
   return `<div class="jn-deux"><div class="rt-col">${bloc("tel", "smartphone", "Mon téléphone", `
       <button type="button" class="rt-choisir" data-action="rt-p-choisir">${ic("smartphone")}<span><b>${p.telephone ? esc(p.telephone.nom) : "Désigner mon téléphone"}</b><small>${p.telephone ? `vu ${esc(ilYA(p.telephone.derniere_vue))}` : l.length ? "parmi les appareils de la maison" : "reconnais-le d'abord dans Réseau"}</small></span>${ic("chevron-right")}</button>
-      ${option("Suivre ses arrivées et départs", r.actif ? (e ? `${e.present ? "À la maison" : "Parti"} : ${esc(quand(e.depuis))}.` : "Pas encore vu depuis que le suivi est allumé.") : "D'après le relevé du réseau que la tour fait déjà toutes les 5 minutes.", interrupteur("rt-p", r.actif, { k: "actif" }, "Suivre ses arrivées et départs"))}
-      <p class="note-fine">${ic("info")}C'est un indice, pas une preuve : un iPhone en veille ne répond pas toujours. Sur l'iPhone, mets l'adresse Wi-Fi privée de ce réseau sur « Fixe », sinon il aura l'air parti.</p>`)}
+      ${option("Suivre ses arrivées et départs", r.actif ? (e ? `${e.present ? "À la maison" : "Parti"}${e.depuis ? ` : ${esc(quand(e.depuis))}` : ""}.` : "Pas encore vu depuis que le suivi est allumé.") : "D'après le relevé du réseau que la tour fait déjà toutes les 5 minutes.", interrupteur("rt-p", r.actif, { k: "actif" }, "Suivre ses arrivées et départs"))}
+      <p class="note-fine">${ic("info")}C'est un indice, pas une preuve : un iPhone en veille ne répond pas toujours. Sur l'iPhone, mets l'adresse Wi-Fi privée de ce réseau sur « Fixe », sinon il aura l'air parti.</p>
+      <p class="note-fine">${ic("shield-check")}${COPIE}</p>`)}
     ${bloc("absent", "door-open", "Mode Absent tout seul", `
-      ${option("Passer en mode Absent quand il part", "Seulement depuis le mode Normal. À son retour, la tour revient en Normal, sauf si tu as changé de mode entre-temps.", interrupteur("rt-p", r.absent_auto, { k: "absent_auto" }, "Passer en mode Absent quand il part"))}
+      ${option("Passer en mode Absent quand il part", "Seulement depuis le mode Normal. À son retour, la tour reprend le mode d'avant, sauf si tu en as choisi un entre-temps. Si tu mets Absent toi-même (bouton, Siri, « Je pars ») dans les 30 minutes avant de partir, il finit aussi à ton retour ; mis plus tôt, il reste.", interrupteur("rt-p", r.absent_auto, { k: "absent_auto" }, "Passer en mode Absent quand il part"))}
       ${groupe("Parti depuis", puces("rt-p-minutes", liste(p.minutes).map((m) => [m, minutes(m)]), r.minutes, "Parti depuis"))}
       ${groupe("Jamais entre", `<div class="rt-heures">${heure("nuit_debut", "De")}${heure("nuit_fin", "à")}</div>${change ? btn("rt-p-nuit", "Enregistrer", { icone: "check", classe: "plein" }) : ""}<small class="rt-aide">La nuit, le téléphone dort et ne répond plus : il n'est pas parti.</small>`)}
       <p class="note-fine">${ic("users")}La tour ne suit que ce téléphone : s'il part et que quelqu'un d'autre reste, l'écran et la musique s'éteignent quand même.</p>`)}</div>
     <div class="rt-col">${bloc("hist", "history", "Historique", `
-      ${option("Garder les arrivées et départs", `Sur la tour seulement, ${Number(p.jours)} jours au plus. Jamais sur l'écran, ni dans un rapport, ni dans la sauvegarde.`, interrupteur("rt-p", r.historique, { k: "historique" }, "Garder les arrivées et départs"))}
-      ${h.length ? `<ul class="rt-journal">${h.slice(0, d.rtHist ? 400 : 12).map((x) => `<li data-cle="ph-${Number(x.t)}">${ic(x.present ? "house" : "door-open")}<span><b>${x.present ? "Arrivé" : "Parti"}</b></span><time>${esc(quand(x.t))}</time></li>`).join("")}</ul><div class="actions">${h.length > 12 ? btn("rt-hist", d.rtHist ? "Réduire" : "Tout voir", { classe: "discret" }) : ""}${btn("rt-p-effacer", "Effacer l'historique", { icone: "trash-2", classe: "discret danger-texte" })}</div>` : `<p class="texte">Rien d'enregistré.</p>`}`)}</div></div>`;
+      ${option("Garder les arrivées et départs", `Sur la tour seulement, ${Number(p.jours)} jours au plus. Jamais sur l'écran, ni dans un rapport, ni dans la sauvegarde. ${r.historique ? "Éteindre cette case efface aussi ce qui a été gardé." : "Historique éteint : les actions que tes allées et venues déclenchent laissent quand même leur heure dans le journal d'activité, sans dire pourquoi, jusqu'à « Effacer » (30 jours au plus)."}`, interrupteur("rt-p", r.historique, { k: "historique" }, "Garder les arrivées et départs"))}
+      ${h.length ? `<ul class="rt-journal">${h.slice(0, d.rtHist ? 400 : 12).map((x) => `<li data-cle="ph-${Number(x.t)}">${ic(x.present ? "house" : "door-open")}<span><b>${x.present ? "Arrivé" : "Parti"}</b></span><time>${esc(quand(x.t))}</time></li>`).join("")}</ul><div class="actions">${h.length > 12 ? btn("rt-hist", d.rtHist ? "Réduire" : "Tout voir", { classe: "discret" }) : ""}${btn("rt-p-effacer", "Effacer l'historique", { icone: "trash-2", classe: "discret danger-texte" })}</div>` : `<p class="texte">Rien d'enregistré.</p>${r.historique ? "" : `<div class="actions">${btn("rt-p-effacer", "Effacer", { icone: "trash-2", classe: "discret danger-texte" })}</div>`}`}`)}</div></div>`;
 }
 function blocPhotos(vue, ph, cle) {
   const s = ph.nombre > 1 ? "s" : "";
@@ -259,12 +269,14 @@ function blocPhotos(vue, ph, cle) {
       ${cle("photos", "actif", "Les archiver sur le PC", "Dans une archive à part, après une sauvegarde de la configuration réussie, et seulement si les photos ont changé.")}
       ${groupe("Archives gardées sur le PC", puces("rt-q-garder", liste(ph.choix).map((n) => [n, String(n)]), ph.garder, "Archives gardées"))}
       ${ph.en_cours ? `<p class="bandeau accent">${ic("loader-circle", "tourne")}En cours : ${esc(ph.etape || "")}</p>` : ""}
-      ${ph.derniere ? `<p class="rt-aide">${ic("circle-check")}<span>${esc(quand(ph.derniere.t))} : ${Number(ph.derniere.nombre)} photo${ph.derniere.nombre > 1 ? "s" : ""}, ${octets(ph.derniere.taille)}${ph.a_jour ? ", à jour." : ". Des photos ont changé depuis."}</span></p>` : `<p class="rt-aide">${ic("images")}<span>${Number(ph.nombre)} photo${s} dans le cadre, jamais archivée${s}.</span></p>`}
+      ${ph.derniere ? `<p class="rt-aide">${ic("circle-check")}<span>${esc(quand(ph.derniere.t))} : ${Number(ph.derniere.nombre)} photo${ph.derniere.nombre > 1 ? "s" : ""}, ${octets(ph.derniere.taille)}${ph.a_jour ? `, à jour${ph.derniere.illisibles ? `, sauf ${Number(ph.derniere.illisibles)} photo${ph.derniere.illisibles > 1 ? "s" : ""} illisible${ph.derniere.illisibles > 1 ? "s" : ""}` : ""}.` : ". Des photos ont changé depuis."}</span></p>` : `<p class="rt-aide">${ic("images")}<span>${Number(ph.nombre)} photo${s} dans le cadre, jamais archivée${s}.</span></p>`}
+      ${ph.derniere?.illisibles ? `<p class="bandeau warn">${ic("triangle-alert")}Illisible${ph.derniere.illisibles > 1 ? "s" : ""} sur la tour : ${liste(ph.derniere.noms).map(esc).join(", ")}${ph.derniere.illisibles > liste(ph.derniere.noms).length ? "…" : ""}. Le disque fatigue peut-être. Aucune archive plus ancienne n'a été retirée du PC ce jour-là.</p>` : ""}
       ${ph.erreur ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(quand(ph.erreur.t))} : ${esc(ph.erreur.texte)} La sauvegarde de la configuration n'est pas touchée.</p>` : ""}
       <div class="actions">${btn("rt-q-photos", "Archiver maintenant", { icone: "archive", off: ph.en_cours || !ph.nombre })}</div>
       ${btn("rt-q-ou", vue.donnees.rtOu ? "Fermer" : "Où sont-elles, comment les ouvrir ?", { icone: "circle-help", classe: "discret" })}
       ${vue.donnees.rtOu ? `<p class="texte">Sur le PC, dans <code class="ju-chemin">${esc(ph.dossier || "")}</code>, sous un nom qui commence par « ydz-photos ». Elles sont chiffrées avec la même phrase que la sauvegarde. Il n'y a pas de bouton pour les remettre en place.</p><code class="rt-commande">${esc(ph.ouvrir || "")}</code>` : ""}`);
 }
+const OCCUPE = "Occupé, il reste allumé : un programme ouvert dans une session Windows (même verrouillée), une mise à jour, une sauvegarde, ou un autre appareil connecté à ses fichiers, en SSH ou en bureau à distance (IPv4 et IPv6). Si le PC ne répond pas clairement, il reste allumé aussi. La tour ne voit ni un téléchargement ni un serveur qui tourne sans session : dans ces cas, n'allume pas cette option.";
 function ongletPc(vue) {
   const q = vue.q;
   if (!q) return `<div class="attente">${ic("loader-circle", "tourne")}</div>`;
@@ -275,12 +287,12 @@ function ongletPc(vue) {
   const manque = q.extinction_possible ? "" : `<p class="note-fine">${ic("info")}L'extinction à distance n'est pas configurée : <a href="#/reseau">Réseau</a>, sur la carte du PC.</p>`;
   return `<div class="jn-deux"><div class="rt-col">${bloc("q-nuit", "moon", "Sauvegarde de la nuit", `
       ${q.sauvegarde_configuree ? "" : `<p class="bandeau">${ic("info")}Allume d'abord la sauvegarde vers le PC : <a href="#/reglages/sauvegarde">Réglages › Sauvegarde</a>.</p>`}
-      ${cle("sauvegarde", "actif", "Réveiller le PC pour la faire", "La tour le réveille s'il est éteint, attend 5 minutes au plus, puis fait la sauvegarde habituelle et sa vérification.")}
-      ${s.actif ? `${horaire("sauvegarde", s)}${cle("sauvegarde", "reeteindre", "Le rééteindre après", "Seulement si c'est la tour qui l'a réveillé et si aucune session Windows n'est ouverte, même verrouillée. Dans le doute, il reste allumé.")}${cle("sauvegarde", "vacances", "Aussi en mode Vacances", "")}` : ""}
+      ${cle("sauvegarde", "actif", "Réveiller le PC pour la faire", "La tour le réveille s'il est éteint, attend 5 minutes au plus, puis fait la sauvegarde habituelle et sa vérification. Une sauvegarde de moins de 12 heures suffit : celle de la nuit, ou celle de ton horaire habituel, saute alors son tour.")}
+      ${s.actif ? `${horaire("sauvegarde", s)}${cle("sauvegarde", "reeteindre", "Le rééteindre après", `Seulement si la tour l'a réveillé elle-même, si personne ne l'a demandé allumé, et s'il est libre. ${OCCUPE}`)}${cle("sauvegarde", "vacances", "Aussi en mode Vacances", "")}` : ""}
       ${q.en_cours === "sauvegarde" ? `<p class="bandeau accent">${ic("loader-circle", "tourne")}En cours : ${esc(q.etape || "")}</p>` : ""}${suite(s)}`)}
     ${blocPhotos(vue, objet(q.photos), cle)}</div>
     <div class="rt-col">${bloc("q-reveil", "sunrise", `Réveiller ${nom}`, `${cle("reveil", "actif", "À heure fixe", "")}${objet(q.reveil).actif ? `${horaire("reveil", q.reveil)}${cle("reveil", "vacances", "Aussi en mode Vacances", "")}` : ""}${suite(objet(q.reveil))}`)}
-    ${bloc("q-off", "power", `Éteindre ${nom}`, `${cle("extinction", "actif", "À heure fixe, s'il est libre", "Session Windows ouverte, même verrouillée, mise à jour ou sauvegarde en cours : il reste allumé, et tu le liras ici.")}${objet(q.extinction).actif ? horaire("extinction", q.extinction) : ""}${manque}${suite(objet(q.extinction))}`)}</div></div>`;
+    ${bloc("q-off", "power", `Éteindre ${nom}`, `${cle("extinction", "actif", "À heure fixe, s'il est libre", `${OCCUPE} Tu liras ici pourquoi.`)}${objet(q.extinction).actif ? horaire("extinction", q.extinction) : ""}${manque}${suite(objet(q.extinction))}`)}</div></div>`;
 }
 const RENDUS = { routines: ongletRoutines, autos: ongletAutos, presence: ongletPresence, pc: ongletPc };
 
@@ -341,9 +353,9 @@ const vue = {
     async "rt-p-minutes"({ v }) { await this.presence({ minutes: Number(v) }); },
     async "rt-p-nuit"() { const r = this.p.reglages, d = this.donnees; await this.presence({ nuit_debut: d.nuit_debut ?? r.nuit_debut, nuit_fin: d.nuit_fin ?? r.nuit_fin }); delete d.nuit_debut; delete d.nuit_fin; },
     async "rt-p-effacer"() {
-      if (!(await confirmer({ titre: "Effacer l'historique ?", texte: "Il n'en existe aucune autre copie.", libelle: "Effacer", danger: true }))) return;
+      if (!(await confirmer({ titre: "Effacer les traces de tes allées et venues ?", texte: "Partent aussi les lignes que tes allées et venues ont laissées ailleurs : journal des routines, journal d'activité, alertes, tâches. Il n'en existe aucune autre copie.", libelle: "Effacer", danger: true }))) return;
       this.p = await agir("/api/presence", { action: "effacer" });
-      toast("Historique effacé.", "ok");
+      toast("Effacé.", "ok");
     },
     async "rt-q"({ b, k }) { await this.pc({ action: "regler", [b]: { [k]: objet(this.q[b])[k] !== true } }); },
     async "rt-q-heure"({ b }) { const k = `pcHeure_${b}`; if (RE_HEURE.test(this.donnees[k] || "")) { await this.pc({ action: "regler", [b]: { heure: this.donnees[k] } }); delete this.donnees[k]; } },

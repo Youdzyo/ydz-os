@@ -219,6 +219,22 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.tap('[data-action="rt-suspendre"][data-v="0"]');
     verifier('Q9', rep && sus && (await attendre(async () => !(await dire()).suspendu)), 'relancer une automatisation en pause ; tout suspendre, tout reprendre');
 
+    // ================================================================================ A71-15 : un déclencheur que d'autres peuvent provoquer
+    await q.tap('[data-action="rt-auto-creer"]');
+    await q.fill(D + '[data-champ="sNom"]', 'Partie');
+    await q.tap(D + '[data-action="s-type"][data-v="joueur"]');
+    await q.tap(D + '[data-action="s-action"]'); await q.tap(D + '[data-action="a-type"][data-t="pc"]'); await q.tap(D + '[data-action="a-ok"]');
+    await q.waitForSelector(D + '.rt-danger');
+    const avert = await q.evaluate((x) => [document.querySelector(x + '.rt-danger .bandeau').innerText.trim(), document.querySelector(x + '[data-action="s-ok"]').disabled], D);
+    const refus = await req('POST', '/api/routines', { action: 'auto', nom: 'Directe', declencheur: { type: 'joueur' }, quoi: { action: { type: 'pc', cible: 'pc' } } }, { Authorization: `Bearer ${jeton}`, 'Content-Type': 'application/json' });
+    const dlgDanger = await q.evaluate(DEFAUTS, D.trim() + ' .dialogue');
+    await q.tap(D + '[data-action="s-marque"][data-k="tiers"]');
+    await q.waitForSelector(D + '[data-action="s-ok"]:not([disabled])');
+    await q.tap(D + '[data-action="s-ok"]');
+    const forte = await attendre(async () => (await dire()).autos.find((a) => a.nom === 'Partie'));
+    verifier('Q17', /tout joueur.*sans ton code.*réveiller un PC/.test(avert[0]) && avert[1] && refus.s === 400 && refus.j.code === 'tiers' && refus.j.erreur.startsWith(avert[0]) && forte?.tiers?.join() === 'pc:pc::' && propre(dlgDanger), "joueur → réveiller le PC : l'avertissement du démon, et rien sans l'accepter", [avert, refus, forte, dlgDanger]);
+    await attendre(() => q.evaluate(() => document.querySelectorAll('.rt-auto').length === 2));
+
     // ================================================================================ présence, PC
     await aller(q, 'presence');
     await q.waitForSelector('[data-action="rt-p-choisir"]');
@@ -237,6 +253,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.waitForSelector('[data-action="rt-p-effacer"]');
     await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
     verifier('Q11', await attendre(async () => (await dire()).hist === 0), 'historique effacé, après confirmation');
+    // B71-01, B71-10 : ce que la page dit, historique éteint, et « Effacer » toujours là
+    await q.tap('[data-action="rt-p"][data-k="historique"]');
+    await q.waitForSelector('[data-action="rt-p"][data-k="historique"][aria-checked="false"]');
+    const dit = await texte(q);
+    await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
+    verifier('Q22', /laissent quand même leur heure dans le journal d'activité, sans dire pourquoi, jusqu'à « Effacer »/.test(dit) && /dans les 30 minutes avant de partir, il finit aussi à ton retour/.test(dit) && await attendre(() => q.evaluate(() => !document.querySelector('.calque .dialogue'))), 'historique éteint : la page dit ce qui reste, et « Effacer » marche', dit);
     await aller(q, 'pc');
     await q.waitForSelector('[data-action="rt-q"]');
     await q.tap('[data-action="rt-q"][data-b="sauvegarde"][data-k="actif"]');
@@ -300,6 +322,18 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await aller(d, 'autos'); await d.tap('.rt-auto .rt-corps-carte'); await d.waitForSelector(D + '.rt-si'); await pause(400);
     pages.si = await d.evaluate(DEFAUTS, D.trim() + ' .dialogue'); await capture(d, 'tel-editeur-si-alors.png');
     for (const t of ['heure', 'soleil', 'mode', 'telephone', 'pc', 'alerte', 'joueur', 'temperature']) { await d.tap(D + `[data-action="s-type"][data-v="${t}"]`); await pause(100); pages[`si ${t}`] = await d.evaluate(DEFAUTS, D.trim() + ' .dialogue'); }
+    // A71-15, A71-17 : la marque dans l'éditeur, l'erreur longue, les photos illisibles, le lien de l'accueil
+    await d.tap(D + '[data-action="s-type"][data-v="joueur"]'); await d.tap(D + '[data-action="s-routine"]:nth-child(4)'); await d.waitForSelector(D + '.rt-danger');
+    await d.evaluate((x) => document.querySelector(x + '.rt-danger').scrollIntoView({ block: 'center' }), D); await pause(300);
+    pages['si tiers'] = await d.evaluate(DEFAUTS, D.trim() + ' .dialogue'); await capture(d, 'tel-editeur-tiers.png');
+    await d.goto(`${B}/?demo=1&routines=plein#/routines/pc`); await d.reload(); await pret(d); await d.waitForSelector('[data-cle="rt-q-photos"] .bandeau.warn');
+    pages['PC plein'] = await d.evaluate(DEFAUTS, '.scene');
+    const photosDites = await texte(d, '[data-cle="rt-q-photos"]');
+    if (CAPTURES) { await d.setViewportSize({ width: 390, height: 3200 }); await pause(200); await capture(d, 'tel-pc-erreurs.png'); await d.setViewportSize({ width: 390, height: 844 }); }
+    await d.goto(`${B}/?demo=1&routines=vide#/accueil`); await d.reload(); await pret(d); await d.waitForSelector('a[data-cle="rt-lien"]'); await pause(300);
+    const lienA = await d.evaluate(() => { const b = document.querySelector('a[data-cle="rt-lien"]').getBoundingClientRect(); const nav = [...document.querySelectorAll('nav')].map((x) => x.getBoundingClientRect()).filter((x) => x.height > 0 && x.bottom > innerHeight - 40 && x.top > innerHeight / 2).map((x) => x.top); return [b.bottom, Math.min(innerHeight, ...nav)]; });
+    await capture(d, 'tel-accueil-lien-demo.png');
+    verifier('Q18', lienA[0] < lienA[1] && /sauf 3 photos illisibles/.test(photosDites) && photosDites.includes('2026-08-14_a1b2c3d4.jpg'), "le lien « Routines et automatisations » est visible sans défiler ; photos illisibles comptées et nommées", [lienA, photosDites]);
     await D1.ctx.close();
     const D2 = await ouvrir({ viewport: { width: 1440, height: 900 } }, 'démo PC'), c = D2.p;
     await c.goto(`${B}/?demo=1#/routines`); await pret(c); await c.waitForSelector('.rt-routine');
@@ -309,7 +343,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await D2.ctx.close();
     const rates = Object.entries(pages).filter(([, x]) => !propre(x));
     verifier('Q16', !rates.length, `téléphone 390 px et PC : rien ne déborde, ne se coupe ni ne se chevauche (${Object.keys(pages).length} vues)`, rates);
-    const ecrans = {};
+    const ecrans = {}, plein = {};
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
       const X = await ouvrir({ viewport: { width: w, height: h }, hasTouch: true }, `écran ${w}`), x = X.p;
       await x.goto(`${B}/?demo=1&affichage=1&rotation=0`); await pret(x); await x.waitForSelector('[data-action="rt-ouvrir-ecran"]', { timeout: 15000 });
@@ -318,11 +352,18 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       await x.tap('[data-action="rt-ouvrir-ecran"]'); await x.waitForSelector('.rt-ecran .rt-bouton'); await pause(500);
       const bas = await x.evaluate(() => Math.max(...[...document.querySelectorAll('.rt-ecran .rt-bouton')].map((b) => b.getBoundingClientRect().bottom)) <= innerHeight);
       ecrans[w] = [accueil, await x.evaluate(DEFAUTS, '.rt-ecran'), bas]; await capture(x, `ecran-${w}-routines.png`);
+      await x.goto(`${B}/?demo=1&affichage=1&rotation=0&routines=plein`); await pret(x); await x.waitForSelector('[data-action="rt-ouvrir-ecran"]', { timeout: 15000 });
+      const nom = await x.evaluate(() => { const e = document.querySelector('.rt-ouvre span'); return e && e.getBoundingClientRect().width > 30 ? e.innerText : ''; });
+      await x.tap('[data-action="rt-ouvrir-ecran"]'); await x.waitForFunction(() => document.querySelectorAll('.rt-ecran .rt-bouton').length === 20); await pause(400);
+      const tous = await x.evaluate(() => [...document.querySelectorAll('.rt-ecran .rt-bouton')].every((b) => { const k = b.getBoundingClientRect(); return k.bottom <= innerHeight && k.right <= innerWidth && k.height >= 70; }));
+      plein[w] = [nom, tous, await x.evaluate(DEFAUTS, '.rt-ecran')]; await capture(x, `ecran-${w}-20-routines.png`);
       await X.ctx.close();
     }
+    const malPlein = Object.entries(plein).filter(([, [nom, tous, def]]) => nom !== 'Routines' || !tous || !propre(def));
+    verifier('Q19', !malPlein.length, "écran de la tour : le bouton dit « Routines » ; vingt routines marquées, toutes atteignables", malPlein);
     const mauvais = Object.entries(ecrans).filter(([, [a, b, bas]]) => !propre(a) || !propre(b) || !bas);
-    verifier('Q17', !mauvais.length, "écran de la tour 1024 × 600, 1280 × 800, 1920 × 1080 : boutons entiers, sans défilement", mauvais);
-    verifier('Q18', !errs.length, 'aucune erreur de script, de CSP ni action sans gestionnaire', errs);
+    verifier('Q20', !mauvais.length, "écran de la tour 1024 × 600, 1280 × 800, 1920 × 1080 : boutons entiers, sans défilement", mauvais);
+    verifier('Q21', !errs.length, 'aucune erreur de script, de CSP ni action sans gestionnaire', errs);
   } catch (ex) {
     verifier('FIN', false, 'essai interrompu', String(ex.stack || ex) + ' ' + errs.join(' | '));
   } finally {

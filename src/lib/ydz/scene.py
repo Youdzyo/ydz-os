@@ -250,10 +250,11 @@ class Scene:
         if self._crit and mono - self._crit[0] < MINUTE_CACHE_S:
             return self._crit[1:]
         with j.lock:
-            l = [(e["t"], e["niveau"]) for e in j.lignes]
+            plein = min((e["t"] for e in j.lignes), default=now) if len(j.lignes) >= GARDER else None
+            l = [(e["t"], e["niveau"]) for e in j.lignes if not e.get("m")]      # jamais une ligne venue d'une allée ou venue (1.0.71)
         debut = now - AGE_MAX_S
-        if len(l) >= GARDER:                                 # journal plein : il ne remonte qu'à sa plus vieille ligne
-            debut = max(debut, min(t for t, _ in l))
+        if plein is not None:                                 # journal plein : il ne remonte qu'à sa plus vieille ligne
+            debut = max(debut, plein)
         self._crit = (mono, {date_de(t).isoformat() for t, n in l if n == "crit" and t <= now}, date_de(debut) + _dt.timedelta(days=1))
         return self._crit[1:]
 
@@ -648,7 +649,7 @@ class Scene:
         d0, d1 = a_l_heure(jour, 0), a_l_heure(jour + _dt.timedelta(days=1), 0)
         h, f = self.hub, {"auj": auj}
         with h.journal_alertes.lock:
-            al = [dict(e) for e in h.journal_alertes.lignes if d0 <= e["t"] < d1]
+            al = [dict(e) for e in h.journal_alertes.lignes if d0 <= e["t"] < d1 and not e.get("m")]      # 1.0.71 : rien de la présence
         f["crit"], f["warn"] = (sum(e["niveau"] == n for e in al) for n in ("crit", "warn"))
         f["info"] = len(al) - f["crit"] - f["warn"]
         d = h.sauvegarde.derniere() if auj or now - d1 < 86400 else None

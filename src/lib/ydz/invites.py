@@ -10,8 +10,8 @@ comme d'habitude (avec la pastille « Invités »).
            appareils, des apps, des rendez-vous).
   Agir     liste BLANCHE (permise) : minuteur, arrêt ou répétition d'une sonnerie, veilleuse, fermer un message, musique en
            pause. Rien d'autre.
-  Photos   le cadre et la galerie suivent le filtre « écran seul » de la 1.0.65, même si galerie_ecran vaut « tout » ; la photo
-           du jour est cachée (photos.py demande `actif()`).
+  Photos   les identifiants de ce que le cadre joue, rien d'autre (ni dates, ni albums, ni galerie à feuilleter), et rien du
+           tout si le cadre est éteint ; toute autre photo est « introuvable » ; la photo du jour est cachée (A68-03, photos.py).
 
 Le mode dure 2 h, 6 h, jusqu'à demain 7 h, ou jusqu'au code de Justin. L'écran seul peut l'allumer ; tant qu'il est là, l'écran
 seul ne peut ni le quitter ni en changer la durée sans le code (s'il y en a un). La durée se compte à l'horloge monotone tant que
@@ -177,6 +177,8 @@ class Invites:
             return dict(self.vivant(r), **dict(plus, **{k: r[k] for k in ("affiche",) if k in r}))
         if chemin == "/api/tableau":
             return self.tableau(r)
+        if chemin == "/api/auth":                            # A68-13 : ni la longueur du code, ni les réglages du verrou
+            return {k: v for k, v in r.items() if k not in ("pin_court", "verrou")}
         if chemin in ("/api/status", "/api/ping"):
             return {k: v for k, v in r.items() if k in ("ydz", "v", "heure", "version")}
         return r
@@ -194,7 +196,7 @@ class Invites:
     @staticmethod
     def vivant(v):
         return dict(prendre(v, "message", "attente", "tele", "eveil", "veilleuse", "carrousel", "economiseur", "ecran", "bornes"),
-                    file=[])
+                    file=[], non_montres=[])
 
     @staticmethod
     def tableau(t):
@@ -221,15 +223,16 @@ class Invites:
             "noeuds": [], "ventilo": {"vitesse": 0, "mode_nom": "", "noeud": None, "pwm": True}, "taches": [], "appairage": [],
             "maj_apps": [], "ecran": e.get("ecran"),
             "affichage": dict(prendre(aff, "nuit", "cadre", "cadre_vide", "fond_anime", "rotation_s", "curseur"), page_fixe="",
-                              meteo=met, matin={"actif": False, "en_cours": False}, galerie_ecran="cadre",
+                              meteo=met, matin={"actif": False, "en_cours": False}, galerie_ecran="eteinte",
                               cadre_source="tout" if aff.get("cadre_source") == "tout" else "autre",
                               photo_jour={"actif": False, "en_cours": False, "id": None, "annees": None}, services=[], pc=None),
-            "auth": e.get("auth"), "labo": {"nom": "", "noms": {}}, "minecraft": None, "reseau_maison": None,
+            "auth": prendre(e.get("auth"), "pin_defini", "pin_min"), "labo": {"nom": "", "noms": {}}, "minecraft": None, "reseau_maison": None,
             # la scène des Bureaux : les personnages, sans leurs tâches ni leurs résultats
             # (A72-03 : du bureau, seulement son numéro ; son « decor » est un texte libre)
             "agents": {"equipe": [dict(prendre(a, "id", "nom", "couleur", "perso"), bureau=self.place(a.get("bureau")))
                                   for a in ag.get("equipe") or [] if isinstance(a, dict)],
-                       "distants": [], "mission": None, "bureaux": ag.get("bureaux")},
+                       "distants": [], "mission": None,
+                       "bureaux": prendre(ag.get("bureaux"), "theme", "dialogue_vitesse", "dialogue_taille", "panneau", "boite")},
             "musique": e.get("musique"), "horloge": self.horloge(e.get("horloge")),
             "mode": prendre(e.get("mode"), "actif", "nom", "icone", "fin", "reste_s"), "photos": photos,
             "ecran_vivant": self.vivant(e.get("ecran_vivant")), "tableau": self.tableau(e.get("tableau")),

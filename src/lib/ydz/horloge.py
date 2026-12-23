@@ -37,7 +37,7 @@ import secrets
 import threading
 import time
 
-from .core import ApiError
+from .core import ApiError, avec_marque, effacable
 
 CLE = "horloge"
 MAX_MINUTEURS = 3
@@ -127,6 +127,7 @@ class Horloge:
         self._sonne_mono = None          # horloge monotone du début de la sonnerie (arrêt automatique)
         # A57-06 : échéances monotones (clé -> horloge monotone de la fin), tant que le démon vit : un saut de l'heure
         # murale ne fait ni sonner trop tôt ni trop tard. Clé : id du minuteur, ou « r:<id>:<fin> » pour une répétition.
+        self.eph = set()                                     # 1.0.71 : minuteurs marqués (core.avec_marque)
         self._echeances = {}
         # A57-04 : la sonnerie en cours a-t-elle rallumé l'écran ? Rallumages de nuit (horloge monotone), « last » de
         # l'écran avant la sonnerie et celui qu'on a posé (pour le rendre si personne n'a touché l'écran entre-temps).
@@ -154,7 +155,9 @@ class Horloge:
                     and isinstance(m.get("nom"), str) and len(m["nom"]) <= NOM_BRUT_MAX and len(mins) < MAX_MINUTEURS \
                     and all(x["id"] != m["id"] for x in mins):
                 mins.append({"id": m["id"], "nom": nettoyer_nom(m["nom"]), "fin": min(m["fin"], now + DUREE_MAX),
-                             "duree_s": m["duree_s"]})
+                             "duree_s": m["duree_s"], **({"m": 1} if m.get("m") == 1 else {})})
+                if m.get("m") == 1:
+                    self.eph.add(m["id"])
         revs, corrige = [], False
         for r in d.get("reveils") if isinstance(d.get("reveils"), list) else []:
             if isinstance(r, dict) and isinstance(r.get("id"), str) and RE_ID.fullmatch(r["id"]) \
@@ -241,7 +244,7 @@ class Horloge:
         mins = []
         for m in d["minuteurs"]:
             reste = self._reste(m["id"], m["fin"], now)
-            mins.append(dict(m, fin=int(round(now + reste)), reste_s=max(0, int(round(reste)))))
+            mins.append(dict({k: v for k, v in m.items() if k != "m"}, fin=int(round(now + reste)), reste_s=max(0, int(round(reste)))))
         return {"minuteurs": mins,
                 "reveils": [{"id": r["id"], "heure": r["heure"], "jours": list(r["jours"]), "nom": r["nom"],
                              "actif": r["actif"], "aube": r["aube"], "prochain": self.prochain(r, now)}
@@ -296,7 +299,7 @@ class Horloge:
                 if len(d["minuteurs"]) >= MAX_MINUTEURS:
                     raise ApiError(409, "Déjà %d minuteurs en cours : annule-en un d'abord." % MAX_MINUTEURS, "plein")
                 ident = self._nouvel_id(d)
-                d["minuteurs"].append({"id": ident, "nom": nom, "fin": int(now) + b["duree_s"], "duree_s": b["duree_s"]})
+                d["minuteurs"].append({"id": ident, "nom": nom, "fin": int(now) + b["duree_s"], "duree_s": b["duree_s"], **({"m": 1} if effacable() else {})})
                 self._echeances[ident] = self.sys.monotonic() + b["duree_s"]
                 self._ecrire(d)
                 ecran = True
@@ -510,6 +513,10 @@ class Horloge:
         return meilleur
 
     def _annoncer(self, d, son):
+        with avec_marque(son["id"] in self.eph):             # 1.0.71 (B71-01) : un minuteur lancé par une allée ou venue
+            self._dire(d, son)
+
+    def _dire(self, d, son):
         libelle = "Minuteur terminé" if son["type"] == "minuteur" else "Réveil sonné"
         try:
             if d["notifier"]:

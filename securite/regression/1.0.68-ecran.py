@@ -174,13 +174,13 @@ try:
     avant = list(s.ecrits)
     r = [tele(commande="page", page=x)["tele"]["page"] for x in ("accueil", "scene", "agenda", "musique")]
     d = [tele(commande=c)["tele"] for c in ("suivante", "suivante", "precedente", "auto")]
-    veille = (tele(commande="veille")["ecran"]["en_veille"], ev.sortie("jour") if not n.hub.screen.path else "eteint")
+    veille = (tele(commande="veille")["ecran"]["en_veille"], ev.sortie("jour"))
     reveil = tele(commande="allumer")["ecran"]["en_veille"]
     v1 = tele(commande="page", page="veilleuse")["veilleuse"]
     tele(commande="page", page="accueil")
     verifier("T1", r == ["accueil", "scene", "agenda", "musique"] and [x["decal"] for x in d] == [1, 2, 1, 0] and d[0]["page"] is None and d[3]["n"] == 8,
              "pages, page suivante et précédente, retour à la normale : un numéro par ordre", d)
-    verifier("T2", veille == (True, "eteint") and reveil is False and v1 and ev.status()["veilleuse"] is None, "veille, réveil, veilleuse ; choisir une page éteint la veilleuse", (veille, reveil))
+    verifier("T2", veille == (True, "jour") and reveil is False and v1 and ev.status()["veilleuse"] is None, "veille, réveil, veilleuse ; choisir une page éteint la veilleuse", (veille, reveil))
     faux = [{}, {"commande": "rm"}, {"commande": "page"}, {"commande": "page", "page": "reglages"}, {"commande": "page", "page": ["accueil"]}, {"commande": "auto", "page": "accueil"},
             {"commande": "luminosite", "valeur": 4}, {"commande": "luminosite", "valeur": True}, {"commande": "luminosite"}, {"commande": "page", "page": "accueil", "url": "x"}]
     rf = [erreur(tele, **x) for x in faux]
@@ -308,13 +308,13 @@ try:
         except ApiError as ex:
             return ex.code, ctx
     a = siri(J_etat, "message", {"texte": "x"})[0], siri(J_etat, "veilleuse", {})[0], siri(J_msg, "veilleuse", {})[0], siri(J_vl, "message", {"texte": "x"})[0]
-    b = siri(J_etat, "parler", {"texte": "affiche à table"})[0]["ok"], siri(J_etat, "parler", {"texte": "veilleuse"})[0]["ok"]
+    b = siri(J_etat, "parler", {"texte": "affiche le message à table"})[0]["ok"], siri(J_etat, "parler", {"texte": "veilleuse"})[0]["ok"]
     verifier("S2", a == ("non_permis",) * 4 and b == (False, False) and ev.status()["message"] is None and ev.status()["veilleuse"] is None,
              "sans la case cochée : refusé, par la route comme par la phrase ; une permission n'ouvre pas l'autre", (a, b))
     r, ctx = siri(J_msg, "message", {"texte": "Secret du soir"})
     r2 = siri(J_msg, "message", {"texte": "encore"})[0]
     s.m += 61
-    r3 = siri(J_msg, "parler", {"texte": "affiche à table"})[0]
+    r3 = siri(J_msg, "parler", {"texte": "affiche le message : à table"})[0]
     verifier("S3", r["ok"] and "Secret" not in json.dumps(r) + ctx["journal_libelle"] and r2 == "trop_vite" and r3["ok"] and ev.status()["file"][-1]["texte"] == "À table",
              "un message par minute et par jeton ; ni la réponse ni le journal ne reprennent le texte", (r, r2, r3))
     nuit(n, True)
@@ -325,7 +325,7 @@ try:
     y = siri(J_msg, "message", {"texte": "a"})[0]
     n.hub.screen.asleep = True
     s.m += 61
-    siri(J_msg, "parler", {"texte": "affiche réveille-toi vite"})
+    siri(J_msg, "parler", {"texte": "affiche le message debout tout le monde"})
     verifier("S4", x == "champ" and y["ok"] and "gardé" in y["texte"] and ev.sortie("eteint") == "eteint" and ev.eveil is None and n.hub.screen.asleep and n.hub.horloge._rallumages == [],
              "un jeton ne réveille jamais l'écran avec un message (ni la nuit, ni en veille)", (x, y))
     v = siri(J_vl, "veilleuse", {"minutes": 60})[0]
@@ -338,10 +338,11 @@ try:
             "n'affiche pas à table", "n'affiche rien", "affiche rien", "surtout n'affiche pas ça", "arrête d'afficher à table", "évite d'afficher à table", "ne rien écrire sur l'écran",
             "maman a dit affiche à table", "il m'a dit d'afficher à table", "affiche à table, qu'elle a dit", "« affiche à table »", "j'affiche à table", "elle affiche à table",
             "écris à table", "écris une lettre à mamie", "affiche-le", "affiche ça", "affiche", "affiche sur l'écran", "affiche-moi l'agenda", "affiche les photos", "affiche le code du wifi",
-            "affiche à table et mets la musique", "affiche " + "très " * 30, "on m'a demandé si l'écran affiche à table"]
+            "affiche à table et mets la musique", "affiche à table", "affiche le message", "affiche le message de Léa", "affiche le message suivant", "affiche le message sur l'écran", "mets sur l'écran la météo",
+            "mets sur l'écran", "écris à table sur l'écran", "affiche le message à table et mets la musique", "affiche le message à table a dit papa", "n'affiche pas le message à table", "affiche le message à table ?", "affiche " + "très " * 30, "on m'a demandé si l'écran affiche à table"]
     trop = [q for q in rien if any(i[0] == "message" for i in intentions(q))]
-    oui = {"affiche à table": "À table", "Dis Siri, affiche : à table !": "À table !", "écris le dîner est prêt sur l'écran": "Le dîner est prêt", "affiche sur l'écran de la tour bon anniversaire Léa": "Bon anniversaire Léa",
-           "affiche on part dans dix minutes s'il te plaît": "On part dans dix minutes"}
+    oui = {"affiche le message à table": "À table", "Dis Siri, affiche le message : À table !": "À table !", "écris sur l'écran le dîner est prêt": "Le dîner est prêt",
+           "mets sur l'écran de la tour bon anniversaire Léa": "Bon anniversaire Léa", "affiche le message : on part dans dix minutes s'il te plaît": "On part dans dix minutes"}
     lus = {q: intentions(q) for q in oui}
     verifier("S6", not trop and all(lus[q] == [("message", {"texte": t})] for q, t in oui.items()), "%d phrases (questions, refus, phrases rapportées, choses de la tour) n'affichent rien ; %d formes nettes sont comprises" % (len(rien), len(oui)), trop or lus)
     anciennes = {"mode cinéma pendant 3 heures": "mode", "minuteur de 10 minutes pour les pâtes": "minuteur", "comment va la tour": "etat", "pause": "musique", "affiche la météo": "meteo"}
@@ -425,6 +426,7 @@ try:
     q4 = js("GET", "/api/wifi-invite/qr", None, ECRAN)
     J = session()
     js("POST", "/api/wifi-invite", {"action": "montrer", "clair": True}, J)
+    js("GET", "/api/wifi-invite/qr", None, ECRAN)                # l'écran la montre : la fenêtre part
     s.t -= 86400                                                # l'heure recule : la fenêtre se ferme quand même
     s.m += 301
     q5 = js("GET", "/api/wifi-invite/qr", None, ECRAN)[0]
@@ -489,11 +491,11 @@ try:
              "quitter ou changer la durée depuis l'écran : le code ; avancer l'heure ou redémarrer ne fait pas sortir", [x_[1].get("code") for x_ in s1])
     # photos : galerie « tout » ramenée au filtre du cadre, photo du jour cachée
     hub.maison.regler({"galerie_ecran": "tout"})
-    ph1 = hub.photos._reglages()[1]
+    ph1 = hub.photos._reglages(ecran=True)[1]
     passe(s, 7201)
     hub.invites.tick()
-    fini = (hub.invites.actif(), n.state.get("invites"), hub.photos._reglages()[1])
-    verifier("I7", ph1 == "cadre" and fini == (False, {"actif": False}, "tout"), "photos : « tout » devient « cadre » pendant le mode ; fin à l'heure, tout revient", (ph1, fini))
+    fini = (hub.invites.actif(), n.state.get("invites"), hub.photos._reglages(ecran=True)[1])
+    verifier("I7", ph1 == "eteinte" and fini == (False, {"actif": False}, "tout"), "photos : diaporama seul pendant le mode, sans galerie ; fin à l'heure, tout revient", (ph1, fini))
     J = session()
     b1 = agir("/api/invites", {"duree": "code"}, J)[1]
     s.m += 40 * 86400
@@ -536,6 +538,490 @@ try:
              "« réveiller l'écran » : session PIN exigée même sur l'écran ; l'écran seul ne lit pas les messages en attente")
     verifier("N3", "témoin" not in journal and "Message envoyé" in journal and not any(q in journal for q in TEMOINS[:4] + ["Maison;"]) and "élécommande" not in journal,
              "journal : libellés fixes, ni texte de message, ni note, ni réseau")
+
+    # ============================================================================================ C. audit A68, un cas par constat
+    def sans_retro(**k):
+        s_, _ = nouveau()
+        for c_ in [c_ for c_ in s_.files if c_.startswith("/sys/class/backlight")]:
+            del s_.files[c_]
+        return nouveau(s=s_)
+    res = {}
+    for nom, fab in (("HDMI", sans_retro), ("rétroéclairage", nouveau)):
+        for cas in ("alerte", "message", "jeton", "sonnerie", "matin", "12 h", "toucher"):
+            s_, n_ = fab()
+            e_ = n_.hub.ecran_vivant
+            nuit(n_, cas == "matin")
+            e_.tick()
+            e_.agir({"action": "tele", "commande": "veille"})
+            dort, sortie = n_.hub.screen.asleep, e_.sortie("jour")
+            if cas == "alerte":                       # par la boucle du hub : l'écran en veille n'a plus de flux, donc pas d'instantané
+                st_ = dict(n_.status(), etat="crit", alertes=["surchauffe"])
+                n_.hub.tick(st_)
+            elif cas == "message":
+                e_.agir({"action": "message", "texte": "À table"})
+            elif cas == "jeton":
+                e_.agir({"action": "message", "texte": "À table"}, par="siri")
+            elif cas == "sonnerie":
+                n_.hub.horloge.agir({"action": "minuteur", "duree_s": 5})
+                passe(s_, 6)
+                n_.hub.horloge.tick()
+            elif cas == "matin":
+                passe(s_, 3600)
+                e_.tick()
+                dort = dort and n_.hub.screen.asleep
+                nuit(n_, False)
+                e_.tick()
+            elif cas == "12 h":
+                for _ in range(13):
+                    passe(s_, 3600)
+                    e_.tick()
+            else:
+                n_.hub.screen.activity()
+            e_.tick()
+            res[nom, cas] = (dort, sortie, n_.hub.screen.asleep, e_.veille is None)
+    mal = {k_: v_ for k_, v_ in res.items() if v_ != ((True, "jour", True, False) if k_[1] == "jeton" else (True, "jour", False, True))}
+    verifier("A01a", not mal, "veille de la télécommande, deux sortes d'écran : jamais la sortie vidéo ; levée par alerte critique, message, sonnerie, matin, 12 h, toucher ; pas par un jeton", mal)
+    # B68-03 : la fin d'un mode (jeton, Justin, fin naturelle) ne lève pas la veille ; la fin de la nuit réglée, si
+    def tours(s_, n_, sec, pas=30):
+        for _ in range(int(sec / pas)):
+            passe(s_, pas)
+            n_.hub.tick(n_.status())
+    res = {}
+    for nom, fab in (("HDMI", sans_retro), ("rétroéclairage", nouveau)):
+        for cas in ("jeton", "Justin", "cinéma", "travail", "réglée", "mode puis réglée", "message la nuit"):
+            s_, n_ = fab()
+            s_.t = heure(2027, 3, 10, 23, 0)
+            e_, rc_ = n_.hub.ecran_vivant, n_.hub.raccourcis
+            if cas in ("réglée", "mode puis réglée", "message la nuit"):
+                n_.state.set("affichage", dict(n_.state.get("affichage"), nuit_actif=True, nuit_plage="heures", nuit_debut="22:00", nuit_fin="02:00", nuit_mode="eteint"))
+            if cas in ("cinéma", "mode puis réglée"):
+                n_.hub.modes.agir({"mode": "cinema", "duree": "1h"})
+            elif cas == "travail":
+                n_.hub.modes.agir({"mode": "travail", "duree": "1h"})
+            elif cas == "Justin":
+                n_.hub.modes.agir({"mode": "nuit"})
+            j_ = "Bearer " + rc_.creer({"nom": "m", "permissions": ["mode", "parler"]})["jeton"]
+
+            def dire_(t_):
+                c_ = {"client": "10.0.0.9"}
+                c_["raccourci"] = rc_.controler(j_, "parler", c_)
+                return rc_.route("parler", {"texte": t_}, c_)["ok"]
+            if cas == "jeton":
+                dire_("bonne nuit")
+            tours(s_, n_, 60)
+            force = e_._nuit()
+            e_.agir({"action": "tele", "commande": "veille"})
+            if cas == "message la nuit":
+                e_.agir({"action": "message", "texte": "Bonjour"})
+            tours(s_, n_, 60)
+            if cas == "jeton":
+                force = force and dire_("mode normal")
+            elif cas == "Justin":
+                n_.hub.modes.agir({"mode": "normal"})
+            tours(s_, n_, 2 * 3600)                          # la fin naturelle du mode (1 h) est passée ; celle de la nuit réglée, pas encore
+            un = n_.hub.screen.asleep and e_.veille is not None, n_.hub.modes.actif()
+            tours(s_, n_, 3600)                              # après 2 h du matin
+            res[nom, cas] = (force, un, n_.hub.screen.asleep and e_.veille is not None)
+    mal = {k_: v_ for k_, v_ in res.items() if v_ != (k_[1] != "travail", (True, "normal"), k_[1] in ("jeton", "Justin", "cinéma", "travail"))}
+    verifier("B03", not mal, "veille : ni un jeton, ni Justin, ni la fin naturelle de Cinéma ou de Travail ne la lèvent en changeant de mode ; la fin de la nuit réglée, oui ; un message de nuit attend", mal)
+
+    # B68-04 : un pair qui se dit critique
+    res = {}
+    for nom, (verifie, faux_) in {"prouvé": (True, False), "clé invalide": (False, True), "jamais appairé": (False, False)}.items():
+        s_, n_ = sans_retro()
+        e_ = n_.hub.ecran_vivant
+        n_.hub.peers.add("pulse", "10.0.0.7", autorise=True)
+        p_ = n_.hub.peers.get("pulse")
+        p_.status = {"nom": "pulse", "role": "pulse", "etat": "crit", "alertes": ["surchauffe"], "version": "1.0.68", "taches": []}
+        p_.verifie, p_.bad_key = verifie, faux_
+        tenu = []
+        for _ in range(5):
+            e_.agir({"action": "tele", "commande": "veille"})
+            passe(s_, 2)
+            p_.seen = s_.m
+            n_.hub.tick(n_.status())
+            tenu.append(n_.hub.screen.asleep)
+        etat_ = n_.hub.snapshot(n_.status())["tour"]
+        res[nom] = (tenu, e_.critique, etat_["etat"], [x_["niveau"] for x_ in etat_["alertes"] if x_["texte"] == "surchauffe"])
+    verifier("B04", res == {"prouvé": ([False] * 5, True, "crit", ["crit"]), "clé invalide": ([True] * 5, False, "warn", ["warn"]), "jamais appairé": ([True] * 5, False, "warn", ["warn"])},
+             "alerte critique d'un pair : seulement s'il a prouvé sa clé ; sinon un avertissement, et la veille tient", res)
+
+    s_, n_ = sans_retro()
+    e_ = n_.hub.ecran_vivant
+    nuit(n_, True)
+    e_.agir({"action": "message", "texte": "Perdu"})
+    passe(s_, 12 * 3600 + 1)
+    e_.tick()
+    np1 = e_.status()["non_montres"]
+    jl = json.dumps(n_.hub.activite.liste(50), ensure_ascii=False)
+    np2 = e_.agir({"action": "message_vu", "id": np1[0]["id"]})[0]["non_montres"]
+    verifier("A01b", [x_["texte"] for x_ in np1] == ["Perdu"] and "jamais montré" in jl and "Perdu" not in jl and np2 == [], "un message jamais montré est dit à l'expéditeur (page et journal, sans son texte au journal)", np1)
+
+    # A68-03 : photos en mode Invités
+    import struct
+    import zlib
+    bloc = lambda t_, d_: struct.pack(">I", len(d_)) + t_ + d_ + struct.pack(">I", zlib.crc32(t_ + d_) & 0xFFFFFFFF)       # noqa: E731
+    png = lambda g: PH.PNG_SIG + bloc(b"IHDR", struct.pack(">IIBBBBB", 24, 16, 8, 2, 0, 0, 0)) + bloc(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes((x_ * 9 + g) % 256 for x_ in range(72)) for _ in range(16)))) + bloc(b"IEND", b"")      # noqa: E731
+    ids = [hub.photos.ajouter(png(g))["id"] for g in (1, 2, 3)]
+    alb = hub.photos.regler_album({"creer": "Album-privé", "photos": ids[:2]}, client="t")["album"]
+    s.m += 61
+    J = session()
+
+    def vue():
+        l_ = js("GET", "/api/photos", None, ECRAN)[1]
+        return l_, [http("GET", "/api/photos/" + i_, None, ECRAN)[0] for i_ in ids], json.loads(http("GET", "/api/etat", None, ECRAN)[1])["photos"]["nombre"]
+    for g_ in ("cadre", "tout", "eteinte"):
+        hub.maison.regler({"cadre_actif": False, "cadre_source": "tout", "galerie_ecran": g_})
+        agir("/api/invites", {"duree": "2h"}, J)
+        v0 = vue()
+        hub.maison.regler({"cadre_actif": True, "cadre_source": "album:" + alb})
+        v1 = vue()
+        res[g_] = (not v0[0]["photos"] and not v0[0]["albums"] and not v0[0]["cadre"] and v0[1] == [404] * 3 and v0[2] == 0
+                   and not v1[0]["photos"] and not v1[0]["albums"] and sorted(v1[0]["cadre"]) == sorted(ids[:2]) and v1[1] == [200, 200, 404] and v1[2] == 2
+                   and "Album-privé" not in json.dumps(v1[0], ensure_ascii=False) and "date" not in json.dumps(v1[0]))
+        agir("/api/invites", {"quitter": True}, J)
+    verifier("A03", all(res[g_] for g_ in ("cadre", "tout", "eteinte")), "mode Invités : cadre éteint, rien ; allumé, les identifiants qu'il joue, sans date ni album ; les autres photos introuvables", v1[0])
+    # B68 : vignettes, identifiants forgés, sources par date ; la session garde tout
+    mini = lambda g: (b"\xff\xd8" + b"".join(b"\xff" + bytes([m_]) + struct.pack(">H", len(d_) + 2) + d_ for m_, d_ in (                     # noqa: E731
+        (0xDB, b"\x00" + bytes(range(1, 65))), (0xC0, struct.pack(">BHHB", 8, 16, 24, 1) + b"\x01\x11\x00"),
+        (0xC4, b"\x00" + bytes([1] + [0] * 15) + b"\x00"), (0xC4, b"\x10" + bytes([1] + [0] * 15) + b"\x00"), (0xDA, b"\x01\x01\x00\x00\x3f\x00"))) + bytes([g]) * 40 + b"\xff\xd9")
+    for k_, i_ in enumerate(ids):
+        hub.photos.ajouter_vignette(i_, mini(k_ + 1))
+    forges = ["0" * 32, "f" * 32, ids[2].upper(), ids[2] + "0", ids[2][:-1], ids[2] + "%00", "../" + ids[2], "%2e%2e/" + ids[2]]
+    mal, joues = {}, set()
+    for source in ("tout", "album:" + alb, "ce-mois", "annee:1999"):
+        for actif in (True, False):
+            hub.maison.regler({"cadre_actif": actif, "cadre_source": source})
+            s.m += 61
+            J = session()
+            agir("/api/invites", {"duree": "2h"}, J)
+            joue = {x_[0] for x_ in hub.photos._jouees(source, s.t)[0]} if actif else set()
+            joues.add(len(joue))
+            veut = [200 if i_ in joue else 404 for i_ in ids]
+            l_, ph_, nb = vue()
+            vg = [http("GET", "/api/photos/%s/vignette" % i_, None, ECRAN)[0] for i_ in ids]
+            vj = [http("GET", "/api/photos/%s/vignette" % i_, None, J)[0] for i_ in ids]
+            fg = {http("GET", "/api/photos/" + f_ + q_, None, ECRAN)[0] for f_ in forges for q_ in ("", "/vignette")}
+            if ph_ != veut or vg != veut or vj != [200] * 3 or 200 in fg or set(l_["cadre"]) != joue or l_["photos"] or l_["albums"] or nb != len(joue):
+                mal[source, actif] = (ph_, vg, vj, sorted(fg), l_["cadre"], len(joue))
+            agir("/api/invites", {"quitter": True}, J)
+    verifier("A03b", not mal and joues >= {0, 2, 3}, "mode Invités, sources tout, album, ce mois, année vide : photo et vignette seulement si le cadre les joue ; 8 identifiants forgés introuvables ; la session voit tout", mal or joues)
+    hub.maison.regler({"cadre_actif": False, "cadre_source": "tout", "galerie_ecran": "cadre"})
+
+    # B68-05 : « Compris » de la note : une session, une seule ligne au journal
+    n.state.set("wifi_invite_note", "a_lire")
+    notes_ = lambda: sum("Note sur le Wi-Fi" in (x_.get("texte") or "") for x_ in hub.activite.liste(400))                                # noqa: E731
+    B_ = {"Authorization": "Bearer " + hub.raccourcis.creer({"nom": "tout", "permissions": ["etat", "mode", "message", "ecran", "parler"]})["jeton"]}
+    NV = {"action": "note_vue"}
+    s.m += 61
+    J = session()
+    sans = [js("POST", "/api/wifi-invite", NV, h_)[0] for h_ in (ECRAN, B_, {})]
+    reste = js("GET", "/api/wifi-invite", None, J)[1]["note"], notes_()
+    avec = [js("POST", "/api/wifi-invite", NV, J) for _ in range(12)]
+    verifier("B05", all(c_ in (401, 403) for c_ in sans) and reste == (True, 0) and [c_ for c_, _ in avec] == [200] * 12 and avec[0][1]["note"] is False and notes_() == 1,
+             "« Compris » : refusé à l'écran seul, à un jeton, à un inconnu ; douze appels sous session, une seule ligne au journal", (sans, reste, notes_()))
+
+    DOUTEUSES = ["afficher à table c'est possible",
+                 "affiche à table tu crois",
+                 "affiche à table d'accord",
+                 "affiche à table c'est faux",
+                 "affiche à table attends",
+                 "affiche à table, elle a hurlé",
+                 "affiche à table hurle maman depuis la cuisine",
+                 "affiche à table voilà ce qu'il voulait",
+                 "afficher à table serait bien",
+                 "affiche à table écrit Léa dans son SMS",
+                 "affiche à table, d'après Léa",
+                 "affiche à table raconte Sam",
+                 "affiche à table insiste mamie",
+                 "affiche à table ordonne le chef",
+                 "affiche à table me souffle Alex",
+                 "affiche du concert de samedi",
+                 "affiche complet depuis hier",
+                 "affiche publicitaire géante",
+                 "affiche électorale devant la mairie",
+                 "afficher les prix est obligatoire",
+                 "affiche un sourire radieux",
+                 "affiche trois victoires cette saison",
+                 "affiche 12 degrés ce matin",
+                 "affiche à table dans dix minutes",
+                 "affiche à table à 20 heures",
+                 "affiche à table demain",
+                 "affiche à table si Léa arrive",
+                 "affiche à table pour 5 minutes",
+                 "affiche à table et bonne nuit",
+                 "affiche les rendez-vous",
+                 "affiche mes rendez-vous de demain",
+                 "affiche les appareils",
+                 "affiche l'adresse de la tour",
+                 "affiche les réveils",
+                 "affiche le journal",
+                 "affiche la sauvegarde",
+                 "affiche les apps",
+                 "affiche la galerie",
+                 "affiche les invités arrivent"]
+    a_ = [q for q in DOUTEUSES if any(i_[0] == "message" for i_ in intentions(q))]
+    verifier("A04", len(DOUTEUSES) == 39 and not a_, "les 39 phrases douteuses de l'audit n'affichent rien", a_)
+
+    # B68-01 : 107 phrases douteuses de la contre-vérification, sous une forme explicite, et les 85 du premier audit
+    CONTRE = [
+        "affiche le message à table, a dit maman", "affiche le message à table a crié papa", "affiche le message à table, a-t-elle lancé",
+        "affiche le message à table a hurlé maman", "affiche le message à table voilà ce qu'il m'a demandé",
+        "affiche le message à table, c'est ce qu'il voulait", "affiche le message à table murmure Léa", "affiche le message à table a-t-il soufflé",
+        "affiche le message à table, chuchote-t-elle", "affiche le message à table, a-t-elle ajouté", "affiche sur l'écran à table, a lancé Sam",
+        "écris sur l'écran à table, me glisse Alex", "mets sur l'écran à table, a-t-il exigé", "affiche le message à table, d'après Léa",
+        "affiche le message à table qu'elle m'a fait", "il m'a dit affiche le message à table", "maman a dit : affiche le message à table",
+        "elle veut que tu affiches le message à table", "affiche le message à table, voulait papa", "affiche le message à table s'exclame mamie",
+        "affiche le message à table, a-t-elle supplié", "écris sur l'écran à table, voilà ce que voulait Léa",
+        "mets sur l'écran à table me souffle Alex", "affiche le message à table lui ai-je répondu", "n'affiche pas le message à table",
+        "affiche pas le message à table", "affiche le message à table, non", "affiche le message à table, enfin non",
+        "affiche le message à table, laisse tomber", "affiche le message à table, oublie", "affiche le message à table, annule",
+        "affiche le message à table mais pas maintenant", "surtout n'affiche pas sur l'écran à table", "ne mets pas sur l'écran à table",
+        "affiche le message à table, en fait non merci", "affiche le message à table euh non rien", "n'écris rien sur l'écran",
+        "mets sur l'écran à table, je plaisante", "affiche le message à table, c'était une blague", "affiche le message à table, je rigole",
+        "écris sur l'écran à table, euh, efface", "affiche le message à table ?", "peux-tu afficher le message à table",
+        "est-ce que tu affiches le message à table", "tu peux mettre sur l'écran à table", "affiche le message à table, tu peux",
+        "affiche le message à table tu crois que c'est possible", "affiche le message à table c'est possible",
+        "comment on affiche le message à table", "affiche le message à table d'accord", "affiche sur l'écran à table ou pas",
+        "pourquoi tu affiches sur l'écran à table", "qui a mis sur l'écran à table", "affiche le message à table, ça marche comment",
+        "mets sur l'écran à table, tu sais faire", "affiche le message à table dans dix minutes", "affiche le message à table à 20 heures",
+        "affiche le message à table demain matin", "affiche le message à table quand les pâtes sont prêtes",
+        "affiche le message à table si Léa arrive", "affiche le message à table pendant une heure", "affiche le message à table pour 5 minutes",
+        "affiche le message à table tout à l'heure", "mets sur l'écran à table dès que possible", "affiche le message à table et réveille l'écran",
+        "affiche le message à table puis éteins tout", "affiche le message à table et bonne nuit", "affiche sur l'écran à table plus tard",
+        "écris sur l'écran à table après le film", "affiche le message à table ce soir à 19 h 30", "mets sur l'écran à table dans une heure",
+        "affiche sur l'écran le mot de passe du wifi", "affiche sur l'écran mon agenda", "mets sur l'écran les rendez-vous",
+        "affiche sur l'écran mes rendez-vous de demain", "mets sur l'écran la musique", "affiche sur l'écran le minuteur",
+        "mets sur l'écran les post-it", "affiche sur l'écran la veilleuse", "mets sur l'écran le cadre photo", "affiche sur l'écran le code PIN",
+        "affiche le message du wifi", "affiche le message de Léa", "affiche le message suivant", "affiche le message précédent",
+        "affiche le message d'hier", "affiche le message en attente", "affiche le message que j'ai reçu", "affiche le message reçu ce matin",
+        "affiche le message d'erreur", "mets sur l'écran le bureau", "mets sur l'écran les minuteurs", "affiche sur l'écran la température",
+        "affiche sur l'écran le rappel", "affiche sur l'écran la note", "mets sur l'écran le diaporama", "mets sur l'écran la luminosité à fond",
+        "mets sur l'écran le mode invités", "affiche sur l'écran mes mots de passe", "mets sur l'écran mon mot de passe",
+        "affiche sur l'écran les comptes à rebours", "mets sur l'écran le post-it des courses", "affiche le message précédent encore une fois",
+        "mets sur l'écran la liste des courses", "affiche sur l'écran le rendez-vous de demain", "mets sur l'écran la carte wifi",
+        "affiche sur l'écran mes mails"]
+    AUDIT = [
+        "affiche à table ?", "tu affiches à table", "peux-tu afficher à table", "est-ce que tu peux afficher à table", "tu peux afficher à table",
+        "affiche-t-on à table", "tu veux bien afficher à table", "et si tu affichais à table", "afficher à table c'est possible",
+        "affiche à table tu crois", "affiche à table non", "affiche à table d'accord", "n'affiche pas à table", "affiche pas à table",
+        "affiche surtout pas à table", "affiche jamais ça", "ne va pas afficher à table", "affiche à table, non attends",
+        "affiche à table euh annule", "affiche à table, enfin non", "affiche à table mais pas tout de suite", "inutile d'afficher à table",
+        "affiche à table... laisse tomber", "affiche à table c'est faux", "affiche à table attends", "affiche à table stop",
+        "affiche à table, elle a hurlé", "affiche à table a-t-elle répété", "affiche à table hurle maman depuis la cuisine",
+        "affiche à table voilà ce qu'il voulait", "affiche à table c'est ce que papa veut", "maman veut que tu affiches à table",
+        "il faudrait afficher à table", "afficher à table serait bien", "papa: affiche à table", "affiche à table qu'il disait",
+        "affiche à table lui ai-je répondu", "affiche à table écrit Léa dans son SMS", "affiche à table, d'après Léa",
+        "affiche à table raconte Sam", "affiche à table insiste mamie", "affiche à table ordonne le chef", "affiche à table me souffle Alex",
+        "affiche de cinéma arrachée", "affiche du concert de samedi", "affiche complet depuis hier", "affiche publicitaire géante",
+        "affiche électorale devant la mairie", "afficher les prix est obligatoire", "affiche un sourire radieux",
+        "affiche trois victoires cette saison", "affiche 12 degrés ce matin", "affiche à table dans dix minutes", "affiche à table à 20 heures",
+        "affiche à table demain", "affiche à table quand les pâtes sont prêtes", "affiche à table si Léa arrive", "affiche à table tout à l'heure",
+        "affiche à table pendant une heure", "affiche à table pour 5 minutes", "affiche à table et bonne nuit", "affiche à table puis éteins tout",
+        "affiche à table et réveille l'écran", "affiche le mot de passe du wifi", "affiche la carte wifi", "affiche mon agenda",
+        "affiche les rendez-vous", "affiche mes rendez-vous de demain", "affiche les appareils", "affiche l'adresse de la tour", "affiche le code",
+        "affiche le code PIN", "affiche mon code", "affiche les réveils", "affiche les post-it", "affiche le journal", "affiche la sauvegarde",
+        "affiche les apps", "affiche la veilleuse", "affiche le minuteur", "affiche la galerie", "affiche tout", "affiche l'écran des invités",
+        "affiche le mode invités", "affiche les invités arrivent"]
+    # les formes nettes, qui doivent toujours afficher (une heure ou une virgule : après deux-points ou entre guillemets)
+    NETTES = [
+        "affiche le message à table", "affiche le message : à table", "affiche le message, à table", "écris sur l'écran à table",
+        "écris sur l'écran : à table !", "mets sur l'écran bienvenue", "affiche sur l'écran : je reviens", "affiche le message je reviens",
+        "écris sur l'écran : je reviens à 18 h", "mets sur l'écran de la tour : j'arrive dans 5 minutes", "affichez le message bon anniversaire Léa",
+        "siri, affiche le message à table s'il te plaît", "dis Siri, affiche le message : À table !", "écris sur l'écran le dîner est prêt",
+        "mets sur l'écran de la tour bon anniversaire Léa", "affiche le message les pâtes sont prêtes", "affiche le message le facteur est là",
+        "mets sur l'écran le chat est dehors", "écris sur l'écran bonne nuit les enfants",
+        "affiche le message : rendez-vous demain à 14 h, devant la gare", "affiche le message « à table, tout le monde »",
+        "écris sur l'écran « rendez-vous à 20 heures »", "écrivez sur l'écran bonjour tout le monde", "mettez sur l'écran bon courage",
+        "affiche le message bienvenue à la maison", "affiche le message : ce soir, soupe et crêpes", "affiche sur l'écran de la tour joyeux Noël",
+        "affiche le message il y a des crêpes", "affiche le message bravo champion", "écris sur l'écran : les courses sont dans la voiture",
+        "affiche le message : le code est dans la boîte aux lettres", "mets sur l'écran : réunion à 9 h 30", "affiche le message merci à tous",
+        "tour, affiche le message à table", "affiche le message : on part dans dix minutes", "écris sur l'écran vive les vacances",
+        "affiche le message vos lits sont faits", "affiche le message \"mode cinéma pour tous\""]
+    dit_ = lambda q_: next((i_[1]["texte"] for i_ in intentions(q_) if i_[0] == "message"), None)                       # noqa: E731
+    a_ = [q_ for q_ in CONTRE + AUDIT if dit_(q_) is not None]
+    muettes = [q_ for q_ in NETTES if dit_(q_) is None]
+    verifier("B01", (len(CONTRE), len(AUDIT)) == (107, 85) and not a_ and len(NETTES) >= 30 and not muettes
+             and dit_("écris sur l'écran : je reviens à 18 h") == "Je reviens à 18 h" and dit_("affiche le message « à table, tout le monde »") == "À table, tout le monde"
+             and dit_("affiche le message « à table » dans dix minutes") is None and dit_("affiche le message : à table, a dit maman") is None,
+             "« parler » : %d phrases douteuses muettes, %d formes nettes affichées" % (len(CONTRE + AUDIT), len(NETTES)), (a_, muettes))
+
+    s, n = nouveau()
+    rc, ev = n.hub.raccourcis, n.hub.ecran_vivant
+    J_msg, J_vl = ent(["message", "parler"], "b"), ent(["ecran", "parler"], "c")
+    nuit(n, True)
+    n.hub.horloge._rallumages = [s.m] * 3                     # des minuteurs ont déjà rallumé l'écran
+    r = []
+    for _ in range(6):
+        x = siri(J_vl, "veilleuse", {"minutes": 30})[0]
+        r.append(x if isinstance(x, str) else x["ok"])
+        ev.agir({"action": "veilleuse_arreter"})
+        s.m += 3
+    ral = len(n.hub.horloge._rallumages)
+    nuit(n, False)
+    s.m += 3601
+    j_ = [siri(J_vl, "veilleuse", {})[0] for _ in range(5)]
+    d_ = [siri(J_vl, "veilleuse", {"minutes": m_})[0] for m_ in (20, 480, 14, True, "30")]
+    lg = siri(J_vl, "parler", {"texte": "veilleuse pendant 8 heures"})[0]["ok"]
+    verifier("A05", r == [True] * 4 + ["trop_vite"] * 2 and ral == 3 and j_[3]["ok"] and j_[4] == "trop_vite" and d_ == ["minutes"] * 5 and lg is False
+             and ev.agir({"action": "veilleuse", "minutes": 480})[0]["veilleuse"], "veilleuse par jeton : 15, 30 ou 60 min, 4 par heure ; Justin garde 8 h", (r, ral, d_, lg))
+    ev.agir({"action": "veilleuse_arreter"})
+
+    # B68-02 : une nuit entière (22 h à 7 h), trois jetons qui insistent toutes les 10 minutes
+    nuits = {}
+    for cas, minutes, eteindre, mode in (("60 min", 60, False, False), ("l'une après l'autre", 60, False, False), ("15 min", 15, False, False), ("éteinte", 60, True, False), ("mode", 15, False, True)):
+        s, n = nouveau(heure(2027, 3, 10, 21, 0))
+        rc, ev = n.hub.raccourcis, n.hub.ecran_vivant
+        js_ = [ent(["ecran", "mode"], "v%d" % i_) for i_ in range(3)]
+        if not mode:
+            n.state.set("affichage", dict(n.state.get("affichage"), nuit_actif=True, nuit_plage="heures", nuit_debut="22:00", nuit_fin="07:00", nuit_mode="eteint"))
+        passe(s, 3600)
+
+        def une_nuit():
+            ok_, lum = 0, 0
+            for k_ in range(9 * 60):
+                if mode and k_ % 60 in (0, 30):               # le jeton quitte et remet le mode Nuit pour effacer son compte
+                    siri(js_[0], "mode", {"mode": "normal"})
+                    rc.tick()
+                    siri(js_[0], "mode", {"mode": "nuit"})
+                for x_ in () if k_ % 10 else js_ if cas != "l'une après l'autre" else js_[k_ // 10 % 3:][:ev.veilleuse is None]:
+                    x_ = siri(x_, "veilleuse", {"minutes": minutes})[0]
+                    ok_ += not isinstance(x_, str) and x_["ok"]
+                    if eteindre and ev.veilleuse is not None:
+                        ev.agir({"action": "veilleuse_arreter"})
+                        rc.tick()
+                passe(s, 60)
+                ev.tick()
+                rc.tick()
+                lum += ev.veilleuse is not None
+            return ok_, lum
+        un = une_nuit()
+        if mode:                                              # encore la nuit pour la suite de l'essai
+            siri(js_[0], "mode", {"mode": "nuit"})
+        else:
+            s.t = heure(2027, 3, 11, 5, 0)
+        pris = list(n.hub.horloge._rallumages)
+        ev.agir({"action": "tele", "commande": "veille"})
+        n.hub.horloge.agir({"action": "minuteur", "duree_s": 5})
+        passe(s, 6)
+        n.hub.horloge.tick()
+        minuteur = ev._nuit() and n.hub.horloge._rallume
+        n.hub.horloge.agir({"action": "arreter"})
+        justin = ev.agir({"action": "message", "texte": "Debout", "reveiller": True}, reveil_permis=True)[1]["affiche"]
+        ev.file.clear()
+        if mode:
+            siri(js_[0], "mode", {"mode": "normal"})
+            passe(s, 12 * 3600)
+        else:
+            s.t = heure(2027, 3, 11, 12, 0)
+            rc.tick()
+            passe(s, 10 * 3600)
+        ev.tick()
+        rc.tick()
+        nuits[cas] = (un, pris, minuteur, justin, une_nuit())
+    verifier("B02", all(x_[0][0] == (2 if k_ == "l'une après l'autre" else 4) and (118 if k_ == "l'une après l'autre" else 0) <= x_[0][1] <= 120 and x_[1] == [] and x_[2] and x_[3] and x_[4] == x_[0] for k_, x_ in nuits.items()),
+             "une nuit entière, trois jetons : 4 allumages et 2 h de lumière au plus, même en quittant le mode Nuit ; rien n'est pris aux minuteurs ni à Justin ; la nuit d'après repart", nuits)
+    s, n = nouveau()
+    rc, ev = n.hub.raccourcis, n.hub.ecran_vivant
+    J_msg = ent(["message", "parler"], "b")
+
+    sir = lambda t_, **k_: (s.__setattr__("m", s.m + 61), siri(J_msg, "message", dict({"texte": t_}, **k_))[0])[1]          # noqa: E731
+    r = [sir("s1", minutes=15), sir("s2", minutes=15), sir("s3"), sir("long", minutes=60)]
+    for i_ in range(3):
+        ev.agir({"action": "message", "texte": "j%d" % i_})
+    ordre = [x_["texte"] for x_ in ev.file]
+    ev.agir({"action": "message", "texte": "j3"})
+    apres = [x_["texte"] for x_ in ev.file]
+    ev.agir({"action": "message", "texte": "j4"})
+    fin_ = [x_["texte"] for x_ in ev.file]
+    verifier("A06", r[0]["ok"] and r[1]["ok"] and r[2:] == ["plein", "minutes"] and ordre == ["s1", "j0", "j1", "j2", "s2"] and apres == ["j0", "j1", "j2", "j3", "s2"] and fin_ == ["j0", "j1", "j2", "j3", "j4"],
+             "jeton : 2 messages et 15 minutes au plus ; un message de Justin passe devant et prend sa place", (ordre, apres, fin_))
+    s, n = nouveau()
+    rc, ev = n.hub.raccourcis, n.hub.ecran_vivant
+    nuit(n, True)                                             # rien ne s'affiche : la file garde tout
+    js_ = [ent(["message", "parler"], "m%d" % i_) for i_ in range(4)]
+    r = []
+    for qui_, voie in ((0, "message"), (0, "parler"), (0, "message"), (1, "message"), (1, "message"), (2, "message"), (3, "parler")):
+        s.m += 61
+        x = siri(js_[qui_], voie, {"texte": "bravo" if voie == "message" else "affiche le message bravo champion"})[0]
+        r.append(x if isinstance(x, str) else x["ok"])
+    par_ = [x_["par"] for x_ in ev.file]
+    passe_ = [erreur(ev.agir, {"action": "message", "texte": "j%d" % i_}) for i_ in range(5)]
+    fin_ = [x_["par"] for x_ in ev.file]
+    s.m += 61
+    verifier("B06", r[:6] == [True, True, "plein", True, True, "plein"] and r[6] is not True and par_ == ["siri"] * 4 and passe_ == [None] * 5 and fin_ == ["interface"] * 5
+             and siri(js_[0], "message", {"texte": "x"})[0] == "plein" and "jeton" not in json.dumps(ev.status()),
+             "2 messages par jeton, 4 pour tous les jetons ; Justin passe toujours, aucun jeton n'évince un des siens", (r, passe_, fin_))
+
+    s, n = nouveau()
+    w, ev = n.hub.wifi_invite, n.hub.ecran_vivant
+    w.regler({"ssid": "Maison", "securite": "WPA", "mdp": "bienvenue1"})
+    ev.agir({"action": "message", "texte": "Reste", "minutes": 5})
+    absent = w.montrer(False)["carte"], w.raison()
+    ev.signe_de_vie()
+    c1 = w.status()["carte"]["fin"] - int(s.t)
+    for _ in range(100):
+        passe(s, 2)
+        ev.tick()
+    e_, p_ = ev.agir({"action": "message", "texte": "Ensuite"})
+    for _ in range(51):
+        passe(s, 2)
+        ev.tick()
+    st_ = ev.status()
+    fige = st_["message"]["texte"], st_["message"]["fin"] - int(s.t)
+    nuit(n, True)
+    ev.signe_de_vie()
+    att = w.montrer(False)["carte"], w.raison()
+    s.m += 400
+    nuit(n, False)
+    ev.signe_de_vie()
+    part = w.status()["carte"]["fin"] - int(s.t)
+    w.cacher()
+    nuit(n, True)
+    w.montrer(False)
+    s.m += 601
+    verifier("A07", absent == ({"fin": None, "clair": False}, "absent") and c1 == 300 and w.carte() is None and fige[0] == "Reste" and 294 <= fige[1] <= 300 and att == ({"fin": None, "clair": False}, "nuit") and part == 300,
+             "carte Wi-Fi : sa fenêtre part quand l'écran la montre ; elle attend 10 minutes au plus ; le message dessous garde son temps", (absent, c1, fige, att, part))
+
+    bons = [erreur(w.regler, {"ssid": "Maison", "securite": "WPA", "mdp": m_}) for m_ in ("a" * 8, "~" * 63, " ; : , \\ ")]
+    faux = [erreur(w.regler, {"ssid": "Maison", "securite": "WPA", "mdp": m_}) for m_ in ("a" * 7, "a" * 64, "é" * 10, "😀" * 63, "漢" * 63, "abcdefg\n", "abcdefgh\n", 12345678)]
+    n.state.set("wifi_invite", {"ssid": "é" * 16, "mdp": "😀" * 63, "securite": "WPA"})      # enregistré par une version d'avant
+    nuit(n, False)
+    w.montrer(True)
+    q_ = w.qr()
+    verifier("A08", bons == [None] * 3 and faux == ["mdp"] * 8 and q_["matrice"] == [] and q_["ssid"], "mot de passe : 8 à 63 caractères ASCII ; un ancien trop long pour un QR donne la carte en texte, jamais une erreur interne", (bons, faux))
+
+    s_, _ = nouveau()
+    s_.files["/var/lib/ydz/etat.json"] = json.dumps({"wifi_invite": {"ssid": "Livebox", "mdp": "abc12", "securite": "WPA", "ecran": True}})
+    n1 = nouveau(s=s_)[1]
+    a_ = n1.hub.wifi_invite.status()["note"]
+    lignes = lambda n_: sum("QR permanent" in (x_.get("texte") or "") for x_ in n_.hub.activite.liste(100))              # noqa: E731
+    l1 = lignes(n1)
+    n1 = nouveau(s=s_)[1]
+    b_, l2 = n1.hub.wifi_invite.status()["note"], lignes(n1)
+    n1.hub.wifi_invite.note_vue()
+    c_ = nouveau(s=s_)[1].hub.wifi_invite.status()["note"]
+    s2, n3 = nouveau()
+    n3.hub.wifi_invite.regler({"ssid": "Neuf", "securite": "nopass"})
+    verifier("A09", (a_, b_, c_) == (True, True, False) and (l1, l2) == (1, 1) and nouveau(s=s2)[1].hub.wifi_invite.status()["note"] is False,
+             "ancien Wi-Fi invités : note jusqu'à « Compris », une seule ligne au journal, rien pour un réseau neuf", (a_, b_, c_, l1, l2))
+
+    s, n = nouveau()
+    tb = n.hub.tableau
+    for i_ in range(5):
+        tb.agir({"action": "compte", "nom": "v%d" % i_, "date": "2027-04-0%d" % (i_ + 1)})
+    t_ = s.t
+    s.t += 90 * 86400
+    tb.agir({"action": "compte", "nom": "ajout", "date": "2027-08-01"})
+    s.t = t_
+    verifier("A10", len(tb.status()["comptes"]) == 6, "un compte ajouté pendant un saut d'horloge n'efface aucun événement à venir")
+
+    s, n = nouveau()
+    n.hub.invites.regler({"duree": "2h"}, seul=True, exiger=None)
+    ctx = {"local": True, "client": "127.0.0.1"}
+    au = n.dispatch("GET", "/api/auth", {}, {}, ctx)[1], n.dispatch("GET", "/api/etat", {}, {}, ctx)[1]
+    verifier("A13", "pin_court" not in json.dumps(au) and "verrou" not in json.dumps(au) and au[1]["auth"] == {"pin_defini": False, "pin_min": 6} and au[1]["invites"]["code"] is False,
+             "mode Invités : ni longueur du code, ni réglages du verrou ; l'état dit qu'aucun code n'est choisi", au[0])
 finally:
     if srv is not None:
         srv.shutdown()

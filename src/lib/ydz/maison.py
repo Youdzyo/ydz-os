@@ -222,6 +222,7 @@ class Maison:
         self.reel = type(self.sys).__name__ == "System"
         self.stop = threading.Event()
         self.meteo = None
+        self.decalage = None               # 1.0.69 (A69-05) : décalage de la ville avec UTC, en secondes ; None : pas connu
         self.previsions = []               # 1.0.69 : (« AAAA-MM-JJTHH », température, pluie %) des 36 h à venir, pour ciel.py
         self.services = None
         self.pc = None                     # {"nom", "en_ligne", "depuis"}
@@ -345,7 +346,7 @@ class Maison:
             if v.strip() != r["meteo_ville"]:
                 lat, lon, nom = self._geocoder(v.strip())
                 r.update(meteo_ville=nom, meteo_lat=lat, meteo_lon=lon)
-                self.meteo, self.previsions = None, []
+                self.meteo, self.previsions, self.decalage = None, [], None
         self.state.set("affichage", r)
         self._ecrire_nuit()
         if self.reel and "meteo_ville" in b:
@@ -367,7 +368,8 @@ class Maison:
         return round(lat, 4), round(lon, 4), ville_propre(r0.get("name")) or ville_propre(ville)
 
     # --- nuit ----------------------------------------------------------------------------
-    def nuit(self):
+    def nuit(self, modes=True):
+        """Nuit de l'écran. `modes` faux (B68-03) : la plage RÉGLÉE seule, sans la nuit qu'impose un mode."""
         r = self.reglages()
         maintenant = self.sys.now()
         t = time.localtime(maintenant)
@@ -386,7 +388,7 @@ class Maison:
             out.update(debut_effectif=r["nuit_debut"], fin_effective=r["nuit_fin"])
         out["en_cours"] = bool(r["nuit_actif"]) and en_cours
         # 1.0.59 : un mode (Nuit, Absent, Cinéma) met l'écran en nuit TOUT DE SUITE, sans attendre l'heure
-        force = self._ecran_force()
+        force = self._ecran_force() if modes else None
         if force:
             out.update(en_cours=True, mode=force, force_par_mode=True)
         return out
@@ -399,6 +401,16 @@ class Maison:
             return None
 
     def _ecrire_nuit(self):
+        v = self.sortie()
+        if v != self._nuit_ecrite and self.reel:
+            try:
+                self.sys.write(FICHIER_NUIT, v + "\n", mode=0o644)
+                self._nuit_ecrite = v
+            except Exception:
+                pass
+
+    def sortie(self):
+        """Ce que la sortie vidéo doit montrer maintenant : « jour », « horloge » ou « eteint »."""
         n = self.nuit()
         v = n["mode"] if n["en_cours"] else "jour"
         vivant = getattr(self.hub, "ecran_vivant", None)
@@ -413,12 +425,7 @@ class Maison:
         horloge = getattr(self.hub, "horloge", None)
         if horloge is not None and (horloge.sonne() or horloge.aube_ecran()):     # 1.0.63 : lever de soleil
             v = "jour"
-        if v != self._nuit_ecrite and self.reel:
-            try:
-                self.sys.write(FICHIER_NUIT, v + "\n", mode=0o644)
-                self._nuit_ecrite = v
-            except Exception:
-                pass
+        return v
 
     def tester_veille(self, secondes=10):
         """1.0.14 : « Tester la mise en veille » : « eteint » pendant `secondes`, puis l'état normal revient.
@@ -532,6 +539,8 @@ class Maison:
                               "mm": round(mm, 1) if mm is not None else None, "date": t, "min": arrondi_meteo(jmin[i], -90, 70),
                               "max": arrondi_meteo(jmax[i], -90, 70), "icone": ji})
         self.previsions = previsions
+        z = d.get("utc_offset_seconds")               # rendu par le service avec `timezone=auto`, dans la même réponse
+        self.decalage = z if type(z) is int and -12 * 3600 <= z <= 14 * 3600 else None
         self.meteo = {"ville": ville_propre(r["meteo_ville"]), "temp": arrondi_meteo(c.get("temperature_2m"), -90, 70),
                       "ressenti": arrondi_meteo(c.get("apparent_temperature"), -90, 70), "texte": txt, "icone": ico,
                       "vent": arrondi_meteo(c.get("wind_speed_10m"), 0, 500),
@@ -618,12 +627,19 @@ class Maison:
                 out.update(en_cours=True, **p)
         return out
 
+    def meteo_etat(self):
+        """A69-13 : la météo de l'état envoyé toutes les 2 s : trois jours, comme avant ; les sept sont dans GET /api/ciel."""
+        m = self.meteo
+        if not isinstance(m, dict) or not isinstance(m.get("jours"), list):
+            return m
+        return dict(m, jours=[{k: j.get(k) for k in ("date", "min", "max", "icone")} for j in m["jours"][:3]])
+
     def status(self, nodes=None):
         r = self.reglages()
         matin = self.matin()
         return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": r["cadre_source"], "cadre_vide": self._cadre_vide(), "photo_jour": self.photo_jour(matin),
                 "fond_anime": r["fond_anime"], "galerie_ecran": r["galerie_ecran"],
                 "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
-                "meteo": self.meteo, "pc": self.pc, "services": self.services,
+                "meteo": self.meteo_etat(), "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}

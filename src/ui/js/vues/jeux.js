@@ -8,14 +8,14 @@ import { S, NOM, btn, champ, interrupteur, toast, rendre, confirmer, vide } from
 import { entete, tachePour } from "../cadre.js";
 import { agir, lire, session } from "../api.js";
 import { copier } from "./raccourcis-siri.js";
-import { serveur, temps, jeuDe, versionJeu, phraseJoueurs, classement, dureeJeu, pseudos, pseudoValide, entier, liste, ETATS, GENRES_ADRESSE } from "../jeux.js";
+import { serveur, temps, jeuDe, versionJeu, phraseJoueurs, classement, dureeJeu, adresse, pseudos, pseudoValide, entier, liste, ETATS, GENRES_ADRESSE } from "../jeux.js";
 
 const ONGLETS = [["serveur", "Serveur", "gamepad-2"], ["joueurs", "Joueurs", "users"], ["mondes", "Mondes", "archive"], ["reglages", "Réglages", "sliders-horizontal"], ["journal", "Journal", "scroll-text"]];
 const JOURS = [["lun", "L", "lundi"], ["mar", "M", "mardi"], ["mer", "M", "mercredi"], ["jeu", "J", "jeudi"], ["ven", "V", "vendredi"], ["sam", "S", "samedi"], ["dim", "D", "dimanche"]];
 const HEURES = [["jour", "Jour"], ["midi", "Midi"], ["nuit", "Nuit"], ["minuit", "Minuit"]];
 const METEOS = [["clair", "Beau temps"], ["pluie", "Pluie"], ["orage", "Orage"]];
 const PERIODES = [["aujourdhui", "Jour"], ["j7", "7 jours"], ["mois", "Mois"], ["total", "Total"]];
-const RAISONS = { auto: "programmée", main: "à la demande", maj: "avant une mise à jour" };
+const RAISONS = { auto: "programmée", main: "à la demande", maj: "avant une mise à jour", version: "avant un changement de version", demar: "avant un démarrage automatique" };
 const RE_HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const RELIRE_MS = 15000, SUIVRE_MS = 300000;
 const objet = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
@@ -34,9 +34,9 @@ const quand = (t) => {
 function rejoindre(s) {
   const [a, ...plus] = s.adresses;
   if (!a) return "";
-  const ligne = (x) => `<li data-cle="ju-a-${x.genre}">${ic(GENRES_ADRESSE[x.genre][1])}<span><small>${GENRES_ADRESSE[x.genre][0]}</small><code>${esc(x.adresse)}</code></span>${btn("ju-copier", "", { icone: "copy", classe: "rond discret", d: { a: x.adresse }, titre: `Copier ${x.adresse}` })}</li>`;
+  const ligne = (x) => `<li data-cle="ju-a-${x.genre}">${ic(GENRES_ADRESSE[x.genre][1])}<span><small>${GENRES_ADRESSE[x.genre][0]}</small>${adresse(x.adresse)}</span>${btn("ju-copier", "", { icone: "copy", classe: "rond discret", d: { a: x.adresse }, titre: `Copier ${x.adresse}` })}</li>`;
   return `<div class="ju-rejoindre"><h3>Comment rejoindre</h3>
-    <div class="ju-adresse"><span><small>${GENRES_ADRESSE[a.genre][0]}</small><code>${esc(a.adresse)}</code></span>${btn("ju-copier", "Copier", { icone: "copy", classe: "plein", d: { a: a.adresse } })}</div>
+    <div class="ju-adresse"><span><small>${GENRES_ADRESSE[a.genre][0]}</small>${adresse(a.adresse)}</span>${btn("ju-copier", "Copier", { icone: "copy", classe: "plein", d: { a: a.adresse } })}</div>
     ${plus.length ? `<ul class="ju-adresses">${plus.map(ligne).join("")}</ul>` : ""}
     <p class="note-fine">${ic("info")}${s.genre === "java" ? "Dans Minecraft Java : Multijoueur, Ajouter un serveur, puis cette adresse. " : s.genre === "bedrock" ? "Dans Minecraft Bedrock, l'adresse et le port se tapent dans deux cases. " : s.genre === "crafty" ? "Chaque serveur créé dans Crafty a son port, de 25500 à 25509. " : ""}${versionJeu(s) ? `Il faut la même version : <b>${esc(versionJeu(s))}</b>.` : ""}</p></div>`;
 }
@@ -48,6 +48,7 @@ function carteServeur(vue, s) {
     <header><span class="app-icone">${ic(s.icone)}</span><div><h2>${esc(s.nom)}</h2><small>${[NOM(s.noeud), esc(phraseJoueurs(s))].filter(Boolean).join(" · ")}</small></div>
       ${t ? `<span class="pastille cours">${ic("loader-circle", "tourne")}En cours</span>` : `<span class="pastille ${ton}"><i></i>${nom}</span>`}</header>
     ${veille ? `<p class="bandeau">${ic("moon")}Arrêté par la tour ${esc(quand(vue.d.arret_auto))}, car personne ne jouait.${vue.d.ecoute?.active ? " Le premier qui se connecte le réveille." : ""}</p>` : ""}
+    ${s.id === "minecraft" && s.local ? phraseRefus(vue) : ""}
     ${s.fermee ? `<p class="bandeau">${ic("clock")}Fermé par son horaire (fiche de l'app, Heures d'ouverture).</p>` : ""}
     ${s.motd && s.en_ligne ? `<p class="ju-motd">« ${esc(s.motd)} »</p>` : ""}
     ${rejoindre(s)}
@@ -73,8 +74,8 @@ function ongletServeur(vue, l) {
 function ailleurs(l) {
   const loin = l.find((s) => s.id === "minecraft");
   return `<section class="carte bloc" data-cle="ju-ailleurs"><h2 class="bloc-titre">${ic("info")}Ce qui marche ici</h2>
-    <p class="texte">${loin ? `Ton serveur Minecraft est sur ${NOM(loin.noeud)}. D'ici, tu vois ses joueurs, son temps de jeu et son adresse, et tu peux le démarrer, l'arrêter et lire son journal.` : "Les commandes, la liste blanche, le temps de jeu, les archives et l'arrêt automatique sont faits pour l'app Minecraft Java."}</p>
-    <p class="texte">${loin ? "Les commandes dans le jeu, la liste blanche, les archives et l'arrêt automatique demandent qu'il soit installé sur la tour elle-même." : "Les autres serveurs se règlent dans leur propre page ou leur fiche."}</p></section>`;
+    <p class="texte">${loin ? `Ton serveur Minecraft est sur ${NOM(loin.noeud)}. D'ici, tu vois ses joueurs et son adresse, et tu peux le démarrer, l'arrêter et lire son journal.` : "Les commandes, la liste blanche, le temps de jeu, les archives et l'arrêt automatique sont faits pour l'app Minecraft Java."}</p>
+    <p class="texte">${loin ? "Les commandes dans le jeu, la liste blanche, le temps de jeu, les archives et l'arrêt automatique demandent qu'il soit installé sur la tour elle-même." : "Les autres serveurs se règlent dans leur propre page ou leur fiche."}</p></section>`;
 }
 
 // ------------------------------------------------------------------------------------------------ joueurs
@@ -85,7 +86,7 @@ function ongletJoueurs(vue, mc) {
     ${mc ? bloc("connectes", "users", "Connectés", mc.noms.length ? `<ul class="ju-noms">${mc.noms.map((n) => `<li data-cle="ju-c-${n}"><i class="voyant ok"></i><b>${esc(n)}</b>${mc.local ? btn("ju-expulser", "Expulser", { classe: "discret danger-texte", d: { j: n }, off }) : ""}</li>`).join("")}</ul>`
       : `<p class="texte">${mc.en_ligne && mc.joueurs ? "Le serveur ne donne pas leurs noms." : phraseJoueurs(mc) || "Le serveur est arrêté."}</p>`, mc.en_ligne ? `<span class="jn-compte">${mc.joueurs}/${mc.max}</span>` : "") : ""}
     ${bloc("temps", "trophy", "Temps de jeu", `${segments("ju-periode", PERIODES, per, "Période")}
-      ${top || `<p class="texte">${l.length ? "Personne n'a joué sur cette période." : "Le temps de jeu se compte tout seul, dès que quelqu'un se connecte."}</p>`}
+      ${top || `<p class="texte">${mc && !mc.local ? "Compté seulement pour un serveur installé sur la tour." : l.length ? "Personne n'a joué sur cette période." : "Le temps de jeu se compte tout seul, dès que quelqu'un se connecte."}</p>`}
       ${l.length ? `<p class="note-fine">${ic("clock")}Dernière connexion : ${l.slice().sort((a, b) => b.vu - a.vu).slice(0, 3).map((x) => `<b>${esc(x.nom)}</b> ${esc(ilYA(x.vu, vue.d.heure))}`).join(", ")}.</p>` : ""}
       <p class="note-fine">${ic("info")}Compté à la minute près. Au-delà de 12 joueurs en même temps, le serveur n'en nomme que 12.</p>`)}</div>
     <div class="ju-col">${mc?.local ? bloc("liste", "shield-check", "Liste blanche", `
@@ -100,9 +101,10 @@ function ongletMondes(vue, mc) {
   if (!mc?.local) return `<div class="jn-une">${ailleurs(mc ? [mc] : [])}</div>`;
   const m = objet(vue.d.mondes), r = objet(vue.d.reglages?.mondes), l = liste(m.archives).filter((a) => a && typeof a.nom === "string"), c = objet(vue.d.choix), t = m.en_cours === true || Boolean(tachePour("minecraft", mc.noeud));
   const der = m.derniere, ref = m.maj_refusee;
-  return `<div class="jn-deux"><div class="ju-col">${ref ? `<section class="bandeau warn" data-cle="ju-refus">${ic("triangle-alert")}${esc(ref.texte)}<div class="actions">${btn("ju-passer", "Mettre à jour sans archive", { icone: "download", off: t })}</div></section>` : ""}
+  return `<div class="jn-deux"><div class="ju-col">${ref ? `<section class="bandeau warn" data-cle="ju-refus">${ic("triangle-alert")}${esc(ref.texte)}<div class="actions">${btn("ju-passer", ref.reglages ? "Changer quand même, sans archive" : "Mettre à jour sans archive", { icone: "download", off: t })}</div></section>` : ""}
     ${bloc("archives", "archive", "Archives", `
       <div class="actions">${btn("ju-archiver", t ? "En cours…" : "Archiver maintenant", { icone: t ? "loader-circle" : "archive", classe: "plein", off: t })}</div>
+      ${m.save_off === true ? `<p class="bandeau warn">${ic("triangle-alert")}Le serveur n'enregistre plus le monde tout seul : la tour essaie de remettre l'enregistrement automatique. Si ça dure, redémarre le serveur.</p>` : ""}
       ${der ? `<p class="ju-aide ${der.ok ? "" : "rate"}">Dernière, ${esc(quand(der.t))} : ${esc(der.texte)}</p>` : ""}
       ${l.length ? `<ul class="ju-archives">${l.slice(0, 20).map((a) => `<li data-cle="ju-m-${entier(a.t)}">${ic("package")}<span><b>${esc(quand(a.t))}</b><small>${RAISONS[a.raison] || ""}</small></span><em>${octets(a.octets)}</em></li>`).join("")}</ul>` : `<p class="texte">Aucune archive pour l'instant.</p>`}
       <p class="note-fine">${ic("info")}Pendant l'archive, on peut continuer à jouer. La tour vérifie d'abord qu'il y a la place.</p>`, l.length ? `<span class="jn-compte">${octets(l.reduce((n, a) => n + entier(a.octets), 0))}</span>` : "")}</div>
@@ -123,6 +125,18 @@ function heureHtml(vue, b, v, label) {
   const cle = `juHeure_${b}`, x = vue.donnees[cle] ?? v;
   return `<div class="ju-heure"><label class="qr-heure"><span>À</span><input class="champ" type="time" value="${esc(x)}" data-champ="${cle}" data-rendre aria-label="${label}"></label>${x !== v && RE_HEURE.test(x) ? btn("ju-heure", "Enregistrer", { icone: "check", classe: "plein", d: { b } }) : ""}</div>`;
 }
+/** L'arrêt automatique est allumé mais ne peut pas agir : dit sur les onglets Serveur et Réglages. */
+const phraseRefus = (vue) => (typeof vue.d.arret_refus?.texte === "string" ? `<p class="bandeau" data-cle="ju-refus-arret">${ic("info")}<span><b>L'arrêt automatique n'agit pas</b> depuis ${esc(quand(vue.d.arret_refus.t).replace(/^aujourd'hui à /, ""))}. ${esc(vue.d.arret_refus.texte)}</span></p>` : "");
+function carteVersion(vue, m) {
+  const v = objet(vue.d.version), reglee = String(v.reglee || "LATEST"), actuelle = /^\d{1,2}(\.\d{1,3}){1,2}$/.test(v.actuelle || "") ? v.actuelle : "", t = Boolean(tachePour("minecraft", vue.d.serveurs?.find((s) => s?.id === "minecraft" && s.local)?.noeud));
+  return bloc("version", "tag", "Version de Minecraft", `
+    ${v.figee ? `<p class="texte">Figée sur <b>${esc(reglee)}</b> : elle ne change que si tu la changes dans la <a href="#/apps/minecraft">fiche de l'app</a>. Le monde est archivé avant.</p>`
+      : `<p class="bandeau warn">${ic("triangle-alert")}Minecraft est réglé sur ${esc(reglee)} : à chaque démarrage, le serveur peut passer à une version plus récente et convertir le monde, sans retour possible.</p>
+      <p class="texte">Le réveil et le redémarrage à heure fixe ajoutent des démarrages. Pour les allumer, fige la version, ou fais archiver le monde avant chacun.</p>
+      <div class="actions">${btn("ju-figer", actuelle ? `Figer sur ${actuelle}` : "Figer la version", { icone: "lock", classe: "plein", d: { v: actuelle }, off: !actuelle || t })}</div>
+      ${actuelle ? "" : `<p class="ju-aide">${vue.d.serveurs?.some((s) => s?.id === "minecraft" && s.local && s.en_ligne) ? "Le serveur n'annonce pas un numéro de version clair" : "Démarre le serveur pour lire sa version, ou"} ${vue.d.serveurs?.some((s) => s?.id === "minecraft" && s.local && s.en_ligne) ? ": " : ""}choisis-la toi-même dans les <a href="#/apps/minecraft">réglages de l'app</a>.</p>`}`}
+    ${option("Archiver le monde avant chaque démarrage automatique", "Avant un réveil ou un redémarrage à heure fixe. Si l'archive échoue, il n'a pas lieu. Chaque réveil fait alors une archive complète du monde : 6 par jour au plus.", interrupteur("ju-basculer", m.avant_demarrage === true, { b: "mondes", k: "avant_demarrage" }, "Archiver le monde avant chaque démarrage automatique"))}`);
+}
 function ongletReglages(vue, mc) {
   const r = objet(vue.d.reglages), a = objet(r.arret_vide), v = objet(r.reveil), d = objet(r.redemarrage), al = objet(r.alertes), ec = objet(vue.d.ecoute), c = objet(vue.d.choix);
   const alertes = bloc("alertes", "bell", "Alertes", `
@@ -130,21 +144,27 @@ function ongletReglages(vue, mc) {
     ${mc?.local ? option("Le serveur rame", "Quand il écrit lui-même qu'il n'arrive plus à suivre. Une par heure au plus.", interrupteur("ju-basculer", al.lenteur === true, { b: "alertes", k: "lenteur" }, "Le serveur rame")) : ""}
     <p class="note-fine">${ic("info")}Vers ton téléphone si Discord ou ntfy est réglé (<a href="#/reglages/notifications">Notifications</a>).</p>`);
   if (!mc?.local) return `<div class="jn-deux">${ailleurs(mc ? [mc] : [])}${alertes}</div>`;
+  const re = objet(vue.d.reveils), saute = vue.d.redem_saute;
   return `<div class="jn-deux"><div class="ju-col">${bloc("vide", "moon", "Arrêt quand c'est vide", `
       ${option("Arrêter le serveur quand personne ne joue", "Il libère le processeur et la mémoire de la tour. Le monde est enregistré avant.", interrupteur("ju-basculer", a.actif === true, { b: "arret_vide", k: "actif" }, "Arrêter le serveur quand personne ne joue"))}
+      ${phraseRefus(vue)}
       ${a.actif ? `<div class="jn-reglage"><p>Après</p>${segments("ju-choix", liste(c.minutes).map((x) => [entier(x), minutes(entier(x))]), a.minutes, "Durée sans joueur", ' data-b="arret_vide" data-k="minutes"')}</div>` : ""}`)}
     ${bloc("reveil", "zap", "Réveil", `
-      ${option("Une connexion le réveille", "La tour garde la porte pendant que le serveur dort. Le joueur lit « Le serveur démarre, reviens dans une minute ».", interrupteur("ju-basculer", v.actif === true, { b: "reveil", k: "actif" }, "Une connexion le réveille"))}
-      ${v.actif ? option("Seulement les joueurs de la liste blanche", "Le pseudo n'est vérifié qu'une fois le serveur réveillé : ça écarte les curieux, pas quelqu'un qui connaît un pseudo de la liste.", interrupteur("ju-basculer", v.liste_blanche === true, { b: "reveil", k: "liste_blanche" }, "Seulement les joueurs de la liste blanche")) : ""}
+      ${option("Une connexion le réveille", "La tour garde la porte pendant que le serveur dort. Le joueur lit « Serveur en veille », attend une minute ou deux, puis revient.", interrupteur("ju-basculer", v.actif === true, { b: "reveil", k: "actif" }, "Une connexion le réveille"))}
+      ${v.actif ? option("Seulement les joueurs de la liste blanche", "Le pseudo qui réveille est déclaré, pas prouvé : ça filtre les curieux, pas quelqu'un de décidé qui donne un pseudo de la liste. Pour entrer dans le jeu, le vrai serveur vérifie ensuite le compte.", interrupteur("ju-basculer", v.liste_blanche === true, { b: "reveil", k: "liste_blanche" }, "Seulement les joueurs de la liste blanche")) : ""}
+      ${v.actif ? option("Aussi depuis Internet", "Sans cette case, seuls les appareils du même réseau que la tour et Tailscale peuvent le réveiller. Un tunnel installé sur la tour (cloudflared, WireGuard…) compte comme Internet.", interrupteur("ju-basculer", v.internet === true, { b: "reveil", k: "internet" }, "Aussi depuis Internet")) : ""}
+      ${v.actif && v.internet ? `<p class="bandeau warn">${ic("triangle-alert")}N'importe qui sur Internet peut réveiller ton serveur, ${entier(re.max)} fois par jour au plus, par ta box ou par un tunnel.</p>` : ""}
+      ${v.actif ? `<p class="ju-aide">Réveils des dernières 24 heures : ${entier(re.n)} sur ${entier(re.max)}.${entier(re.pause_fin) ? ` En pause jusqu'à ${esc(quand(re.pause_fin))} : personne n'est entré après ${entier(re.rien) > 1 ? `les ${entier(re.rien)} derniers réveils` : "le dernier réveil"}.` : ""}</p>` : ""}
       ${v.actif && v.liste_blanche && !pseudos(vue.d.liste_blanche?.noms).length ? `<p class="bandeau warn">${ic("triangle-alert")}La liste blanche est vide : personne ne peut le réveiller. <a href="#/jeux/joueurs">Ajoute un joueur</a>.</p>` : ""}
       ${v.actif && !a.actif ? `<p class="bandeau">${ic("info")}Il ne sert qu'après un arrêt « quand c'est vide » : allume-le aussi.</p>` : ""}
       ${typeof ec.erreur === "string" ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(ec.erreur)}</p>` : ""}
       <p class="note-fine">${ic("info")}Jamais après un arrêt à la main, ni pendant ses heures de fermeture. Pendant qu'il dort, démarre-le depuis YDZ, pas depuis un autre outil Docker.</p>
-      <p class="note-fine">${ic("mic")}Avec Siri : « démarre le serveur Minecraft », si tu coches « Serveur Minecraft » dans un <a href="#/reglages/raccourcis-siri">raccourci</a>.</p>`)}</div>
-    <div class="ju-col">${bloc("redemarrage", "rotate-cw", "Redémarrage", `
+      <p class="note-fine">${ic("mic")}Avec Siri : « démarre le serveur Minecraft », si tu coches « Serveur Minecraft » dans un <a href="#/reglages/raccourcis-siri">raccourci</a>.</p>`)}</div>
+    <div class="ju-col">${carteVersion(vue, objet(r.mondes))}${bloc("redemarrage", "rotate-cw", "Redémarrage", `
       ${option("Redémarrer à heure fixe", vue.d.redemarrage_prochain ? `Prochain : ${esc(quand(vue.d.redemarrage_prochain))}.` : "Un serveur moddé se porte mieux avec un redémarrage par jour.", interrupteur("ju-basculer", d.actif === true, { b: "redemarrage", k: "actif" }, "Redémarrer à heure fixe"))}
       ${d.actif ? `${heureHtml(vue, "redemarrage", d.heure, "Heure du redémarrage")}${joursHtml("ju-jour", liste(d.jours), "Jours du redémarrage")}` : ""}
-      <p class="note-fine">${ic("info")}Annoncé dans le jeu 5 minutes puis 1 minute avant, monde enregistré, puis redémarré, même si quelqu'un joue. S'il est arrêté, il le reste.</p>`)}${alertes}</div></div>`;
+      ${d.actif && typeof saute?.texte === "string" ? `<p class="bandeau">${ic("info")}${esc(saute.texte)}</p>` : ""}
+      <p class="note-fine">${ic("info")}Annoncé dans le jeu 5 minutes puis 1 minute avant, monde enregistré, puis redémarré, même si quelqu'un joue. Sauté si les annonces n'ont pas pu être faites, ou si le serveur vient de démarrer. S'il est arrêté, il le reste.</p>`)}${alertes}</div></div>`;
 }
 
 // ------------------------------------------------------------------------------------------------ journal
@@ -154,7 +174,7 @@ export const filtrer = (l, f) => liste(l).filter((x) => typeof x === "string" &&
 function ongletJournal(vue, l) {
   const d = vue.donnees, s = l.find((x) => x.id === d.juJournalDe) || l.find((x) => x.id === "minecraft") || l[0], f = d.juFiltre || "tout", lu = filtrer(vue.lignes, f);
   return `<div class="jn-une ju-large">${bloc("journal", "scroll-text", `Journal de ${esc(s.nom)}`, `
-    ${l.length > 1 ? segments("ju-journal-de", l.map((x) => [x.id, esc(x.nom)]), s.id, "Serveur") : ""}
+    ${l.length > 1 ? `<div class="ju-qui">${segments("ju-journal-de", l.map((x) => [x.id, esc(x.nom)]), s.id, "Serveur")}</div>` : ""}
     ${segments("ju-filtre", [["tout", "Tout"], ["joueurs", "Joueurs"], ["erreurs", "Erreurs"]], f, "Filtre")}
     ${!vue.lignes ? `<div class="qr-vide"><span class="rc-ic">${ic("scroll-text")}</span><p><b>${vue.journalErreur ? esc(vue.journalErreur) : "Le journal demande ton code."}</b><br>Il peut contenir des adresses et des conversations.</p></div>`
       : lu.length ? `<pre class="journal ju-journal" id="ju-journal" tabindex="0">${lu.map((x) => `<span class="${RE_ERREURS.test(x) ? "e" : RE_JOUEURS.test(x) ? "j" : ""}">${esc(x)}</span>`).join("\n")}</pre>` : `<p class="texte">Rien de ce genre dans les dernières lignes.</p>`}
@@ -232,12 +252,29 @@ const vue = {
     async "ju-archiver"() { await this.envoyer({ action: "monde_archiver" }); this.luA = 0; },
     async "ju-passer"() {
       const s = liste(this.d?.serveurs).find((x) => x?.id === "minecraft" && x.local);
+      const reglages = this.d?.mondes?.maj_refusee?.reglages;
+      if (s && reglages) {
+        if (!(await confirmer({ titre: "Changer sans archive ?", texte: `Minecraft passera à ${Object.values(reglages).join(", ")}. Le monde peut être converti : sans archive, pas de retour possible.`, libelle: "Changer quand même", danger: true }))) return;
+        await agir("/api/apps/minecraft/reglages", { noeud: s.noeud, reglages, sans_archive: true });
+        toast("Changement lancé, sans archive du monde.");
+        this.luA = 0;
+        return;
+      }
       if (!s || !(await confirmer({ titre: "Mettre à jour sans archive ?", texte: "Une nouvelle version peut convertir le monde : sans archive, pas de retour possible.", libelle: "Mettre à jour quand même", danger: true }))) return;
       await agir("/api/apps/minecraft/mettre-a-jour", { noeud: s.noeud, sans_archive: true });
       toast("Mise à jour lancée, sans archive du monde.");
       this.luA = 0;
     },
-    async "ju-basculer"({ b, k }) { await this.regler(b, k, this.d?.reglages?.[b]?.[k] !== true); },
+    async "ju-figer"({ v }) {
+      if (!v || !(await confirmer({ titre: `Figer sur ${v} ?`, texte: "Le monde est archivé, puis le serveur redémarre avec ce réglage : les joueurs connectés seront déconnectés un moment.", libelle: "Figer" }))) return;
+      await this.envoyer({ action: "figer", version: v });
+      this.luA = 0;
+    },
+    async "ju-basculer"({ b, k }) {
+      if (b === "reveil" && k === "internet" && this.d?.reglages?.reveil?.internet !== true
+        && !(await confirmer({ titre: "Réveil depuis Internet ?", texte: "N'importe qui pourra alors réveiller ton serveur depuis Internet : le pseudo annoncé n'est pas vérifié à ce moment-là.", libelle: "Autoriser", danger: true }))) return;
+      await this.regler(b, k, this.d?.reglages?.[b]?.[k] !== true);
+    },
     async "ju-choix"({ b, k, v }) { await this.regler(b, k, k === "frequence" ? v : Number(v)); },
     async "ju-heure"({ b }) { const h = this.donnees[`juHeure_${b}`]; if (RE_HEURE.test(h || "")) { await this.regler(b, "heure", h); delete this.donnees[`juHeure_${b}`]; } },
     async "ju-jour"({ j }) {

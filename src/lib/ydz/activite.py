@@ -23,6 +23,8 @@ import re
 import threading
 from collections import deque
 
+from .core import effacable
+
 FICHIER = "/var/log/ydz/activite.jsonl"
 GARDER = 2000
 MARGE = 200
@@ -171,7 +173,8 @@ def libelle(node, path, b, d):
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)
-        return {"montrer": "Carte Wi-Fi invités montrée sur l'écran", "cacher": "Carte Wi-Fi invités cachée"}.get(
+        return {"montrer": "Carte Wi-Fi invités montrée sur l'écran", "cacher": "Carte Wi-Fi invités cachée",
+                "note_vue": "Note sur le Wi-Fi invités lue"}.get(
             b.get("action") if isinstance(b.get("action"), str) else None,
             "Wi-Fi invités effacé" if b.get("ssid") == "" else "Wi-Fi invités enregistré")
     if path == "/api/mode":                       # 1.0.59 : modes en un bouton (liste fermée, rien du client n'est repris)
@@ -380,6 +383,8 @@ class Activite:
     # --- écriture ------------------------------------------------------------------------------------
     def ajouter(self, e):
         e = {k: v for k, v in e.items() if v is not None}
+        if effacable():
+            e["m"] = 1
         with self.lock:
             self._vider(int(self.sys.now()) // 60)
             self.lignes.append(e)
@@ -504,4 +509,18 @@ class Activite:
             l = [e for e in l if e.get("type") == "auto"]
         elif filtre == "erreurs":
             l = [e for e in l if not e.get("ok")]
-        return l[::-1][:limite]
+        return [{k: v for k, v in e.items() if k != "m"} for e in l[::-1][:limite]]
+
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : retire les lignes marquées (core.avec_marque), toutes ou celles d'avant l'instant `avant`, sur le disque aussi."""
+        with self.lock:
+            l = [e for e in self.lignes if not e.get("m") or avant is not None and e["t"] >= avant]
+            if len(l) == len(self.lignes):
+                return
+            self.lignes.clear()
+            self.lignes.extend(l)
+            try:
+                self.sys.write(self.chemin, "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in l), mode=0o640)
+                self.n_fichier = len(l)
+            except Exception:                                # noqa: BLE001
+                pass

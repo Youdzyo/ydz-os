@@ -307,6 +307,19 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await oublier(); const m0 = await milieu(); await dire(); await req('POST', '/api/ecran-vivant', { action: 'message', texte: 'À table !', minutes: 1 }); const m1 = await attendre(async () => (await milieu()) === 'message'); await pause(700); await capture(p, 'ecran-1024-dialogue-message.png');
     await p.tap('.ev-message'); const m2 = await attendre(async () => (await dessus()) === 'jeu');
     verifier('F20', m0 === 'dialogue' && m1 && m2 && !(await p.$('.calque')), 'dialogue resté ouvert, puis message : le message est devant ; touché, le jeu est toujours là', [m0, m1, m2]);
+    // --- fusion : les pages de la 1.0.70 (« Comment rejoindre ») et de la 1.0.71 (routines), avec un dialogue oublié dessus
+    const fusion = {};
+    for (const [page, sel] of [['jeux', '.ju-ecran'], ['routines', '.rt-ecran']]) {
+      const aller2 = () => p.evaluate((x) => import('/js/ecran.js').then((m) => m.visiter(x)), page);
+      await p.touchscreen.tap(3, 597); await aller2(); await p.waitForSelector(sel, { timeout: 9000 }); await pause(300); const l = fusion[page] = [];
+      l.push(await milieu() === 'page'); await oublier(); l.push(await milieu() === 'dialogue');
+      await dire({ crit: true }); l.push(Boolean(await attendre(async () => (await milieu()) === 'alerte'))); await dire({ crit: false }); l.push(Boolean(await attendre(async () => (await milieu()) === 'page')));
+      await p.touchscreen.tap(3, 597); await aller2(); await p.waitForSelector(sel, { timeout: 9000 }); await oublier(); await req('POST', '/api/ecran-vivant', { action: 'message', texte: 'À table !', minutes: 1 }); l.push(Boolean(await attendre(async () => (await milieu()) === 'message')));
+      await p.tap('.ev-message'); l.push(Boolean(await attendre(async () => (await milieu()) === 'page')));
+    }
+    verifier('F25', Object.values(fusion).every((l) => l.length === 6 && l.every(Boolean)), 'pages « Comment rejoindre » et « Routines » de l\'écran : l\'alerte critique et le message passent devant la page et le dialogue oublié', fusion);
+    const jo = await p.evaluate(() => import('/js/scene-tour.js').then(({ joueurs: f }) => { const m = (x) => ({ hub: 'forge', minecraft: { en_ligne: true, noeud: 'forge', noms: ['Pixel_31'], ...x } }); return [m({}), m({ noeud: 'atlas' }), m({ noeud: undefined }), m({ en_ligne: false }), m({ noms: 'x' }), { hub: 'forge', minecraft: null }].map((e) => f(e).length).join(); }));
+    verifier('F26', jo === '1,0,0,0,0,0', 'joueurs en visite : seulement ceux du serveur de la tour, jamais ceux qu\'un autre Pi annonce', jo);
     // --- A72-12 : « Arrêter » visible sans défiler, quel que soit le nom
     const boutons = {};
     for (const nom of ['Pâtes', 'Gratin dauphinois au four 200°', 'W'.repeat(30)]) {

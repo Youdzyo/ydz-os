@@ -18,8 +18,8 @@ export function laScene(e = S.etat) {
   return { reduite: v.invites === true, affection: entier(c.a, 100), gamelle: c.g === true, caresses: entier(c.c, 20), niveau: entier(v.niv, 99), pct: entier(v.pc, 100), calme: entier(v.calme, 99999),
     sauvegardes: entier(v.sauv, 99999), edition: /^\d{4}-\d{2}-\d{2}$/.test(v.ed || "") ? v.ed : "", astuce: v.astuce === true, ouvertes: entier(ech[0], 99), retard: entier(ech[1], 99) };
 }
-/** Les pseudos des joueurs connectés, tels que l'état les donne (la scène les revérifie, et n'en garde que quatre). */
-export const joueurs = (e = S.etat) => (e?.minecraft?.en_ligne === true && Array.isArray(e.minecraft.noms) ? e.minecraft.noms : []);
+/** Les pseudos des joueurs connectés au serveur de la TOUR (1.0.70 : un autre Pi pourrait annoncer n'importe quels noms), tels que l'état les donne (la scène les revérifie, et n'en garde que quatre). */
+export const joueurs = (e = S.etat) => (e?.minecraft?.en_ligne === true && e.minecraft.noeud === e.hub && Array.isArray(e.minecraft.noms) ? e.minecraft.noms : []);
 
 // ------------------------------------------------------------------------------------------------ le chat : les caresses
 // La scène compte chaque appui ; la tour n'en retient que quatre par jour : on les lui envoie groupées, et plus du tout ensuite.
