@@ -1135,7 +1135,7 @@ def tout():
         n.s.pendant_sommeil = pendant
         if nom == "voulu":
             n.s.pc.pendant = lambda c_, n=n: n.hub.wol.wake("pc") if c_.startswith("put") else None
-        tour(n, 10, 9 * 60)
+        tour(n, 10, 13 * 60 + 30)                            # jusqu'après 03:10
         n.s.pendant_sommeil = None
         l = [x["nom"] for x in n.r.journal]
         if nom == "nuit":                                    # et le lendemain matin, un vrai allumage compte
@@ -1396,14 +1396,20 @@ def tout():
     tailles = [m.size for m in tarfile.open(n.s.dossier + "/q.tar").getmembers()]
     verifier("C22", a == 2 and len(arc) == 3 and (d["nombre"], d["illisibles"], len(d["noms"])) == (5, 3, 3) and len(tailles) == 6 and min(tailles) > 0 and any("sauf 3 photos illisibles" in x["texte"] for x in n.alertes),
              "photos illisibles : comptées, nommées, dites ; jamais archivées vides ; aucune archive plus complète retirée ce jour-là", (a, arc, d, tailles, [x["texte"] for x in n.alertes]))
-    n = nuit(photos=2)
+    n = nuit()
+    for k in range(2):
+        photo(n, k)
     n.s.pc.on = True
-    n.hub.archive_photos.tick()
+    n.hub.sauvegarde.lancer(manuel=False)                    # une sauvegarde d'AVANT l'allumage de l'archive ne la fait pas partir
+    tour(n, 60)
+    n.hub.pc_auto.agir({"action": "regler", "photos": {"actif": True}})
     tour(n, 60, 30)
     a = [x for x in n.s.pc.smb if "photos" in x]
     vrai = n.s.pc.commande_smb
     n.s.pc.commande_smb = lambda argv: (lambda r_: Res(r_.rc, r_.out.replace(".tar.enc      A  ", ".tar.enc      A  1"), r_.err))(vrai(argv))
-    n.jusqua(4)
+    n.s.t, n.s.m = n.s.t + 86400, n.s.m + 86400
+    n.hub.sauvegarde.lancer(manuel=False)
+    tour(n, 2, 3)
     e = n.hub.archive_photos.status()
     verifier("C23", not a and "bonne taille" in (e["erreur"] or {}).get("texte", "") and e["derniere"] is None, "pas d'archive avant une sauvegarde de la configuration ; une taille fausse sur le PC est un échec", (a, e["erreur"]))
 
