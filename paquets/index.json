@@ -473,6 +473,38 @@
    "taille": 4010878,
    "sha256": "3c9f2a34dc477b9ae984baeee02fb7b37877eb1dbfe8f65a2bf7f795578a1a04",
    "notes": "notes/1.0.64.md"
+  },
+  {
+   "version": "1.0.65",
+   "titre": "YDZ OS 1.0.65 — Écran et cadre photo",
+   "fichier": "ydz-1.0.65.zip",
+   "taille": 4046564,
+   "sha256": "d379e05a00fc6db10df9ec104371032cdc8d29f03a2a98349125590a49e8f61e",
+   "notes": "notes/1.0.65.md"
+  },
+  {
+   "version": "1.0.66",
+   "titre": "YDZ OS 1.0.66 — Diagnostic et santé du Pi",
+   "fichier": "ydz-1.0.66.zip",
+   "taille": 4129086,
+   "sha256": "0435eb56a78e91fa1e4a6dcf9e161a73557759aeccb9166daef745c2a6979823",
+   "notes": "notes/1.0.66.md"
+  },
+  {
+   "version": "1.0.67",
+   "titre": "YDZ OS 1.0.67 — Apps maîtrisées",
+   "fichier": "ydz-1.0.67.zip",
+   "taille": 4188410,
+   "sha256": "1186a2896b443b1929086f511a2ef74e724cc72518f6a87044742f128c51bfd8",
+   "notes": "notes/1.0.67.md"
+  },
+  {
+   "version": "1.0.68",
+   "titre": "YDZ OS 1.0.68 — Écran vivant",
+   "fichier": "ydz-1.0.68.zip",
+   "taille": 4252746,
+   "sha256": "72288df18e3899833f7b6466ee7085fd21307d60ba4403aece61010a143b7d87",
+   "notes": "notes/1.0.68.md"
   }
  ]
 }

@@ -458,7 +458,7 @@ def a_app_action(n, r):
     if a == "reglages":
         return _task(n.apps.configure(i, r.b.get("reglages"), sig))
     if a == "mettre-a-jour":
-        return _task(n.apps.update(i, sig))
+        return _task(n.apps.update(i, sig, r.b.get("sans_nouvel_acces") is True))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
     # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
@@ -896,7 +896,7 @@ def h_apps_maj_selection(n, r):
         raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
     par_noeud = {}
     for x in l:
-        if not isinstance(x, dict) or x.get("id") not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or x["id"] not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
                 or not re.fullmatch(r"[a-z0-9-]{1,32}", x["noeud"]):
             raise ApiError(400, "Sélection invalide.", "apps")
         ids = par_noeud.setdefault(x["noeud"], [])
@@ -980,7 +980,7 @@ def h_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "supprimer les données de %s" % nettoyer_nom(app.get("nom", r.p["id"])))
     if r.b.get("permissions") is not None:
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions") if k in r.b}
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_nouvel_acces") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -1562,22 +1562,30 @@ def h_wifi_invite_set(n, r):
     a, w = r.b.get("action"), n.hub.wifi_invite
     if a == "cacher" and set(r.b) == {"action"}:
         out = w.cacher()
+    elif a == "note_vue" and set(r.b) == {"action"}:
+        exiger_preuve_forte(n, r.ctx, "fermer cette note")   # B68-05 : ni l'écran seul, ni un jeton
+        if not w.note_vue():
+            r.ctx["pas_de_journal"] = True                   # déjà lue : rien à écrire
+        out = w.status()
     elif a == "montrer" and set(r.b) <= {"action", "clair"}:
         exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
-        out = w.montrer(r.b.get("clair", False))
+        clair = r.b.get("clair", False)
         if not n.hub.maison.nuit()["en_cours"]:
             n.hub.screen.activity()
             n.hub.maison._ecrire_nuit()
+        out = w.montrer(clair)
     elif r.b == {"ssid": ""}:
         exiger_preuve_forte_si_pin(n, r.ctx, "effacer le Wi-Fi invités")
         out = w.regler(r.b)
     elif "action" in r.b:
-        raise ApiError(400, "Action inconnue (montrer, cacher).", "action")
+        raise ApiError(400, "Action inconnue (montrer, cacher, note_vue).", "action")
     else:
         exiger_preuve_forte(n, r.ctx, "enregistrer le Wi-Fi invités")
         out = w.regler(r.b)
     n.hub.publier()
-    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present())
+    c = out["carte"]                      # A68-07 : la vérité : affichée maintenant, ou en attente et pourquoi
+    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present(), affichee=bool(c and c["fin"]),
+                attente_raison=w.raison() if c and not c["fin"] else None)
 
 
 # --- agents assistants + Canal Claude (1.0.19) -----------------------------------------------------------
@@ -1722,7 +1730,7 @@ def _client(r):
 @route("GET", "/api/ecran-vivant", "lecture", hub=True)
 def h_ecran_vivant(n, r):
     etat = n.hub.ecran_vivant.status()
-    return dict(etat, file=[]) if ecran_seul(n, r.ctx) else etat
+    return dict(etat, file=[], non_montres=[]) if ecran_seul(n, r.ctx) else etat
 
 
 @route("POST", "/api/ecran-vivant", "action", hub=True)
@@ -1740,7 +1748,7 @@ def h_ecran_vivant_set(n, r):
     etat, plus = n.hub.ecran_vivant.agir(r.b, client=_client(r), reveil_permis=fort)
     n.hub.publier()
     if ecran_seul(n, r.ctx):
-        etat = dict(etat, file=[])
+        etat = dict(etat, file=[], non_montres=[])
     return dict(etat, ok=True, **plus)
 
 

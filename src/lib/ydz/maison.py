@@ -368,7 +368,8 @@ class Maison:
         return round(lat, 4), round(lon, 4), ville_propre(r0.get("name")) or ville_propre(ville)
 
     # --- nuit ----------------------------------------------------------------------------
-    def nuit(self):
+    def nuit(self, modes=True):
+        """Nuit de l'écran. `modes` faux (B68-03) : la plage RÉGLÉE seule, sans la nuit qu'impose un mode."""
         r = self.reglages()
         maintenant = self.sys.now()
         t = time.localtime(maintenant)
@@ -387,7 +388,7 @@ class Maison:
             out.update(debut_effectif=r["nuit_debut"], fin_effective=r["nuit_fin"])
         out["en_cours"] = bool(r["nuit_actif"]) and en_cours
         # 1.0.59 : un mode (Nuit, Absent, Cinéma) met l'écran en nuit TOUT DE SUITE, sans attendre l'heure
-        force = self._ecran_force()
+        force = self._ecran_force() if modes else None
         if force:
             out.update(en_cours=True, mode=force, force_par_mode=True)
         return out

@@ -609,6 +609,28 @@ try:
     n.hub.modes.agir({"mode": "normal"})
     ci.tick()
     verifier("Z8c", film == 0 and sc.luminosite() == 30 and len(ecrits) == 2, "A69-08b : écran éteint par un film : aucune commande ; appliquée quand il se rallume", (film, ecrits))
+    # F : la veille de la télécommande (1.0.68) contre la luminosité du soleil et le Pomodoro
+    s, n, sc, ci = ecran()
+    n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=False))
+    ecrits = []
+    vrai_f = s.write_sys
+    s.write_sys = lambda p_, *a, **k: (ecrits.append(p_), vrai_f(p_, *a, **k))[1]
+    ev = n.hub.ecran_vivant
+    a_(s, ci, COUCHER - 1800)
+    ev.agir({"action": "tele", "commande": "veille"})
+    ecrits.clear()
+    n.hub.pomodoro.agir({"action": "demarrer"})
+    modes_ = set()
+    for _ in range(3 * 1800):                                # 3 h : le soleil se couche, la séance passe ses 8 phases et rend le mode
+        s.t, s.m = s.t + 2, s.m + 2
+        for x_ in (n.hub.modes, ev, n.hub.pomodoro, ci, sc):
+            x_.tick()
+        modes_.add(n.hub.modes.actif())
+    veille_ = sc.asleep, ev.veille is not None, [x_ for x_ in ecrits if "backlight" in x_], modes_, n.hub.pomodoro.status()["actif"]
+    ev.agir({"action": "tele", "commande": "allumer"})
+    verifier("F3", veille_ == (True, True, [], {"travail", "normal"}, False) and not sc.asleep and sc.luminosite() == 30 and ecrits,
+             "veille de la télécommande : ni le coucher du soleil, ni un Pomodoro entier ne la lèvent, aucune commande à l'écran ; rallumé, il prend 30 %", (veille_, sc.asleep, sc.luminosite()))
+
     s, n, sc, ci = ecran()
     s.t += 400 * 86400
     sc.set(luminosite=60)
@@ -734,12 +756,13 @@ try:
     bons = {"combien font 12 fois 7": "12 × 7 = 84.", "20 % de 85": "20" + NB + "% de 85 = 17.", "250 grammes en onces": "250 grammes font environ 8,82 onces.", "3 plus 4 fois 2": "3 + 4 × 2 = 11.",
             "85 moins 20 %": "85 − 20" + NB + "% = 68.", "100 divisé par 3": "100 ÷ 3 ≈ 33,3333.", "180 degrés en fahrenheit": "180 degrés Celsius font 356 degrés Fahrenheit.",
             "Dis Siri, combien font deux mille trois cents plus quatre-vingt-dix-sept s'il te plaît ?": "2" + NB + "300 + 97 = 2" + NB + "397.", "2 cuillères à soupe en ml": "2 cuillères à soupe font 30 millilitres.",
-            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "1 livre en grammes": "1 livre anglaise (453,6 g) fait environ 453,59 grammes.", "0,12345 fois 1": "0,1235 × 1 ≈ 0,1235.", "moins 0,12345 fois 1": "−0,1235 × 1 ≈ −0,1235.",
+            "combien de cl dans une tasse": "1 tasse (250 ml) fait 25 centilitres.", "0,1 + 0,2": "0,1 + 0,2 = 0,3.", "1 livre en grammes": "1 livre anglaise (453,6 g) fait environ 453,59 grammes.", "0,12345 fois 1": "0,1235 × 1 ≈ 0,1235.", "250g en onces": "250 grammes font environ 8,82 onces.", "5km en miles": "5 kilomètres font environ 3,11 miles.", "1,5kg en g": "1,5 kilo fait 1\u00a0500 grammes.", "1 000g en kg": "1\u00a0000 grammes font 1 kilo.", "1 000 plus 1": "1\u00a0000 + 1 = 1\u00a0001.",
+            "moins 0,12345 fois 1": "−0,1235 × 1 ≈ −0,1235.",
             "0.125 fois 8": "0,125 × 8 = 1.", "5 divisé par zéro": "On ne peut pas diviser par zéro."}
     lus = {q_: (calculs.repondre(q_) or {}).get("texte") for q_ in bons}
     verifier("K1", lus == bons, "%d calculs et conversions justes" % len(bons), {k: v_ for k, v_ in lus.items() if v_ != bons[k]})
     faux = ["12", "20 %", "2 puissance 9999", "2**99999", "9^9", "5² + 3", "(3+4)", "1,2,3 + 4", "12/05/2026", "24/12/2026", "3-4-2026", "14:30 + 2", "12 fois", "fois 12", "3 plus 4 et lance le minuteur", "250 grammes en litres", "10 euros en dollars",
-            "-300 celsius en kelvin", "-5 grammes en kg", "__import__('os')", "exec 3 + 4", "9" * 13 + " + 1", "999999999999 * 999999999999", "+".join("1" * 60), "mille " * 30, "1e9 + 1", "0xff + 1", "0x10 plus 1", "0x10", "5e3 + 1", "10g en onces", "12x7", "12/05", "05/12", "007 plus 1", "1.000 plus 1", "1,000 plus 1", "12.500 fois 2", "nan + 1", "x + 1",
+            "-300 celsius en kelvin", "-5 grammes en kg", "__import__('os')", "exec 3 + 4", "9" * 13 + " + 1", "999999999999 * 999999999999", "+".join("1" * 60), "mille " * 30, "1e9 + 1", "0xff + 1", "0x10 plus 1", "0x10", "5e3 + 1", "10z en g", "0x10g en kg", "1m80 en cm", "007g en kg", "1.000g en kg", "0x1c", "12x7", "12/05", "05/12", "007 plus 1", "1.000 plus 1", "1,000 plus 1", "12.500 fois 2", "nan + 1", "x + 1",
             "٣ + ٤", "3 \u00d7", "", " ", "combien", "combien de données", "minuteur de 10 minutes"]
     compris = [q_ for q_ in faux if calculs.repondre(q_) is not None]
     verifier("K2", not compris and calculs.repondre(None) is None and calculs.repondre("1+" * 5000 + "1") is None, "%d phrases douteuses : pas comprises" % len(faux), compris)
@@ -759,7 +782,7 @@ try:
     verifier("K5", o["ok"] and o["texte"] == "12 × 7 = 84." and o["_journal"] == "calcul" and not o2["ok"], "par « Parler à la tour » ; sinon, rien n'est fait", (o, o2))
     verifier("K2b", calculs.repondre("1 plus 1" + " " * 20) and calculs.repondre("1 plus 1" + " " * 200) is None, "une phrase trop longue n'est pas un calcul")
     # A69-01 : les lectures d'avant qui parlent de courses
-    avant68 = {"la météo pour les courses": "meteo", "donne la météo pour les courses": "meteo", "comment va la tour pour les courses": "etat", "courses données": "donnees", "affiche pense aux courses": "message"}
+    avant68 = {"la météo pour les courses": "meteo", "donne la météo pour les courses": "meteo", "comment va la tour pour les courses": "etat", "courses données": "donnees", "affiche le message pense aux courses": "message"}
     verifier("Z1", {q_: (intentions(q_) or [("rien",)])[0][0] for q_ in avant68} == avant68 and all(not intentions(q_) for q_ in ("les courses", "je pars faire les courses", "supprime le lait de la liste de courses")),
              "A69-01 : ces phrases retrouvent leur réponse de la 1.0.68", {q_: intentions(q_) for q_ in avant68})
     noms = lambda q_: [a["nom"] for k in intentions(q_) if k[0] == "courses" for a in k[1]["articles"]]      # noqa: E731
@@ -767,8 +790,23 @@ try:
          "ajoute " + ", ".join("truc" for _ in range(8)) + " à la liste de courses": ["Truc"] * 8, "ajoute " + ", ".join("truc" for _ in range(9)) + " à la liste de courses": [],
          "ajoute du café sans sucre à la liste de courses": [], "ajoute plus de lait à la liste de courses": [], "évite d'ajouter du lait à la liste de courses": []}
     verifier("Z11", {q_: noms(q_) for q_ in l} == l and intentions("ajoute du café sans sucre à la liste de courses") == [("negation", {})], "A69-11 : virgules et « et » séparent, 8 articles au plus ; un mot de refus arrête tout", {q_: noms(q_) for q_ in l if noms(q_) != l[q_]})
-    anciennes = {"mode cinéma pendant 3 heures": "mode", "minuteur de 10 minutes pour les pâtes": "minuteur", "comment va la tour": "etat", "affiche pense aux courses": "message", "combien de données": "donnees", "demande à l'équipe combien font 2 plus 2": "agents"}
+    anciennes = {"mode cinéma pendant 3 heures": "mode", "minuteur de 10 minutes pour les pâtes": "minuteur", "comment va la tour": "etat", "affiche le message pense aux courses": "message", "combien de données": "donnees", "demande à l'équipe combien font 2 plus 2": "agents"}
     verifier("K6", all(intentions(q_)[0][0] == i_ for q_, i_ in anciennes.items()), "les phrases d'avant marchent comme avant", {q_: intentions(q_) for q_ in anciennes})
+
+    # ============================================================================================ F. fusion avec la 1.0.68 finale
+    # Les phrases de 1.0.68-ecran.py (107 + 85 qui n'affichent rien, 38 qui affichent) ne deviennent ni un article ni un calcul
+    import ast
+    arbre = ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "1.0.68-ecran.py"), encoding="utf-8").read())
+    listes = {x_.targets[0].id: ast.literal_eval(x_.value) for x_ in ast.walk(arbre) if isinstance(x_, ast.Assign) and isinstance(x_.targets[0], ast.Name) and x_.targets[0].id in ("CONTRE", "AUDIT", "NETTES")}
+    lu_ = lambda q_: [k_[0] for k_ in intentions(q_)]      # noqa: E731
+    mal = [q_ for q_ in listes["CONTRE"] + listes["AUDIT"] if {"message", "courses", "calcul"} & set(lu_(q_))] + [q_ for q_ in listes["NETTES"] if lu_(q_) != ["message"]]
+    verifier("F1", [len(listes[k_]) for k_ in ("CONTRE", "AUDIT", "NETTES")] == [107, 85, 38] and not mal, "les 230 phrases de la 1.0.68 : ni article, ni calcul ; les 38 nettes affichent, et rien d'autre", mal)
+    croisees = {"ajoute lait, pain et œufs à la liste de courses": ["courses"], "mets du lait sur la liste de courses": ["courses"], "mets 250 g de beurre et du lait sur la liste de courses": ["courses"], "ajoute du maïs à la liste de courses": ["courses"], "ajoute un soufflé à la liste de courses": ["courses"],
+                "mets sur l'écran du lait sur la liste de courses": [], "mets sur l'écran : ajoute du lait à la liste de courses": [], "mets du lait sur l'écran et sur la liste de courses": [], "ajoute du lait murmure-t-elle à la liste de courses": [], "ajoute un message à la liste de courses": [],
+                "mets sur l'écran : lait, pain et œufs": ["message"], "affiche le message : pain à la liste de courses": ["message"], "affiche le message : 3 fois 4": ["message"], "affiche le message : 250g en onces": ["message"], "mets sur l'écran 12 + 3": ["message"],
+                "combien font 3 fois 4": ["calcul"], "250g en onces": ["calcul"], "affiche combien font 3 fois 4": ["question"], "écris sur l'écran : combien font 3 fois 4": ["question"], "affiche le message combien font 3 fois 4": ["question"], "affiche 3 fois 4": ["negation"],
+                "mets sur l'écran pomodoro": [], "mets sur l'écran la liste de courses": [], "lis la liste de courses": ["courses_lire"]}
+    verifier("F2", {q_: lu_(q_) for q_ in croisees} == croisees, "article, message ou calcul : une seule lecture par phrase", {q_: lu_(q_) for q_ in croisees if lu_(q_) != croisees[q_]})
 
     # les listes fermées de la page sont celles du démon
     from ydz import pomodoro as PO, resume_soir as RS
@@ -828,6 +866,9 @@ try:
              "une journée entière sur une tour qui n'a rien réglé : ni notification, ni mode, ni luminosité, ni écriture", env)
     from ydz import notifs as NO
     b_ = {k: NO.Limiteur.budget({"type": k, "niveau": "info"}) for k in ("meteo", "resume_soir")}
+    b_apps = NO.Limiteur.budget({"type": "app_suivi", "niveau": "info"})
+    verifier("F4", b_apps == "app_suivi" and NO.Limiteur.BUDGETS["app_suivi"] == 6 and len(set(NO.IDS_TYPES)) == len(NO.IDS_TYPES) and [t_[2] for t_ in NO.TYPES if t_[0] == "app_suivi"][0].endswith("manque son horaire ou reste suspendue plus de 24 h."),
+             "fusion : les types et budgets de la 1.0.68 sont intacts à côté de météo et résumé", b_apps)
     verifier("N2", all(k in NO.IDS_TYPES and k in NO.TITRES and v_ == k and v_ in NO.Limiteur.BUDGETS for k, v_ in b_.items()), "types de notification déclarés, budget à part", b_)
     s, n = nouveau()
     hub = n.hub

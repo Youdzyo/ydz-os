@@ -25,7 +25,9 @@ ESPACE = "\u00a0"
 RE_JETON = re.compile(r"\s*(?:(\d{1,3}(?: \d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?![.,]?\d)|([a-z]+)|([-+*/%°\u00d7\u00f7\u2212\u2013]))", re.A)
 # Écritures ambiguës (A69-02) : une lettre collée à un chiffre (« 0x10 », « 5e3 »), un zéro en tête (« 12/05 », « 007 »), un point ou
 # des zéros qui peuvent séparer des milliers (« 1.000 », « 1,000 »)
-RE_AMBIGU = re.compile(r"\d[a-z]|[a-z]\d|(?<![\d.,])0\d|(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3}(?!\d)|,000(?!\d))", re.A)
+RE_AMBIGU = re.compile(r"\d[a-z]|[a-z]\d|(?<![\d.,])(?<!\d )0\d|(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3}(?!\d)|,000(?!\d))", re.A)
+# Seule exception : un nombre suivi d'une unité de la liste fermée (« 250g », « 5km ») ; elle est détachée avant de regarder
+# (RE_COLLE, sous la liste). Ni « 0x10g », ni « 1m80 ».
 RE_DATE = re.compile(r"\d\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d", re.A)
 OPERATEURS = ((("multiplie", "par"), "*"), (("divise", "par"), "/"), (("plus",), "+"), (("moins",), "-"), (("fois",), "*"),
               (("x",), "*"), (("+",), "+"), (("-",), "-"), (("\u2212",), "-"), (("\u2013",), "-"), (("*",), "*"),
@@ -74,6 +76,8 @@ _U = {
 }
 UNITES = {k: {"grandeur": v[0], "facteur": Fraction(v[1]) if v[1] else None, "noms": (v[2], v[3])} for k, v in _U.items()}
 ECRITURES = sorted(((tuple(e.split()), k) for k, v in _U.items() for e in v[4].split("|")), key=lambda x: -len(x[0]))
+RE_COLLE = re.compile(r"(?<![a-z\d.,])(\d+(?:[.,]\d+)?)(%s)(?![a-z\d])" % "|".join(
+    sorted((e[0] for e, _ in ECRITURES if len(e) == 1 and e[0].isalpha()), key=len, reverse=True)), re.A)
 
 
 def _nombres_en_lettres():
@@ -142,6 +146,7 @@ def _jetons(texte):
     t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)                    # « vingt-cinq »
     t = re.sub(r"(?<=[a-z]),(?=\s)", " ", t)                       # « dis Siri, combien… »
     t = re.sub(r"[\s=?!.]+$", "", re.sub(r"\s+", " ", t)).strip()
+    t = RE_COLLE.sub(r"\1 \2", t)
     if RE_DATE.search(t) or RE_AMBIGU.search(t):
         return None
     out, i = [], 0

@@ -14,7 +14,9 @@ import re
 
 PROFONDEUR = 40
 TAILLE_MAX = 200_000
+LIGNE_MAX = 2000               # A67-10 : une ligne plus longue n'est pas lue (coût de l'analyse, borné)
 RE_CLE = re.compile(r"""^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s"'\[\]{}#&*!|>%@`,?:-][^#]*?|-[^\s#][^#]*?))\s*:(?:\s+(.*)|)$""")
+RE_AMBIGU = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
 RE_BLOC = re.compile(r"^([|>])([+-]?)$")
 ECHAPPEMENTS = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/", "0": "\0", "e": "\x1b", " ": " "}
 
@@ -138,8 +140,13 @@ class _Ligne:
                     raise ErreurYaml("élément vide")
                 out.append(self.valeur(prof + 1))
             else:
-                k = self._guillemets() if c in "\"'" else self._nu(":,}")
+                # A67-02 : une clé en ligne passe par le même contrôle qu'une valeur : étiquetée (!!str), ancrée (&a), « ? »,
+                # alias… elle n'est jamais prise pour une clé ordinaire. Clé nue : « : » doit être suivi d'une espace.
+                nue = c not in "\"'"
+                k = _texte_nu(self._nu(":,}"), True) if nue else self._guillemets()
                 self._espaces()
+                if nue and self.t[self.i + 1:self.i + 2] not in (" ", "[", "{"):
+                    raise ErreurYaml("clé en ligne ambiguë")
                 if self.t[self.i:self.i + 1] != ":" or not k or k in out or k == "<<":
                     raise ErreurYaml("dictionnaire en ligne invalide")
                 self.i += 1
@@ -280,6 +287,11 @@ def lire(texte):
     """Le document (dict, liste ou texte). Lève ErreurYaml si la moindre chose sort du sous-ensemble connu."""
     if not isinstance(texte, str) or len(texte) > TAILLE_MAX:
         raise ErreurYaml("fichier absent ou trop gros")
+    # tabulations, retours chariot et séparateurs de ligne exotiques : les lecteurs YAML ne les comprennent pas tous pareil
+    if RE_AMBIGU.search(texte, 1 if texte.startswith("\ufeff") else 0):
+        raise ErreurYaml("caractère de contrôle")
+    if any(len(l) > LIGNE_MAX for l in texte.splitlines()):
+        raise ErreurYaml("ligne trop longue")
     b = _Blocs(texte.lstrip("\ufeff"))
     s = b.voir()
     if s is None:

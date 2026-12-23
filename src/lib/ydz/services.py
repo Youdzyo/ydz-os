@@ -228,7 +228,7 @@ class Screen:
 
     def dormir(self):
         """1.0.68 : mise en veille tout de suite ; un toucher (ou une sonnerie) la termine, comme la veille ordinaire. Un écran
-        HDMI n'a pas de rétroéclairage à couper : c'est maison._ecrire_nuit qui éteint sa sortie."""
+        sans rétroéclairage pilotable reste allumé : sa page devient noire (voir ecran_vivant.py, qui borne cette veille)."""
         self.asleep = True
         self._apply()
 
