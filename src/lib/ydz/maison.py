@@ -32,7 +32,11 @@ DEFAUTS = {
     # 1.0.60 : cadre photo (une page de plus dans la rotation, éteinte par défaut ; voir photos.py)
     "cadre_actif": False, "cadre_duree_s": 30, "cadre_ordre": "aleatoire", "cadre_plage": False,
     "cadre_debut": "08:00", "cadre_fin": "22:00", "cadre_seul": False, "cadre_horloge": "bas-droite",
+    # 1.0.65 : ce que le cadre joue ("tout", "ce-mois" : ce mois-ci les années passées, "mois:AAAA-MM", "annee:AAAA",
+    # "album:<id>"), photo du jour (dans la fenêtre du rapport du matin), fond animé de l'accueil : éteints par défaut
+    "cadre_source": "tout", "photo_jour": False, "fond_anime": False,
 }
+RE_SOURCE_CADRE = re.compile(r"tout|ce-mois|mois:[0-9]{4}-(?:0[1-9]|1[0-2])|annee:[0-9]{4}|album:[0-9a-f]{8}")
 CADRE_DUREE = (10, 300)            # 1.0.60 : secondes par photo
 CADRE_ORDRES = ("aleatoire", "date")
 CADRE_HORLOGES = ("bas-droite", "bas-gauche", "haut-droite", "haut-gauche", "aucune")
@@ -40,7 +44,8 @@ METEO_S = 15 * 60                  # météo : toutes les 15 min
 METEO_ECO_S = 3 * 3600             # 1.0.59 : mode économie de données (forfait 4G) : toutes les 3 h
 METEO_REESSAI_S = 3 * 60           # pas encore de météo : nouvel essai après 3 min (30 min en économie)
 HEURES_REGLAGES = ("nuit_debut", "nuit_fin", "matin_debut", "matin_fin", "cadre_debut", "cadre_fin")
-BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul")
+BOOLEENS_REGLAGES = ("nuit_actif", "matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul",
+                     "photo_jour", "fond_anime")
 DECALAGE_MIN, DECALAGE_MAX = -120, 240
 
 # codes météo WMO (Open-Meteo) -> (texte, icône)
@@ -240,6 +245,8 @@ class Maison:
             r["cadre_ordre"] = DEFAUTS["cadre_ordre"]
         if r.get("cadre_horloge") not in CADRE_HORLOGES:
             r["cadre_horloge"] = DEFAUTS["cadre_horloge"]
+        if not (isinstance(r.get("cadre_source"), str) and RE_SOURCE_CADRE.fullmatch(r["cadre_source"])):
+            r["cadre_source"] = DEFAUTS["cadre_source"]
         for k in ("nuit_decalage_coucher", "nuit_decalage_lever"):
             if type(r.get(k)) is not int or not DECALAGE_MIN <= r[k] <= DECALAGE_MAX:
                 r[k] = DEFAUTS[k]
@@ -259,7 +266,7 @@ class Maison:
             if not isinstance(b["nuit_actif"], bool):
                 raise ApiError(400, "Champ « nuit_actif » invalide.", "nuit_actif")
             r["nuit_actif"] = b["nuit_actif"]
-        for k in ("matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul"):
+        for k in ("matin_actif", "matin_detail", "cadre_actif", "cadre_plage", "cadre_seul", "photo_jour", "fond_anime"):
             if k in b:
                 if not isinstance(b[k], bool):
                     raise ApiError(400, "Champ « %s » invalide (vrai ou faux)." % k, k)
@@ -292,6 +299,13 @@ class Maison:
             if b["cadre_horloge"] not in CADRE_HORLOGES:
                 raise ApiError(400, "Place de l'horloge inconnue.", "cadre_horloge")
             r["cadre_horloge"] = b["cadre_horloge"]
+        if "cadre_source" in b:
+            v = b["cadre_source"]
+            if not isinstance(v, str) or not RE_SOURCE_CADRE.fullmatch(v) \
+                    or (v.startswith("album:") and not self.hub.photos.album_existe(v[6:])):
+                raise ApiError(400, "Le cadre joue toutes les photos, ce mois-ci les années passées, un mois, une année "
+                                    "ou un de tes albums.", "cadre_source")
+            r["cadre_source"] = v
         if "nuit_mode" in b:
             if b["nuit_mode"] not in ("eteint", "horloge"):
                 raise ApiError(400, "La nuit, l'écran peut être « eteint » ou « horloge ».", "nuit_mode")
@@ -562,11 +576,32 @@ class Maison:
         dans = not r["cadre_plage"] or dans_plage(t.tm_hour * 60 + t.tm_min, r["cadre_debut"], r["cadre_fin"])
         return {"actif": r["cadre_actif"], "duree_s": r["cadre_duree_s"], "ordre": r["cadre_ordre"],
                 "plage": r["cadre_plage"], "debut": r["cadre_debut"], "fin": r["cadre_fin"], "seul": r["cadre_seul"],
-                "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans)}
+                "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans), "source": self._source(r)}
+
+    def _source(self, r):
+        """1.0.65 : un album supprimé depuis : le cadre rejoue toutes les photos (calculé, sans rien réécrire)."""
+        s = r["cadre_source"]
+        photos = getattr(self.hub, "photos", None)
+        if s.startswith("album:") and photos is not None and photos.index is not None and not photos.album_existe(s[6:]):
+            return "tout"
+        return s
+
+    def photo_jour(self, matin):
+        """1.0.65 : la photo du jour, dans la fenêtre du rapport du matin. Mémoire seulement (appelé par /api/etat)."""
+        out = {"actif": self.reglages()["photo_jour"], "en_cours": False, "id": None, "annees": None}
+        photos = getattr(self.hub, "photos", None)
+        if out["actif"] and matin["en_cours"] and photos is not None:
+            p = photos.photo_du_jour(self.sys.now())
+            if p:
+                out.update(en_cours=True, **p)
+        return out
 
     def status(self, nodes=None):
         r = self.reglages()
-        return {"nuit": self.nuit(), "matin": self.matin(), "cadre": self.cadre(), "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
+        matin = self.matin()
+        return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "photo_jour": self.photo_jour(matin),
+                "fond_anime": r["fond_anime"],
+                "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}

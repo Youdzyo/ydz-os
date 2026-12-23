@@ -1116,6 +1116,9 @@ def h_sauvegarde_set(n, r):
     # de la tour : code PIN pour l'activer (le couper reste libre).
     if r.b.get("inclure_donnees_apps") is True:
         exiger_preuve_forte(n, r.ctx, "inclure les données des apps dans la sauvegarde")
+    # 1.0.65 : les photos du cadre sont personnelles : même règle pour les faire sortir de la tour.
+    if r.b.get("inclure_photos") is True:
+        exiger_preuve_forte(n, r.ctx, "inclure les photos du cadre dans la sauvegarde")
     return dict(n.hub.sauvegarde.regler(r.b), ok=True)
 
 
@@ -1476,6 +1479,15 @@ def h_photos_supprimer(n, r):
     if r.b.get("tout") is True:
         return dict(n.hub.photos.supprimer(tout=True), ok=True)
     return dict(n.hub.photos.supprimer(r.b.get("id")), ok=True)
+
+
+@route("POST", "/api/photos/albums", "action", hub=True)
+def h_photos_albums(n, r):
+    """1.0.65 : créer, renommer, remplir, vider ou supprimer un album. Ranger les photos s'écrit sur la tour : même niveau
+    que l'ajout (« action » et preuve forte dès qu'un code est choisi) : l'écran de la tour seul lit, sans rien ranger."""
+    exiger_preuve_forte_si_pin(n, r.ctx, "ranger les photos de la tour")
+    return dict(n.hub.photos.regler_album(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?")),
+                ok=True)
 
 
 # --- rapport du mois (1.0.60) : voir ydz/rapport.py ------------------------------------------------------------------

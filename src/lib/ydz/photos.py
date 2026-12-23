@@ -5,7 +5,8 @@ service peut y écrire sans changer l'unité (ProtectSystem=true laisse /var éc
 /srv/ydz, que les apps Docker montent dans leurs conteneurs ; apps.check_settings refuse d'ailleurs tout chemin de
 réglage d'app qui vaut, contient ou est contenu dans /var/lib/ydz ou ce dossier. Le dossier est en 0700, chaque photo
 en 0600 : seul le démon les lit, et il les sert par l'API (session PIN, ou écran de la tour), jamais par l'espace
-visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go) :
+visiteurs ni anonymement. Les photos ne sont PAS dans la sauvegarde vers le PC (sauvegarde.EXCLUS : jusqu'à 2 Go),
+sauf si Justin le demande (1.0.65, réglage « Inclure les photos du cadre », éteint par défaut : voir pour_sauvegarde) :
 les originaux restent sur le téléphone. B60-01 : le démon ne lit, ne déplace, ne copie et ne supprime JAMAIS rien
 sous l'ancien emplacement de développement /srv/ydz/cadre-photo (jamais publié) : un conteneur aurait pu le préparer.
 Le dossier neuf est créé par le démon lui-même (mkdir 0700), puis ouvert en O_DIRECTORY | O_NOFOLLOW et vérifié
@@ -42,7 +43,19 @@ Index : index.json dans le même dossier, écrit à chaque ajout ou suppression 
 reconstruit à partir des fichiers présents (mêmes contrôles), A60-05 : au plus 600 fichiers relus et 20 s, HORS du
 verrou des photos et jamais depuis /api/etat (resume() ne lit que ce qui est en mémoire). Fichiers temporaires
 orphelins (démon tué pendant un envoi) supprimés au chargement (A60-09).
+
+1.0.65, dates : la date de prise de vue est lue dans l'EXIF AVANT son retrait, vérifiée strictement (vraie date, entre
+1970 et demain) et gardée UNIQUEMENT dans l'index, au jour près ({"d": "AAAA-MM-JJ", "ds": "p"}) ; à défaut, le jour de
+l'ajout ("ds": "a"). Jamais l'heure, jamais la position GPS (elle n'est même pas lue), jamais rien dans le fichier servi.
+Une photo d'un index 1.0.60 (sans « d ») prend son jour d'ajout, en mémoire ; l'index n'est réécrit qu'au prochain
+changement.
+
+1.0.65, albums : ceux par mois et par année se déduisent des dates (rien à garder). Les albums de Justin sont dans
+albums.json, à part de l'index (ajouter une photo ne réécrit pas les albums) : 20 au plus, nom nettoyé de 40 caractères,
+des identifiants de photos connues seulement. Une demande = une écriture au plus, même pour 500 photos ; 60 demandes par
+minute et par client. La tour ne reconnaît ni visages ni lieux : c'est Justin qui range.
 """
+import calendar
 import hashlib
 import json
 import os
@@ -51,6 +64,8 @@ import secrets
 import stat
 import struct
 import threading
+import time
+import unicodedata
 import zlib
 
 from .core import ApiError
@@ -58,6 +73,11 @@ from .core import ApiError
 DOSSIER = "/var/lib/ydz/cadre-photo"
 ANCIEN_DOSSIER = "/srv/ydz/cadre-photo"     # B60-01 : jamais lu ni touché ; seulement refusé comme réglage d'app
 INDEX = "index.json"
+ALBUMS = "albums.json"                 # 1.0.65 : albums de Justin (20 au plus)
+MAX_ALBUMS, MAX_NOM_ALBUM = 20, 40
+MAX_FICHIER_ALBUMS = 1024 * 1024       # 20 albums × 500 identifiants × 35 octets = 350 Ko au plus
+DEBIT_ALBUMS = 60                      # demandes sur les albums, par minute et par client
+ANNEE_MIN = 1970                       # une date de prise de vue plus ancienne est refusée (appareil mal réglé)
 MAX_OCTETS = 12 * 1024 * 1024          # une photo (corps de la requête)
 MAX_PHOTOS = 500
 MAX_TOTAL = 2 * 1000 ** 3              # 2 Go en tout
@@ -72,7 +92,12 @@ MAX_SEGMENTS = 20000                   # segments JPEG / blocs PNG ou WebP parco
 TYPES = {"jpeg": ("jpg", "image/jpeg"), "png": ("png", "image/png"), "webp": ("webp", "image/webp")}
 RE_ID = re.compile(r"[0-9a-f]{32}")
 RE_FICHIER = re.compile(r"([0-9a-f]{32})\.(jpg|png|webp)")
-RE_TMP = re.compile(r"\.(envoi|index)-[0-9a-f]{16}\.tmp")
+RE_ALBUM = re.compile(r"[0-9a-f]{8}")
+RE_JOUR = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
+RE_DATE_EXIF = re.compile(rb"([0-9]{4}):([0-9]{2}):([0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2}")
+RE_NOM_SALE = re.compile(r"[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f"
+                         r"\ufeff\ufff0-\uffff\ud800-\udfff\U000e0000-\U000e0fff]")
+RE_TMP = re.compile(r"\.(envoi|index|albums)-[0-9a-f]{16}\.tmp")
 MAX_RELUS, MAX_RELUS_S = 600, 20.0     # A60-05 : reconstruction de l'index bornée
 EXT_TYPE = {v[0]: k for k, v in TYPES.items()}
 
@@ -128,6 +153,60 @@ def orientation_exif(seg):
     return None
 
 
+def jour_valide(a, m, j, maxi=None):
+    """« AAAA-MM-JJ » si c'est un vrai jour du calendrier, de 1970 à `maxi` (un « AAAA-MM-JJ » lui aussi), sinon None."""
+    if not (ANNEE_MIN <= a <= 9999 and 1 <= m <= 12 and 1 <= j <= calendar.monthrange(a, m)[1]):
+        return None
+    out = "%04d-%02d-%02d" % (a, m, j)
+    return out if maxi is None or out <= maxi else None
+
+
+def _entrees_ifd(t, o, ifd):
+    """Entrées (étiquette, type, nombre, position de la valeur) d'un répertoire TIFF, 256 au plus, chaque lecture bornée."""
+    if ifd < 8 or ifd + 2 > len(t):
+        return
+    (n,) = struct.unpack(o + "H", t[ifd:ifd + 2])
+    for i in range(min(n, 256)):
+        p = ifd + 2 + 12 * i
+        if p + 12 > len(t):
+            return
+        yield struct.unpack(o + "HHI", t[p:p + 8]) + (p + 8,)
+
+
+def date_exif(bloc):
+    """1.0.65 : jour de la prise de vue (« AAAA-MM-JJ ») lu dans un bloc EXIF (avec ou sans l'en-tête « Exif »), ou None.
+    Seules les étiquettes DateTimeOriginal (9003) et, à défaut, DateTimeDigitized (9004) sont lues : ni la position GPS, ni
+    la marque, ni rien d'autre. Forme stricte « AAAA:MM:JJ HH:MM:SS », vrai jour du calendrier."""
+    t = bloc[6:] if bloc[:6] == b"Exif\x00\x00" else bloc
+    o = {b"II*\x00": "<", b"MM\x00*": ">"}.get(bytes(t[:4]))
+    if o is None or len(t) < 8:
+        return None
+    trouve = {}
+    try:
+        (ifd0,) = struct.unpack(o + "I", t[4:8])
+        for tag, typ, n, p in _entrees_ifd(t, o, ifd0):
+            if tag == 0x8769 and typ == 4 and n == 1:
+                (sous,) = struct.unpack(o + "I", t[p:p + 4])
+                for tag2, typ2, n2, p2 in _entrees_ifd(t, o, sous):
+                    if tag2 in (0x9003, 0x9004) and typ2 == 2 and n2 in (19, 20) and tag2 not in trouve:
+                        (pos,) = struct.unpack(o + "I", t[p2:p2 + 4])
+                        m = RE_DATE_EXIF.fullmatch(bytes(t[pos:pos + 19]))
+                        if m:
+                            trouve[tag2] = jour_valide(*(int(x) for x in m.groups()))
+                break
+    except struct.error:
+        return None
+    return trouve.get(0x9003) or trouve.get(0x9004)
+
+
+def nom_album(v):
+    """Nom d'album nettoyé (une ligne, sans caractère de contrôle, invisible ou de sens d'écriture) et borné, ou None."""
+    if not isinstance(v, str) or len(v) > 400:
+        return None
+    propre = " ".join(RE_NOM_SALE.sub("", unicodedata.normalize("NFC", v.replace("\t", " ").replace("\n", " "))).split())
+    return propre[:MAX_NOM_ALBUM].strip() or None
+
+
 def exif_orientation_seule(v):
     """Segment APP1 neuf qui ne porte QUE l'orientation (TIFF gros-boutiste, une entrée dans IFD0)."""
     tiff = b"MM\x00*\x00\x00\x00\x08" + struct.pack(">H", 1) + struct.pack(">HHIHH", 0x0112, 3, 1, v, 0) + b"\x00" * 4
@@ -151,7 +230,7 @@ def _app_garde(m, seg):
     return None
 
 
-def _jpeg(b):
+def _jpeg(b, exif):
     n = len(b)
     sortie = [b"\xff\xd8"]
     i, sof, sos, orient, segments = 2, None, False, None, 0
@@ -199,6 +278,8 @@ def _jpeg(b):
         elif 0xE0 <= m <= 0xEF:
             if m == 0xE1 and orient is None:   # EXIF : retiré, l'orientation est gardée à part
                 orient = orientation_exif(seg)
+            if m == 0xE1 and not exif and seg[:6] == b"Exif\x00\x00":
+                exif.append(seg)               # 1.0.65 : pour y lire le jour de prise de vue (index seulement)
             g = _app_garde(m, seg)
             if g:
                 sortie.append(g)
@@ -232,7 +313,7 @@ PNG_GARDES = {b"PLTE", b"tRNS", b"IDAT", b"IEND", b"gAMA", b"cHRM", b"sRGB", b"i
 RE_TYPE_PNG = re.compile(rb"[A-Za-z]{4}")
 
 
-def _png(b):
+def _png(b, exif):
     n = len(b)
     sortie = [PNG_SIG]
     i, ihdr, idat, segments = 8, None, False, 0
@@ -275,6 +356,8 @@ def _png(b):
         if typ == b"IEND":
             sortie.append(bloc)
             break
+        if typ == b"eXIf" and not exif:
+            exif.append(donnees)
         if typ in PNG_GARDES:                  # A60-06 : liste blanche ; le reste (texte, EXIF…) est retiré
             sortie.append(bloc)
     if not idat:
@@ -296,7 +379,7 @@ def _webp_dims(fourcc, d):
     return (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
 
 
-def _webp(b):
+def _webp(b, exif):
     n = len(b)
     if n < 20:
         _refus("tronque", "Fichier incomplet.")
@@ -342,6 +425,8 @@ def _webp(b):
             blocs.append(brut)
         elif vp8x is not None and fourcc in (b"ICCP", b"ALPH"):
             blocs.append(brut)
+        elif vp8x is not None and fourcc == b"EXIF" and not exif:
+            exif.append(d)
         # EXIF, XMP et blocs inconnus : retirés
         if vp8x is None and image is not None:
             break                         # format simple : une seule image, le reste est jeté
@@ -359,19 +444,21 @@ def _webp(b):
 
 
 def analyser(brut):
-    """Octets d'un fichier envoyé -> {type, ext, ctype, octets (nettoyés), largeur, hauteur, orientation}.
+    """Octets d'un fichier envoyé -> {type, ext, ctype, octets (nettoyés), largeur, hauteur, orientation,
+    prise (jour de prise de vue « AAAA-MM-JJ », ou None : pour l'index seulement)}.
     Lève ImageRefusee (code, message) pour tout ce qui n'est pas une photo JPEG, PNG ou WebP fixe et bien formée."""
     if not isinstance(brut, (bytes, bytearray)) or not brut:
         _refus("vide", "Aucun fichier reçu.")
     if len(brut) > MAX_OCTETS:
         _refus("taille", "Photo trop lourde (12 Mo au plus).")
     b = bytes(brut)
+    exif = []
     if b[:3] == b"\xff\xd8\xff":
-        typ, (octets, l, h, o) = "jpeg", _jpeg(b)
+        typ, (octets, l, h, o) = "jpeg", _jpeg(b, exif)
     elif b[:8] == PNG_SIG:
-        typ, (octets, l, h, o) = "png", _png(b)
+        typ, (octets, l, h, o) = "png", _png(b, exif)
     elif b[:4] == b"RIFF" and b[8:12] == b"WEBP":
-        typ, (octets, l, h, o) = "webp", _webp(b)
+        typ, (octets, l, h, o) = "webp", _webp(b, exif)
     elif b[:6] in (b"GIF87a", b"GIF89a"):
         _refus("type", "GIF refusé : le cadre n'affiche que des photos JPEG, PNG ou WebP.")
     elif b[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypmsf1", b"ftypavif", b"ftyphevc"):
@@ -382,7 +469,8 @@ def analyser(brut):
     ext, ctype = TYPES[typ]
     if o in (5, 6, 7, 8):                 # photo tournée d'un quart de tour : dimensions affichées échangées
         l, h = h, l
-    return {"type": typ, "ext": ext, "ctype": ctype, "octets": octets, "largeur": l, "hauteur": h, "orientation": o}
+    return {"type": typ, "ext": ext, "ctype": ctype, "octets": octets, "largeur": l, "hauteur": h, "orientation": o,
+            "prise": date_exif(exif[0]) if exif else None}
 
 
 # ----------------------------------------------------------------------------------------------- dossier
@@ -417,9 +505,13 @@ class Photos:
         self.lock = threading.Lock()            # index en mémoire et écritures ; jamais pris par /api/etat
         self._chargement = threading.Lock()     # une seule reconstruction de l'index à la fois (hors de self.lock)
         self.envois = threading.BoundedSemaphore(EN_MEME_TEMPS)
-        self.index = None                   # id -> {type, o, l, h, or, t}
+        self.index = None                   # id -> {type, o, l, h, or, t, d, ds}
+        self.albums = {}                    # 1.0.65 : id d'album -> {"n": nom, "c": création, "p": [identifiants]}
+        self._dates = ()                    # 1.0.65 : ((id, jour, source), …) : pour la photo du jour, sans verrou
+        self._du_jour = None                # (jour, version, choix) : calculé une fois par jour
         self._resume = {"nombre": 0, "version": None}
         self._debits = {}
+        self._debits_albums = {}
         self.ignores = 0                    # fichiers non relus faute de temps (A60-05), pour les essais
 
     def start(self):
@@ -518,11 +610,57 @@ class Photos:
                     or not _entier(v.get("t"), 0, 2 ** 40) or not _entier(v.get("or", 1), 1, 8):
                 continue
             out[k] = {"type": v["type"], "o": v["o"], "l": v["l"], "h": v["h"], "t": v["t"], "or": v.get("or", 1)}
+            out[k].update(self._date_lue(v, v["t"]))
         return out
 
+    def _jour_de(self, t):
+        """Jour local de la tour (« AAAA-MM-JJ ») d'un horodatage."""
+        try:
+            lt = time.localtime(t)
+            return jour_valide(lt.tm_year, lt.tm_mon, lt.tm_mday) or "%d-01-01" % ANNEE_MIN
+        except (OverflowError, ValueError, OSError):
+            return "%d-01-01" % ANNEE_MIN
+
+    def _date_lue(self, v, t):
+        """{"d", "ds"} d'une entrée d'index : revérifiés ; absents (index 1.0.60) ou faux : le jour de l'ajout."""
+        m = RE_JOUR.fullmatch(v["d"]) if isinstance(v.get("d"), str) else None
+        d = jour_valide(*(int(x) for x in m.groups())) if m else None
+        if d and v.get("ds") in ("p", "a"):
+            return {"d": d, "ds": v["ds"]}
+        return {"d": self._jour_de(t), "ds": "a"}
+
+    def _lire_albums(self, fd):
+        """albums.json, revérifié champ par champ. Illisible ou absent : aucun album (les photos ne sont pas touchées)."""
+        try:
+            d = json.loads(self._lire_fichier(fd, ALBUMS, maxi=MAX_FICHIER_ALBUMS).decode("utf-8"))
+        except (OSError, Ecart, ValueError, UnicodeDecodeError, RecursionError):
+            return {}
+        out = {}
+        for k, v in list(d["albums"].items() if isinstance(d, dict) and isinstance(d.get("albums"), dict) else ()):
+            if len(out) >= MAX_ALBUMS:
+                break
+            nom = nom_album(v.get("n")) if isinstance(v, dict) else None
+            if not RE_ALBUM.fullmatch(k) or not nom or not isinstance(v.get("p"), list) or not _entier(v.get("c"), 0, 2 ** 40):
+                continue
+            ids = dict.fromkeys(x for x in v["p"][:MAX_PHOTOS * 2] if isinstance(x, str) and RE_ID.fullmatch(x))
+            out[k] = {"n": nom, "c": v["c"], "p": list(ids)[:MAX_PHOTOS]}
+        return out
+
+    def _corps_index(self):
+        return json.dumps({"v": 1, "photos": self.index}, separators=(",", ":"), sort_keys=True).encode()
+
+    def _corps_albums(self):
+        return json.dumps({"v": 1, "albums": self.albums}, separators=(",", ":"), sort_keys=True).encode()
+
     def _ecrire_index(self, fd):
-        corps = json.dumps({"v": 1, "photos": self.index}, separators=(",", ":"), sort_keys=True).encode()
-        tmp = ".index-%s.tmp" % secrets.token_hex(8)
+        self._ecrire_json(fd, INDEX, self._corps_index())
+
+    def _ecrire_albums(self, fd):
+        self._ecrire_json(fd, ALBUMS, self._corps_albums())
+
+    @staticmethod
+    def _ecrire_json(fd, nom, corps):
+        tmp = ".%s-%s.tmp" % (nom.split(".")[0], secrets.token_hex(8))
         f = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
                     0o600, dir_fd=fd)
         try:
@@ -530,7 +668,7 @@ class Photos:
                 h.write(corps)
                 h.flush()
                 os.fsync(h.fileno())
-            os.replace(tmp, INDEX, src_dir_fd=fd, dst_dir_fd=fd)
+            os.replace(tmp, nom, src_dir_fd=fd, dst_dir_fd=fd)
         except BaseException:
             try:
                 os.unlink(tmp, dir_fd=fd)
@@ -541,7 +679,14 @@ class Photos:
     def _publier(self):
         """(sous self.lock) Ce que /api/etat montre : calculé ici, une fois par changement (resume ne touche à rien)."""
         ids = sorted(self.index or {})
-        self._resume = {"nombre": len(ids), "version": hashlib.sha256(",".join(ids).encode()).hexdigest()[:12]}
+        h = hashlib.sha256(",".join(ids).encode())
+        if self.albums:                         # 1.0.65 : un album qui change relance la lecture du cadre
+            h.update(self._corps_albums())
+        for e in (self.index or {}).values():
+            if "d" not in e:
+                e.update(self._date_lue(e, e["t"]))
+        self._dates = tuple((k, self.index[k]["d"], self.index[k]["ds"]) for k in ids)
+        self._resume = {"nombre": len(ids), "version": h.hexdigest()[:12]}
 
     def _pret(self):
         """Index chargé (ou reconstruit) — jamais sous self.lock, jamais depuis /api/etat (A60-05)."""
@@ -568,9 +713,16 @@ class Photos:
                         index, change = self._reconstruire(fd, sans_index=True)
                     except Exception:
                         index, change = {}, True
+                try:
+                    albums = self._lire_albums(fd)
+                except Exception:               # comme l'index : un fichier hostile ne fait jamais tomber le cadre
+                    albums = {}
+                for a in albums.values():       # une photo disparue n'est plus dans aucun album (réécrit au prochain geste)
+                    a["p"] = [x for x in a["p"] if x in index]
                 with self.lock:
                     if self.index is None:
                         self.index = index
+                        self.albums = albums
                         self._publier()
                         if change:
                             try:
@@ -583,7 +735,6 @@ class Photos:
     def _reconstruire(self, fd, sans_index=False):
         """Index lu, réconcilié avec les fichiers réellement présents (réguliers, bien nommés, de la bonne taille) ;
         fichiers temporaires orphelins supprimés (A60-09) ; relectures bornées en nombre et en temps (A60-05)."""
-        import time
         lu = {} if sans_index else self._lire_index(fd)
         presents = {}
         for nom in os.listdir(fd)[:MAX_PHOTOS * 4]:
@@ -627,8 +778,9 @@ class Photos:
         # B60-04 : adopté seulement si le fichier est exactement sa version nettoyée ET que son nom en est l'empreinte
         if a["type"] != typ or st is None or a["octets"] != donnees or hashlib.sha256(donnees).hexdigest()[:32] != ident:
             return None
-        return {"type": typ, "o": len(donnees), "l": a["largeur"], "h": a["hauteur"], "t": int(st.st_mtime),
-                "or": a["orientation"]}
+        t = max(0, int(st.st_mtime))
+        return {"type": typ, "o": len(donnees), "l": a["largeur"], "h": a["hauteur"], "t": t,
+                "or": a["orientation"], "d": self._jour_de(t), "ds": "a"}
 
     # --- lecture --------------------------------------------------------------------------------
     def _total(self):
@@ -638,13 +790,79 @@ class Photos:
         self._pret()
         with self.lock:
             photos = [{"id": k, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"],
-                       "ajout": e["t"]} for k, e in sorted(self.index.items(), key=lambda kv: (-kv[1]["t"], kv[0]))]
+                       "ajout": e["t"], "date": e.get("d"), "date_source": "prise" if e.get("ds") == "p" else "ajout"}
+                      for k, e in sorted(self.index.items(), key=lambda kv: (-kv[1]["t"], kv[0]))]
             total = self._total()
             version = self._resume["version"]
+            albums = self._albums_publics()
         libre = self._libre()
         return {"photos": photos, "nombre": len(photos), "octets": total, "max_photos": MAX_PHOTOS,
                 "max_octets": MAX_TOTAL, "max_fichier": MAX_OCTETS, "max_pixels": MAX_PIXELS,
-                "disque_libre": libre[1] if libre else None, "version": version, "types": ["JPEG", "PNG", "WebP"]}
+                "disque_libre": libre[1] if libre else None, "version": version, "types": ["JPEG", "PNG", "WebP"],
+                "albums": albums, "max_albums": MAX_ALBUMS}
+
+    def _albums_publics(self):
+        """(sous self.lock) Les albums, par nom : leurs photos dans l'ordre où Justin les a mises."""
+        return [{"id": k, "nom": a["n"], "photos": list(a["p"]), "nombre": len(a["p"])}
+                for k, a in sorted(self.albums.items(), key=lambda kv: (kv[1]["n"].casefold(), kv[0]))]
+
+    def album_existe(self, ident):
+        return ident in self.albums
+
+    def photo_du_jour(self, t):
+        """1.0.65 : la photo du jour, la même toute la journée (et après un redémarrage) : {"id", "annees"} ou None.
+        De préférence une photo PRISE ce jour-là une année passée (annees = il y a combien d'années) ; sinon n'importe
+        laquelle (annees = None). Le tirage est l'empreinte de « jour|identifiant » la plus petite : rien à garder sur
+        le disque, et ajouter une photo ne change presque jamais le choix du jour. Mémoire seulement (/api/etat)."""
+        jour, dates, version = self._jour_de(t), self._dates, self._resume.get("version")
+        vu = self._du_jour
+        if vu is not None and vu[0] == jour and vu[1] == version:
+            return dict(vu[2]) if vu[2] else None
+        presents = {k for k, _d, _s in dates}
+        if vu is not None and vu[0] == jour and vu[2] and vu[2]["id"] in presents:
+            choix = vu[2]                       # des photos ont été ajoutées ou retirées, pas celle-ci : on la garde
+        else:
+            passes = [(k, d) for k, d, s in dates if s == "p" and d[5:] == jour[5:] and d[:4] < jour[:4]]
+            lot = passes or [(k, None) for k, _d, _s in dates]
+            choix = None
+            if lot:
+                k, d = min(lot, key=lambda x: hashlib.sha256(("%s|%s" % (jour, x[0])).encode()).digest())
+                choix = {"id": k, "annees": int(jour[:4]) - int(d[:4]) if d else None}
+        self._du_jour = (jour, version, choix)
+        return dict(choix) if choix else None
+
+    # --- sauvegarde vers le PC (1.0.65) ---------------------------------------------------------
+    def poids(self):
+        """(nombre, octets) des photos du cadre."""
+        self._pret()
+        with self.lock:
+            return len(self.index), self._total()
+
+    def pour_sauvegarde(self):
+        """Les fichiers du cadre pour l'archive : (nom, octets, date), un par un (jamais plus d'une photo en mémoire).
+        Les photos de l'index seulement, relues avec les mêmes contrôles que lire() (O_NOFOLLOW, fichier ordinaire,
+        taille, empreinte = nom) ; une photo abîmée est sautée. Puis l'index et les albums."""
+        self._pret()
+        with self.lock:
+            lot = [(k, e["type"], e["o"], e["t"]) for k, e in sorted(self.index.items())]
+        fd = self._ouvrir(creer=False)
+        if fd is None:
+            return
+        try:
+            for ident, typ, taille, t in lot:
+                nom = "%s.%s" % (ident, TYPES[typ][0])
+                try:
+                    donnees = self._lire_fichier(fd, nom, attendu=taille)
+                except (OSError, Ecart):
+                    continue                    # retirée entre-temps, ou plus la bonne : jamais dans l'archive
+                if hashlib.sha256(donnees).hexdigest()[:32] == ident:
+                    yield nom, donnees, t
+        finally:
+            os.close(fd)
+        with self.lock:
+            corps = [(INDEX, self._corps_index())] + ([(ALBUMS, self._corps_albums())] if self.albums else [])
+        for nom, donnees in corps:
+            yield nom, donnees, int(self.sys.now())
 
     def resume(self):
         """Pour /api/etat (l'écran) : le nombre et une version de la liste. A60-02/05 : rien que la mémoire, sans
@@ -695,11 +913,14 @@ class Photos:
             if ident not in self.index:
                 return
             del self.index[ident]
+            retires = self._oublier([ident])
             self._publier()
             fd = self._ouvrir(creer=False)
             if fd is not None:
                 try:
                     self._ecrire_index(fd)
+                    if retires:
+                        self._ecrire_albums(fd)
                 except OSError:
                     pass
                 finally:
@@ -767,11 +988,18 @@ class Photos:
                 fd = self._ouvrir(creer=True)
                 try:
                     if ident in self.index and self._regulier(fd, nom):
+                        # 1.0.65 : photo ajoutée avant la 1.0.65 (jour d'ajout) et renvoyée avec sa date : on la prend
+                        d = self._date_ajout(a["prise"])
+                        if d["ds"] == "p" and self.index[ident].get("ds") != "p":
+                            self.index[ident].update(d)
+                            self._publier()
+                            self._ecrire_index(fd)
                         return dict(self._fiche(ident), deja=True)
                     self._quota(len(octets))
                     self._ecrire_photo(fd, nom, octets)
                     self.index[ident] = {"type": a["type"], "o": len(octets), "l": a["largeur"], "h": a["hauteur"],
                                          "t": int(self.sys.now()), "or": a["orientation"]}
+                    self.index[ident].update(self._date_ajout(a["prise"]))
                     self._publier()
                     self._ecrire_index(fd)
                 finally:
@@ -780,9 +1008,100 @@ class Photos:
         finally:
             self.envois.release()
 
+    def _date_ajout(self, prise):
+        """1.0.65 : le jour gardé dans l'index : celui de la prise de vue s'il n'est pas dans l'avenir (un jour de marge
+        pour les fuseaux horaires), sinon celui de l'ajout."""
+        now = self.sys.now()
+        if prise and prise <= self._jour_de(now + 86400):
+            return {"d": prise, "ds": "p"}
+        return {"d": self._jour_de(now), "ds": "a"}
+
+    # --- albums de Justin (1.0.65) --------------------------------------------------------------
+    def _oublier(self, idents):
+        """(sous self.lock) Retire des photos de tous les albums. Vrai si un album a changé."""
+        idents, change = set(idents), False
+        for a in self.albums.values():
+            reste = [x for x in a["p"] if x not in idents]
+            if len(reste) != len(a["p"]):
+                a["p"], change = reste, True
+        return change
+
+    def _debit_albums(self, client):
+        t = self.sys.monotonic()
+        with self.lock:
+            for k in [k for k, v in self._debits_albums.items() if not v or t - v[-1] >= DEBIT_FENETRE]:
+                del self._debits_albums[k]
+            l = self._debits_albums.setdefault(str(client)[:64], [])
+            l[:] = [x for x in l if t - x < DEBIT_FENETRE]
+            if len(l) >= DEBIT_ALBUMS:
+                raise ApiError(429, "Trop de changements d'un coup : attends une minute.", "trop_vite")
+            if len(self._debits_albums) > 64:
+                del self._debits_albums[min(self._debits_albums, key=lambda k: self._debits_albums[k][-1]
+                                            if self._debits_albums[k] else 0)]
+            l.append(t)
+
+    def _liste_ids(self, v):
+        """(sous self.lock) Liste d'identifiants reçue : 500 au plus, bien formés, de photos connues ; sans doublon."""
+        if not isinstance(v, list) or len(v) > MAX_PHOTOS or not all(isinstance(x, str) and RE_ID.fullmatch(x) for x in v):
+            raise ApiError(400, "Liste de photos invalide (%d au plus)." % MAX_PHOTOS, "photos")
+        return [x for x in dict.fromkeys(v) if x in self.index]
+
+    def _nom_libre(self, v, sauf=None):
+        nom = nom_album(v)
+        if not nom:
+            raise ApiError(400, "Donne un nom à l'album (%d caractères au plus)." % MAX_NOM_ALBUM, "nom")
+        if any(k != sauf and a["n"].casefold() == nom.casefold() for k, a in self.albums.items()):
+            raise ApiError(409, "Un album porte déjà ce nom.", "existe")
+        return nom
+
+    def regler_album(self, b, client="?"):
+        """Une demande = au plus une écriture : {"creer": nom, "photos": […]} ; {"album": id, "nom": …, "ajouter": […],
+        "retirer": […]} ; {"album": id, "supprimer": true} (les photos restent dans le cadre)."""
+        self._debit_albums(client)
+        fd = self._ouvrir(creer=True)           # le dossier est refusé AVANT de changer quoi que ce soit en mémoire
+        try:
+            self._pret()
+            with self.lock:
+                nouveau = {k: dict(a, p=list(a["p"])) for k, a in self.albums.items()}
+                if "creer" in b:
+                    if len(nouveau) >= MAX_ALBUMS:
+                        raise ApiError(409, "Déjà %d albums : supprimes-en un d'abord." % MAX_ALBUMS, "plein")
+                    ident = secrets.token_hex(4)
+                    while ident in nouveau:
+                        ident = secrets.token_hex(4)
+                    nouveau[ident] = {"n": self._nom_libre(b["creer"]), "c": int(self.sys.now()),
+                                      "p": self._liste_ids(b.get("photos", []))}
+                else:
+                    ident = b.get("album")
+                    if not isinstance(ident, str) or ident not in nouveau:
+                        raise ApiError(404, "Album introuvable.", "album")
+                    if b.get("supprimer") is True:
+                        del nouveau[ident]
+                    else:
+                        a = nouveau[ident]
+                        if "nom" in b:
+                            a["n"] = self._nom_libre(b["nom"], sauf=ident)
+                        if "retirer" in b:
+                            dehors = set(self._liste_ids(b["retirer"]))
+                            a["p"] = [x for x in a["p"] if x not in dehors]
+                        if "ajouter" in b:
+                            a["p"] = list(dict.fromkeys(a["p"] + self._liste_ids(b["ajouter"])))
+                if nouveau != self.albums:
+                    avant, self.albums = self.albums, nouveau
+                    try:
+                        self._ecrire_albums(fd)
+                    except OSError:
+                        self.albums = avant
+                        raise ApiError(507, "L'album n'a pas pu être enregistré (disque plein ?).", "disque_plein")
+                    self._publier()
+                return {"album": ident if ident in self.albums else None, "albums": self._albums_publics()}
+        finally:
+            os.close(fd)
+
     def _fiche(self, ident):
         e = self.index[ident]
-        return {"id": ident, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"], "ajout": e["t"]}
+        return {"id": ident, "type": e["type"], "octets": e["o"], "largeur": e["l"], "hauteur": e["h"], "ajout": e["t"],
+                "date": e["d"], "date_source": "prise" if e["ds"] == "p" else "ajout"}
 
     @staticmethod
     def _ecrire_photo(fd, nom, octets):
@@ -815,6 +1134,7 @@ class Photos:
             fd = self._ouvrir(creer=False)
             if fd is None:
                 self.index = {}
+                self.albums = {}
                 self._publier()
                 return {"retirees": 0}
             try:
@@ -822,7 +1142,7 @@ class Photos:
                     cibles = list(self.index)
                     dossiers = 0
                     for nom in os.listdir(fd)[:MAX_PHOTOS * 8]:
-                        if nom == INDEX:
+                        if nom in (INDEX, ALBUMS):      # les albums restent, vides (réécrits plus bas)
                             continue
                         try:
                             if stat.S_ISDIR(os.stat(nom, dir_fd=fd, follow_symlinks=False).st_mode):
@@ -844,8 +1164,11 @@ class Photos:
                     except FileNotFoundError:
                         pass
                     del self.index[ident]
+                change = self._oublier(cibles)          # 1.0.65 : retirée(s) aussi des albums
                 self._publier()
                 self._ecrire_index(fd)
+                if change:
+                    self._ecrire_albums(fd)
             finally:
                 os.close(fd)
         return {"retirees": len(cibles)}
