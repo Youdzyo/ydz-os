@@ -4,6 +4,25 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.65] — 2026-12-23 — Écran et cadre photo
+
+### Ajouté
+- `photos.py` : jour de prise de vue lu avant le retrait des métadonnées et gardé dans l'index seulement ; albums automatiques (mois, année) et 20 albums manuels (`albums.json`) ; `POST /api/photos/albums` ; source du cadre (`cadre_source`) ; vignettes fabriquées par le navigateur, analysées et nettoyées comme les photos (`GET/POST /api/photos/<id>/vignette`).
+- Réglage `galerie_ecran` (`cadre` par défaut, `tout`, `eteinte`) : sans session, la liste, les photos, les vignettes et la photo du jour se limitent à la sélection que le cadre joue.
+- Interface : `galerie.js` (galerie tactile, trois grandes images au plus), photo du jour dans le rapport du matin, ciel animé en CSS (`fond_anime`).
+
+### Retiré avant publication
+- L'option « Inclure les photos du cadre » dans la sauvegarde (constats A65-01, 02, 04, 06, 07) : reportée, sous forme d'archive séparée.
+
+### Sécurité et vie privée (audit indépendant et contre-vérification, constats A65)
+- A65-03 : galerie de l'écran filtrée par le démon ; changer la source du cadre ou ce réglage demande le code. Un album vide ou introuvable ne retombe jamais sur toutes les photos.
+- A65-05 : plus aucune photo entière chargée comme vignette. A65-08, A65-09 : noms d'albums, dates d'usine refusées, toucher sous une alerte critique, débit des demandes d'albums.
+AUDIT_CHANGELOG
+- Limites connues : rien n'a été mesuré sur le vrai Pi (fluidité de la galerie et du ciel animé) ; la fabrication des vignettes n'a pas été essayée sur Safari.
+
+### Tests
+- Nouveaux : `1.0.65-cadre.py`, `1.0.65-cadre.cjs`.
+
 ## [1.0.64] — 2026-12-23 — Rapports et historique
 
 ### Ajouté
