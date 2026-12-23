@@ -75,10 +75,10 @@ export function pageRoutines(e) {
 }
 /** Le bouton de l'accueil de l'écran : seulement s'il y a quelque chose à montrer. */
 export const boutonEcran = (e = S.etat) => (boutons(e).length ? `<button type="button" class="jn-bouton rt-ouvre" aria-label="Routines" data-action="rt-ouvrir-ecran" data-cle="jn-p-routines">${ic("workflow")}<span>Routines</span></button>` : "");
-/** La bande de l'accueil du téléphone et du PC : les mêmes boutons. */
+/** La bande de l'accueil du téléphone et du PC : les mêmes boutons, ou un simple lien tant qu'aucune routine n'est marquée. */
 export function bandeRoutines(e = S.etat) {
   const l = boutons(e);
-  return l.length ? `<section class="rt-bande" data-cle="rt-bande" aria-label="Routines"><header><h2 class="intertitre">Routines</h2><a href="#/routines">Tout voir</a></header><div class="rt-puces">${l.slice(0, 8).map((r) => `<button type="button" class="rt-puce${r.en_cours ? " cours" : ""}" data-action="rt-ecran" data-id="${r.id}" data-c="${r.en_cours ? 1 : 0}" data-cle="rt-p-${r.id}">${ic(r.en_cours ? "square" : r.icone)}<span>${esc(r.nom)}</span></button>`).join("")}</div></section>` : "";
+  return l.length ? `<section class="rt-bande" data-cle="rt-bande" aria-label="Routines"><header><h2 class="intertitre">Routines</h2><a href="#/routines">Tout voir</a></header><div class="rt-puces">${l.slice(0, 8).map((r) => `<button type="button" class="rt-puce${r.en_cours ? " cours" : ""}" data-action="rt-ecran" data-id="${r.id}" data-c="${r.en_cours ? 1 : 0}" data-cle="rt-p-${r.id}">${ic(r.en_cours ? "square" : r.icone)}<span>${esc(r.nom)}</span></button>`).join("")}</div></section>` : `<a class="ju-lien" href="#/routines" data-cle="rt-lien">${ic("workflow")}<span><b>Routines</b><small>Plusieurs actions d'un appui, « si… alors… », mode Absent, PC la nuit</small></span>${ic("chevron-right")}</a>`;
 }
 export const actionsRoutines = {
   async "rt-ecran"({ id, c }) {

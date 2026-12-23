@@ -821,7 +821,8 @@ export default {
     ${bandeRappels(e)}
     ${bandeJournee(e)}
     ${bandeTableau(e)}
-    ${bandeRoutines(e)}${bandeModes(e)}
+    ${bandeRoutines(e)}
+    ${bandeModes(e)}
     ${bandeParler()}
     ${bandeSuivi(e)}
     <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>

@@ -147,7 +147,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.goto(`${B}/#/routines`);
     await pret(q);
     await q.waitForSelector('[data-action="rt-modele"]');
-    verifier('Q1', await q.evaluate(() => document.querySelectorAll('.rt-routine').length === 0 && document.querySelectorAll('[data-action="rt-modele"]').length === 4), 'au départ : aucune routine, quatre modèles');
+    await q.evaluate(() => { location.hash = '#/accueil'; });
+    const lien = await attendre(() => q.evaluate(() => Boolean(document.querySelector('a[data-cle="rt-lien"]'))));
+    await capture(q, 'tel-accueil-lien.png');
+    await q.tap('a[data-cle="rt-lien"]');
+    await q.waitForSelector('[data-action="rt-modele"]');
+    verifier('Q1', lien && await q.evaluate(() => document.querySelectorAll('.rt-routine').length === 0 && document.querySelectorAll('[data-action="rt-modele"]').length === 4), "au départ : un lien sur l'accueil, aucune routine, quatre modèles");
     await q.tap('[data-action="rt-modele"][data-nom="Bonne nuit"]');
     await q.waitForSelector(D + '.rt-etapes li');
     await q.tap(D + '[data-action="r-marque"][data-k="ecran"]');
@@ -298,7 +303,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await D1.ctx.close();
     const D2 = await ouvrir({ viewport: { width: 1440, height: 900 } }, 'démo PC'), c = D2.p;
     await c.goto(`${B}/?demo=1#/routines`); await pret(c); await c.waitForSelector('.rt-routine');
-    for (const o of ['routines', 'autos', 'presence', 'pc']) { await aller(c, o); await c.waitForSelector('.scene .carte'); await pause(400); pages[`PC ${o}`] = await c.evaluate(DEFAUTS, '.scene'); await capture(c, `pc-${o}.png`); }
+    for (const o of ['routines', 'autos', 'presence', 'pc']) { await aller(c, o); await c.waitForSelector('.scene .carte'); await pause(900); pages[`PC ${o}`] = await c.evaluate(DEFAUTS, '.scene'); await capture(c, `pc-${o}.png`); }
     await c.goto(`${B}/?demo=1&routines=vide#/routines`); await c.reload(); await pret(c); await c.waitForSelector('[data-action="rt-modele"]'); await pause(300);
     pages['PC vide'] = await c.evaluate(DEFAUTS, '.scene'); await capture(c, 'pc-vide.png');
     await D2.ctx.close();

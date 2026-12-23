@@ -54,7 +54,6 @@ const MENU = [
   ["reseau", "Réseau", "network"],
   ["historique", "Historique", "activity"],   // 1.0.36 : courbes 24 h / 7 jours, désormais dans le menu
   ["agents", "Agents", "bot"],
-  ["routines", "Routines", "workflow"],   // 1.0.71
   ["iphone", "iPhone", "smartphone"],   // 1.0.20 : notifications iOS + musique (BLE, affichage seul)
   ["terminal", "Terminal", "terminal"],
   ["reglages", "Réglages", "settings"],

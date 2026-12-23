@@ -80,6 +80,8 @@
 .rt-etape .ic { flex: none; width: 21px; height: 21px; color: var(--accent-clair); }
 .rt-etape span { flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .rt-etape small { display: block; color: #f1cc84; font-weight: 400; font-size: 14px; }
+.rt-si em { flex: none; }
+.rt-si > span { min-width: 0; }
 .rt-si { display: flex; gap: 10px; font: 600 19px/1.3 var(--titre); overflow-wrap: anywhere; }
 
 /* accueil : les mêmes boutons que l'écran */
