@@ -24,7 +24,7 @@ const vignettes = new Map();        // id -> data: (petite image dessinée ici)
 const illisibles = new Set();
 
 const sansMouvement = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-const parPage = () => (S.affichage || session.auth?.local ? 8 : 12);
+const parPage = () => (window.innerWidth > 760 && (S.affichage || session.auth?.local) ? 8 : 12);
 export const galerieOuverte = () => G.ouverte;
 /** Durée sans toucher avant le retour au diaporama (démonstration et essais : ?galerie_s=3). */
 function retourMs() {
@@ -136,9 +136,10 @@ function placerImages() {
   G.hote.querySelector(".ga-fleche.gauche").disabled = G.i <= 0;
   G.hote.querySelector(".ga-fleche.droite").disabled = G.i >= G.photos.length - 1;
 }
-let glisse = false;                 // un glissement se termine : pas de nouvelle photo avant la fin
+let finir = null;                   // un glissement se termine : l'appeler le finit tout de suite (geste suivant)
 function avancer(pas) {
-  if (!G.ouverte || !G.liste?.length || glisse) return;
+  if (!G.ouverte || !G.liste?.length) return;
+  finir?.();
   if (G.mode === "grille") {
     const max = Math.max(0, Math.ceil(G.photos.length / parPage()) - 1);
     const p = Math.min(max, Math.max(0, G.page + pas));
@@ -149,11 +150,12 @@ function avancer(pas) {
   const piste = G.hote?.querySelector(".ga-piste");
   if (!piste) return;
   if (j < 0 || j >= G.photos.length) { poser(piste, 0, true); return; }
-  const fin = () => { glisse = false; piste.classList.remove("anime"); piste.style.transform = ""; if (G.ouverte && G.mode === "photo") { G.i = j; placerImages(); } };
+  let minuterie = 0;
+  const fin = () => { clearTimeout(minuterie); if (finir === fin) finir = null; piste.classList.remove("anime"); piste.style.transform = ""; if (G.ouverte && G.mode === "photo") { G.i = j; placerImages(); } };
   if (sansMouvement()) { fin(); return; }
-  glisse = true;
+  finir = fin;
   poser(piste, -pas * 100, true);
-  setTimeout(fin, 270);             // durée de la transition (ydz.css) : une minuterie, toujours tenue même page cachée
+  minuterie = setTimeout(fin, 270);             // durée de la transition (ydz.css) : une minuterie, toujours tenue même page cachée
 }
 function poser(piste, pct, anime, px = 0) {
   piste.classList.toggle("anime", anime);
@@ -229,7 +231,9 @@ function installer(h) {
     installes.add(h);
     h.addEventListener("pointerdown", (ev) => {
       G.geste = Date.now();
-      if (doigt || glisse || (ev.pointerType === "mouse" && ev.button !== 0) || ev.target.closest(".ga-puces")) return;
+      dernierGlisse = 0;
+      if (!doigt) finir?.();
+      if (doigt || (ev.pointerType === "mouse" && ev.button !== 0) || ev.target.closest(".ga-puces")) return;
       doigt = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), dx: 0, sens: null };
     });
     h.addEventListener("pointermove", (ev) => {
@@ -275,7 +279,7 @@ function installer(h) {
       if (a === "fermer") fermerGalerie();
       else if (a === "avant") avancer(-1);
       else if (a === "apres") avancer(1);
-      else if (a === "grille") { if (!glisse) { G.nue = false; G.mode = "grille"; G.page = Math.floor(G.i / parPage()); dessiner(); } }
+      else if (a === "grille") { finir?.(); G.nue = false; G.mode = "grille"; G.page = Math.floor(G.i / parPage()); dessiner(); }
       else if (a === "source") { G.page = 0; choisirSource(b.dataset.source); }
       else if (a === "photo") { G.i = Math.min(G.photos.length - 1, Math.max(0, Number(b.dataset.i) || 0)); G.mode = "photo"; dessiner(); }
     });

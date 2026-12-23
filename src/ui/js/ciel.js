@@ -31,7 +31,9 @@ export function ciel(e) {
   if (a?.fond_anime !== true) return "";
   const force = session.demo ? new URLSearchParams(location.search).get("ciel") : null;    // démonstration : ?ciel=nuit
   const phase = ["aube", "jour", "crepuscule", "nuit"].includes(force) ? force : phaseDuCiel(a.nuit);
-  return `<div class="ciel ${phase} ${effetDuCiel(a.meteo)}" data-cle="ciel" aria-hidden="true"><i></i><i></i><i></i></div>`;
+  const effet = effetDuCiel(a.meteo);
+  // classes préfixées : « nuit », « jour » et « aube » existent déjà (nuit de l'écran, carte du jour, lever de soleil)
+  return `<div class="ciel ph-${phase}${effet ? ` fx-${effet}` : ""}" data-cle="ciel" aria-hidden="true"><i></i><i></i><i></i></div>`;
 }
 if (typeof document !== "undefined") {
   const marquer = () => document.documentElement.classList.toggle("page-cachee", document.hidden);

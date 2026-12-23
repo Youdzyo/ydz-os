@@ -21,6 +21,8 @@ const nf = (v, d = 0) => Number(v).toLocaleString("fr-FR", { minimumFractionDigi
 export const octetsCourts = (o) => (!Number.isFinite(o) ? "–" : o >= 1e9 ? `${nf(o / 1e9, 1)} Go` : o >= 1e6 ? `${nf(o / 1e6, 1)} Mo` : `${Math.max(1, Math.round(o / 1e3))} Ko`);
 
 // ------------------------------------------------------------------------------------------ cadre (écran)
+/** Réglages du cadre, avec ce qu'il joue (affichage.cadre_source, 1.0.65). */
+const reglagesCadre = (e) => ({ ...(e?.affichage?.cadre || {}), source: e?.affichage?.cadre_source || "tout" });
 const cadre = { liste: null, albums: [], source: null, forcer: null, version: null, lecture: false, ordre: [], i: -1, prochaineA: 0, enCours: false, rate: new Set(), ordreVu: null };
 
 function melanger(l) {
@@ -124,7 +126,7 @@ function tourDeCadre() {
   // 1.0.65 : galerie ouverte : le diaporama s'arrête et rend ses images (3 grandes images au plus dans la page)
   if (galerieOuverte()) { if (scene.firstChild) scene.replaceChildren(); return; }
   if (S.veille || document.hidden) return;
-  const c = S.etat.affichage?.cadre || {};
+  const c = reglagesCadre(S.etat);
   const version = S.etat.photos?.version ?? null;
   if (cadre.liste === null || (version !== null && version !== cadre.version)) { relireListe(); if (cadre.liste === null) return; }
   if (!cadre.liste.length) return;
@@ -251,6 +253,7 @@ function carteAlbums(l) {
 export function panneauPhotos(vue) {
   const a = S.etat?.affichage || {};
   const c = a.cadre || { actif: false, duree_s: 30, ordre: "aleatoire", plage: false, debut: "08:00", fin: "22:00", seul: false, horloge: "bas-droite" };
+  const joue = reglagesCadre(S.etat).source;
   const l = vue.photos;
   const ecran = Boolean(session.auth?.local) && !session.demo;
   const envoi = vue.envoiPhotos;
@@ -268,8 +271,8 @@ export function panneauPhotos(vue) {
       <small>${c.actif ? (c.seul ? "L'écran ne montre plus que les photos." : "Une page de plus dans le défilement de l'écran.") + (c.en_cours === false ? " Hors de la plage horaire en ce moment." : "") : "Éteint : l'écran garde ses pages habituelles."}</small></label>
     ${c.actif ? `
     <div class="sous-reglage"><span class="libelle-champ">${ic("book-marked")}Le cadre joue</span>
-      <select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, c.source || "tout")}</select>
-      ${l && c.source && c.source !== "tout" && !photosDe(c.source, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
+      <select class="champ" data-fin="cadre-source" aria-label="Ce que le cadre joue">${optionsSources(l, joue)}</select>
+      ${l && joue !== "tout" && !photosDe(joue, toutes, l.albums).length ? `<small class="note-fine">Aucune photo ici pour l'instant : le cadre joue toutes les photos.</small>` : ""}</div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("timer")}Chaque photo reste</span>
       <div class="segments">${DUREES.map(([v, nom]) => `<button type="button" class="${c.duree_s === v ? "actif" : ""}" data-action="cadre-duree" data-v="${v}">${nom}</button>`).join("")}</div></div>
     <div class="sous-reglage"><span class="libelle-champ">${ic("layers")}Ordre</span>
@@ -347,7 +350,7 @@ function demanderNom(titre, valeur = "") {
 /** Actions valables sur toutes les pages (main.js) : toucher le cadre de l'écran de la tour ouvre la galerie. */
 export const actionsGalerie = {
   "galerie-ouvrir"() {
-    const c = S.etat?.affichage?.cadre || {};
+    const c = reglagesCadre(S.etat);
     const vue = [...document.querySelectorAll(".cadre-photo .cp-calque")].pop()?.dataset.photo;
     const source = photosDe(c.source, cadre.liste, cadre.albums).length ? c.source : "tout";
     ouvrirGalerie({ id: vue, source: source || "tout", surFin: (id) => { cadre.forcer = id; cadre.prochaineA = 0; } });

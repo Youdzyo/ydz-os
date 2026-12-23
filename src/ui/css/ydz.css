@@ -2808,10 +2808,10 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
 .ga-photo { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; }
 .ga-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; animation: fondu 0.25s both; pointer-events: none; }
 .ga-photo.rate::after { content: "Photo illisible"; color: var(--texte-3); font-size: 18px; }
-.ga-barre { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 26px; background: linear-gradient(rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0)); transition: opacity 0.2s; }
+.ga-barre { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 34px; background: linear-gradient(rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0.68) 62%, rgba(0, 0, 0, 0)); transition: opacity 0.2s; }
 .ga-barre > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .ga-barre b { font: 500 20px/1.2 var(--titre); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ga-barre small { color: #d9d0c6; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ga-barre small { color: #ebe3d9; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ga-barre .btn, .ga-fleche { background: rgba(20, 18, 16, 0.82); }
 .ga-fleche { position: absolute; z-index: 2; top: 50%; margin-top: -28px; width: 56px !important; height: 56px; transition: opacity 0.2s; }
 .ga-fleche.gauche { left: 18px; }
@@ -2878,41 +2878,41 @@ html.en-veille *, html.en-veille *::before, html.en-veille *::after { animation-
    <i> est un calque peint UNE fois (dégradés), puis déplacé ou estompé par le processeur graphique : transform/opacity. */
 .scene:has(> .ciel) { isolation: isolate; }
 .ciel { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.ciel.aube { background: linear-gradient(#1a2144, #43315a 55%, #743d38); }
-.ciel.jour { background: linear-gradient(#103458, #1a4a73 60%, #245478); }
-.ciel.crepuscule { background: linear-gradient(#15183a, #46284b 58%, #743a2c); }
-.ciel.nuit { background: linear-gradient(#04060d, #0a0f24 60%, #121933); }
-.ciel.pluie::before, .ciel.neige::before, .ciel.nuages::before { content: ""; position: absolute; inset: 0; background: rgba(16, 18, 24, 0.42); }
+.ciel.ph-aube { background: linear-gradient(#1a2144, #43315a 55%, #743d38); }
+.ciel.ph-jour { background: linear-gradient(#103458, #1a4a73 60%, #245478); }
+.ciel.ph-crepuscule { background: linear-gradient(#15183a, #46284b 58%, #743a2c); }
+.ciel.ph-nuit { background: linear-gradient(#04060d, #0a0f24 60%, #121933); }
+.ciel.fx-pluie::before, .ciel.fx-neige::before, .ciel.fx-nuages::before { content: ""; position: absolute; inset: 0; background: rgba(16, 18, 24, 0.42); }
 .ciel i { position: absolute; display: none; will-change: transform, opacity; }
 /* pluie : deux rideaux de traits (tuile de 480 px de haut : la boucle ne se voit pas) */
-.ciel.pluie i:nth-child(-n+2) { display: block; inset: -480px -8% -60px; animation: ciel-pluie 0.62s linear infinite; opacity: 0.6;
+.ciel.fx-pluie i:nth-child(-n+2) { display: block; inset: -480px -8% -60px; animation: ciel-pluie 0.62s linear infinite; opacity: 0.6;
   background-image: radial-gradient(ellipse 1px 15px at 30px 60px, rgba(190, 214, 245, 0.6), transparent), radial-gradient(ellipse 1px 12px at 96px 210px, rgba(190, 214, 245, 0.45), transparent),
     radial-gradient(ellipse 1px 17px at 62px 330px, rgba(190, 214, 245, 0.55), transparent), radial-gradient(ellipse 1px 11px at 140px 430px, rgba(190, 214, 245, 0.4), transparent);
   background-size: 160px 480px; }
-.ciel.pluie i:nth-child(2) { animation-duration: 0.95s; opacity: 0.35; background-size: 110px 480px; background-position: 40px 0; }
+.ciel.fx-pluie i:nth-child(2) { animation-duration: 0.95s; opacity: 0.35; background-size: 110px 480px; background-position: 40px 0; }
 @keyframes ciel-pluie { from { transform: rotate(5deg) translate3d(0, 0, 0); } to { transform: rotate(5deg) translate3d(0, 480px, 0); } }
 /* neige : deux rideaux de flocons, lents */
-.ciel.neige i:nth-child(-n+2) { display: block; inset: -480px 0 0; animation: ciel-neige 16s linear infinite; opacity: 0.6;
+.ciel.fx-neige i:nth-child(-n+2) { display: block; inset: -480px 0 0; animation: ciel-neige 16s linear infinite; opacity: 0.6;
   background-image: radial-gradient(circle 2.6px at 40px 70px, #fff 60%, transparent), radial-gradient(circle 2px at 150px 190px, #fff 55%, transparent),
     radial-gradient(circle 3px at 90px 310px, #fff 60%, transparent), radial-gradient(circle 1.8px at 200px 430px, #fff 55%, transparent);
   background-size: 230px 480px; }
-.ciel.neige i:nth-child(2) { animation-duration: 25s; opacity: 0.35; background-size: 170px 480px; background-position: 60px 0; }
+.ciel.fx-neige i:nth-child(2) { animation-duration: 25s; opacity: 0.35; background-size: 170px 480px; background-position: 60px 0; }
 @keyframes ciel-neige { to { transform: translate3d(0, 480px, 0); } }
 /* nuages : trois nappes sans flou (dégradés), qui dérivent */
-.ciel.nuages i { display: block; width: 62%; height: 46%; left: -8%; top: -6%; animation: ciel-derive 90s ease-in-out infinite alternate;
+.ciel.fx-nuages i { display: block; width: 62%; height: 46%; left: -8%; top: -6%; animation: ciel-derive 90s ease-in-out infinite alternate;
   background: radial-gradient(closest-side, rgba(214, 222, 236, 0.13), transparent); }
-.ciel.nuages i:nth-child(2) { left: 34%; top: 16%; width: 74%; animation-duration: 130s; animation-direction: alternate-reverse; }
-.ciel.nuages i:nth-child(3) { left: 10%; top: 58%; width: 80%; animation-duration: 170s; }
+.ciel.fx-nuages i:nth-child(2) { left: 34%; top: 16%; width: 74%; animation-duration: 130s; animation-direction: alternate-reverse; }
+.ciel.fx-nuages i:nth-child(3) { left: 10%; top: 58%; width: 80%; animation-duration: 170s; }
 @keyframes ciel-derive { from { transform: translate3d(-7%, 0, 0); } to { transform: translate3d(22%, 0, 0); } }
 /* temps clair : une lueur qui respire le jour, des étoiles la nuit */
-.ciel.clair i:nth-child(1) { display: block; width: 70%; height: 90%; right: -18%; bottom: -34%; background: radial-gradient(closest-side, rgba(255, 196, 120, 0.2), transparent); animation: ciel-lueur 14s ease-in-out infinite alternate; }
-.ciel.nuit.clair i:nth-child(-n+2) { display: block; inset: 0; width: auto; height: auto; animation: ciel-etoiles 7s ease-in-out infinite alternate;
+.ciel.fx-clair i:nth-child(1) { display: block; width: 70%; height: 90%; right: -18%; bottom: -34%; background: radial-gradient(closest-side, rgba(255, 196, 120, 0.2), transparent); animation: ciel-lueur 14s ease-in-out infinite alternate; }
+.ciel.ph-nuit.fx-clair i:nth-child(-n+2) { display: block; inset: 0; width: auto; height: auto; animation: ciel-etoiles 7s ease-in-out infinite alternate;
   background: radial-gradient(circle 1.4px at 60px 80px, #dfe7ff 60%, transparent), radial-gradient(circle 1px at 210px 30px, #dfe7ff 60%, transparent), radial-gradient(circle 1.2px at 320px 190px, #dfe7ff 60%, transparent), radial-gradient(circle 1px at 130px 230px, #dfe7ff 60%, transparent);
   background-size: 390px 270px; }
-.ciel.nuit.clair i:nth-child(2) { background-size: 510px 350px; background-position: 90px 60px; animation-duration: 11s; animation-direction: alternate-reverse; }
+.ciel.ph-nuit.fx-clair i:nth-child(2) { background-size: 510px 350px; background-position: 90px 60px; animation-duration: 11s; animation-direction: alternate-reverse; }
 @keyframes ciel-lueur { from { opacity: 0.55; transform: scale(0.94); } to { opacity: 1; transform: scale(1.04); } }
 @keyframes ciel-etoiles { from { opacity: 0.35; } to { opacity: 0.85; } }
-html.page-cachee .ciel i { animation-play-state: paused; }
+html.page-cachee .ciel i { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .ciel i { animation: none !important; } }
 @media (max-width: 760px) { .ciel { display: none; } }
 /* le texte posé directement sur le ciel (en-tête, signature) : plus clair, la signature pleine */

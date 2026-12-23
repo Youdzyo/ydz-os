@@ -576,7 +576,7 @@ class Maison:
         dans = not r["cadre_plage"] or dans_plage(t.tm_hour * 60 + t.tm_min, r["cadre_debut"], r["cadre_fin"])
         return {"actif": r["cadre_actif"], "duree_s": r["cadre_duree_s"], "ordre": r["cadre_ordre"],
                 "plage": r["cadre_plage"], "debut": r["cadre_debut"], "fin": r["cadre_fin"], "seul": r["cadre_seul"],
-                "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans), "source": self._source(r)}
+                "horloge": r["cadre_horloge"], "en_cours": bool(r["cadre_actif"] and dans)}
 
     def _source(self, r):
         """1.0.65 : un album supprimé depuis : le cadre rejoue toutes les photos (calculé, sans rien réécrire)."""
@@ -599,7 +599,7 @@ class Maison:
     def status(self, nodes=None):
         r = self.reglages()
         matin = self.matin()
-        return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "photo_jour": self.photo_jour(matin),
+        return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": self._source(r), "photo_jour": self.photo_jour(matin),
                 "fond_anime": r["fond_anime"],
                 "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
                 "meteo": self.meteo, "pc": self.pc, "services": self.services,

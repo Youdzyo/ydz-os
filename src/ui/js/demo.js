@@ -357,8 +357,7 @@ function cadreDemo() {
   const a = m(R.cadre_debut), b = m(R.cadre_fin);
   const dedans = !R.cadre_plage || (a < b ? a <= t && t < b : t >= a || t < b);
   return { actif: R.cadre_actif, duree_s: R.cadre_duree_s, ordre: R.cadre_ordre, plage: R.cadre_plage, debut: R.cadre_debut, fin: R.cadre_fin,
-    seul: R.cadre_seul, horloge: R.cadre_horloge, en_cours: R.cadre_actif && dedans,
-    source: R.cadre_source.startsWith("album:") && !ALBUMS.some((a) => `album:${a.id}` === R.cadre_source) ? "tout" : R.cadre_source };
+    seul: R.cadre_seul, horloge: R.cadre_horloge, en_cours: R.cadre_actif && dedans };
 }
 
 
@@ -392,6 +391,7 @@ function affichageDemo(noeuds) {
     nuit: nuitDemo(R, nuit),
     matin: matinDemo(),
     cadre: cadreDemo(),
+    cadre_source: R.cadre_source.startsWith("album:") && !ALBUMS.some((a) => `album:${a.id}` === R.cadre_source) ? "tout" : R.cadre_source,
     photo_jour: photoJourDemo(),                    // 1.0.65
     fond_anime: R.fond_anime,                       // 1.0.65 (?fond=1, avec ?ciel=aube|jour|crepuscule|nuit et ?meteo=…)
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
