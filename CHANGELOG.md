@@ -4,6 +4,24 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.66] — 2026-12-23 — Diagnostic et santé du Pi
+
+### Ajouté
+- `sante.py` : diagnostic en un clic (une vingtaine de contrôles en fils bornés, un à la fois, un par minute) et fichier de diagnostic par liste blanche (`GET /api/sante/fichier`, preuve forte) ; routes `/api/sante*` et `/api/agent/sante*`.
+- `materiel.py` : alimentation (`get_throttled`, tension du Pi 5), fiche matériel, paquets système en attente (`apt-get -s`, sans réseau, jamais d'installation). Types d'alerte `alimentation`, `stockage`, `integrite`.
+- `sante_stockage.py` : usure, erreurs du noyau, lecture seule, essai d'écriture de 16 Mo à la demande.
+- `integrite.py` : référence SHA-256 des fichiers du système par version, contrôle quotidien, acceptation sous preuve forte.
+- `journal_service.py`, `masque.py` : journaux des unités YDZ (liste fermée, preuve forte stricte, masquage).
+- Agenda de la tour (`GET /api/sante/agenda`) ; page `#/sante`.
+
+### Sécurité et fiabilité (audit indépendant, constats A66)
+- A66-01 : alerte d'alimentation seulement pour une sous-tension vue en direct ; une sous-tension en cours reste critique. A66-02 : lecture seule seulement sur un passage observé de `rw` à `ro`. A66-03, A66-05, A66-13 : intégrité (fichiers d'éditeur ignorés, unités en avertissement, référence jamais refaite en silence, pas de contrôle pendant une installation).
+- A66-04, A66-06 : un Pi appairé ne peut plus faire réécrire l'état du hub ni inonder les alertes ; une alerte refusée par le budget repart. A66-07 à A66-15 : compte des paquets, masquage, cause du démarrage, disques en veille, robustesse de la page.
+- Limites connues : chemins du micrologiciel et attributs SMART non vérifiés sur un vrai Pi ; masquage du journal incomplet par nature ; mémoire d'`apt-get -s` à mesurer sur la tour.
+
+### Tests
+- Nouveaux : `1.0.66-sante.py`, `1.0.66-sante.cjs`.
+
 ## [1.0.65] — 2026-12-23 — Écran et cadre photo
 
 ### Ajouté

@@ -481,6 +481,14 @@
    "taille": 4046564,
    "sha256": "d379e05a00fc6db10df9ec104371032cdc8d29f03a2a98349125590a49e8f61e",
    "notes": "notes/1.0.65.md"
+  },
+  {
+   "version": "1.0.66",
+   "titre": "YDZ OS 1.0.66 — Diagnostic et santé du Pi",
+   "fichier": "ydz-1.0.66.zip",
+   "taille": 4129086,
+   "sha256": "0435eb56a78e91fa1e4a6dcf9e161a73557759aeccb9166daef745c2a6979823",
+   "notes": "notes/1.0.66.md"
   }
  ]
 }
