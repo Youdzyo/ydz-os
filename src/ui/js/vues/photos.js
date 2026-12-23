@@ -219,7 +219,7 @@ function vignette(p, choix) {
   const choisie = choix?.has(p.id);
   return `<li class="cp-case${choisie ? " choisie" : ""}" data-cle="cp-${esc(p.id)}">
     <span class="cp-vignette" data-fige><img data-photo="${esc(p.id)}" alt="${p.date_source === "prise" ? "Photo prise" : "Photo ajoutée"} le ${esc(date)}"></span>
-    <span class="cp-legende" title="${nf(p.largeur)} × ${nf(p.hauteur)}">${date ? `${esc(date)} · ` : ""}${esc(octetsCourts(p.octets))}</span>
+    <span class="cp-legende">${date ? `${esc(date)}<br>` : ""}${nf(p.largeur)} × ${nf(p.hauteur)} · ${esc(octetsCourts(p.octets))}</span>
     ${choix ? `<button type="button" class="cp-choisir" data-action="photo-choisir" data-id="${esc(p.id)}" aria-pressed="${choisie}" aria-label="Choisir cette photo"><i>${choisie ? ic("check") : ""}</i></button>`
     : `<button type="button" class="cp-retirer" data-action="photo-retirer" data-id="${esc(p.id)}" aria-label="Retirer cette photo">${ic("trash-2")}</button>`}
   </li>`;

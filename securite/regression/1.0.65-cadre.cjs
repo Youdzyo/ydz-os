@@ -382,6 +382,7 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     await p.evaluate(() => document.querySelector('[data-action="sv-photos"]').click());
     await p.waitForSelector('.dialogue [data-action="valider"]');
     r = await p.evaluate(() => ({ t: document.querySelector('.dialogue').innerText, avant: document.querySelector('[data-action="sv-photos"]').getAttribute('aria-checked') }));
+    await pause(500);
     await capture(p, 'sauvegarde-photos-confirmation-telephone.png');
     await bouton(p);
     await pause(600);
