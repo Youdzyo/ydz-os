@@ -67,7 +67,7 @@ function courbeTemp(nom, h) {
 // Appareils vus sur le réseau de la maison (balayage du hub toutes les 5 min) et via Tailscale.
 function appareils(r) {
   if (!r || !r.appareils) return "";
-  const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}<b class="ts-n">${r.tailscale}</b><span class="ts-mots">à distance</span></span>` : "";
+  const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}<b class="ts-n">${r.tailscale}</b> <span class="ts-mots">à distance</span></span>` : "";
   // 1.0.58 : pastille quand un appareil inconnu est présent (le nombre seulement : l'écran est vu par qui passe)
   const n = Number.isInteger(r.inconnus_presents) && r.inconnus_presents > 0 ? r.inconnus_presents : 0;
   const inc = n ? `<a class="appareils-inconnus" href="#/reseau" data-cle="pastille-inconnus" aria-label="${n} appareil${n > 1 ? "s" : ""} inconnu${n > 1 ? "s" : ""} sur le réseau">${ic("shield-alert")}${n} inconnu${n > 1 ? "s" : ""}</a>` : "";
