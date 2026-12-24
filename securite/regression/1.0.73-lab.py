@@ -830,11 +830,40 @@ def section_bons():
     verifier("C8", len(vus) == 200 and max(sum(y["qui"] == q["qui"] for y in e.h.bons.bons) for q in e.h.bons.bons) == 8 and len(e.h.bons.bons) <= 64 and not any(v in json.dumps(e.h.bons.bons) for v in vus), "bons tirés au hasard, 8 au plus par session, gardés en empreinte seulement", len(e.h.bons.bons))
     verifier("C9", e.ecran("POST", R, b)[0] == 401, "le bon ne remplace pas le code : écran sans code refusé avant")
     # liste fermée, une par une
-    demandes = {"app_donnees": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": True}), "photos_tout": ("/api/photos/supprimer", {"tout": True}), "memoire_agents": ("/api/agents", {"action": "memoire_effacer", "tout": True}),
+    ag = e.h.agents
+    ids = [x["id"] for x in ag.roster()]
+    for q in ids[:2] + [None]:
+        ag.memoriser(q, "Question", "Réponse.", "termine")
+    e.tel("POST", "/api/presence", {"action": "regler", "historique": True})
+    cid = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "NAS", "type": "tcp", "adresse": "nas.local", "port": 445})[1]["cibles"][0]["id"]
+    neuve = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Neuve", "type": "tcp", "adresse": "nas2.local", "port": 445})[1]["cibles"][1]["id"]
+    e.h.sondes._noter(e.h.sondes.cibles()[0], True, 5)
+    e.h.jeux.regler({"action": "regler", "mondes": {"garder": 5}})
+    demandes = {"agent_memoire": ("/api/agents", {"action": "supprimer", "id": ids[0]}), "archives_mondes": ("/api/jeux", {"action": "regler", "mondes": {"garder": 3}}), "liberer": ("/api/stockage/liberer", {"postes": ["apt", "journaux"], "garder": 2}),
+                "sonde_historique": ("/api/sondes", {"action": "supprimer", "id": cid}), "iphone_notifs": ("/api/iphone", {"effacer": True}), "app_donnees": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": True}), "photos_tout": ("/api/photos/supprimer", {"tout": True}), "memoire_agents": ("/api/agents", {"action": "memoire_effacer", "tout": True}),
                 "journal_routines": ("/api/routines", {"action": "journal_effacer"}), "presence": ("/api/presence", {"action": "effacer"}), "records": ("/api/scene", {"action": "records_effacer"}), "journal_connexions": (R, b),
                 "config_importer": ("/api/configuration", {"action": "importer", "apercu": "x", "sections": ["courses"]}), "config_annuler": ("/api/configuration", {"action": "annuler"})}
     x = {i: e.tel("POST", *d) for i, d in demandes.items()}
     verifier("C10", set(demandes) == {a[0] for a in ACTIONS if a[2]} and all(v[0] == 428 for v in x.values()), "tout ce qui efface demande deux temps, sans aucun réglage", {k: v[0] for k, v in x.items()})
+    # A73-07 : les chemins détournés
+    detours = [("/api/agents", {"action": "memoire_effacer", "id": ids[0]}), ("/api/agents", {"action": "memoire_effacer", "equipe": True}), ("/api/stockage/liberer", {"postes": ["sauvegardes"]}), ("/api/agent/stockage/liberer", {"postes": ["sauvegardes"]}),
+               ("/api/presence", {"action": "regler", "historique": False}), ("/api/sondes", {"action": "cible", "id": cid, "adresse": "autre.local"}), ("/api/agent/apps/jellyfin/desinstaller", {"supprimer_donnees": True})]
+    x = [e.ecran("POST", *d)[0] if d[0].startswith(("/api/agent/st", "/api/agents", "/api/stock")) else e.tel("POST", *d)[0] for d in detours[:-1]] + [e.tel("POST", *detours[-1])[0]]
+    verifier("C16", x[:-1] == [428] * 6 and x[-1] in (401, 428) and len(ag.memoire_status(True)["agents"]) == 2 and ag.memoire_status(True)["equipe"], "A73-07 : agent par agent, l'équipe, la case de l'historique, l'adresse d'une cible, la route interne : deux gestes aussi, écran compris", x)
+    quand = ag.memoire_status(True)["agents"][ids[1]][0]["quand"]
+    x = [e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[1], "quand": quand})[0], e.ecran("POST", "/api/agents", {"action": "supprimer", "id": ids[2]})[0], e.ecran("POST", "/api/stockage/liberer", {"postes": ["apt"], "garder": 2})[0],
+         e.tel("POST", "/api/sondes", {"action": "supprimer", "id": neuve})[0], e.tel("POST", "/api/sondes", {"action": "cible", "id": cid, "nom": "Le NAS"})[0], e.tel("POST", "/api/jeux", {"action": "regler", "mondes": {"garder": 10}})[0]]
+    verifier("C17", 428 not in x and x[0] == x[1] == 200, "ce qui n'efface rien d'important reste en un geste : un souvenir, un agent sans mémoire, le cache, une cible neuve, renommer, garder plus", x)
+    r = [e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]})]
+    r.append(e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]}, bon=r[0][1].get("bon")))
+    r2 = e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "equipe": True}, bon=e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]})[1].get("bon"))
+    verifier("C18", [q[0] for q in r] == [428, 200] and ids[0] not in ag.memoire_status(True)["agents"] and r2[0] == 409 and ag.memoire_status(True)["equipe"], "l'écran efface toujours la mémoire d'un agent, sans code, en deux gestes ; le bon d'un agent ne vaut pas pour l'équipe (A73-19)", ([q[0] for q in r], r2))
+    connues = {fn.__name__ for *_, fn in ROUTES}
+    verifier("C19", all(f in connues for a in ACTIONS for f in a[4]), "A73-08 : chaque action de la liste désigne une vraie route", [f for a in ACTIONS for f in a[4] if f not in connues])
+    e.tel("POST", "/api/confirmations", {"id": "alimentation", "actif": True})
+    x = [e.tel("POST", "/api/noeuds/%s/%s" % ("p" * n_, v), {})[0] for n_ in (1, 32, 33, 40, 63) for v in ("eteindre", "redemarrer")] + [e.tel("POST", "/api/apps/%s/desinstaller" % ("a" * n_), {"supprimer_donnees": True})[0] for n_ in (2, 40, 41, 60)]
+    e.tel("POST", "/api/confirmations", {"id": "alimentation", "actif": False})
+    verifier("C20", set(x) == {428}, "A73-08 : un Pi ou une app au nom très long : le garde voit ce que la route accepte", x)
     regl = {"alimentation": ("/api/tour/redemarrer", {}), "app_retirer": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": False}), "pc_eteindre": ("/api/wol/pc/eteindre", {}), "version_avant": ("/api/maj/annuler", {})}
     off = {i: e.h.bons.allume(i) for i in regl}
     for i in regl:

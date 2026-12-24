@@ -332,7 +332,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('F21', Object.values(boutons).every((b) => b.haut >= 0 && b.bas <= 600 && b.vu && b.nom), 'sonnerie à 1024 × 600 : « Arrêter » entier et touchable sans défiler, même avec le nom le plus large', boutons);
     await dire(); const sansCode = await req('POST', '/api/scene', { action: 'records_effacer' });
     const session = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton };
-    const effacer = async () => { const a = await req('POST', '/api/scene', { action: 'records_effacer' }, session); return a.s === 428 ? req('POST', '/api/scene', { action: 'records_effacer' }, { ...session, 'X-YDZ-Bon': a.j.bon }) : a; };      // 1.0.73 : deux requêtes
+    const effacer = async () => { const a = await req('POST', '/api/scene', { action: 'records_effacer' }, session); const reste = Object.keys((await dire()).scene.records).length; return a.s === 428 && reste ? req('POST', '/api/scene', { action: 'records_effacer' }, { ...session, 'X-YDZ-Bon': a.j.bon }) : { s: `un seul geste (${a.s})` }; };      // 1.0.73 : la première demande est refusée et n'efface rien
     verifier('F22', sansCode.s === 401 && (await dire()).scene.records['2048']?.m && jeton && (await effacer()).s === 200 && !Object.keys((await dire()).scene.records).length, 'effacer les records : refusé à l\'écran sans code, permis avec une session', sansCode);
     // --- mode Invités
     await req('POST', '/api/invites', { duree: '2h' }); await attendre(async () => (await req('GET', '/api/etat')).j.scene?.invites === true);

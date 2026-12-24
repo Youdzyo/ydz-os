@@ -754,10 +754,10 @@ try:
     verifier("W8", code == 400, "tâche qui n'est pas un texte : 400", code)
     code, r = http("POST", "/api/agents", {"action": "memoire_regler", "actif": False}, ECRAN)
     c2, r2 = http("POST", "/api/agents", {"action": "memoire_effacer", "tout": True}, ECRAN)
-    if c2 == 428:                          # 1.0.73 : tout effacer se demande en deux requêtes (ydz/bons.py)
-        c2, r2 = http("POST", "/api/agents", {"action": "memoire_effacer", "tout": True}, dict(ECRAN, **{"X-YDZ-Bon": r2["bon"]}))
-    verifier("W9", code == 200 and r["memoire"]["actif"] is False and c2 == 200,
-             "mémoire : régler et effacer restent au niveau « action » (l'écran suffit)", (code, c2))
+    un_geste = c2                          # 1.0.73 : une seule requête ne suffit plus (ydz/bons.py)
+    c2, r2 = http("POST", "/api/agents", {"action": "memoire_effacer", "tout": True}, dict(ECRAN, **{"X-YDZ-Bon": r2.get("bon", "")}))
+    verifier("W9", code == 200 and r["memoire"]["actif"] is False and un_geste == 428 and c2 == 200,
+             "mémoire : régler et effacer restent au niveau « action » (l'écran suffit) ; effacer demande deux requêtes", (code, un_geste, c2))
     code, r = http("GET", "/api/agents", entetes=ECRAN)
     code2, e = http("GET", "/api/etat", entetes=ECRAN)
     verifier("W10", code == 200 and isinstance(r.get("programmes"), list) and r["memoire"]["actif"] is False

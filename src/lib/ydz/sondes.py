@@ -150,6 +150,21 @@ class Sondes:
     def _hote(c):
         return lire_url(c["adresse"])[1] if c["type"] == "http" else c["adresse"]
 
+    def efface(self, b):
+        """Cette demande ferait-elle perdre un historique ? Retirer une cible qui en a un, ou changer son adresse (bons.py). Ne lève jamais."""
+        i = b.get("id")
+        with self.lock:
+            c = next((x for x in self.cibles() if x["id"] == i), None) if isinstance(i, str) else None
+            h = self._charger().get(i) if c else None
+            if not h or not h["heures"]:
+                return False
+            if b.get("action") != "cible":
+                return b.get("action") == "supprimer"
+            try:
+                return self._cle(self._valider(dict(c, **{k: v for k, v in b.items() if k in ("nom", "type", "adresse", "port")}))) != h["cle"]
+            except ApiError:
+                return False                                 # la route dira ce qui ne va pas
+
     def agir(self, b, client=None):
         """POST /api/sondes (preuve forte vérifiée par la route)."""
         a = champs(b, ACTIONS)

@@ -430,9 +430,9 @@ try:
                  and len(fichiers()) == avant,
                  "501e photo refusée (et refusée avant de lire le corps)", (c, r.get("code"), plein))
         c, r, _ = http("POST", "/api/photos/supprimer", {"tout": True}, JETON)
-        if c == 428:                                  # 1.0.73 : tout effacer se demande en deux requêtes (ydz/bons.py)
-            c, r, _ = http("POST", "/api/photos/supprimer", {"tout": True}, dict(JETON, **{"X-YDZ-Bon": r["bon"]}))
-        verifier("H15", c == 200 and r["retirees"] == 500 and fichiers() == ["index.json"] and ph.liste()["nombre"] == 0,
+        un_geste = c, ph.liste()["nombre"]            # 1.0.73 : une seule requête ne suffit plus (ydz/bons.py), et n'efface rien
+        c, r, _ = http("POST", "/api/photos/supprimer", {"tout": True}, dict(JETON, **{"X-YDZ-Bon": r.get("bon", "")}))
+        verifier("H15", un_geste == (428, 500) and c == 200 and r["retirees"] == 500 and fichiers() == ["index.json"] and ph.liste()["nombre"] == 0,
                  "tout retirer : 500 photos effacées, l'index reste", (c, r.get("retirees")))
         PH.MAX_TOTAL = len(JPEG_EXIF) + 10            # la taille annoncée (brute) passe ; nettoyée, la photo prend moins
         c1, r1, _ = http("POST", "/api/photos", entetes=JETON, brut=JPEG_EXIF)

@@ -7,10 +7,13 @@ avec un « bon ». La seconde, identique, présente ce bon dans l'en-tête X-YDZ
   - vaut 60 secondes, pour CETTE action (chemin et corps au caractère près), depuis CETTE session. Session fermée : bon mort.
 Le geste (tenir 2 secondes, retaper le nom) est dans l'interface ; la tour ne peut vérifier que les deux temps.
 
-LISTE FERMÉE (ACTIONS). « efface » : ce qui détruit des données est TOUJOURS confirmé, sans réglage pour le couper. Les autres sont
-éteintes au départ et s'allument une par une. Les droits de chaque action ne changent pas : le bon s'ajoute au code, il ne le remplace
-jamais. N'en ont pas besoin : la commande `sudo ydz` (root), les appels du démon à lui-même, et un autre Pi du labo qui reçoit l'ordre
-signé (la tour a déjà demandé le bon). Formater un disque a déjà ses deux temps (jeton et phrase à retaper, storage.py).
+LISTE FERMÉE (ACTIONS). « efface » : ce qui détruit des données est TOUJOURS confirmé, sans réglage pour le couper, même quand l'écran de la tour
+le faisait déjà sans code. Les autres sont éteintes au départ et s'allument une par une. Les droits de chaque action ne changent pas : le bon
+s'ajoute au code, il ne le remplace jamais. N'en ont pas besoin : la commande `sudo ydz` (root), les appels du démon à lui-même, et un autre Pi du
+labo qui reçoit l'ordre signé (la tour a déjà demandé le bon). Formater un disque a déjà ses deux temps (jeton et phrase à retaper, storage.py).
+
+UNE ACTION EST RECONNUE PAR SA ROUTE (A73-08) : la fonction que node.py va appeler, et les paramètres que SON motif a lus. Aucun second motif à
+tenir d'accord ici : ce que la route accepte, le garde le voit.
 """
 import hashlib
 import hmac
@@ -27,28 +30,45 @@ BONS_MAX, PAR_SESSION = 64, 8
 RE_BON = re.compile(r"[A-Za-z0-9_-]{32}")
 
 
-def _app(p, b):
-    m = re.fullmatch(r"/api/(?:agent/)?apps/([a-z0-9-]{1,40})/desinstaller", p)
-    return m.group(1) if m else None
+APPS = ("h_app_action", "a_app_action")                      # la route de l'interface, et celle d'un nœud
+
+
+def _archives(h, b):
+    """Garder moins d'archives de mondes efface celles en trop."""
+    m, n = b.get("mondes"), h.jeux.reglages()["mondes"]["garder"]
+    return b.get("action") == "regler" and isinstance(m, dict) and type(m.get("garder")) is int and m["garder"] < n
+
+
+def _un_agent(h, b):
+    """Retirer un agent emporte sa mémoire."""
+    return b.get("action") == "supprimer" and isinstance(b.get("id"), str) and bool(h.agents.memoire_status(True)["agents"].get(b["id"]))
 
 
 # id, nom, détruit des données ?, preuve que la route demande déjà (« ! » : stricte ; « ? » : dès qu'un code est choisi ; None : aucune), avec
-# le texte de la demande, puis : reconnaît(chemin, corps)
+# le texte de la demande, puis les fonctions de node.py concernées, et : est-ce bien cette action ? (hub, paramètres du chemin, corps)
 ACTIONS = (
-    ("app_donnees", "Désinstaller une app et effacer ses données", True, "!supprimer les données d'une app", lambda p, b: _app(p, b) and b.get("supprimer_donnees") is True),
-    ("photos_tout", "Effacer toutes les photos du cadre", True, "?retirer des photos de la tour", lambda p, b: p == "/api/photos/supprimer" and b.get("tout") is True),
-    ("memoire_agents", "Effacer toute la mémoire des agents", True, None, lambda p, b: p == "/api/agents" and b.get("action") == "memoire_effacer" and b.get("tout") is True),
-    ("journal_routines", "Effacer le journal des routines", True, "!effacer le journal des routines", lambda p, b: p == "/api/routines" and b.get("action") == "journal_effacer"),
-    ("presence", "Effacer l'historique de présence", True, "!effacer l'historique de présence", lambda p, b: p == "/api/presence" and b.get("action") == "effacer"),
-    ("records", "Effacer les records des mini-jeux", True, "?effacer les records", lambda p, b: p == "/api/scene" and b.get("action") == "records_effacer"),
-    ("journal_connexions", "Effacer le journal des connexions", True, "!effacer le journal des connexions", lambda p, b: p == "/api/connexions" and b.get("action") == "effacer"),
-    ("config_importer", "Importer une configuration", True, "!importer une configuration", lambda p, b: p == "/api/configuration" and b.get("action") == "importer"),
-    ("config_annuler", "Annuler un import de configuration", True, "!annuler l'import", lambda p, b: p == "/api/configuration" and b.get("action") == "annuler"),
-    ("alimentation", "Éteindre ou redémarrer la tour ou un Pi", False, None,
-     lambda p, b: re.fullmatch(r"/api/(?:tour/|noeuds/[a-z0-9-]{1,32}/)?(?:redemarrer|eteindre)", p) is not None),
-    ("app_retirer", "Désinstaller une app en gardant ses données", False, None, lambda p, b: _app(p, b) and b.get("supprimer_donnees") is not True),
-    ("pc_eteindre", "Éteindre un PC", False, None, lambda p, b: re.fullmatch(r"/api/wol/[a-z0-9]{1,40}/eteindre", p) is not None),
-    ("version_avant", "Revenir à la version précédente de YDZ OS", False, "!revenir à une version précédente", lambda p, b: p == "/api/maj/annuler"),
+    ("app_donnees", "Désinstaller une app et effacer ses données", True, "!supprimer les données d'une app", APPS,
+     lambda h, p, b: p["action"] == "desinstaller" and b.get("supprimer_donnees") is True),
+    ("photos_tout", "Effacer toutes les photos du cadre", True, "?retirer des photos de la tour", ("h_photos_supprimer",), lambda h, p, b: b.get("tout") is True),
+    # un seul souvenir (« quand ») : un seul geste, comme un post-it
+    ("memoire_agents", "Effacer la mémoire d'un agent, de l'équipe ou de tous", True, None, ("h_agents_action",), lambda h, p, b: b.get("action") == "memoire_effacer" and b.get("quand") is None),
+    ("agent_memoire", "Retirer un agent et tout ce dont il se souvient", True, None, ("h_agents_action",), lambda h, p, b: _un_agent(h, b)),
+    ("journal_routines", "Effacer le journal des routines", True, "!effacer le journal des routines", ("h_routines_set",), lambda h, p, b: b.get("action") == "journal_effacer"),
+    ("presence", "Effacer l'historique de présence", True, "!effacer l'historique de présence", ("h_presence_set",),
+     lambda h, p, b: b.get("action") == "effacer" or b.get("action") == "regler" and b.get("historique") is False and h.presence.reglages()["historique"]),
+    ("records", "Effacer les records des mini-jeux", True, "?effacer les records", ("h_scene_set",), lambda h, p, b: b.get("action") == "records_effacer"),
+    ("archives_mondes", "Garder moins d'archives de mondes (les plus vieilles sont effacées)", True, "!régler le serveur de jeu", ("h_jeux_set",), lambda h, p, b: _archives(h, b)),
+    ("liberer", "Libérer de la place : journaux et sauvegardes effacés", True, None, ("h_storage_action", "a_liberer"),
+     lambda h, p, b: p.get("sub", "liberer") == "liberer" and isinstance(b.get("postes"), list) and any(x in b["postes"] for x in ("journaux", "sauvegardes"))),
+    ("sonde_historique", "Effacer l'historique d'une cible", True, "!régler les sondes", ("h_sondes_set",), lambda h, p, b: h.sondes.efface(b)),
+    ("iphone_notifs", "Effacer les notifications reçues de l'iPhone", True, None, ("h_iphone_set",), lambda h, p, b: "commande" not in b and b.get("effacer") is True),
+    ("journal_connexions", "Effacer le journal des connexions", True, "!effacer le journal des connexions", ("h_connexions_set",), lambda h, p, b: b.get("action") == "effacer"),
+    ("config_importer", "Importer une configuration", True, "!importer une configuration", ("h_configuration_set",), lambda h, p, b: b.get("action") == "importer"),
+    ("config_annuler", "Annuler un import de configuration", True, "!annuler l'import", ("h_configuration_set",), lambda h, p, b: b.get("action") == "annuler"),
+    ("alimentation", "Éteindre ou redémarrer la tour ou un Pi", False, None, ("r_power", "h_node_power", "h_tower"), lambda h, p, b: True),
+    ("app_retirer", "Désinstaller une app en gardant ses données", False, None, APPS, lambda h, p, b: p["action"] == "desinstaller" and b.get("supprimer_donnees") is not True),
+    ("pc_eteindre", "Éteindre un PC", False, None, ("h_wol_off",), lambda h, p, b: True),
+    ("version_avant", "Revenir à la version précédente de YDZ OS", False, "!revenir à une version précédente", ("h_maj_annuler",), lambda h, p, b: True),
 )
 REGLABLES = tuple(a[0] for a in ACTIONS if not a[2])
 
@@ -71,7 +91,7 @@ class Bons:
         return isinstance(d, dict) and d.get(ident) is True
 
     def status(self):
-        return {"actions": [{"id": i, "nom": n, "efface": e, "actif": self.allume(i), "reglable": not e} for i, n, e, _, _ in ACTIONS], "duree_s": DUREE_S}
+        return {"actions": [{"id": i, "nom": n, "efface": e, "actif": self.allume(i), "reglable": not e} for i, n, e, _, _, _ in ACTIONS], "duree_s": DUREE_S}
 
     def regler(self, b, exiger):
         """{"id", "actif"} : allumer est libre (niveau « action ») ; éteindre demande le code."""
@@ -86,19 +106,16 @@ class Bons:
         return self.status()
 
     # ------------------------------------------------------------------------------------- le contrôle
-    @staticmethod
-    def trouver(chemin, b):
-        for a in ACTIONS:
-            if a[4](chemin, b):
-                return a
-        return None
+    def trouver(self, route, p, b):
+        """L'action de la liste que cette requête ferait, ou None. `route` : le nom de la fonction de node.py ; `p` : les paramètres de son chemin."""
+        return next((a for a in ACTIONS if route in a[4] and a[5](self.hub, p, b)), None)
 
-    def garder(self, methode, chemin, b, ctx):
+    def garder(self, methode, chemin, b, ctx, route, p):
         """Appelé par Node._dispatch, après le niveau d'accès et avant la route. Lève 428 (avec un bon) tant que le bon n'est pas présenté."""
         if methode != "POST" or ctx.get("interne") or ctx.get("racine"):
             return
         b = b if isinstance(b, dict) else {}
-        a = self.trouver(chemin, b)
+        a = self.trouver(route, p, b)
         if a is None or not self.allume(a[0]):
             return
         from .node import exiger_preuve_forte, exiger_preuve_forte_si_pin
@@ -115,7 +132,7 @@ class Bons:
                 raise ApiError(409, "Cette confirmation ne vaut plus (une minute, une seule fois) : recommence.", "bon_refuse")
             ctx["pas_de_journal"] = False
             return
-        app = self.hub.node.apps.catalog.get(_app(chemin, b) or "") if a[2] else None
+        app = self.hub.node.apps.catalog.get(p["id"]) if a[2] and route in APPS else None
         raise ApiError(428, "Confirme : %s." % (a[1][0].lower() + a[1][1:]), "confirmation", bon=self._donner(quoi, qui), expire_s=DUREE_S, quoi=a[1], efface=a[2],
                        nom=str(app.get("nom"))[:40] if app else None)
 

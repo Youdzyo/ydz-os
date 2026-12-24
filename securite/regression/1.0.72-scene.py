@@ -101,9 +101,13 @@ def code(q, /, **b):
 
 
 def deux_temps(q, chemin, b):
-    """1.0.73 : ce qui efface tout se demande en deux requêtes (ydz/bons.py) : la première rend un bon, la seconde le présente."""
+    """1.0.73 : ce qui efface tout se demande en deux requêtes (ydz/bons.py). La première DOIT être refusée (428) sans rien effacer, la seconde
+    présente le bon : son code est rendu. Un effacement en un seul geste rend « un seul geste » : l'essai échoue."""
+    avant = json.dumps([q.hub.agents.memoire_status(True), lire(q)[1].get("records")], sort_keys=True, default=str)
     c, r = q.dispatch("POST", chemin, {}, b, dict(LOCAL))
-    return q.dispatch("POST", chemin, {}, b, dict(LOCAL, bon=r["bon"]))[0] if c == 428 else c
+    if c != 428 or json.dumps([q.hub.agents.memoire_status(True), lire(q)[1].get("records")], sort_keys=True, default=str) != avant:
+        return "un seul geste" if c == 200 else c
+    return q.dispatch("POST", chemin, {}, b, dict(LOCAL, bon=r["bon"]))[0]
 
 
 def lire(n, x="", **q):
@@ -479,7 +483,8 @@ def tout():
     pa(id=ids[0], origine=True)
     a0 = ag.roster()[0]
     verifier("G3", a0["nom"] == AG.NOMS_DEFAUT[0] and AG.places_bureaux(ag.roster()) == [0, 1, 2, 3] and a0["id"] == ids[0], "« Remettre d'origine » : nom, couleur et bureau de départ, le même agent", a0)
-    eff = lambda **b: deux_temps(n, "/api/agents", dict(b, action="memoire_effacer"))    # noqa: E731
+    # un seul souvenir (« quand ») : un geste ; toute une mémoire : deux
+    eff = lambda **b: (n.dispatch("POST", "/api/agents", {}, dict(b, action="memoire_effacer"), dict(LOCAL))[0] if "quand" in b else deux_temps(n, "/api/agents", dict(b, action="memoire_effacer")))    # noqa: E731
     for k in range(3):
         ag.memoriser(ids[0], "Question %d" % k, "Réponse numéro %d." % k, "termine")
         n.s.t += 60

@@ -307,7 +307,7 @@ class Node:
                 if invites:                        # 1.0.68 : écran sans code en mode Invités : listes blanches
                     invites.garder(method, path, body)
                 if self.hub:                       # 1.0.73 : actions lourdes : deux requêtes (bons.py)
-                    self.hub.bons.garder(method, path, body, ctx)
+                    self.hub.bons.garder(method, path, body, ctx, fn.__name__, mt.groupdict())
                 res = fn(self, Req(mt.groupdict(), query or {}, body if isinstance(body, dict) else {}, ctx))
                 if isinstance(res, tuple):
                     return res
