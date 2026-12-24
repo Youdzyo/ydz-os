@@ -253,6 +253,9 @@ export function ouvrirPalette() {
       requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`palette-${d.donnees.sel}`)?.scrollIntoView({ block: "nearest" })));
     } else if (ev.key === "Enter" && !ev.target.closest?.(".favori-etoile, .palette-tete .btn")) {
       ev.preventDefault(); ev.stopPropagation();
+      // Entrée tapée avant le dessin de la dernière lettre : c'est ce qui est écrit qui compte, jamais l'ancienne liste
+      const q = document.querySelector(".palette-champ")?.value ?? d._calcul;
+      if (q !== d._calcul) { d._res = chercher(q).flatMap((g) => g.l); d.donnees.sel = 0; }
       activer(d, d.donnees.sel);
     }
   }

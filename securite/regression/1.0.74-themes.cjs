@@ -239,7 +239,7 @@ const CONTRASTES = () => {
     await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ');
     await pause(1500);
     const ouverte = T.lues.slice(L0), n1 = ouverte.length;
-    const taper = async (pg, x) => { await pg.fill('.palette-champ', x); await pause(220); return pg.evaluate(() => [...document.querySelectorAll('.palette-liste section')].map((s) => [s.querySelector('h3').firstChild.nodeValue, [...s.querySelectorAll('.palette-ligne')].map((l) => [l.querySelector('.palette-nom').textContent, l.querySelector('.palette-cat').textContent])])); };
+    const taper = async (pg, x) => { await pg.fill('.palette-champ', x); await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))); await pause(220); return pg.evaluate(() => [...document.querySelectorAll('.palette-liste section')].map((s) => [s.querySelector('h3').firstChild.nodeValue, [...s.querySelectorAll('.palette-ligne')].map((l) => [l.querySelector('.palette-nom').textContent, l.querySelector('.palette-cat').textContent])])); };
     const a = (g, nom) => g.some(([, l]) => l.some(([x]) => x.includes(nom)));
     const r1 = await taper(q, 'chevre'), r2 = await taper(q, 'sauvgarde'), r3 = await taper(q, 'SANTÉ du pi'), r4 = await taper(q, 'soiree'), r5 = await taper(q, 'reglage sauvegarde');
     verifier('R1', a(r1, 'Fromage de chèvre') && a(r2, 'Sauvegarde') && a(r3, 'Santé du Pi') && a(r4, 'Soirée discrète'), 'sans accent, en capitales, avec une faute : trouvé', [r1, r2, r4]);
@@ -248,7 +248,8 @@ const CONTRASTES = () => {
     verifier('R3', await q.evaluate((m) => document.querySelector('.palette-nom')?.textContent === m && !window.__xss && !document.querySelector('.palette-liste img'), MECHANT), 'un nom d\'appareil hostile s\'affiche en texte');
     verifier('R4', ouverte.every((x) => x.startsWith('GET ')) && n1 <= 7 && !ouverte.some((x) => /connexions|bilan|codes-invites|presence|activite/.test(x)) && T.lues.length === L0 + n1, 'elle ne lit que des routes ordinaires, à l\'ouverture, et rien en tapant', ouverte);
     const g = await taper(q, 'minuteur 3 min'); await q.keyboard.press('Enter');
-    verifier('R5', g[0][1][0][0] === 'Lancer un minuteur de 3 min' && await attendre(async () => (await dire()).minuteurs.includes(180)) && !(await q.$('.palette')), '« minuteur 3 min », Entrée : il est lancé');
+    const lance = await attendre(async () => (await dire()).minuteurs.includes(180), 15000), fermee = await attendre(async () => !(await q.$('.palette')));
+    verifier('R5', g[0][1][0][0] === 'Lancer un minuteur de 3 min' && lance && fermee, '« minuteur 3 min », Entrée : il est lancé', [g, lance, fermee, await dire(), T.lues.slice(-6)]);
     const Lx = T.lues.length;
     await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await pause(500);
     const relu = T.lues.slice(Lx).filter((x) => !/horloge|events|etat/.test(x));
@@ -262,6 +263,9 @@ const CONTRASTES = () => {
     const rec = await q.evaluate(() => [document.querySelector('.palette-liste h3').textContent, document.querySelector('.palette-nom').textContent, localStorage.getItem('ydz_recherche_recents')]);
     verifier('R8', h1 === '#/labo/sondes' && rec[0] === 'Récents' && /Sondes/.test(rec[1]) && !/sondes"|minuteur 3/.test(rec[2].replace(/p:labo\/sondes:[^"]*"/g, '')), 'récents : les choix, sur l\'appareil seulement, jamais les mots tapés', [h1, rec]);
     await q.keyboard.press('Escape');
+    await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await taper(q, 'stockage');
+    await q.evaluate(() => { const c = document.querySelector('.palette-champ'); c.value = 'terminal'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    verifier('R8b', !!(await attendre(() => q.evaluate(() => location.hash === '#/terminal'))), 'Entrée tapée très vite : le résultat du texte écrit, pas celui d\'avant');
     // l'écran sans code : seulement ce qu'il voit déjà ; jamais le code demandé
     const E = await ouvrir({ viewport: { width: 1280, height: 800 }, hasTouch: true, extraHTTPHeaders: { 'X-YDZ-Local': info.ecran } }, 'écran'), e = E.p;
     await e.goto(`${B}/`); await pret(e);
@@ -352,9 +356,11 @@ const CONTRASTES = () => {
     await m.tap('[data-action="flash-debit"][data-v="1.2"]'); await m.tap('[data-action="flash-voix"]'); await m.locator('.choix', { hasText: 'Voix B' }).tap(); await pause(300);
     const nbVoix = await m.evaluate(() => /Voix B/.test(document.querySelector('[data-action="flash-voix"]').innerText));
     await m.tap('[data-action="flash-lire"]'); await m.waitForSelector('.flash-bandeau', { timeout: 6000 });
+    await m.evaluate(() => import('/js/noyau.js').then((x) => x.toast('Un message', 'info', 1200))); await pause(400);
+    const couvre = await m.evaluate(() => { const a = document.querySelector('.flash-bandeau')?.getBoundingClientRect(), b = [...document.querySelectorAll('.message')].map((x) => x.getBoundingClientRect()); return !!a && b.length > 0 && b.every((r) => r.bottom <= a.top || r.top >= a.bottom); });
     const vus = new Set(); await attendre(async () => { const t = await m.evaluate(() => document.querySelector('.fb-texte')?.textContent || ''); if (t) vus.add(t); return !(await m.$('.flash-bandeau')); }, 15000, 40);
     const dits = await m.evaluate(() => window.__dits), etatM = await m.evaluate(() => import('/js/musique.js').then((x) => x._banc.etat().allumee));
-    verifier('L4', nbVoix && dits.length === 4 && dits.every((d) => d[1] === 'b' && d[2] === 1.2) && [...vus].filter((t) => /Titre d'essai/.test(t)).length === 3 && etatM === false, 'lire les titres : la voix et le débit choisis, chaque titre affiché pendant qu\'il est lu, la musique reste éteinte', { dits, vus: [...vus], etatM });
+    verifier('L4', nbVoix && couvre && dits.length === 4 && dits.every((d) => d[1] === 'b' && d[2] === 1.2) && [...vus].filter((t) => /Titre d'essai/.test(t)).length === 3 && etatM === false, 'lire les titres : la voix et le débit choisis, chaque titre affiché pendant qu\'il est lu, la musique reste éteinte', { dits, vus: [...vus], etatM });
     await X.ctx.close();
     const S = await ouvrir(TEL, 'sans voix'); await S.p.goto(`${B}/?demo=1&flash=1#/reglages/musique`); await pret(S.p); await pause(2800);
     const muet = await S.p.evaluate(() => document.querySelector('.flash-carte').innerText);
@@ -391,8 +397,8 @@ const CONTRASTES = () => {
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) for (const t of ['sombre', 'clair']) {
       const Y = await ouvrir({ viewport: { width: w, height: h } }, `écran ${w}`, { ydz_theme: t });
       await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=1`); await pret(Y.p); await pause(400);
-      const d = await Y.p.evaluate(() => { const s = document.querySelector('.carte.services'), r = s?.getBoundingClientRect(), noms = [...document.querySelectorAll('.services-nom')].filter((x) => x.offsetHeight), tete = document.querySelector('.accueil-tete').getBoundingClientRect(); return { jour: !!document.querySelector('.carte.jour'), l: r?.width, dedans: r && r.right <= innerWidth && r.bottom <= innerHeight, noms: noms.length, courts: noms.filter((x) => x.clientWidth < 70).length, tete: tete.top >= -1, cartes: [...document.querySelectorAll('.maison .carte')].every((c) => { const x = c.getBoundingClientRect(); return x.width > 100 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1; }) }; });
-      if (!d.jour || !(d.l > 180) || !d.dedans || d.noms < 5 || d.courts || !d.tete || !d.cartes) meteo[`${w} ${t}`] = d;
+      const d = await Y.p.evaluate(() => { const s = document.querySelector('.carte.services'), r = s?.getBoundingClientRect(), noms = [...document.querySelectorAll('.services-nom')].filter((x) => x.offsetHeight), tete = document.querySelector('.accueil-tete').getBoundingClientRect(); return { jour: !!document.querySelector('.carte.jour'), rdv: [...document.querySelectorAll('.agenda-liste li')].filter((x) => x.getBoundingClientRect().bottom <= document.querySelector('.agenda-liste').getBoundingClientRect().bottom + 1).length, l: r?.width, dedans: r && r.right <= innerWidth && r.bottom <= innerHeight, noms: noms.length, courts: noms.filter((x) => x.clientWidth < 70).length, tete: tete.top >= -1, cartes: [...document.querySelectorAll('.maison .carte')].every((c) => { const x = c.getBoundingClientRect(); return x.width > 100 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1; }) }; });
+      if (!d.jour || d.rdv < 4 || !(d.l > 180) || !d.dedans || d.noms < 5 || d.courts || !d.tete || !d.cartes) meteo[`${w} ${t}`] = d;
       await capture(Y.p, `ecran-${w}-meteo-${t}.png`);
       await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=0`); await pret(Y.p); await pause(400);
       const c = await Y.p.evaluate(() => { const pst = [...document.querySelectorAll('.minuteur-pastille, .mode-ecran')].map((x) => x.getBoundingClientRect()), l = [...document.querySelectorAll('footer.signature > *')].filter((x) => x.offsetWidth).map((x) => [x.className || x.tagName, x.getBoundingClientRect()]); return { n: pst.length, l: l.length, t: l.filter(([, r]) => pst.some((z) => Math.min(z.right, r.right) - Math.max(z.left, r.left) > -4 && Math.min(z.bottom, r.bottom) - Math.max(z.top, r.top) > 0)).map(([n]) => n), hors: l.filter(([, r]) => r.bottom > innerHeight + 1).length }; });

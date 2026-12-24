@@ -60,6 +60,11 @@
 @media (max-width: 1100px) and (max-height: 640px) {
   .affichage .maison .meteo-heures { display: none; }
   .affichage .maison .services li:nth-child(n + 6) { display: none; }
+  /* la journée d'abord : les rendez-vous ne sont plus coupés par les rappels déjà faits */
+  .affichage .maison4 :is(.agenda-suite, .rappels-liste li.fait, .agenda-t small) { display: none; }
+  .affichage .maison4 .agenda-liste li { padding: 5px 0; }
+  .affichage .maison4 .agenda-t { white-space: nowrap; text-overflow: ellipsis; font-size: 16px; }
+  .affichage .maison4 .rappels-liste li { padding: 2px 0; font-size: 15.5px; }
 }
 .maison4 .services li em:not(.etiquette) { display: none; }                   /* l'état reste dit par le voyant, sa couleur et le total */
 .maison4 .services li em.etiquette { font-size: 0; gap: 0; min-width: 0; padding: 5px; }
@@ -186,6 +191,11 @@ body.clavier-ouvert .fb-app { visibility: hidden; }
 .flash-fixe-choix { display: inline-flex; align-items: center; gap: 14px; }
 .flash-fixe > small { color: var(--texte-2); font-size: 14.5px; line-height: 1.4; }
 @media (max-width: 760px) { .flash-fixe .reglage-nom .ic { display: none; } .flash-fixe-choix { gap: 10px; } }
+@media (max-width: 760px) {      /* le bandeau du flash, puis les messages, au-dessus de la rangée de favoris : rien ne se recouvre */
+  .avec-favoris ~ .flash-bandeau { bottom: calc(150px + var(--bas)); }
+  .messages:has(~ .flash-bandeau) { bottom: calc(230px + var(--bas)); }
+  .avec-favoris ~ .messages:has(~ .flash-bandeau) { bottom: calc(296px + var(--bas)); }
+}
 .fb-stop { position: absolute; top: 6px; right: 6px; }
 .flash-bandeau:has(.fb-stop) { padding-right: 62px; }
 .mp-flash { position: relative; } .mp-flash:has(.fb-stop) { padding-right: 58px; }
