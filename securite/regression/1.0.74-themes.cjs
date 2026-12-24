@@ -295,6 +295,7 @@ const CONTRASTES = () => {
     await P.ctx.close();
 
     // ============================================================================== F : favoris (vrai démon)
+    await q.evaluate(() => { location.hash = '#/accueil'; }); await pause(600);      // (la page Terminal n'a pas de barre : toute la place est pour elle)
     const epingle = async (x) => { await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await pause(300); await taper(q, x); const b = q.locator('.palette-ligne', { hasText: x }).locator('.favori-etoile').first(); await b.tap(); await pause(450); await q.keyboard.press('Escape'); await pause(200); };
     verifier('F0', !(await q.$('.favoris-barre')) && !(await q.$('.avec-favoris')), 'aucun favori : aucune barre');
     for (const x of ['Pomodoro', 'Soirée discrète', 'Musique suivante', 'Café']) await epingle(x);
@@ -340,7 +341,7 @@ const CONTRASTES = () => {
     await X.ctx.addInitScript(() => {
       window.__dits = [];
       const voix = [{ name: 'Voix A', lang: 'fr-FR', voiceURI: 'a', localService: true, default: true }, { name: 'Voix B', lang: 'fr-CA', voiceURI: 'b', localService: false }, { name: 'English', lang: 'en-US', voiceURI: 'c', localService: true }];
-      const s = { getVoices: () => voix, speaking: false, pending: false, paused: false, cancel() { }, resume() { }, speak(u) { if (u.text.trim()) window.__dits.push([u.text, u.voice?.voiceURI, u.rate]); setTimeout(() => u.onend?.({}), 60); }, addEventListener() { } };
+      const s = { getVoices: () => voix, speaking: false, pending: false, paused: false, cancel() { }, resume() { }, speak(u) { if (u.text.trim()) window.__dits.push([u.text, u.voice?.voiceURI, u.rate]); setTimeout(() => u.onend?.({}), u.text.trim() ? 600 : 5); }, addEventListener() { } };
       Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
       window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
     });
@@ -355,12 +356,14 @@ const CONTRASTES = () => {
     verifier('L3', src[0] && src[1] === 30 && src[2] && !src[3], 'mélangée : ses morceaux seulement ; sans playlist : les 30, chacun son tour', src);
     await m.tap('[data-action="flash-debit"][data-v="1.2"]'); await m.tap('[data-action="flash-voix"]'); await m.locator('.choix', { hasText: 'Voix B' }).tap(); await pause(300);
     const nbVoix = await m.evaluate(() => /Voix B/.test(document.querySelector('[data-action="flash-voix"]').innerText));
-    await m.tap('[data-action="flash-lire"]'); await m.waitForSelector('.flash-bandeau', { timeout: 6000 });
+    await m.evaluate(() => { window.__vus = []; new MutationObserver(() => { const x = document.querySelector('.fb-texte')?.textContent; if (x && !window.__vus.includes(x)) window.__vus.push(x); }).observe(document.getElementById('ydz'), { subtree: true, childList: true, characterData: true }); });
+    await m.tap('[data-action="flash-lire"]'); await m.waitForSelector('.flash-bandeau', { timeout: 9000 });
     await m.evaluate(() => import('/js/noyau.js').then((x) => x.toast('Un message', 'info', 1200))); await pause(400);
     const couvre = await m.evaluate(() => { const a = document.querySelector('.flash-bandeau')?.getBoundingClientRect(), b = [...document.querySelectorAll('.message')].map((x) => x.getBoundingClientRect()); return !!a && b.length > 0 && b.every((r) => r.bottom <= a.top || r.top >= a.bottom); });
-    const vus = new Set(); await attendre(async () => { const t = await m.evaluate(() => document.querySelector('.fb-texte')?.textContent || ''); if (t) vus.add(t); return !(await m.$('.flash-bandeau')); }, 15000, 40);
+    await attendre(async () => !(await m.$('.flash-bandeau')), 20000);
+    const vus = await m.evaluate(() => window.__vus);
     const dits = await m.evaluate(() => window.__dits), etatM = await m.evaluate(() => import('/js/musique.js').then((x) => x._banc.etat().allumee));
-    verifier('L4', nbVoix && couvre && dits.length === 4 && dits.every((d) => d[1] === 'b' && d[2] === 1.2) && [...vus].filter((t) => /Titre d'essai/.test(t)).length === 3 && etatM === false, 'lire les titres : la voix et le débit choisis, chaque titre affiché pendant qu\'il est lu, la musique reste éteinte', { dits, vus: [...vus], etatM });
+    verifier('L4', nbVoix && couvre && dits.length === 4 && dits.every((d) => d[1] === 'b' && d[2] === 1.2) && [...vus].filter((t) => /Titre d'essai/.test(t)).length === 3 && etatM === false, 'lire les titres : la voix et le débit choisis, chaque titre affiché pendant qu\'il est lu, la musique reste éteinte', { couvre, dits, vus, etatM });
     await X.ctx.close();
     const S = await ouvrir(TEL, 'sans voix'); await S.p.goto(`${B}/?demo=1&flash=1#/reglages/musique`); await pret(S.p); await pause(2800);
     const muet = await S.p.evaluate(() => document.querySelector('.flash-carte').innerText);
