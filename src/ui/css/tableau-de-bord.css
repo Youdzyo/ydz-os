@@ -61,11 +61,9 @@
   .affichage .maison .meteo-heures { display: none; }
   .affichage .maison .services li:nth-child(n + 6) { display: none; }
 }
-@media (max-width: 1500px) {
-  .maison4 .services li em:not(.etiquette) { display: none; }                 /* l'état reste dit par le voyant ; un souci garde son mot sous le nom */
-  .maison4 .services li em.etiquette { font-size: 0; gap: 0; min-width: 0; padding: 5px; }
-  .maison4 .services li em.etiquette .ic { width: 15px; height: 15px; }
-}
+.maison4 .services li em:not(.etiquette) { display: none; }                   /* l'état reste dit par le voyant, sa couleur et le total */
+.maison4 .services li em.etiquette { font-size: 0; gap: 0; min-width: 0; padding: 5px; }
+.maison4 .services li em.etiquette .ic { width: 15px; height: 15px; }
 @media (max-height: 640px) {
   .affichage .ecran-iphone .maison-col { grid-template-rows: 1.9fr 1fr; }
   .affichage .ecran-iphone .carte { gap: 6px; }
@@ -75,9 +73,9 @@
 .affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > :is(span:not(.pages), i, img) { display: none; }
 .affichage .scene:has(> .minuteur-pastille) footer.signature { padding-left: 320px; }
 .affichage .scene:has(> .mode-ecran) footer.signature { padding-right: 330px; }
-.affichage footer.signature { min-height: 46px; margin-top: 18px; opacity: 0.94; }
+.affichage footer.signature { min-height: 40px; margin-top: 18px; opacity: 0.94; }
 .affichage footer.signature .sig-maj { opacity: 1; }
-.affichage footer.signature .musique-bouton { margin: 0 0 0 12px; }
+.affichage footer.signature .musique-bouton { margin: -8px 0 -8px 12px; }
 .minuteur-pastille .mp-nom { max-width: 90px; }
 
 /* ------------------------------------------------------------------------------------------------ recherche */

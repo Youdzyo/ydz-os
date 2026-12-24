@@ -1428,7 +1428,7 @@ html:not(.affichage) .bureaux-equipe { display: none; }
 /* 1.0.40 : la scène des Bureaux en haut de la page Agents — proportions du décor (3 : 2), jamais plus haute que 64 %
    de la fenêtre ; « plein » : agrandie à tout l'écran, sous les dialogues (20). */
 .ag-scene { flex: none; align-self: center; width: min(100%, calc(64vh * 1.5)); aspect-ratio: 3 / 2; border-radius: var(--rayon); overflow: hidden; background: var(--surface-clavier); }
-.ag-scene .ag-scene-bouton { position: absolute; top: 10px; right: 10px; width: 44px; min-height: 44px; height: 44px; background: rgba(16, 18, 26, 0.72); backdrop-filter: blur(6px); box-shadow: inset 0 0 0 1px var(--trait-fort); color: var(--texte); }
+.ag-scene .ag-scene-bouton { position: absolute; top: 10px; right: 10px; width: 44px; min-height: 44px; height: 44px; background: var(--surface-scene-1); backdrop-filter: blur(6px); box-shadow: inset 0 0 0 1px var(--trait-fort); color: var(--texte); }
 /* l'animation d'entrée de la page laisse une transformation sur <main> : un élément « fixed » s'y accrocherait */
 main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .ag-scene.plein { position: fixed; inset: 0; z-index: 15; width: 100%; height: 100%; align-self: auto; aspect-ratio: auto; border-radius: 0; animation: none; background: #000; }
@@ -1646,7 +1646,7 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .ag-canal-cle > div { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: var(--rayon-2); background: var(--surface-2); }
 .ag-canal-cle small { color: var(--texte-2); font-size: 13px; width: 108px; flex: none; }
 .ag-canal-cle code { flex: 1; font: 14.5px var(--mono); color: var(--texte); word-break: break-all; }
-.ag-canal-cle code.ag-cle { color: var(--accent); }
+.ag-canal-cle code.ag-cle { color: var(--accent-clair); }
 .ag-local, .ag-online { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 
 /* === 1.0.20 iPhone (notifications ANCS + musique AMS, affichage seul) === */
