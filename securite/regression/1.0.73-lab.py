@@ -215,20 +215,36 @@ MESURE = [
 
 
 def appeler(port, m, route, corps=None, en=None, brut=None):
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-    try:
-        d = brut if brut is not None else None if corps is None else json.dumps(corps).encode()
-        c.request(m, route, d, dict({"Content-Type": "application/json"}, **(en or {})))
-        r = c.getresponse()
-        if route == "/api/events" and r.status == 200:
-            return 200, {}
-        t = r.read()
+    """(code, corps). La tour peut répondre puis raccrocher AVANT d'avoir lu un gros corps refusé : l'envoi est alors coupé, on lit sa réponse ; si
+    la coupure a emporté la réponse, on redemande (cinq fois au plus)."""
+    d = brut if brut is not None else b"" if corps is None else json.dumps(corps).encode()
+    for reste in range(4, -1, -1):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
         try:
-            return r.status, json.loads(t or b"{}")
-        except ValueError:
-            return r.status, {}
-    finally:
-        c.close()
+            c.putrequest(m, route)
+            for k, v in dict({"Content-Type": "application/json"}, **(en or {})).items():
+                c.putheader(k, v)
+            if m == "POST":
+                c.putheader("Content-Length", str(len(d)))
+            c.endheaders()
+            try:
+                if d:
+                    c.send(d)
+            except OSError:
+                pass
+            r = c.getresponse()
+            if route == "/api/events" and r.status == 200:
+                return 200, {}
+            t = r.read()
+            try:
+                return r.status, json.loads(t or b"{}")
+            except ValueError:
+                return r.status, {}
+        except (ConnectionError, http.client.BadStatusLine):
+            if not reste:
+                raise
+        finally:
+            c.close()
 
 
 def section_acces():

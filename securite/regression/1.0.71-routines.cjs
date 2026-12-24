@@ -236,6 +236,8 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.reload(); await pret(q);
     await q.waitForSelector('[data-action="rt-p-effacer"]');
     await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
+    const tenu = await (await q.waitForSelector('[data-tenir]')).boundingBox();      // 1.0.73 : la tour demande un second geste : tenir le bouton 2 secondes
+    await q.mouse.move(tenu.x + tenu.width / 2, tenu.y + tenu.height / 2); await q.mouse.down(); await pause(2300); await q.mouse.up();
     verifier('Q11', await attendre(async () => (await dire()).hist === 0), 'historique effacé, après confirmation');
     await aller(q, 'pc');
     await q.waitForSelector('[data-action="rt-q"]');
