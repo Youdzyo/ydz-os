@@ -26,7 +26,7 @@ CLES_MAX = 40                              # tranches ouvertes en même temps ; 
 MENAGE_S = 86400
 QUOI = ("ouverture", "echec", "bloque", "fin", "invite_cree", "invite_ouverture", "invite_echec", "invite_fin", "invite_revoque",
         "jeton_cree", "jeton_usage", "jeton_revoque", "efface")
-RAISONS = ("inactivite", "duree", "deconnexion", "partout", "code", "fermee", "place", "revoque", "expire")
+RAISONS = ("inactivite", "cachee", "duree", "deconnexion", "partout", "code", "fermee", "place", "revoque", "expire")
 APPAREILS = ("iPhone", "iPad", "Android", "Mac", "Windows", "Linux", "Raccourci Siri", "Écran de la tour", "Commande de la tour", "Autre")
 OU = ("ecran", "local", "tailscale", "distance")
 

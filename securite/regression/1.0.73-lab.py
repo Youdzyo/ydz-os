@@ -115,6 +115,13 @@ class Essai:
             self.s.m += p
             self.tick()
 
+    def regarder(self, sec):
+        """Le temps passe, la page de la session reste à l'écran : elle donne signe de vie toutes les minutes, sans geste."""
+        while sec > 0:
+            self.avance(min(60, sec))
+            sec -= 60
+            self.req("GET", "/api/auth", None, token=self.sess)
+
     def tick(self):
         h = self.h
         h.auth.purger(), h.codes_invites.tick(), h.connexions.tick(), h.sondes.tick()
@@ -694,15 +701,15 @@ def section_verrou():
     for m in (5, 15, 30, 60):
         e = Essai()
         r = e.tel("POST", "/api/auth/verrou", {"inactivite_min": m})
-        e.avance(m * 60 - 5)
+        e.regarder(m * 60 - 5)
         a = e.h.auth.valid(e.sess)
         e.avance(10)
         verifier("V%d" % m, r[0] == 200 and a and not e.h.auth.valid(e.sess), "verrou à %d minutes : ouvert juste avant, fermé juste après" % m, (r[0], a))
     e = Essai()
     r = e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
-    e.avance(11 * 3600, 600)
+    e.regarder(11 * 3600)
     a = e.h.auth.valid(e.sess)
-    e.avance(2 * 3600, 600)
+    e.regarder(2 * 3600)
     verifier("V1", r[0] == 200 and a and not e.h.auth.valid(e.sess), "« jamais » : pas de verrou d'inactivité ; la session finit quand même à 12 heures", (r, a))
     e = Essai()
     r = [e.ecran("POST", "/api/auth/verrou", {"inactivite_min": x})[0] for x in (5, 30, 0, 15)]
@@ -719,10 +726,39 @@ def section_verrou():
     r = e.ecran("GET", "/api/etat")[0], e.ecran("POST", "/api/horloge", {"action": "arreter", "id": sonne["id"]})[0] if sonne else None
     verifier("V4", not e.h.auth.valid(e.sess) and r == (200, 200), "session verrouillée : l'écran de la tour vit, et « Arrêter » la sonnerie marche sans code", (r, sonne))
     e = Essai()
-    e.avance(899)
+    e.regarder(899)
     e.h.auth.identite(e.sess), e.h.auth.liste(), e.tel("GET", "/api/connexions")
     e.avance(2)
     verifier("V5", not e.h.auth.valid(e.sess), "être listé ou regarder le journal ne prolonge pas une session")
+    # A73-16 : la page se tait (cachée, fermée, rechargée par le téléphone) : la tour ferme la session d'elle-même, « Jamais » compris
+    e = Essai()
+    e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
+    j = e.sess
+    e.s.t += 11 * 3600
+    e.s.m += 11 * 3600                                       # ni boucle du hub, ni purge : la première requête qui arrive est refusée
+    r = [e.req("GET", "/api/auth", None, token=j)[1]["connecte"], e.req("GET", "/api/etat", None, token=j)[0], e.req("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60}, token=j)[0], e.req("GET", "/api/bilan", None, token=j)[0], e.h.auth.valid(j)]
+    verifier("V6", r == [False, 401, 401, 401, False], "« Jamais », app cachée 11 heures, puis une requête directe avec le jeton : refusée par la tour", r)
+    r = []
+    for fond in (1, 5, 15, 30):
+        e = Essai()
+        e.tel("POST", "/api/auth/verrou", {"inactivite_min": 60, "fond_min": fond})
+        e.s.m += fond * 60 - 1
+        a = e.h.auth.valid(e.sess)
+        e.s.m += 1
+        r.append((a, e.h.auth.valid(e.sess)))
+    verifier("V7", r == [(True, False)] * 4, "le délai « app cachée » (1, 5, 15, 30 min) est tenu par la tour, à la seconde", r)
+    e = Essai()
+    e.s.m += 901                                             # A73-19 : valid() seule, sans purger() : une session finie est refusée ET retirée
+    e.h.auth.sessions[e.sess]["signe"] = e.s.m
+    verifier("V8", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "Auth.valid retire elle-même une session sans action, sans attendre le ménage")
+    e = Essai()
+    e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
+    e.s.m += 13 * 3600
+    e.h.auth.sessions[e.sess]["signe"] = e.s.m
+    verifier("V9", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "et une session de plus de 12 heures, même page ouverte et « Jamais »")
+    e = Essai()
+    r = [e.ecran("POST", "/api/auth/verrou", {"fond_min": x})[0] for x in (1, 5, 30, 1)]
+    verifier("V10", r == [200, 401, 401, 200], "« app cachée » : l'écran sans code peut raccourcir, pas allonger", r)
 
 
 # ===================================================================================================== C. la double confirmation

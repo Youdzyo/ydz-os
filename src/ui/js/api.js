@@ -18,6 +18,7 @@ export const session = {
   verrouille: false,          // 1.0.15 : un appareil du réseau non déverrouillé (écran de verrouillage)
   jeton: null,
   auth: { pin_defini: false, local: false, connecte: false, attente_s: 0 },
+  appelA: 0,                  // 1.0.73 : heure de la dernière réponse de la tour (verrou.js : la tour sait ainsi que la page est à l'écran)
 };
 
 let simulateur = null; // module demo.js, chargé seulement si besoin
@@ -25,6 +26,20 @@ let surPinRequis = null; // posé par l'interface : () => Promise<bool>
 let surConfirmation = null; // 1.0.73 : posé par l'interface : (erreur 428) => Promise<bool> (le second geste)
 
 try { session.jeton = sessionStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
+
+// 1.0.73 (A73-16) : l'heure où la page s'est cachée survit à un rechargement (un téléphone jette les pages cachées, puis les recharge). Écrite par
+// verrou.js ; lue ici, AVANT le premier appel. La tour compte aussi de son côté (auth.py) : ceci évite seulement de montrer l'interface pour rien.
+const CLE_CACHEE = "ydz_cachee", CLE_FOND = "ydz_fond_min";
+export function noterCachee(oui) {
+  try { if (oui) { if (!sessionStorage.getItem(CLE_CACHEE)) sessionStorage.setItem(CLE_CACHEE, String(Date.now())); } else sessionStorage.removeItem(CLE_CACHEE); } catch { /* sans stockage, pas de jeton gardé non plus */ }
+}
+/** La page est-elle restée cachée plus longtemps que le réglage ? Une horloge reculée compte pour « oui ». */
+export function cacheeTropLongtemps() {
+  try {
+    const t = Number(sessionStorage.getItem(CLE_CACHEE)), min = Number(sessionStorage.getItem(CLE_FOND)) || 5;
+    return t > 0 && (Date.now() < t - 60000 || Date.now() - t >= min * 60000);
+  } catch { return false; }
+}
 
 export function definirDemandePin(fn) { surPinRequis = fn; }
 export function definirConfirmation(fn) { surConfirmation = fn; }
@@ -66,6 +81,7 @@ async function brut(methode, chemin, corps, delai = 20000, bon = null) {
   } finally {
     clearTimeout(minuterie);
   }
+  session.appelA = Date.now();
   if (!rep.ok) throw new ErreurApi(json.erreur || `Erreur ${rep.status}.`, json.code || "erreur", rep.status, json);
   return json;
 }
@@ -210,6 +226,7 @@ export async function envoyerPhotos(fichiers, surProgres, apres) {
 
 export async function rafraichirAuth() {
   session.auth = await brut("GET", "/api/auth");
+  try { if (session.auth.verrou?.fond_min) sessionStorage.setItem(CLE_FOND, String(session.auth.verrou.fond_min)); } catch { /* sans stockage */ }
   return session.auth;
 }
 
@@ -238,6 +255,8 @@ export async function changerPin(pin, ancien) {
 export async function demarrer() {
   const p = new URLSearchParams(location.search);
   session.demoForcee = Boolean(window.YDZ_DEMO) || p.get("demo") === "1";
+  if (session.jeton && !session.demoForcee && cacheeTropLongtemps()) await deconnexion();      // le premier appel ferme la session ; l'écran de verrouillage suit
+  noterCachee(false);
   if (!session.demoForcee) {
     try {
       const e = await brut("GET", "/api/etat", undefined, 3500);

@@ -10,8 +10,10 @@ import math
 import os
 import re
 import signal
+import socket
 import threading
 import time
+from urllib.parse import urlsplit
 
 from . import config
 from .node import Node
@@ -53,10 +55,69 @@ class SimBadge:
         pass
 
 
+# --- garde réseau (1.0.73, A73-06) --------------------------------------------------------------------------------------------------
+# Une tour simulée vit souvent sur la machine de quelqu'un, sur son vrai réseau : ses adresses d'exemple (192.168.1.35…) peuvent y être celles de
+# vrais appareils. Dès la première SimSystem, ce programme ne peut plus parler qu'à lui-même : tout ce qui n'est pas la boucle locale est refusé au
+# niveau des sockets, et aucun nom n'est résolu. SORTIES_REFUSEES garde ce qui a été tenté ; un essai peut demander qu'il reste vide.
+SORTIES_REFUSEES = []
+_garde_posee = False
+
+
+def _boucle_locale(adresse):
+    h = str(adresse[0]) if isinstance(adresse, tuple) and adresse else None
+    return h is None or h in ("", "localhost", "::1") or re.fullmatch(r"127\.\d+\.\d+\.\d+", h) is not None
+
+
+def _refuser(quoi):
+    if len(SORTIES_REFUSEES) < 1000:
+        SORTIES_REFUSEES.append(quoi)
+    j = os.environ.get("YDZ_GARDE_JOURNAL")                  # les essais au navigateur lancent le démon à part : ils lisent ce fichier
+    if j:
+        with open(j, "a", encoding="utf-8") as f:
+            f.write("%r\n" % (quoi,))
+
+
+def garde_reseau():
+    """Pose la garde, une fois. Jamais appelée par le vrai démon."""
+    global _garde_posee
+    if _garde_posee:
+        return
+    _garde_posee = True
+    S = socket.socket
+    connect, connect_ex, sendto, gai = S.connect, S.connect_ex, S.sendto, socket.getaddrinfo
+
+    def g_connect(self, a):
+        if not _boucle_locale(a):
+            _refuser(a)
+            raise OSError(101, "simulation : aucune sortie sur le réseau")
+        return connect(self, a)
+
+    def g_connect_ex(self, a):
+        if not _boucle_locale(a):
+            _refuser(a)
+            return 101
+        return connect_ex(self, a)
+
+    def g_sendto(self, data, *a):
+        if a and not _boucle_locale(a[-1]):
+            _refuser(a[-1])
+            raise OSError(101, "simulation : aucune sortie sur le réseau")
+        return sendto(self, data, *a)
+
+    def g_gai(host, *a, **k):
+        h = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+        if h not in (None, "") and not re.fullmatch(r"[0-9.]+|[0-9a-f:]*:[0-9a-f:.]*|localhost", str(h)):
+            _refuser(("nom", h))
+            raise socket.gaierror(-2, "simulation : aucun nom résolu")
+        return gai(host, *a, **k)
+    S.connect, S.connect_ex, S.sendto, socket.getaddrinfo = g_connect, g_connect_ex, g_sendto, g_gai
+
+
 class SimSystem(FakeSystem):
     sim = True
 
     def __init__(self, name, real_root, scenario="normal"):
+        garde_reseau()
         p = PROFILES[name]
         FakeSystem.__init__(self, host=name, ip=p["ip"])
         self.p, self.real_root, self.scenario = p, real_root.rstrip("/") + "/", scenario
@@ -150,7 +211,9 @@ class SimSystem(FakeSystem):
     def tcp_ouvert(self, ip, port, delai=0.5):
         if ip in ("127.0.0.1", "localhost") and port == 7681:
             return self.term["actif"] == "active" and self.term["ttyd"] and self.exists(TERM_UNITE)
-        return System.tcp_ouvert(self, ip, port, delai)
+        if ip in ("127.0.0.1", "localhost"):
+            return System.tcp_ouvert(self, ip, port, delai)
+        return False                                         # 1.0.73 (A73-06) : une adresse d'exemple n'est jamais contactée
 
     def _cmd_ss(self, argv, input):
         """1.0.73 : ports en écoute (bilan de sécurité)."""
@@ -193,7 +256,12 @@ class SimSystem(FakeSystem):
     now = System.now
     monotonic = System.monotonic
     sleep = System.sleep
-    http = System.http
+
+    def http(self, method, url, body=None, headers=None, timeout=2.0, max_octets=1024 * 1024, suivre=True):
+        """1.0.73 (A73-06) : les autres Pi simulés écoutent sur 127.0.0.1 ; tout le reste est une réponse simulée (« injoignable », ou http_routes)."""
+        if urlsplit(url).hostname in ("127.0.0.1", "localhost"):
+            return System.http(self, method, url, body, headers, timeout, max_octets, suivre)
+        return FakeSystem.http(self, method, url, body, headers, timeout, max_octets, suivre)
 
     def _real(self, path):
         return path.startswith(self.real_root)

@@ -201,7 +201,7 @@ const sousCode = (o, icone, titre, texte) => (V.erreur[o] || surLaTour() ? vide(
 const QUOI = { ouverture: ["lock-open", "Session ouverte", "ok"], echec: ["circle-x", "Code refusé", "crit"], bloque: ["shield-ban", "Essai bloqué", "crit"], fin: ["lock", "Session finie", ""], invite_cree: ["users", "Code d'invité créé", ""],
   invite_ouverture: ["users", "Invité entré", "ok"], invite_echec: ["circle-x", "Code d'invité refusé", "crit"], invite_fin: ["users", "Invité parti", ""], invite_revoque: ["users", "Code d'invité retiré", ""], jeton_cree: ["mic", "Raccourci Siri créé", ""],
   jeton_usage: ["mic", "Raccourci Siri utilisé", ""], jeton_revoque: ["mic", "Raccourci Siri retiré", ""], efface: ["trash-2", "Journal effacé", ""] };
-const RAISONS = { inactivite: "sans activité", duree: "au bout de 12 h", deconnexion: "verrouillée à la main", partout: "déconnectée partout", code: "code changé", fermee: "fermée d'ici", place: "remplacée", revoque: "code retiré", expire: "code terminé" };
+const RAISONS = { inactivite: "sans activité", cachee: "app cachée", duree: "au bout de 12 h", deconnexion: "verrouillée à la main", partout: "déconnectée partout", code: "code changé", fermee: "fermée d'ici", place: "remplacée", revoque: "code retiré", expire: "code terminé" };
 const ICONES_APP = { iPhone: "smartphone", iPad: "tablet", Android: "smartphone", Mac: "laptop", Windows: "monitor", Linux: "monitor", "Raccourci Siri": "mic", "Écran de la tour": "tv", "Commande de la tour": "terminal", Autre: "globe" };
 const ou = (i) => (i.ou === "ecran" ? "sur place" : i.ou === "distance" ? "par l'accès à distance" : `${i.ou === "tailscale" ? "Tailscale" : "maison"}${i.ip ? ` · ${esc(i.ip)}` : ""}`);
 function ongletConnexions() {

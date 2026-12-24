@@ -279,6 +279,8 @@ class Node:
 
     def dispatch(self, method, path, query, body, ctx):
         """Retourne (code HTTP, dict). 1.0.12 : chaque POST du hub est noté au journal d'activité."""
+        if self.hub and ctx.get("token"):
+            self.hub.auth.signe(ctx["token"])                # A73-16 : la page de cette session est à l'écran (le flux ne passe pas ici)
         code, data = self._dispatch(method, path, query, body, ctx)
         if self.hub and method == "POST" and not (code in (404, 405) and isinstance(data, dict)
                                                   and data.get("code") in ("inconnu", "methode")):
@@ -765,6 +767,9 @@ def h_auth_verrou(n, r):
     1.0.73 : le rendre plus lâche (plus long, ou « jamais ») demande le code, même sur l'écran de la tour."""
     m = r.b.get("inactivite_min")
     if type(m) is int and m in authmod.VERROU_CHOIX and (m or 10 ** 6) > (n.hub.auth.verrou()["inactivite_min"] or 10 ** 6):
+        exiger_preuve_forte_si_pin(n, r.ctx, "laisser un appareil déverrouillé plus longtemps")
+    f = r.b.get("fond_min")
+    if type(f) is int and f in authmod.VERROU_FOND_CHOIX and f > n.hub.auth.verrou()["fond_min"]:      # A73-16 : la tour s'en sert aussi
         exiger_preuve_forte_si_pin(n, r.ctx, "laisser un appareil déverrouillé plus longtemps")
     try:
         v = n.hub.auth.regler_verrou(r.b.get("inactivite_min"), r.b.get("fond_min"))

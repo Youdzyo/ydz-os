@@ -4,7 +4,7 @@
 // reverrouille après un temps d'inactivité (réglable, 15 min par défaut) et quand l'app reste cachée trop longtemps.
 import { esc, ic } from "./outils.js";
 import { S, rendre, pave, actionsPave } from "./noyau.js";
-import { session, connexion, deconnexion, rafraichirAuth } from "./api.js";
+import { session, connexion, deconnexion, rafraichirAuth, noterCachee, cacheeTropLongtemps } from "./api.js";
 import * as invite from "./invite.js";      // 1.0.73 : la page d'un invité (elle remplace le pavé, jamais l'interface)
 
 const V = {
@@ -20,7 +20,6 @@ const V = {
 
 let rythme = null;
 let dernierSignal = Date.now();
-let cacheDepuis = null;
 
 export const estVerrouille = () => V.actif;
 
@@ -131,12 +130,18 @@ export function demarrerSurveillance() {
     if (!session.auth?.connecte) return;
     if (minutesInactivite() && Date.now() - dernierSignal > minutesInactivite() * 60000) verrouiller("inactivite");      // 1.0.73 : 0 = jamais
   }, 15000);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { cacheDepuis = Date.now(); return; }
-    if (cacheDepuis && Date.now() - cacheDepuis > minutesFond() * 60000
-        && !session.auth?.local && !(session.demo && !window.YDZ_VERROU_DEMO)) {
-      verrouiller("fond");
-    }
-    cacheDepuis = null;
-  });
+  const revenir = () => {
+    if (cacheeTropLongtemps() && !session.auth?.local && !(session.demo && !window.YDZ_VERROU_DEMO)) verrouiller("fond");
+    noterCachee(false);
+  };
+  document.addEventListener("visibilitychange", () => (document.hidden ? noterCachee(true) : revenir()));
+  window.addEventListener("pagehide", () => noterCachee(true));
+  window.addEventListener("pageshow", (ev) => { if (ev.persisted) revenir(); });
+  // A73-16 : la tour ferme une session dont la page se tait plus longtemps que le réglage « app cachée ». Une page à l'écran qui n'a rien demandé
+  // depuis un moment dit donc qu'elle est là (300 octets), et apprend du même coup si sa session est finie.
+  setInterval(() => {
+    if (document.hidden || V.actif || session.demo || session.auth?.local || !session.jeton) return;
+    if (Date.now() - session.appelA < Math.min(60, minutesFond() * 20) * 1000) return;
+    rafraichirAuth().then((a) => { if (!a.connecte) verrouiller("session"); }).catch(() => {});
+  }, 10000);
 }

@@ -224,7 +224,8 @@ class RateLimiter:
 class Auth:
     def __init__(self, sys, state):
         self.sys, self.state = sys, state
-        self.sessions = {}         # jeton -> {"fin": monotonic absolu, "vu": dernière action, "id", "debut" (epoch), "infos"}
+        # jeton -> {"fin": monotonic absolu, "vu": dernière requête née d'un geste, "signe": dernière requête tout court, "id", "debut", "infos"}
+        self.sessions = {}
         self.limiter = RateLimiter(sys)
         self.lock = threading.Lock()
         # 1.0.60 : fonction(canal, nature) appelée quand un verrou se ferme : celui du canal entier (« canal ») ou celui
@@ -333,7 +334,7 @@ class Auth:
             i = secrets.token_hex(4)
             while i in ids:
                 i = secrets.token_hex(4)
-            self.sessions[tok] = {"fin": now + SESSION_TTL, "vu": now, "id": i, "debut": int(self.sys.now()), "infos": dict(infos or {})}
+            self.sessions[tok] = {"fin": now + SESSION_TTL, "vu": now, "signe": now, "id": i, "debut": int(self.sys.now()), "infos": dict(infos or {})}
         if vieille:
             self._dire("fin", vieille.get("infos"), "place")
         self._dire("ouverture", infos)
@@ -348,19 +349,36 @@ class Auth:
             except Exception:
                 pass
 
+    def _fin(self, e, now):
+        """None si la session vit, sinon pourquoi elle est finie. A73-16 : c'est la TOUR qui compte, pas la page :
+          - « duree »      12 heures, toujours ;
+          - « inactivite » plus d'action depuis le délai réglé (0 : jamais) ;
+          - « cachee »     plus AUCUNE requête depuis le délai « app cachée ». Une page à l'écran en envoie au moins une toutes les 20 s à une minute
+                           (ui/js/verrou.js) ; cachée, fermée ou téléphone éteint, elle se tait. Le flux d'événements ne compte pas."""
+        v = self.verrou()
+        return "duree" if e["fin"] <= now else "inactivite" if v["inactivite_min"] and now - e["vu"] >= v["inactivite_min"] * 60 \
+            else "cachee" if now - e["signe"] >= v["fond_min"] * 60 else None
+
     def _vivante(self, e, now):
-        m = self.verrou()["inactivite_min"]
-        return e["fin"] > now and (not m or now - e["vu"] < m * 60)
+        return self._fin(e, now) is None
+
+    def signe(self, token):
+        """A73-16 : une requête de cette session vient d'arriver (Node.dispatch) : sa page est à l'écran. Ne ranime jamais une session finie."""
+        if self.valid(token):
+            with self.lock:
+                e = self.sessions.get(token)
+                if e:
+                    e["signe"] = self.sys.monotonic()
 
     def purger(self):
         """1.0.73 : oublie les sessions finies (et le dit au journal des connexions)."""
         with self.lock:
             now = self.sys.monotonic()
-            finies = [(t, e) for t, e in self.sessions.items() if not self._vivante(e, now)]
-            for t, _ in finies:
+            finies = [(t, e, self._fin(e, now)) for t, e in self.sessions.items() if not self._vivante(e, now)]
+            for t, _, _ in finies:
                 del self.sessions[t]
-        for _, e in finies:
-            self._dire("fin", e.get("infos"), "duree" if e["fin"] <= now else "inactivite")
+        for _, e, pourquoi in finies:
+            self._dire("fin", e.get("infos"), pourquoi)
 
     def liste(self):
         """1.0.73 : les sessions ouvertes, sans leur jeton."""
@@ -395,10 +413,11 @@ class Auth:
             now = self.sys.monotonic()
             if e and not self._vivante(e, now):
                 finie = self.sessions.pop(token, None)
+                pourquoi = self._fin(finie, now)
             elif e and activite:
                 e["vu"] = now
         if finie:
-            self._dire("fin", finie.get("infos"), "duree" if finie["fin"] <= now else "inactivite")
+            self._dire("fin", finie.get("infos"), pourquoi)
         return bool(e) and finie is None
 
     def reste(self, token):
