@@ -429,6 +429,20 @@ def tout():
     verifier("B3", r[:3] == [404] * 3 and r[4] == 200, "jour hors de la semaine ou hostile : 404", r)
     crit(n, n.s.t - 3600)
     verifier("B4", any("critique" in p["texte"] and p["sujet"] == "alertes" for p in lire(n, "/bulletin")[1]["phrases"]), "une alerte critique dans la journée est dite, jamais « rien à signaler »", lire(n, "/bulletin")[1]["phrases"])
+    # fusion de la 1.0.71 : une ligne marquée (écrite par une allée ou venue du téléphone) ne ressort nulle part
+    def dit(q):
+        q.sc._crit = q.sc._cache = None
+        q.sc.progression(True)
+        return json.dumps([lire(q, "/bulletin")[1]["phrases"], q.sc.progression(True), lire(q, "/annee")[1], q.sc.resume()], sort_keys=True, ensure_ascii=False)
+    m = nouveau(heure(2026, 12, 21, 20))
+    sans = dit(m)
+    with m.hub.journal_alertes.lock:
+        for ty, niv in (("temperature", "crit"), ("app", "crit"), ("sauvegarde", "warn"), ("nouvel_appareil", "info"), ("routine", "info"), ("mode", "info")):
+            m.hub.journal_alertes.lignes.append({"t": int(m.s.t) - 7200, "type": ty, "niveau": niv, "texte": "Ton téléphone est parti", "m": 1})
+    m.state.set("presence_etat", {"present": False, "depuis": int(m.s.t) - 7200})
+    avec = dit(m)
+    crit(m, m.s.t - 7200)
+    verifier("B7", avec == sans and "léphone" not in avec and dit(m) != sans, "bulletin, niveau, séries, récap et état : identiques avec six lignes marquées « présence » ; une ligne ordinaire, elle, compte")
     bul = lambda q: [d for d in q.dits if d["type"] == "bulletin"]        # noqa: E731
     post(n, action="regler", bulletin_notifier=True)
     avance(n, 60)

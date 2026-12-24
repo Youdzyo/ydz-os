@@ -4,6 +4,141 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.72] — 2026-12-24 — Scène et fun
+
+### Ajouté
+- `scene.py` (chat, décors, records des mini-jeux, niveau et séries, bulletin, bilan de l'année, astuces), extensions de `agents.py` (apparence des agents, missions à échéance, mémoire consultable), `scene-tour.js`, `vues/scene.js`, mini-jeux 2048, Paires et Morpion, ambiances sonores synthétisées, joueurs Minecraft en visite, quatre trophées de fiabilité.
+- Routes `/api/scene*` : lecture au niveau « lecture », changements au niveau « action », refusées aux visiteurs, au mode Invités, aux jetons et aux pairs.
+
+### Changé
+- `src/ui/img/bureaux/decor.png` : l'affiche du mur de gauche est remplacée par une affiche originale.
+- Données d'exemple : prénoms et pseudos inventés partout.
+- Sur l'écran, une alerte critique et un message passent devant un dialogue ou un jeu resté ouvert.
+
+### Sécurité et fiabilité (relecture indépendante, constats A72)
+- A72-01 : `/api/agents*` et `/api/scene*` refusés explicitement à un nœud pair. A72-03 : le décor libre d'un bureau ne part plus dans l'état du mode Invités.
+- A72-04 à A72-06, A72-08 : records (durée comptée depuis le début de la partie, effacement), affection du chat à l'abri d'un saut d'horloge, noms d'agents normalisés.
+- A72-09 à A72-12 : calques de l'écran (alerte, message, sonnerie, plaque du niveau), page Mémoire à 390 px.
+- A72-14 : essais corrigés ; l'essai `1.0.55-bureaux-chat-trophees.mjs` est déterministe.
+- Limites connues : non essayé sur un vrai Pi ni un vrai écran ; coût mesuré hors du Pi.
+
+### Tests
+- Nouveaux : `1.0.72-scene.mjs`, `1.0.72-scene.py`, `1.0.72-scene.cjs`.
+
+## [1.0.71] — 2026-12-23 — Routines et automatisations
+
+### Ajouté
+- `routines.py` (routines : dix actions en liste fermée, heure fixe, marquage pour l'écran et les raccourcis), `automatismes.py` (« si… alors… » : huit déclencheurs, chaîne de causes, budgets), `presence.py` (mode Absent automatique, historique de 30 jours), `pc_auto.py` (sauvegarde de la nuit, réveil et extinction programmés, contrôle « libre ? » par deux commandes fixes), archive séparée des photos du cadre.
+- Page `#/routines`, boutons de routines sur l'écran ; permission de raccourci `routines` (décochée).
+- Routes nouvelles : créer et modifier sous preuve forte ; lancer selon le marquage de la routine.
+
+### Sécurité et fiabilité (audit indépendant, constats A71, puis contre-vérification)
+- A71-15 : le niveau du lanceur suit la chaîne de causes ; action forte derrière un déclencheur extérieur seulement si marquée sous preuve forte ; alerte de sécurité → notification seulement.
+- A71-18 : retour au mode d'avant quand Absent a été posé par le départ. A71-01, A71-02, A71-19 : réextinction du PC annulée par toute demande d'allumage ; causes internes sans effet sur les automatisations.
+- A71-04 à A71-06 : « libre ? » plus strict (connexions établies, sortie bornée, liste partielle = inconnu). A71-12 : aucune trace de présence hors de l'historique.
+- B71-01 à B71-11, B71-14 : traces de présence purgées de tous les journaux ; « occupé » dès qu'un programme tourne dans une session d'utilisateur ; garde de fin sur les deux commandes et IPv6 ; origine connue d'un réveil du PC ; budgets des jetons pour les ricochets ; marque liée aux actions fortes exactes ; réserve de l'heure fixe.
+- A71-03, A71-07 à A71-10, A71-13, A71-14, A71-16, A71-17, A71-20, A71-21 : pas de double sauvegarde, budgets écrits sur disque, routine interrompue notée, photos illisibles comptées, réponse réduite pour l'écran, affichage, essais renforcés.
+- Limites connues : non essayé sur un vrai PC Windows, un vrai iPhone ni la tour.
+
+### Tests
+- Nouveaux : `1.0.71-routines.py`, `1.0.71-routines.cjs`.
+
+## [1.0.70] — 2026-12-23 — Jeux et Minecraft
+
+### Ajouté
+- `jeux.py` (page des serveurs de jeu, commandes en liste fermée par `docker exec … rcon-cli`, liste blanche, arrêt quand vide, redémarrage programmé, temps de jeu, alertes), `mondes.py` (archives de mondes, rotation, place vérifiée), `reveil_jeu.py` (écoute du port du jeu pendant la veille, éteinte par défaut).
+- Page `#/jeux`, page « Comment rejoindre » de l'écran ; permission de raccourci `jeux` (décochée, démarrer seulement).
+- Routes nouvelles : lecture au niveau « lecture », messages au niveau « action », le reste sous preuve forte.
+
+### Sécurité et fiabilité (audit indépendant, constats A70, puis contre-vérification)
+- A70-01, A70-03 à A70-05 : réveils comptés sur disque, 6 par jour, origine limitée à la maison et à Tailscale par défaut, écoute fermée avec l'arrêt automatique.
+- A70-12 : l'arrêt automatique exige un compte de joueurs lisible et un second contrôle par la console. A70-02, A70-13 : pas de redémarrage sans annonces faites ni sur un serveur qui vient de démarrer.
+- A70-08 : `save-on` confirmé après une archive, alerte sinon. A70-14 : garde sur `VERSION=LATEST`, archive avant un changement de version.
+- A70-09, A70-10, A70-17, A70-20, A70-22 : verrou pendant la mise à jour groupée, parcours borné du monde, données des pairs validées, adresses lisibles, essais renforcés.
+- Limites connues : non essayé avec un vrai Docker ni un vrai serveur Minecraft ; IPv6 non exercé ; l'écoute tourne dans le service principal.
+
+### Tests
+- Nouveaux : `1.0.70-jeux.py`, `1.0.70-jeux.cjs`.
+
+## [1.0.69] — 2026-12-23 — Quotidien
+
+### Ajouté
+- `courses.py` (liste de courses, permission de raccourci `courses` décochée), anniversaires dans `quotidien.py`, `pomodoro.py`, `ciel.py` (soleil, lune, alertes météo, luminosité selon le soleil), `ics.py` (export RFC 5545), `resume_soir.py`, `calculs.py` (analyseur à la main, sans évaluation).
+- Page `#/quotidien`, pages « Courses » et « Pomodoro » de l'écran ; météo sur 7 jours (même requête, champs ajoutés).
+- Routes nouvelles : lecture au niveau « lecture », changement au niveau « action » ; refusées sans session, aux jetons hors permission, au relais, aux pairs, au mode Invités.
+
+### Sécurité et fiabilité (audit indépendant, constats A69)
+- A69-09 : le résumé du soir ne contient que les types cochés. A69-13 : l'état périodique ne porte plus les listes, seulement des compteurs et une révision par bloc.
+- A69-03, A69-04 : le Pomodoro ne remplace que le mode Normal. A69-05, A69-06 : alertes météo dans le fuseau de la ville ; « pluie dans l'heure » abandonnée si elle est retenue plus d'une heure.
+- A69-07, A69-08 : la luminosité selon le soleil ne peut que baisser, n'envoie rien à un écran éteint. A69-02 : écritures ambiguës refusées, arrondi commercial. A69-16 : pas d'année de naissance dans le `.ics`.
+- A69-01, A69-10 à A69-15 : phrases de la 1.0.68 conservées, horloge fausse, articles multiples par la voix, essais renforcés, affichage à 390 px et 1024 × 600.
+- Limites connues : non essayé sur la vraie tour ni sur un vrai iPhone ; coût réseau de la météo calculé.
+
+### Tests
+- Nouveaux : `1.0.69-quotidien.py`, `1.0.69-quotidien.cjs`.
+
+## [1.0.68] — 2026-12-23 — Écran vivant
+
+### Ajouté
+- `ecran_vivant.py` : message sur l'écran (file bornée), télécommande (page, veille, rallumage, luminosité), carrousel, veilleuse, économiseurs ; `GET/POST /api/ecran-vivant`.
+- `tableau.py` : post-it, comptes à rebours, minuteurs favoris ; `GET/POST /api/tableau`.
+- `invites.py` : mode Invités filtré par le démon (listes blanches de routes et d'état) ; `GET/POST /api/invites`.
+- Carte Wi-Fi : `GET/POST /api/wifi-invite`, `GET /api/wifi-invite/qr` (écran de la tour seul, pendant la fenêtre).
+- Raccourcis : permissions `message` et `ecran` (décochées), `POST /api/raccourci/message`, `POST /api/raccourci/veilleuse`.
+
+### Changé
+- L'ancien Wi-Fi invités (1.0.18) est remplacé par la carte Wi-Fi : plus de QR permanent ni de QR sur le téléphone, preuve forte pour enregistrer et montrer. Une note le dit une fois dans la page.
+- Mot de passe du Wi-Fi invités : 8 à 63 caractères ASCII imprimables.
+- Haut de l'accueil de l'écran sans chevauchement de 1024 à 1920.
+
+### Sécurité et fiabilité (audit indépendant, constats A68, puis contre-vérification)
+- A68-01 : la veille de la télécommande est un calque, bornée, levée par une alerte critique, une sonnerie ou un message. A68-02 : la carte de rappel reste devant une alerte critique. A68-03 : en mode Invités, les photos se limitent à ce que le cadre joue.
+- A68-04, B68-01 : formes fermées pour afficher un message par la voix ; heure, délai, virgule, question et négation bloquent hors deux-points ou guillemets. A68-05, A68-06 : veilleuse et messages d'un jeton bornés ; un message envoyé avec une session passe toujours. A68-07, A68-08 : la fenêtre de la carte part à l'affichage, QR impossible traité proprement.
+- B68-02 à B68-06 : budget de veilleuse propre aux jetons et borné par nuit ; un changement de mode ne lève plus la veille ; un pair sans clé prouvée ne déclenche plus d'alerte critique ; « Compris » demande une session ; 2 messages par jeton, 4 au total.
+- A68-09 à A68-15 : note de migration, saut d'horloge, textes, carrousel, état réduit du mode Invités, veilleuse allégée, compteur « à distance ».
+- Limites connues : non essayé sur un vrai écran ; coût des animations sur le Pi non mesuré.
+
+### Tests
+- Nouveaux : `1.0.68-ecran.py`, `1.0.68-ecran.cjs`.
+
+## [1.0.67] — 2026-12-23 — Apps maîtrisées
+
+### Ajouté
+- `maitrise.py` : limites de processeur et de mémoire par app (fichier de surcharge `/var/lib/ydz/apps/<app>/limites.yml` généré depuis des listes fermées, épreuve après démarrage), heures d'ouverture, suspension (`compose pause`/`unpause`), santé des apps, alerte `app_suivi`.
+- `appsmesures.py` : données réseau par app (compteurs du noyau, 35 jours, `apps-mesures.json`).
+- `permissions.py`, `yamlmini.py` : lecture des permissions d'un compose ; accord sous preuve forte quand le catalogue ajoute un accès ; « mettre à jour sans ce nouvel accès ».
+- Journal d'une app borné (200 lignes, fin gardée), masqué, 6 lectures par minute ; mise à jour groupée (`POST /api/apps/maj/selection`).
+
+### Non construit
+- Démarrage en douceur après une coupure (il aurait retiré à Docker le redémarrage automatique des apps).
+
+### Sécurité et fiabilité (audit indépendant, constats A67)
+- Vérifié : sans réglage, mêmes commandes Docker que la 1.0.66 pour les 135 apps.
+- A67-01 : l'épreuve d'une limite ignore les services « une fois », compte les redémarrages pendant l'épreuve, garde la limite quand Docker ne répond pas. A67-02, A67-04, A67-10 : clés en ligne contrôlées, `type: bind` toujours jugé comme un dossier de la tour, cibles sensibles, variables multiples, espaces partagés, protections retirées, lignes trop longues refusées.
+- A67-03 : deux choix quand un accès est ajouté. A67-05 à A67-12 : surveillance moins coûteuse, horaires qui respectent un arrêt à la main, limite réelle affichée, avis d'un pair bornés, fin du journal gardée.
+- Limites connues : non essayé avec un vrai démon Docker ni sur un vrai Pi ; lecteur de permissions comparé à Docker Compose 5.7 seulement.
+
+### Tests
+- Nouveaux : `1.0.67-apps.py`, `1.0.67-apps.cjs`.
+
+## [1.0.66] — 2026-12-23 — Diagnostic et santé du Pi
+
+### Ajouté
+- `sante.py` : diagnostic en un clic (une vingtaine de contrôles en fils bornés, un à la fois, un par minute) et fichier de diagnostic par liste blanche (`GET /api/sante/fichier`, preuve forte) ; routes `/api/sante*` et `/api/agent/sante*`.
+- `materiel.py` : alimentation (`get_throttled`, tension du Pi 5), fiche matériel, paquets système en attente (`apt-get -s`, sans réseau, jamais d'installation). Types d'alerte `alimentation`, `stockage`, `integrite`.
+- `sante_stockage.py` : usure, erreurs du noyau, lecture seule, essai d'écriture de 16 Mo à la demande.
+- `integrite.py` : référence SHA-256 des fichiers du système par version, contrôle quotidien, acceptation sous preuve forte.
+- `journal_service.py`, `masque.py` : journaux des unités YDZ (liste fermée, preuve forte stricte, masquage).
+- Agenda de la tour (`GET /api/sante/agenda`) ; page `#/sante`.
+
+### Sécurité et fiabilité (audit indépendant, constats A66)
+- A66-01 : alerte d'alimentation seulement pour une sous-tension vue en direct ; une sous-tension en cours reste critique. A66-02 : lecture seule seulement sur un passage observé de `rw` à `ro`. A66-03, A66-05, A66-13 : intégrité (fichiers d'éditeur ignorés, unités en avertissement, référence jamais refaite en silence, pas de contrôle pendant une installation).
+- A66-04, A66-06 : un Pi appairé ne peut plus faire réécrire l'état du hub ni inonder les alertes ; une alerte refusée par le budget repart. A66-07 à A66-15 : compte des paquets, masquage, cause du démarrage, disques en veille, robustesse de la page.
+- Limites connues : chemins du micrologiciel et attributs SMART non vérifiés sur un vrai Pi ; masquage du journal incomplet par nature ; mémoire d'`apt-get -s` à mesurer sur la tour.
+
+### Tests
+- Nouveaux : `1.0.66-sante.py`, `1.0.66-sante.cjs`.
+
 ## [1.0.65] — 2026-12-23 — Écran et cadre photo
 
 ### Ajouté
@@ -17,7 +152,7 @@ sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour le
 ### Sécurité et vie privée (audit indépendant et contre-vérification, constats A65)
 - A65-03 : galerie de l'écran filtrée par le démon ; changer la source du cadre ou ce réglage demande le code. Un album vide ou introuvable ne retombe jamais sur toutes les photos.
 - A65-05 : plus aucune photo entière chargée comme vignette. A65-08, A65-09 : noms d'albums, dates d'usine refusées, toucher sous une alerte critique, débit des demandes d'albums.
-AUDIT_CHANGELOG
+- B65-01 à B65-04 (contre-vérification) : le rattrapage des vignettes ne part plus seul à distance ; aide exacte quand aucun code n'est choisi ; ligne de journal juste ; adresses versionnées sur l'écran.
 - Limites connues : rien n'a été mesuré sur le vrai Pi (fluidité de la galerie et du ciel animé) ; la fabrication des vignettes n'a pas été essayée sur Safari.
 
 ### Tests

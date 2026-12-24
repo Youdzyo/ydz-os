@@ -44,11 +44,14 @@
 .rt-journal small { display: block; color: var(--texte-2); font-size: 14.5px; }
 .rt-journal time { flex: none; color: var(--texte-3); font-size: 14.5px; white-space: nowrap; }
 .rt-puces-texte { display: grid; gap: 10px; padding-left: 20px; list-style: disc; color: var(--texte-2); line-height: 1.4; }
+.vue-routines .bandeau, .rt-dlg .bandeau { overflow-wrap: anywhere; }
+.rt-danger { display: grid; gap: 10px; }
 .rt-aide { display: flex; align-items: flex-start; gap: 9px; color: var(--texte-3); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .rt-aide .ic { flex: none; width: 17px; height: 17px; margin-top: 2px; }
 .rt-aide.rate { color: #f1cc84; }
 .rt-heures { display: flex; gap: 10px; }
-.rt-heures .qr-heure { flex: 1 1 0; }
+.rt-heures .qr-heure { flex: 1 1 0; min-width: 0; }
+.rt-heures .champ { width: 100%; min-width: 0; padding-left: 12px; padding-right: 10px; }
 .rt-ouvrir summary { min-height: 44px; display: flex; align-items: center; color: var(--accent-clair); font-weight: 600; cursor: pointer; }
 .rt-ouvrir code { overflow-wrap: anywhere; user-select: text; }
 .rt-commande { display: block; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 14px; line-height: 1.5; }
@@ -93,10 +96,11 @@
 .rt-puce .ic { flex: none; width: 21px; height: 21px; color: var(--accent-clair); }
 .rt-puce.cours { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
-/* écran de la tour : douze boutons au plus, sans défilement de 1024 × 600 à 1920 × 1080 */
+/* écran de la tour : toutes les routines marquées (vingt au plus), sans défilement de 1024 × 600 à 1920 × 1080 */
 .rt-boutons { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: clamp(10px, 1.4vw, 24px); }
 .rt-boutons.n1, .rt-boutons.n2, .rt-boutons.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rt-boutons.n3, .rt-boutons.n5, .rt-boutons.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rt-boutons.n20 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .rt-bouton { min-width: 0; min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(6px, 1.4vh, 18px); padding: 10px 14px; border-radius: clamp(20px, 2vw, 34px); background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); font: 600 clamp(18px, 1.9vw, 34px)/1.15 var(--titre); text-align: center; }
 .rt-bouton:active { background: var(--accent); color: var(--sur-accent); }
 .rt-bouton .ic { flex: none; width: clamp(30px, 3.4vw, 62px); height: clamp(30px, 3.4vw, 62px); color: var(--accent-clair); }
@@ -104,9 +108,11 @@
 .rt-bouton span { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rt-bouton small { color: var(--accent-clair); font: 400 clamp(14px, 1.2vw, 21px)/1.2 var(--corps); }
 .rt-bouton.cours { box-shadow: inset 0 0 0 2px var(--accent); }
+.rt-boutons.n20 .rt-bouton { min-height: 0; padding: 6px 8px; gap: 6px; font-size: clamp(15px, 1.45vw, 28px); line-height: 1.2; }
+.rt-boutons.n20 .rt-bouton .ic { width: clamp(24px, 2.6vw, 48px); height: clamp(24px, 2.6vw, 48px); }
 .vue-routines .rt-boutons { flex: none; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-/* petit écran : la rangée des favoris est déjà pleine, les pages n'y gardent que leur icône */
-@media (max-width: 1100px) { .affichage .tb-favoris:has(.rt-ouvre) .jn-bouton span { display: none; } }
+/* petit écran : la rangée des favoris est déjà pleine, les autres pages n'y gardent que leur icône */
+@media (max-width: 1100px) { .affichage .tb-favoris:has(.rt-ouvre) .jn-bouton:not(.rt-ouvre) span { display: none; } }
 @media (max-width: 1100px) { .vue-routines .jn-deux { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) {
   .vue-routines .hz-jours { gap: 2px; }

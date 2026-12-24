@@ -60,11 +60,11 @@ from .transfert import Transfert
 from .journal_service import JournalService
 from .maitrise import AvisApps
 from .sante import AlertesSante
-from . import paquet
+from . import journee, paquet
 
 from . import auth as authmod
 from . import config
-from .core import ApiError
+from .core import ApiError, effacable
 from .fan import FanController
 from .services import Screen, Wol
 
@@ -422,6 +422,8 @@ class Hub:
         self.presence.sur_evenement = lambda quoi: self.automatismes.evenement("telephone", quoi)
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
+        self.wol.maison_pc = lambda: self.maison.pc
+        self.voisins.suivi_tel = lambda: self.presence.reglages()["mac"] if self.presence.suit() else None
         self.scene = Scene(self)                      # 1.0.72 : chat, décors, records, échéances, niveau, bulletin, récap
         # 1.0.73 : home lab et sécurité. Rien ne sonde, ne notifie ni ne change un accès tant que Justin ne l'a pas demandé.
         self.connexions = Connexions(self)            # qui est entré, d'où (30 jours, sous code)
@@ -490,6 +492,10 @@ class Hub:
         except Exception:
             pass
         try:
+            self.apps_avis.sauver()                    # 1.0.67 : avis des apps déjà dits
+        except Exception:
+            pass
+        try:
             self.alertes_sante.sauver(force=True)      # 1.0.66 : alertes de santé déjà données
         except Exception:
             pass
@@ -521,7 +527,8 @@ class Hub:
             return False
 
     # --- alertes : notification dans l'interface + relais extérieurs (Discord, ntfy : 1.0.11) -------
-    def alerte(self, type_, niveau, texte, ui=True, **details):
+    def alerte(self, type_, niveau, texte, ui=True, suivi=None, **details):
+        """`suivi` (1.0.71) : un dict où est noté ce qu'a répondu le relais des notifications (vrai, faux ou « non_voulu »)."""
         # 1.0.63 : mode Vacances : alertes renforcées (liste fermée, modes.renforcer) ; une alerte critique met la musique
         # de la tour en pause (réglage « pause_critique », reprise manuelle)
         modes = getattr(self, "modes", None)
@@ -533,6 +540,8 @@ class Hub:
         if ui:
             self.node.events.publish("notification", {"niveau": niveau, "texte": texte})
         a = dict(details, type=type_, niveau=niveau, texte=texte, heure=int(self.sys.now()))
+        if effacable():
+            a["m"] = 1
         envoye = False
         r_notifs = None
         for relais in list(self.relais):
@@ -544,6 +553,8 @@ class Hub:
             # canal, type décoché) : l'appelant sait alors s'il doit retenter plus tard (limiteur plein, mise en attente)
             if getattr(relais, "__self__", None) is getattr(self, "notifs", None):
                 r_notifs = r
+                if suivi is not None:
+                    suivi["envoi"] = r
                 if r in (True, "non_voulu"):
                     envoye = True
         # A63-09 : pause de la musique seulement pour une alerte critique matérielle, cochée, acceptée par le limiteur
@@ -554,6 +565,15 @@ class Hub:
             except Exception:
                 pass
         return envoye
+
+    def oublier_effacables(self, avant=None):
+        """1.0.71 (B71-01) : tout ce qui a été écrit sous core.avec_marque : journal d'activité, alertes (journal, récentes, retenues par un
+        mode), tâches, messages, « PC allumé depuis ». `avant` : seulement ce qui est plus vieux. Un magasin en panne n'arrête pas les autres."""
+        for m in (self.activite, self.journal_alertes, self.notifs, self.modes, self.node.tasks, self.ecran_vivant, self.wol):
+            try:
+                m.oublier(avant)
+            except Exception as ex:                          # noqa: BLE001
+                print("ydzd : effacer : %r" % ex, flush=True)
 
     def aff(self, hote):
         """Nom d'affichage d'un nœud (« Pi One ») pour les messages."""
@@ -612,6 +632,8 @@ class Hub:
         except Exception:
             pass
         try:
+            # A68-01 : l'écran en veille coupe son flux, donc l'instantané : l'alerte critique se lit ici
+            self.ecran_vivant.critique = any(x.get("en_ligne") and self._etat_sur(x) == "crit" for x in nodes)
             self.ecran_vivant.tick()          # 1.0.68 : messages, veilleuse (aucune écriture)
             self.invites.tick()               # 1.0.68 : fin du mode Invités (une écriture)
         except Exception:
@@ -893,6 +915,13 @@ class Hub:
             pass
         return out
 
+    @staticmethod
+    def _etat_sur(n):
+        """B68-04 : l'état d'un nœud pour l'état de la TOUR. Un pair qui n'a pas prouvé qu'il a la clé peut se dire « critique » :
+        cela reste un avertissement (alerte lisible), jamais l'alerte critique qui prend l'écran ou lève sa veille."""
+        e = n.get("etat")
+        return "warn" if e == "crit" and not n.get("verifie") else e
+
     def snapshot(self, own):
         nodes = self.nodes(own)
         alerts, level, tasks = [], "ok", []
@@ -904,9 +933,9 @@ class Hub:
                 level = "warn" if level == "ok" else level
                 continue
             for a in n.get("alertes", []):
-                alerts.append({"noeud": n["nom"], "niveau": n.get("etat", "warn"), "texte": a})
-            if n.get("etat") == "crit" or (n.get("etat") == "warn" and level == "ok"):
-                level = n["etat"]
+                alerts.append({"noeud": n["nom"], "niveau": self._etat_sur(n) or "warn", "texte": a})
+            if self._etat_sur(n) == "crit" or (self._etat_sur(n) == "warn" and level == "ok"):
+                level = self._etat_sur(n)
             if n["cle_invalide"]:
                 alerts.append({"noeud": n["nom"], "niveau": "warn",
                                "texte": "%s ne prouve pas qu'il a la clé de la tour : lance « sudo ydz appairer » dessus"
@@ -937,13 +966,12 @@ class Hub:
                 "ecran_vivant": self._bloc(self.ecran_vivant.status),       # 1.0.68
                 "tableau": self._bloc(self.tableau.status),                 # 1.0.68 : post-it, comptes à rebours, favoris
                 "invites": self._bloc(self.invites.status),                 # 1.0.68
-                "courses": self._bloc(self.courses.status), "pomodoro": self._bloc(self.pomodoro.status),      # 1.0.69
-                "ciel": self._bloc(self.ciel.status), "resume_soir": self._bloc(self.resume_soir.status),      # 1.0.69
+                "journee": self._bloc(lambda: journee.etat(self)),          # 1.0.69 : compteurs et révisions, jamais de liste
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
                 "horloge": self._bloc(self.horloge.status),        # 1.0.57 : minuteurs, réveils, sonnerie en cours
-                "quotidien": self._bloc(self.quotidien.status),    # 1.0.63 : rappels, cartes à l'écran
+                "quotidien": self._bloc(lambda: self.quotidien.status(complet=False)),    # 1.0.63 : rappels, cartes à l'écran
                 "terminal": self._bloc(self.terminal.snapshot),
                 "donnees": self._bloc(self.donnees.resume),       # 1.0.59 : données 4G (résumé)
                 "mode": self._bloc(self.modes.status),            # 1.0.59 : mode actif (Nuit, Absent, Cinéma)
@@ -951,8 +979,8 @@ class Hub:
                 "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
                 "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz(),
-                "jeux": self._bloc(lambda: self.jeux.resume(nodes)),
-                "routines": self._bloc(self.routines.boutons),            # 1.0.70 : serveurs de jeu, classement
+                "jeux": self._bloc(lambda: self.jeux.etat(nodes)),              # 1.0.70 : révision et identifiants, jamais de liste
+                "routines": self._bloc(self.routines.resume),            # 1.0.71 : une révision ; None tant qu'aucune routine n'est marquée « écran »
                 "scene": self._bloc(self.scene.resume)}                   # 1.0.72 : moins de 300 octets
 
     def pour_ecran(self, etat, ctx):
@@ -963,7 +991,7 @@ class Hub:
             return etat
         etat = self.photos.pour_ecran(etat)
         if isinstance(etat.get("ecran_vivant"), dict):
-            etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[]))
+            etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[], non_montres=[]))
         return self.invites.reduire_etat(etat) if self.invites.concerne(ctx) else etat
 
     def publier(self):

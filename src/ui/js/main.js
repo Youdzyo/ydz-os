@@ -497,6 +497,7 @@ async function lancer() {
     return;
   }
   S.etat = premier;
+  etatJournee(premier);
   suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);

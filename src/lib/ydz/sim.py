@@ -205,6 +205,9 @@ class SimSystem(FakeSystem):
             v = self.files.get(path, default)
         return v() if callable(v) else v
 
+    def empreinte_fichier(self, path):
+        return System.empreinte_fichier(self, path) if self._real(path) else FakeSystem.empreinte_fichier(self, path)
+
     def write(self, path, data, mode=None):
         with self.lock:
             self.files[path] = data

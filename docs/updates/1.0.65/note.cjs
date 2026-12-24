@@ -45,7 +45,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
     <li><b>Tes albums</b> (20 au plus) : tu ranges toi-même, par personne ou par lieu. La tour ne reconnaît ni visages ni lieux.</li>
     <li>Le cadre joue toutes les photos, un album, un mois, une année, ou « ce mois-ci, les années passées ».</li>
     <li><b>Galerie</b> : touche le cadre, glisse pour feuilleter, ou passe par la grille.</li>
-    <li><b>Vraies vignettes</b> : la grille ne charge plus les photos entières, ce qui épargne la 4G.</li>
+    <li><b>Vraies vignettes</b> : la grille ne charge plus les photos entières, ce qui épargne la 4G. Pour les photos déjà là, elles se fabriquent quand tu ouvres Réglages → Cadre photo chez toi ; à distance, un bouton annonce le volume de données.</li>
   </ul></div></div>
   </section>
 
@@ -65,7 +65,7 @@ const html = `<!doctype html><html lang="fr"><head><meta charset="utf8"><style>
   <ul><li>Le service de la tour <b>redémarre quelques secondes</b>. L'écran se recharge tout seul ; sur téléphone et PC, recharge la page.</li></ul>
   </section>
 
-  <div class="secu"><b>Sécurité</b> — AUDIT_TEXTE</div>
+  <div class="secu"><b>Sécurité</b> — Audit indépendant avant publication puis contre-vérification des corrections, en simulation, sans toucher à ta tour : rien de sérieux en sécurité ni en vie privée dans ce qui est livré. L'audit a d'abord montré que la sauvegarde des photos, telle que construite, pouvait empêcher la sauvegarde de ta configuration et user la carte : elle a été retirée de cette version. Il a aussi montré que la galerie de l'écran laissait voir toutes les photos sans code : c'est maintenant la tour elle-même qui ne donne à l'écran que ce que le cadre joue (vérifié sur toutes les voies d'accès essayées). Le jour de prise de vue est gardé dans la tour seulement ; le fichier servi ne contient ni date ni position (octets vérifiés). Limites connues : sans code PIN choisi, n'importe qui devant l'écran peut changer ces réglages ; rien n'a été mesuré sur le vrai Pi (fluidité de la galerie et du ciel animé) ni essayé sur Safari.</div>
   <footer><span>YDZ OS — Home Pi Lab · Youdzyo/ydz-os</span><span>1.0.65 · 2026-12-23</span></footer>
 </body></html>`;
 

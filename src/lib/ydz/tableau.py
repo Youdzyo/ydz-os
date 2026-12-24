@@ -4,8 +4,8 @@
   notes    10 au plus : {id, texte (140 caractères), couleur (liste fermée)} ; « Fait » retire la note ;
   comptes  10 au plus : {id, nom (40), date AAAA-MM-JJ, icone (liste fermée), annuel}. Le nombre de jours se calcule à chaque
            lecture, au jour près et à l'heure LOCALE de la tour. Le lendemain du jour J, un événement unique n'est plus montré
-           et un événement annuel compte pour l'année suivante. Un événement passé n'est effacé du disque que 7 jours plus
-           tard, au prochain changement fait par Justin : une horloge qui saute en avant puis revient ne fait rien perdre ;
+           et un événement annuel compte pour l'année suivante. Un événement passé n'est effacé du disque que si la place
+           manque (20 gardés), le plus ancien d'abord : une horloge qui saute en avant puis revient ne fait rien perdre ;
   favoris  8 au plus : {id, nom (30), duree_s, icone (liste fermée)}. Tant qu'ils n'ont pas été modifiés, ceux d'origine. Un
            favori n'est qu'un préréglage : le lancer passe par POST /api/horloge, avec ses limites (3 minuteurs actifs).
 Un texte n'est jamais qu'affiché. Rien de cet état ne va à l'espace visiteurs, ni à l'écran en mode Invités (sauf les favoris).
@@ -26,7 +26,6 @@ COMPTES_MAX, COMPTE_NOM = 10, 40
 ICONES_COMPTE = ("vacances", "voyage", "anniversaire", "fete", "concert", "sport", "examen", "travail", "maison", "autre")
 AVENIR_MAX_J = 3660                       # un événement : dans dix ans au plus
 PASSE_MAX = _dt.date(1900, 1, 1)          # un anniversaire peut porter sa vraie date
-OUBLI_J = 7
 FAVORIS_MAX, FAVORI_NOM = 8, 30
 FAVORI_S = (10, 24 * 3600)
 ICONES_FAVORI = ("pates", "the", "lessive", "pause", "four", "sport", "etude", "sieste", "autre")
@@ -153,7 +152,6 @@ class Tableau:
 
     def _oublier_passes(self, d):
         auj = jour_local(self.sys.now())
-        d["comptes"] = [c for c in d["comptes"] if self._jours(c, auj)[0] >= -OUBLI_J]
         while len(d["comptes"]) >= COMPTES_MAX * 2:          # borne dure : le plus ancien événement passé s'en va
             vieux = min(d["comptes"], key=lambda c: self._jours(c, auj)[0])
             if self._jours(vieux, auj)[0] >= 0:
