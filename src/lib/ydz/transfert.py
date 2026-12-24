@@ -11,7 +11,11 @@ lecture, la signature est vérifiée AVANT de déchiffrer, et les paramètres so
 UN FICHIER IMPORTÉ EST UN TEXTE HOSTILE, même bien signé. Il est rejoué sur une OMBRE du hub : une copie de l'état en mémoire, un système qui
 n'écrit et ne lance rien, et les MÊMES modules que les routes (Tableau, Quotidien, Routines…). Chaque valeur passe par leur fonction `agir` :
 ce qu'une route refuserait est refusé ici, et dit dans l'aperçu. Puis, d'un coup (State.set_plusieurs), les clés des sections cochées passent
-de l'ombre au vrai. Rien d'autre ne peut changer.
+de l'ombre au vrai. Rien d'autre ne peut changer. Du vrai hub, l'ombre ne lit qu'une liste fermée de choses (VRAI_LU), et n'y écrit rien.
+
+L'APERÇU EST UNE VRAIE DIFFÉRENCE (A73-12) : chaque réglage, avant et après l'essai à blanc, champ par champ (FICHES). Le numéro de l'aperçu
+contient l'empreinte de cette différence ; le bon de la double confirmation est lié à ce numéro. Au moment d'importer, tout est rejoué : si la
+différence des sections cochées n'est plus EXACTEMENT celle qui a été montrée, rien n'est écrit et un nouvel aperçu est rendu.
 
 CE QUI ARRIVE ÉTEINT : les marques « lançable depuis l'écran » et « par Siri » des routines, et les sondes. À remettre à la main.
 
@@ -25,6 +29,7 @@ import json
 import re
 import secrets
 import threading
+import unicodedata
 
 from .core import ApiError
 from .ecran_vivant import Debit
@@ -51,15 +56,49 @@ AFFICHAGE = ("nuit_actif", "nuit_debut", "nuit_fin", "nuit_mode", "nuit_plage", 
 
 
 # ===================================================================================================== le fichier
-def verifier_phrase(p):
-    if not isinstance(p, str) or not PHRASE_MIN <= len(p) <= PHRASE_MAX or any(ord(c) < 32 for c in p):
+MOTS_COURANTS = ("motdepasse", "passe", "password", "passw0rd", "secret", "admin", "administrateur", "bonjour", "salut", "coucou", "bienvenue", "welcome", "letmein", "soleil", "chocolat", "doudou",
+                 "loulou", "chouchou", "nounours", "jetaime", "iloveyou", "amour", "princesse", "princess", "dragon", "monkey", "football", "basketball", "baseball", "superman", "batman", "pokemon", "minecraft",
+                 "starwars", "marseille", "toulouse", "paris", "france", "maison", "famille", "vacances", "raspberry", "configuration", "sauvegarde", "phrase", "ydz", "labo", "tour", "janvier", "fevrier",
+                 "mars", "avril", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "code", "test", "abcd", "azer", "qwer")
+SUITES = ("azertyuiopqsdfghjklmwxcvbn", "qwertyuiopasdfghjklzxcvbnm", "azertyuiop", "qsdfghjklm", "wxcvbn", "asdfghjkl", "zxcvbnm", "abcdefghijklmnopqrstuvwxyz", "01234567890", "1a2z3e4r5t6y", "1q2w3e4r5t6y")
+
+
+def contenu_phrase(p, perso=()):
+    """Ce qui reste d'une phrase une fois retiré ce qu'on essaie en premier : suites de clavier, répétitions, mots courants, noms connus de la tour,
+    chiffres et ponctuation (une année ou « 12 !! » en bout n'ajoutent presque rien)."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", p.lower()) if not unicodedata.combining(c))
+    t = "".join(c if c.isalpha() else " " if c in " -_.,;:/'" else "" for c in t.translate(str.maketrans("0134578@$", "oieastbas")) if True) if re.search(r"[a-z][013457@$][a-z]", t) else \
+        "".join(c if c.isalpha() else " " for c in t)
+    mots = t.split()
+    colle = "".join(mots)
+    for s in SUITES:                                         # 4 touches de suite ou plus, dans un sens ou dans l'autre
+        for x in (s, s[::-1]):
+            for n in range(len(x), 3, -1):
+                for j in range(len(x) - n + 1):
+                    colle = colle.replace(x[j:j + n], "")
+    for m in sorted(set(MOTS_COURANTS) | {x for x in perso if len(x) >= 3}, key=len, reverse=True):
+        colle = colle.replace(m, "")
+    return re.sub(r"(.{1,12}?)\1+", r"\1", colle)            # « abcabcabc » vaut « abc »
+
+
+def lire_phrase(p):
+    if not isinstance(p, str) or not 0 < len(p) <= PHRASE_MAX or any(ord(c) < 32 for c in p):
         raise ApiError(400, "Une phrase de %d à %d caractères." % (PHRASE_MIN, PHRASE_MAX), "phrase")
-    if len(set(p)) < 5 or p.isdigit():
-        raise ApiError(400, "Cette phrase est trop facile à deviner : quelques mots sans rapport entre eux font mieux.", "phrase")
     try:
         return p.encode("utf-8")
     except UnicodeEncodeError:
         raise ApiError(400, "Cette phrase a un caractère illisible.", "phrase")
+
+
+def verifier_phrase(p, perso=()):
+    """Une phrase pour un NOUVEAU fichier."""
+    b = lire_phrase(p)
+    if len(p) < PHRASE_MIN:
+        raise ApiError(400, "Une phrase de %d à %d caractères." % (PHRASE_MIN, PHRASE_MAX), "phrase")
+    reste = contenu_phrase(p, perso)
+    if len(reste) < 10 or len(set(reste)) < 6:
+        raise ApiError(400, "Cette phrase est trop facile à deviner. Prends trois ou quatre mots sans rapport entre eux, ni suite de clavier, ni nom, ni date.", "phrase")
+    return b
 
 
 def cles(phrase, sel):
@@ -81,12 +120,12 @@ def _openssl(sys, args, texte, cle):
     return r.out.strip()
 
 
-def chiffrer(sys, donnees, phrase):
+def chiffrer(sys, donnees, phrase, perso=()):
     clair = json.dumps(donnees, ensure_ascii=True, separators=(",", ":"))
     if len(clair) > CLAIR_MAX:
         raise ApiError(409, "Il y a trop de réglages pour un seul fichier.", "taille")
     sel = secrets.token_bytes(16)
-    k, signe = cles(verifier_phrase(phrase), sel)
+    k, signe = cles(verifier_phrase(phrase, perso), sel)
     entete = {"ydz": "configuration", "format": FORMAT, "kdf": dict(SCRYPT, nom="scrypt"), "sel": sel.hex()}
     c = _openssl(sys, ["-salt"], clair, k)
     return json.dumps(dict(entete, signature=_signature(signe, entete, c), donnees=c), indent=1)
@@ -94,7 +133,7 @@ def chiffrer(sys, donnees, phrase):
 
 def dechiffrer(sys, texte, phrase):
     """Le contenu d'un fichier (dict), ou ApiError. Même message pour une mauvaise phrase et un fichier abîmé : on ne peut pas les distinguer."""
-    phrase = verifier_phrase(phrase)
+    phrase = lire_phrase(phrase)
     if not isinstance(texte, str) or not 0 < len(texte) <= FICHIER_MAX:
         raise ApiError(400, "Ce fichier est vide ou trop gros pour une configuration.", "fichier")
     try:
@@ -177,8 +216,48 @@ class _Muet:
         return lambda *a, **kw: None
 
 
+class HorsOmbre(RuntimeError):
+    """Un module rejoué a voulu toucher au vrai hub : l'aperçu s'arrête, et l'essai le voit (A73-14)."""
+
+
+class Lecture:
+    """Une chose du vrai hub, en lecture seule : seulement les noms permis ; les données sont copiées ; rien ne s'écrit."""
+
+    def __init__(self, nom, vrai, permis):
+        self.__dict__.update(_nom=nom, _vrai=vrai, _permis=permis)
+
+    def __getattr__(self, k):
+        if k not in self._permis:
+            raise HorsOmbre("%s.%s : hors de l'ombre" % (self._nom, k))
+        v = getattr(self._vrai, k)
+        return v if callable(v) else copy.deepcopy(v)
+
+    def __setattr__(self, k, v):
+        raise HorsOmbre("%s.%s : écriture hors de l'ombre" % (self._nom, k))
+
+
+# Ce que les modules rejoués ont le droit de LIRE sur le vrai hub. Rien d'autre n'est rendu, rien n'est écrit.
+VRAI_LU = {"modes": ("actif", "ecran_force", "reveils_muets", "version"), "photos": ("cadre_vide", "album_existe", "resume"), "voisins": ("liste", "res"),
+           "presence": ("suit", "reglages"), "wifi_invite": ("carte",), "invites": ("actif",), "jeux": ("tourne",), "pc_auto": ("reveil_interne",)}
+
+
+class _Apps:
+    """Les apps installées, pour vérifier une action de routine. Son crochet « avant_commande » est à l'ombre : Routines le remplace sans rien changer au vrai."""
+
+    def __init__(self, vraies):
+        self._vraies, self.catalog, self.avant_commande = vraies, vraies.catalog, None
+        self.maitrise = Lecture("maitrise", vraies.maitrise, ("fermee", "suspendue"))
+
+    def _installed(self):
+        return set(self._vraies._installed())
+
+
+class _Agenda:
+    _version = 0                                             # quotidien.py l'augmente pour refaire l'affichage : ici, sans effet
+
+
 class Ombre:
-    """Le hub vu par les modules rejoués : l'état est une copie ; ce qui n'est pas refait ici est lu sur le vrai."""
+    """Le hub vu par les modules rejoués : l'état est une copie ; ce qui n'est pas refait ici n'existe pas (voir VRAI_LU)."""
 
     def __init__(self, hub):
         from .automatismes import Automatismes
@@ -198,16 +277,19 @@ class Ombre:
         from .services import Screen, Wol
         from .sondes import Sondes
         from .tableau import Tableau
-        self.vrai = hub
         self.sys = SysOmbre(hub.sys)
         vrai_noeud, etat = hub.node, EtatOmbre(hub.node.state)
 
         class Noeud:
-            state, name, conf, apps, events, tasks = etat, vrai_noeud.name, vrai_noeud.conf, vrai_noeud.apps, _Muet(), _Muet()
+            state, name, conf, apps, events, tasks = etat, vrai_noeud.name, vrai_noeud.conf, _Apps(vrai_noeud.apps), _Muet(), _Muet()
             status = staticmethod(vrai_noeud.status)
         self.node, self.state = Noeud(), etat
         self.relais, self.activite, self.rapport = [], _Muet(), _Muet()
         self.majydz = self.reseau = _Muet()
+        self.agenda = _Agenda()
+        for k, permis in VRAI_LU.items():
+            setattr(self, k, Lecture(k, getattr(hub, k), permis))
+        self.nodes, self.aff = hub.nodes, hub.aff            # deux lectures : la liste des Pi (refaite à chaque appel), leur nom affiché
         for nom, cls in (("notifs", Notifications), ("maison", Maison), ("ecran_vivant", EcranVivant), ("horloge", Horloge), ("musique", MusiqueTour), ("donnees", Donnees),
                          ("quotidien", Quotidien), ("tableau", Tableau), ("courses", Courses), ("pomodoro", Pomodoro), ("resume_soir", ResumeSoir), ("routines", Routines),
                          ("pieces", Pieces), ("sondes", Sondes)):
@@ -219,10 +301,13 @@ class Ombre:
         self.automatismes = Automatismes(self)
 
     def __getattr__(self, k):
-        return getattr(self.__dict__["vrai"], k)
+        raise HorsOmbre("hub.%s : hors de l'ombre" % k)
 
     def alerte(self, *a, **k):
         return False
+
+    def publier(self, *a, **k):
+        return None
 
     def economie(self):
         return False
@@ -247,6 +332,11 @@ class Rejeu:
     def __init__(self):
         self.refus = []
 
+    @staticmethod
+    def ident(*x):
+        """Un identifiant pour une entrée du fichier qui n'en a pas de bon : tiré de son contenu, donc le même à chaque rejeu."""
+        return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:8]
+
     def essayer(self, nom, fn):
         try:
             fn()
@@ -267,7 +357,8 @@ class Rejeu:
         for x in entrees:
             if self.essayer(x.get(champ), lambda x=x: agir(x)):
                 i = x.get("id")
-                ids.append(i if isinstance(i, str) and RE_ID.fullmatch(i) and i not in ids else secrets.token_hex(4))
+                i = i if isinstance(i, str) and RE_ID.fullmatch(i) and i not in ids else self.ident(cle, sous, len(ids), x)
+                ids.append(i if i not in ids else self.ident(i, len(ids)))
         l = (h.state.get(cle) or {}).get(sous) or []
         if len(l) == len(ids):
             for x, i in zip(l, ids):
@@ -286,12 +377,6 @@ def _i_tableau(h, d, r):
     r.liste(h, "tableau", "favoris", _entrees(d.get("favoris")), "nom", lambda x: t.agir(dict(_prendre(x, "nom", "duree_s", "icone"), action="favori")))
 
 
-def _f_tableau(h):
-    d = h.tableau._lire()
-    return dict([("n" + x["id"], ("Post-it « %s »" % x["texte"][:40], x["couleur"])) for x in d["notes"]] + [("c" + x["id"], ("Compte à rebours « %s »" % x["nom"], x["date"])) for x in d["comptes"]]
-                + [("f" + x["id"], ("Minuteur favori « %s »" % x["nom"], "%d s" % x["duree_s"])) for x in d["favoris"]])
-
-
 R_RAPPEL = ("nom", "heure", "icone", "frequence", "jours", "jour_mois", "date", "depart", "annonce", "notifier", "actif")
 R_DATE = ("genre", "nom", "jour", "mois", "annee", "avance", "heure", "annonce", "notifier", "actif")
 
@@ -302,22 +387,23 @@ def _s_rappels(h):
 
 
 def _i_rappels(h, d, r):
-    q = h.quotidien
+    q, avant = h.quotidien, h.quotidien._lire()
     h.state.set("quotidien", {"rappels": [], "faits": {}, "cartes": []})
     h.state.set("anniversaires", {"liste": []})
     r.liste(h, "quotidien", "rappels", _entrees(d.get("rappels")), "nom", lambda x: q.agir(dict({k: v for k, v in _prendre(x, *R_RAPPEL).items() if v is not None}, action="regler")))
     r.liste(h, "anniversaires", "liste", _entrees(d.get("dates")), "nom", lambda x: q.agir(dict(_prendre(x, *R_DATE), action="anniversaire")))
-
-
-def _f_rappels(h):
-    d = _s_rappels(h)
-    return dict([("r" + x["id"], ("Rappel « %s »" % x["nom"], "%s, %s%s" % (x["frequence"], x["heure"], "" if x["actif"] else ", éteint"))) for x in d["rappels"]]
-                + [("d" + x["id"], ("Date « %s »" % x["nom"], "%d/%d" % (x["jour"], x["mois"]))) for x in d["dates"]])
+    # ce qui est en cours n'est pas dans le fichier : les rappels affichés et déjà faits restent, pour ceux qui restent
+    ids = {x["id"] for x in q._lire()["rappels"]}
+    h.state.set("quotidien", dict(h.state.get("quotidien"), faits={k: v for k, v in avant["faits"].items() if k in ids}, cartes=[c for c in avant["cartes"] if c["id"] in ids]))
 
 
 def _i_reveils(h, d, r):
+    avant = h.horloge._lire()
     h.state.set("horloge", dict(h.state.get("horloge") or {}, reveils=[], faits={}, repetition=None))
     r.liste(h, "horloge", "reveils", _entrees(d.get("reveils")), "heure", lambda x: h.horloge.agir(dict(_prendre(x, "heure", "jours", "nom", "actif", "aube"), action="reveil_regler")))
+    ids = {x["id"] for x in h.horloge._lire()["reveils"]}
+    rep = avant["repetition"]
+    h.state.set("horloge", dict(h.state.get("horloge"), faits={k: v for k, v in avant["faits"].items() if k in ids}, repetition=rep if rep and rep.get("id") in ids else None))
     if "notifier" in d:
         r.essayer("Notification des sonneries", lambda: h.horloge.agir({"action": "regler", "notifier": d["notifier"]}))
 
@@ -361,23 +447,9 @@ LIBELLES = {"nuit_actif": "Nuit de l'écran", "nuit_debut": "Début de la nuit",
             "page_fixe": "Page épinglée", "matin_actif": "Rapport du matin", "matin_debut": "Matin : début", "matin_fin": "Matin : fin", "matin_detail": "Matin : détail", "cadre_actif": "Cadre photo",
             "cadre_duree_s": "Cadre : secondes par photo", "cadre_source": "Cadre : photos jouées", "photo_jour": "Photo du jour", "fond_anime": "Fond animé", "prix_kwh": "Prix du kWh",
             "nuit_decalage_coucher": "Nuit : minutes après le coucher", "nuit_decalage_lever": "Nuit : minutes après le lever", "cadre_ordre": "Cadre : ordre", "cadre_plage": "Cadre : à certaines heures",
-            "cadre_debut": "Cadre : début", "cadre_fin": "Cadre : fin", "cadre_seul": "Cadre seul", "cadre_horloge": "Cadre : place de l'heure", "actif": "allumé", "soir": "soir", "seuil": "seuil"}
-
-
-def dire(v):
-    if isinstance(v, bool):
-        return "oui" if v else "non"
-    if isinstance(v, list):
-        return ", ".join(dire(x) for x in v)
-    if isinstance(v, dict):
-        return ", ".join("%s %s" % (LIBELLES.get(k, k), dire(x)) for k, x in v.items())
-    return "rien" if v in (None, "") else str(v)[:60]
-
-
-def _f_ecran(h):
-    d = _s_ecran(h)
-    return dict([(k, (LIBELLES.get(k, k), dire(v))) for k, v in d["affichage"].items()] + [("ville", ("Ville de la météo", d["meteo"]["ville"])), ("carrousel", ("Carrousel", dire(d["carrousel"]))),
-                ("economiseur", ("Économiseur", dire(d["economiseur"]))), ("veille", ("Veille de l'écran (minutes)", str(d["veille_min"])))])
+            "cadre_debut": "Cadre : début", "meteo_ville": "Ville de la météo", "meteo_lat": "Météo : latitude", "meteo_lon": "Météo : longitude", "galerie_ecran": "Photos que voit l'écran sans code",
+            "veille": "Veille de l'écran (minutes)", "suspendu": "Tout est suspendu", "forfait_go": "Go par mois", "eco": "économie de données", "eco_auto80": "économie automatique à 80 %",
+            "eco_auto80_local": "économie automatique : la musique aussi", "eco_debit": "débit en économie", "cadre_fin": "Cadre : fin", "cadre_seul": "Cadre seul", "cadre_horloge": "Cadre : place de l'heure", "actif": "allumé", "soir": "soir", "seuil": "seuil"}
 
 
 def _s_habitudes(h):
@@ -394,11 +466,6 @@ def _i_habitudes(h, d, r):
             r.essayer(nom, lambda k=k, fn=fn: fn(d[k]))
 
 
-def _f_habitudes(h):
-    d = _s_habitudes(h)
-    return {k: (n, dire(d[k])) for k, n in (("pomodoro", "Pomodoro"), ("resume_soir", "Résumé du soir"), ("luminosite", "Luminosité du soir"), ("alertes_meteo", "Alertes météo"), ("musique", "Musique la nuit"))}
-
-
 def _s_routines(h):
     return {"routines": [_prendre(x, "id", "nom", "icone", "actions", "horaire") for x in h.routines.liste()],
             "automatisations": [_prendre(x, "id", "nom", "actif", "declencheur", "quoi", "delai_min", "vacances", "absent") for x in h.automatismes.liste()]}
@@ -409,14 +476,18 @@ def _i_routines(h, d, r):
     h.state.set("routines", {"liste": [], "autos": [], "suspendu": h.routines.suspendu()})
     ro, au = h.routines, h.automatismes
     r.liste(h, "routines", "liste", _entrees(d.get("routines")), "nom", lambda x: ro._a_routine(_prendre(x, "nom", "icone", "actions", "horaire"), "session"))
-    r.liste(h, "routines", "autos", _entrees(d.get("automatisations")), "nom",
-            lambda x: au.agir("auto", _prendre(x, "nom", "actif", "declencheur", "quoi", "delai_min", "vacances", "absent")))
 
-
-def _f_routines(h):
-    return dict([("r" + x["id"], ("Routine « %s »" % x["nom"], "%d action%s%s" % (len(x["actions"]), "s" * (len(x["actions"]) > 1), ", à %s" % x["horaire"]["heure"] if x["horaire"] and x["horaire"]["actif"] else "")
-                                  + (", lançable sans code" if x["ecran"] or x["jeton"] else ""))) for x in h.routines.liste()]
-                + [("a" + x["id"], ("Automatisation « %s »" % x["nom"], "allumée" if x["actif"] else "éteinte")) for x in h.automatismes.liste()])
+    def une(x):
+        """Ni marque « Permettre quand même » (elle n'est pas dans le fichier, et ne serait pas lue) : celle qui en a besoin arrive éteinte."""
+        b = _prendre(x, "nom", "actif", "declencheur", "quoi", "delai_min", "vacances", "absent")
+        try:
+            au.agir("auto", b)
+        except ApiError as ex:
+            if ex.code != "tiers":
+                raise
+            au.agir("auto", dict(b, actif=False))
+            r.refus.append("%s : arrive éteinte. Ouvre-la et coche « Permettre quand même » si c'est voulu." % str(x.get("nom"))[:40])
+    r.liste(h, "routines", "autos", _entrees(d.get("automatisations")), "nom", une)
 
 
 def _i_pcs(h, d, r):
@@ -436,7 +507,9 @@ def _i_pieces(h, d, r):
     p = h.pieces
     for x in _entrees(d.get("pieces")):
         if r.essayer(x.get("nom"), lambda x=x: p.agir(dict(_prendre(x, "nom", "icone"), action="piece"))):
-            i = p.liste()[-1]["id"]
+            l = p.liste()
+            i = l[-1]["id"] = r.ident("piece", len(l), l[-1]["nom"])
+            h.state.set("pieces", {"liste": l})
             for ref in (x["refs"][:ENTREES_MAX] if isinstance(x.get("refs"), list) else []):
                 r.essayer("%s, un appareil" % x["nom"], lambda ref=ref: p.agir({"action": "ranger", "ref": ref, "piece": i}))
 
@@ -447,29 +520,133 @@ def _i_sondes(h, d, r):
             **({"port": x["port"]} if x.get("port") is not None else {}))))
 
 
+# ===================================================================================================== les fiches de l'aperçu
+CHAMPS = {"texte": "texte", "couleur": "couleur", "date": "date", "icone": "icône", "annuel": "chaque année", "duree_s": "durée", "heure": "heure", "jours": "jours", "frequence": "fréquence",
+          "jour_mois": "jour du mois", "depart": "départ", "annonce": "annonce", "notifier": "notification", "actif": "allumé", "genre": "genre", "jour": "jour", "mois": "mois", "annee": "année",
+          "avance": "jours d'avance", "aube": "lumière d'aube", "quantite": "quantité", "coche": "coché", "mac": "adresse MAC", "ip": "adresse IP", "diffusion": "adresse de diffusion",
+          "utilisateur": "compte", "actions": "actions", "horaire": "horaire", "ecran": "lançable depuis l'écran sans code", "jeton": "lançable par Siri", "declencheur": "déclencheur", "quoi": "ce qu'elle fait",
+          "delai_min": "délai entre deux départs", "vacances": "pendant le mode Vacances", "absent": "pendant le mode Absent", "tiers": "« Permettre quand même »", "refs": "appareils", "type": "type",
+          "adresse": "adresse", "port": "port", "intervalle_min": "minutes entre deux sondes", "nom": "nom", "fixe": "PC principal", "": "réglage"}
+VOLATILS = ("id", "modifie", "corrige")                      # ni affichés, ni comparés : le numéro interne, et la date du dernier enregistrement
+
+
+def dire(v):
+    if isinstance(v, bool):
+        return "oui" if v else "non"
+    if isinstance(v, list):
+        return " ; ".join(dire(x) for x in v) or "rien"
+    if isinstance(v, dict):
+        return ", ".join("%s %s" % (LIBELLES.get(k, CHAMPS.get(k, k)), dire(x)) for k, x in v.items() if k not in VOLATILS)
+    return "rien" if v in (None, "") else str(v)[:120]
+
+
+def dire_action(a):
+    from .routines import VERIFIER
+    t = a.get("type")
+    return (VERIFIER[t][2] if isinstance(t, str) and t in VERIFIER else str(t)[:40]) + "".join(" (%s)" % x for x in [", ".join("%s %s" % (k, dire(v)) for k, v in sorted(a.items()) if k != "type")] if x)
+
+
+def _fiches(genre, l, titre=None, **dits):
+    """[(genre, titre, identifiant, {champ: (valeur entière, ce qu'on en dit)})]. TOUS les champs gardés y sont, connus ou non : un champ ajouté demain sera comparé."""
+    return [(genre, "%s « %s »" % (genre, str((titre(x) if titre else x.get("nom")) or "sans nom")[:60]), x.get("id"),
+             {k: (v, dits[k](v) if k in dits else dire(v)) for k, v in x.items() if k not in VOLATILS}) for x in l]
+
+
+def _un(titre, valeurs, sauf=()):
+    """Des réglages simples : une fiche par réglage."""
+    return [("Réglage", "%s%s" % (titre, LIBELLES.get(k, CHAMPS.get(k, k))), k, {"": (v, dire(v))}) for k, v in valeurs.items() if k not in sauf]
+
+
+def _f_tableau(h):
+    d = h.tableau._lire()
+    return _fiches("Post-it", d["notes"], lambda x: x["texte"]) + _fiches("Compte à rebours", d["comptes"]) + _fiches("Minuteur favori", d["favoris"], duree_s=lambda v: "%d s" % v)
+
+
+def _f_rappels(h):
+    d = h.quotidien._lire()
+    noms = {x["id"]: x["nom"] for x in d["rappels"]}
+    return _fiches("Rappel", [x for x in d["rappels"] if x["frequence"] != "annee"]) + _fiches("Date", [x for x in d["rappels"] if x["frequence"] == "annee"]) + \
+        [("Rappel affiché", "Rappel affiché en ce moment « %s »" % noms.get(c["id"], "?"), "carte" + c["id"], {}) for c in d["cartes"]] + \
+        [("Déjà fait", "Marque « déjà fait » de « %s »" % noms.get(k, "?"), "fait" + k, {"": (v, str(v)[:20])}) for k, v in d["faits"].items()]
+
+
+def _f_reveils(h):
+    d = h.horloge._lire()
+    return _fiches("Réveil", d["reveils"], lambda x: x["heure"] + (" " + x["nom"] if x["nom"] else "")) + _un("Sonneries : ", {"notifier": d["notifier"]}) + \
+        ([("Répétition", "Réveil répété en ce moment", "repetition", {})] if d["repetition"] else []) + [("Déjà sonné", "Marque « déjà sonné »", "fait" + k, {"": (v, str(v)[:20])}) for k, v in d["faits"].items()]
+
+
+def _f_ecran(h):
+    v = h.ecran_vivant.reglages()
+    return _un("", h.maison.reglages()) + [x for k in ("carrousel", "economiseur") for x in _un(k.capitalize() + " : ", v[k])] + _un("", {"veille": int(h.state.get("ecran_veille", 10))})
+
+
+def _f_habitudes(h):
+    c = h.ciel.reglages()
+    return _un("Pomodoro : ", h.pomodoro.reglages()) + _un("Résumé du soir : ", h.resume_soir.reglages(), ("fait",)) + _un("Musique : ", h.musique.auto(), ("baisse",)) + \
+        [x for k, n in (("luminosite", "Luminosité du soir"), ("gel", "Alerte gel"), ("pluie", "Alerte pluie"), ("canicule", "Alerte canicule")) if k in c for x in _un(n + " : ", c[k])]
+
+
+def _f_routines(h):
+    l = h.routines.liste()
+    noms = {x["id"]: x["nom"] for x in l}
+    quoi = lambda q: "lancer la routine « %s » : %s" % (noms.get(q["routine"], "disparue"), " ; ".join(dire_action(a) for x in l if x["id"] == q["routine"] for a in x["actions"])) if "routine" in q else dire_action(q["action"])      # noqa: E731
+    return _fiches("Routine", l, actions=lambda v: " ; ".join(dire_action(a) for a in v)) + _fiches("Automatisation", h.automatismes.liste(), quoi=quoi) + _un("", {"suspendu": h.routines.suspendu()})
+
+
+def _f_pieces(h):
+    noms = {k: v["nom"] for k, v in h.pieces.appareils().items()}
+    return _fiches("Pièce", h.pieces.liste(), refs=lambda v: ", ".join(noms.get(x, x) for x in v) or "aucun")
+
+
+def _f_alertes(h):
+    from .notifs import TYPES
+    noms = {t[0]: t[1] for t in TYPES}
+    return [("Alerte", "Alerte « %s »" % noms.get(k, k), k, {"": (v, "cochée" if v else "décochée")}) for k, v in h.notifs.reglages()["types"].items()]
+
+
+def difference(avant, apres):
+    """Ce qui change entre deux listes de fiches : [(phrase, tout ce qui a servi à la dire)]. Une fiche est retrouvée par son identifiant, à défaut par son titre."""
+    out, reste = [], list(avant)
+    for f in apres:
+        a = next((x for x in reste if x[0] == f[0] and x[2] == f[2]), None) or next((x for x in reste if x[:2] == f[:2] and not any(y[2] == x[2] and y[0] == x[0] for y in apres)), None)
+        if a is None:
+            out.append(("Ajouté : %s%s" % (f[1], " : " + ", ".join("%s %s" % (CHAMPS.get(k, k), d) for k, (v, d) in f[3].items() if k and k != "nom" and v not in (None, "", [], False)) if f[3] else ""), ["+", f[1], {k: v for k, (v, _) in f[3].items()}]))
+            continue
+        reste.remove(a)
+        for k in list(f[3]) + [x for x in a[3] if x not in f[3]]:
+            (v0, d0), (v1, d1) = a[3].get(k, (None, "rien")), f[3].get(k, (None, "rien"))
+            if json.dumps(v0, sort_keys=True, default=str) != json.dumps(v1, sort_keys=True, default=str):
+                out.append(("Changé : %s%s : %s, au lieu de %s" % (f[1] if a[1] == f[1] else "%s (avant : %s)" % (f[1], a[1]), " › " + CHAMPS.get(k, k) if k else "", d1, d0), ["~", a[1], f[1], k, v0, v1]))
+    out += [("Retiré : %s" % a[1], ["-", a[1], {k: v for k, (v, _) in a[3].items()}]) for a in reste]
+    ordre = lambda l, autres: [x[2] for x in l if any(y[0] == x[0] and y[2] == x[2] for y in autres)]      # noqa: E731
+    if ordre(avant, apres) != ordre(apres, avant):
+        out.append(("Changé : l'ordre de la liste", ["ordre", ordre(apres, avant)]))
+    return out
+
+
 # id, nom, clés de l'état touchées, exporter, importer, fiches (pour l'aperçu), note
+F_DONNEES = ("forfait_go", "jour", "eco_auto80", "eco_auto80_local", "eco_debit")
 SECTIONS = (
     ("tableau", "Post-it, comptes à rebours, minuteurs favoris", ("tableau",), _s_tableau, _i_tableau, _f_tableau, None),
     ("rappels", "Rappels, anniversaires et dates", ("quotidien", "anniversaires"), _s_rappels, _i_rappels, _f_rappels, None),
     ("reveils", "Réveils", ("horloge",), lambda h: {"reveils": [_prendre(x, "id", "heure", "jours", "nom", "actif", "aube") for x in h.horloge._lire()["reveils"]], "notifier": h.horloge._lire()["notifier"]},
-     _i_reveils, lambda h: {x["id"]: ("Réveil de %s" % x["heure"], "%s%s" % (", ".join(x["jours"]) or "une fois", "" if x["actif"] else ", éteint")) for x in h.horloge._lire()["reveils"]}, None),
-    ("courses", "Liste de courses", ("courses",), lambda h: {"articles": h.courses._lire()}, _i_courses,
-     lambda h: {x["id"]: ("« %s »" % x["nom"], (x["quantite"] or "sans quantité") + (", coché" if x["coche"] else "")) for x in h.courses._lire()}, None),
+     _i_reveils, _f_reveils, None),
+    ("courses", "Liste de courses", ("courses",), lambda h: {"articles": h.courses._lire()}, _i_courses, lambda h: _fiches("Article", h.courses._lire()), None),
     ("ecran", "Écran de la tour et cadre photo", ("affichage", "ecran_vivant", "ecran_veille"), _s_ecran, _i_ecran, _f_ecran, "Ce que l'écran sans code voit des photos ne change pas."),
     ("habitudes", "Pomodoro, résumé du soir, météo, musique la nuit", ("pomodoro", "resume_soir", "ciel", "musique_auto"), _s_habitudes, _i_habitudes, _f_habitudes, None),
-    ("donnees", "Forfait 4G", ("donnees_reglages",), lambda h: (lambda r: _prendre(r, "forfait_go", "jour", "eco_auto80", "eco_auto80_local", "eco_debit"))(h.donnees.reglages()),
-     lambda h, d, r: r.essayer("Forfait", lambda: h.donnees.regler(_prendre(d, "forfait_go", "jour", "eco_auto80", "eco_auto80_local", "eco_debit"))),
-     lambda h: {"f": ("Forfait", "%s Go, remis à zéro le %d" % (h.donnees.reglages()["forfait_go"] or "sans", h.donnees.reglages()["jour"]))}, None),
+    ("donnees", "Forfait 4G", ("donnees_reglages",), lambda h: _prendre(h.donnees.reglages(), *F_DONNEES),
+     lambda h, d, r: r.essayer("Forfait", lambda: h.donnees.regler(_prendre(d, *F_DONNEES))), lambda h: _un("Forfait : ", h.donnees.reglages(), ("alertes", "maj_alerte")), None),
     ("pcs", "PC à réveiller", ("wol",), lambda h: {"pcs": [_prendre(x, "id", "nom", "mac", "diffusion", "ip") for x in h.wol.targets() if not x["fixe"]]}, _i_pcs,
-     lambda h: {x["id"]: ("PC « %s »" % x["nom"], x["mac"]) for x in h.wol.targets() if not x["fixe"]}, None),
-    ("routines", "Routines et automatisations", ("routines",), _s_routines, _i_routines, _f_routines, "Aucune n'arrive « lançable sans code » : remets les marques à la main."),
-    ("pieces", "Pièces de la maison", ("pieces",), lambda h: {"pieces": [_prendre(x, "nom", "icone", "refs") for x in h.pieces.liste()]}, _i_pieces,
-     lambda h: {x["nom"]: ("Pièce « %s »" % x["nom"], "%d appareil%s" % (len(x["refs"]), "s" * (len(x["refs"]) > 1))) for x in h.pieces.liste()}, "Seuls les appareils que cette tour connaît déjà y sont rangés."),
+     lambda h: _fiches("PC", h.wol.targets()), None),
+    ("routines", "Routines et automatisations", ("routines",), _s_routines, _i_routines, _f_routines, "Aucune n'arrive « lançable sans code » ni « Permettre quand même » : remets les marques à la main."),
+    ("pieces", "Pièces de la maison", ("pieces",), lambda h: {"pieces": [_prendre(x, "nom", "icone", "refs") for x in h.pieces.liste()]}, _i_pieces, _f_pieces,
+     "Seuls les appareils que cette tour connaît déjà y sont rangés."),
     ("sondes", "Sondes de disponibilité", ("sondes",), lambda h: {"cibles": [_prendre(x, "id", "nom", "type", "adresse", "port", "intervalle_min") for x in h.sondes.cibles()]}, _i_sondes,
-     lambda h: {x["id"]: ("Cible « %s »" % x["nom"], x["adresse"] + ("" if x["actif"] else ", éteinte")) for x in h.sondes.cibles()}, "Elles arrivent éteintes : allume celles que tu veux."),
+     lambda h: _fiches("Cible", h.sondes.cibles()), "Elles arrivent éteintes : allume celles que tu veux."),
     ("alertes", "Alertes cochées", (CLE_NOTIFS,), lambda h: {"types": h.notifs.reglages()["types"]},
-     lambda h, d, r: [r.essayer(k, lambda k=k, v=v: h.notifs.regler({"types": {k: v}})) for k, v in list(_objet(d.get("types")).items())[:ENTREES_MAX]],
-     lambda h: {k: (k, "cochée" if v else "décochée") for k, v in h.notifs.reglages()["types"].items()}, "Seulement les cases : pas l'adresse où les alertes partent."),
+     lambda h, d, r: [r.essayer(k, lambda k=k, v=v: h.notifs.regler({"types": {k: v}})) for k, v in list(_objet(d.get("types")).items())[:ENTREES_MAX]], _f_alertes,
+     "Seulement les cases : pas l'adresse où les alertes partent."),
 )
 IDS = tuple(s[0] for s in SECTIONS)
 
@@ -478,6 +655,7 @@ class Transfert:
     def __init__(self, hub):
         self.hub, self.sys, self.state = hub, hub.sys, hub.node.state
         self.lock = threading.Lock()                         # une dérivation de clé (32 Mo) à la fois
+        self.ecriture = threading.Lock()                     # un import, ou une annulation, à la fois
         self.debit = Debit(self.sys.monotonic, maxi=10, fenetre=600)
         self.apercu = None                                   # {"id", "qui", "sections", "fin"} : le dernier fichier lu, déchiffré, en mémoire
 
@@ -490,14 +668,20 @@ class Transfert:
     def exporter(self, b, client=None):
         if set(b) - {"action", "phrase", "sections"}:
             raise ApiError(400, "Champ non permis.", "champ")
-        verifier_phrase(b.get("phrase"))
+        perso = self._noms()
+        verifier_phrase(b.get("phrase"), perso)
         choix = self._choix(b.get("sections", list(IDS)))
         self.debit.compter(client)
         ombre = Ombre(self.hub)                              # une copie : l'export ne peut rien changer
         d = {"t": int(self.sys.now()), "sections": {i: s(ombre) for i, _, _, s, _, _, _ in SECTIONS if i in choix}}
         import time
         with self.lock:
-            return {"fichier": chiffrer(self.sys, d, b["phrase"]), "nom": "configuration-ydz-%s.json" % time.strftime("%Y-%m-%d", time.localtime(self.sys.now()))}
+            return {"fichier": chiffrer(self.sys, d, b["phrase"], perso), "nom": "configuration-ydz-%s.json" % time.strftime("%Y-%m-%d", time.localtime(self.sys.now()))}
+
+    def _noms(self):
+        """Les noms que quelqu'un essaierait : la ville, les Pi, les PC, les comptes."""
+        l = [str(self.hub.maison.reglages().get("meteo_ville") or ""), self.hub.node.name] + [str(x.get(k) or "") for x in self.hub.wol.targets() for k in ("nom", "utilisateur")]
+        return {y for x in l for y in "".join(c if c.isalpha() else " " for c in unicodedata.normalize("NFKD", x.lower()) if not unicodedata.combining(c)).split()}
 
     @staticmethod
     def _choix(v):
@@ -526,31 +710,54 @@ class Transfert:
         sections = {i: d["sections"][i] for i in IDS if isinstance(d["sections"].get(i), dict)}
         if not sections:
             raise ApiError(400, "Ce fichier ne contient aucun réglage que cette tour connaisse.", "fichier")
-        ombre, refus = self._rejouer(sections, list(sections))
-        ici, out = Ombre(self.hub), []
-        for i, nom, _, _, _, fiches, note in SECTIONS:
+        return self._apercu(sections, qui, d.get("t"))
+
+    def _comparer(self, sections, choix):
+        """(ombre après rejeu, {section: refus}, {section: différence}) des sections choisies."""
+        ombre, refus = self._rejouer(sections, choix)
+        ici = Ombre(self.hub)
+        return ombre, refus, {i: difference(fiches(ici), fiches(ombre)) for i, _, _, _, _, fiches, _ in SECTIONS if i in choix}
+
+    @staticmethod
+    def _empreinte(refus, diff, choix):
+        return hashlib.sha256(json.dumps([[i, refus[i], [x for _, x in diff[i]]] for i in IDS if i in choix], sort_keys=True, default=str).encode()).hexdigest()
+
+    def _apercu(self, sections, qui, t):
+        _, refus, diff = self._comparer(sections, list(sections))
+        out = []
+        for i, nom, _, _, _, _, note in SECTIONS:
             if i not in sections:
                 continue
-            avant, apres = fiches(ici), fiches(ombre)
-            l = ["Ajouté : %s (%s)" % apres[k] for k in apres if k not in avant] + ["Retiré : %s" % avant[k][0] for k in avant if k not in apres] + \
-                ["Changé : %s : %s, au lieu de %s" % (apres[k][0], apres[k][1], avant[k][1] if avant[k][0] == apres[k][0] else avant[k][0]) for k in apres if k in avant and avant[k] != apres[k]]
+            l = [x for x, _ in diff[i]]
             out.append({"id": i, "nom": nom, "note": note, "nb": len(l), "changements": l[:LIGNES_MAX], "refuses": refus[i][:LIGNES_MAX], "nb_refuses": len(refus[i])})
-        self.apercu = {"id": secrets.token_hex(8), "qui": qui, "sections": sections, "fin": self.sys.monotonic() + APERCU_S}
-        t = d.get("t")
+        self.apercu = {"id": "%s-%s" % (secrets.token_hex(8), self._empreinte(refus, diff, list(sections))[:32]), "qui": qui, "sections": sections, "t": t,
+                       "vus": {i: self._empreinte(refus, diff, [i]) for i in sections}, "fin": self.sys.monotonic() + APERCU_S}
         return {"apercu": self.apercu["id"], "sections": out, "t": t if type(t) is int and 0 <= t < 2 ** 40 else None, "expire_s": APERCU_S}
 
     def importer(self, b, qui):
         """{"action": "importer", "apercu", "sections"} : les sections cochées de CET aperçu (preuve forte et bon déjà vérifiés)."""
         if set(b) != {"action", "apercu", "sections"}:
             raise ApiError(400, "Choisis les sections à importer.", "champ")
-        choix, a = self._choix(b["sections"]), self.apercu
+        choix = self._choix(b["sections"])
+        if not self.ecriture.acquire(blocking=False):
+            raise ApiError(409, "Un import est déjà en cours.", "occupe")
+        try:
+            return self._importer(b, choix, qui)
+        finally:
+            self.ecriture.release()
+
+    def _importer(self, b, choix, qui):
+        a = self.apercu
         if a is None or not isinstance(b["apercu"], str) or not hmac.compare_digest(a["id"].encode(), b["apercu"].encode("utf-8", "replace")) or a["qui"] != qui \
                 or self.sys.monotonic() >= a["fin"]:
             raise ApiError(409, "Cet aperçu ne vaut plus : relis le fichier.", "apercu")
         if any(i not in a["sections"] for i in choix):
             raise ApiError(400, "Cette section n'est pas dans le fichier.", "sections")
         self.apercu = None
-        ombre, refus = self._rejouer(a["sections"], choix)
+        ombre, refus, diff = self._comparer(a["sections"], choix)
+        if any(self._empreinte(refus, diff, [i]) != a["vus"][i] for i in choix):      # un réglage a bougé, ou une section dépendait d'une autre, non cochée
+            raise ApiError(409, "Ce qui changerait n'est plus ce que tu as vu. Rien n'a été importé : relis l'aperçu.", "apercu_change",
+                           apercu=self._apercu({i: a["sections"][i] for i in a["sections"] if i in choix}, qui, a["t"]))
         valeurs = {}
         for i, _, cl, _, _, _, _ in SECTIONS:
             if i in choix:
@@ -560,9 +767,15 @@ class Transfert:
                         valeurs[k] = v
         avant = {k: self._lire(k) for k in valeurs}
         try:
-            self.sys.write(FICHIER_AVANT, json.dumps({"t": int(self.sys.now()), "sections": choix, "cles": avant}, ensure_ascii=True, separators=(",", ":")), mode=0o600)
+            # A73-15 : la copie d'avant attend sous un autre nom ; elle ne remplace la précédente qu'une fois l'import écrit
+            self.sys.write(FICHIER_AVANT + ".neuf", json.dumps({"t": int(self.sys.now()), "sections": choix, "cles": avant}, ensure_ascii=True, separators=(",", ":")), mode=0o600)
             self._ecrire(valeurs)                            # une seule écriture : tout, ou rien
+            self.sys.renommer(FICHIER_AVANT + ".neuf", FICHIER_AVANT)
         except OSError:
+            try:
+                self.sys.remove(FICHIER_AVANT + ".neuf")
+            except OSError:
+                pass
             raise ApiError(507, "La tour n'a pas pu écrire (carte pleine ?). Rien n'a été importé.", "disque")
         if "routines" in choix:                              # une heure déjà passée aujourd'hui ne se rattrape pas, même après un redémarrage
             for x in self.hub.routines.liste() + self.hub.automatismes.liste():
@@ -610,6 +823,14 @@ class Transfert:
         """Remet les réglages d'avant le dernier import, une fois."""
         if set(b) != {"action"}:
             raise ApiError(400, "Champ non permis.", "champ")
+        if not self.ecriture.acquire(blocking=False):
+            raise ApiError(409, "Un import est déjà en cours.", "occupe")
+        try:
+            return self._annuler()
+        finally:
+            self.ecriture.release()
+
+    def _annuler(self):
         d = self._avant()
         if d is None:
             raise ApiError(409, "Aucun import à annuler.", "rien")

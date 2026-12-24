@@ -261,6 +261,13 @@ function montrerCode(code, nom) {
 }
 
 // ------------------------------------------------------------------------------------------------ la configuration
+/** Une indication, pendant qu'on tape ; c'est la tour qui accepte ou refuse (mots courants, suites de clavier, répétitions, noms de la maison). */
+function solidite(t, min) {
+  if (!t) return "";
+  const mots = new Set((t.toLowerCase().match(/\p{L}{3,}/gu) || []).map((x) => x.replace(/^(.+?)\1+$/, "$1"))), n = t.length < min ? 0 : Math.min(3, mots.size - 1);
+  const [ton, dit] = n >= 3 ? ["ok", "Solide"] : n === 2 ? ["ok", "Correcte. Un mot de plus la rend solide"] : ["warn", t.length < min ? `Encore ${min - t.length} caractère${s(min - t.length)}` : "Faible : prends au moins trois mots sans rapport"];
+  return `<p class="lb-solidite ${ton}" data-n="${Math.max(0, n)}" role="status"><i></i><i></i><i></i><span>${dit}</span></p>`;
+}
 function ongletConfig() {
   const d = V.d.config;
   if (!d) return attendre;
@@ -268,6 +275,7 @@ function ongletConfig() {
   return `<div class="jn-deux"><div class="jn-col">
     ${bloc("exporter", "hard-drive-download", "Emporter mes réglages", `<p class="texte">Un fichier chiffré avec une phrase que tu choisis, pour les retrouver sur un autre Pi.</p>
       <div class="jn-reglage"><p>Ta phrase</p>${champ("phrase", V.donnees.phrase, { type: "secret", placeholder: "Quelques mots sans rapport entre eux", max: 200, label: "Phrase de chiffrement", rendre: true })}</div>
+      ${solidite(V.donnees.phrase || "", d.phrase_min)}
       ${note(`${nf(d.phrase_min)} caractères au moins. Sans elle, le fichier est illisible : la tour ne la garde pas.`, "key-round")}
       <div class="actions">${btn("lb-exporter", "Créer le fichier", { icone: "download", classe: "plein", off: (V.donnees.phrase || "").length < d.phrase_min })}</div>`)}
     ${bloc("importer", "hard-drive-upload", "Reprendre un fichier", `<p class="texte">Tu vois d'abord tout ce qui changerait. Rien n'est appliqué sans ton accord.</p><div class="actions"><label class="btn">${ic("folder")}<span>Choisir le fichier</span><input type="file" accept=".json,application/json" data-fichier="lb-fichier" class="visuel-cache"></label></div>`)}
@@ -297,7 +305,15 @@ function montrerApercu(r) {
       "lb-choix"({ id }) { dlg.donnees.choix[id] = !dlg.donnees.choix[id]; },
       "lb-voir"({ id }) { dlg.donnees.ouvert[id] = !dlg.donnees.ouvert[id]; },
       async "lb-importer"() {
-        await agir("/api/configuration", { action: "importer", apercu: r.apercu, sections: Object.keys(dlg.donnees.choix).filter((k) => dlg.donnees.choix[k]) });
+        try {
+          await agir("/api/configuration", { action: "importer", apercu: r.apercu, sections: Object.keys(dlg.donnees.choix).filter((k) => dlg.donnees.choix[k]) });
+        } catch (e) {
+          if (e.code !== "apercu_change" || !e.donnees?.apercu) throw e;      // rien n'a été importé : la tour rend un aperçu refait
+          dlg.fermer();
+          toast(e.message, "erreur");
+          montrerApercu(e.donnees.apercu);
+          return;
+        }
         dlg.fermer();
         toast("Réglages repris. Tu peux encore annuler.", "ok");
         await relire("config", true);

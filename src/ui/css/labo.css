@@ -119,6 +119,11 @@
 .lb-code ol { list-style: decimal; }
 
 /* la configuration, la page d'état */
+.lb-solidite { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--texte-2); font-size: 15px; }
+.lb-solidite i { width: 26px; height: 5px; border-radius: 3px; background: var(--surface-3); }
+.lb-solidite[data-n="1"] i:nth-child(-n+1), .lb-solidite[data-n="2"] i:nth-child(-n+2), .lb-solidite[data-n="3"] i { background: var(--ok); }
+.lb-solidite.warn[data-n="1"] i:nth-child(1) { background: var(--warn); }
+.lb-solidite span { margin-left: 7px; }
 .lb-coches { display: grid; gap: 10px; }
 .lb-coches li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; line-height: 1.35; }
 .lb-coches .ic { width: 19px; height: 19px; margin-top: 2px; color: var(--ok); }

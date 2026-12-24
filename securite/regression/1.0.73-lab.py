@@ -981,6 +981,133 @@ def section_transfert():
     b.avance(601)
     verifier("X14", r == 409 and b.deux("/api/configuration", dict(x, apercu=a["apercu"]))[0] == 409, "aperçu d'une autre session, ou vieux de dix minutes : refusé", r)
 
+    # A73-13 : phrases faciles
+    r = {p: e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": p})[0] for p in ("azertyuiopqs", "motdepasse12", "m0tdepasse2026", "Justin2026!!", "passwordpassword", "aaaaaaaabcde", "abcabcabcabc", "wxcvbnwxcvbn", "Marseille-Paris-2026", "1234567890ab", "toulouse-toulouse-31")}
+    verifier("X24", set(r.values()) == {400}, "phrases faciles (mots courants, suites de clavier, répétitions, noms de la maison) : refusées", r)
+    e.h.transfert.debit.vus.clear()
+    r = {p: e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": p, "sections": ["courses"]})[0] for p in ("zigzag banane tortue", "vélo citron lampe", "correct horse battery staple")}
+    verifier("X25", set(r.values()) == {200}, "trois mots sans rapport : acceptées", r)
+
+    # A73-12 : l'aperçu est une vraie différence
+    b = Essai()
+    remplir(b)
+    b.tel("POST", "/api/wol", {"nom": "Portable", "mac": "02:00:00:00:00:11", "diffusion": "192.168.1.255", "ip": "192.168.1.50"})
+    b.tel("POST", "/api/routines", {"action": "auto", "nom": "Le soir", "actif": True, "declencheur": {"type": "soleil", "quand": "coucher", "decalage": 0, "jours": ["lun", "ven"]}, "quoi": {"action": {"type": "notification", "texte": "bonsoir"}}})
+    sien = TR.Ombre(b.h)
+    propre = {i: exp(sien) for i, _, _, exp, _, _, _ in TR.SECTIONS}
+    verifier("X26", len(propre["pcs"]["pcs"]) == 1 and len(propre["routines"]["automatisations"]) == 1, "la tour d'essai a un PC et une automatisation", propre["routines"])
+    c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": propre}, PHRASE))
+    dits = {s["id"]: s["changements"] for s in a["sections"]}
+    verifier("X27", all("« allumé »" in x or "allumé : non" in x for v in dits.values() for x in v) and all(not v for k, v in dits.items() if k != "sondes"), "son propre export : rien ne change, sauf les sondes, qui arrivent éteintes (et c'est dit)", dits)
+    # chaque valeur du fichier, modifiée une par une : si l'état change, c'était annoncé ; et la phrase parle du bon champ
+    routine = propre["routines"]["routines"][0]
+    cas = {"ip": ("pcs", lambda d: d["pcs"][0].update(ip="192.168.1.66"), "adresse IP"), "diffusion": ("pcs", lambda d: d["pcs"][0].update(diffusion="192.168.1.254"), "diffusion"), "mac": ("pcs", lambda d: d["pcs"][0].update(mac="02:00:00:00:00:12"), "MAC"),
+           "actions": ("routines", lambda d: d["routines"][0].update(actions=[{"type": "mode", "mode": "absent", "duree": None}]), "Changer de mode"),
+           "horaire": ("routines", lambda d: d["routines"][0].update(horaire={"actif": True, "heure": "22:00", "jours": ["lun", "ven"]}), "22:00"), "declencheur": ("routines", lambda d: d["automatisations"][0].update(declencheur={"type": "heure", "heure": "03:00", "jours": ["lun", "ven"]}), "03:00"),
+           "quoi": ("routines", lambda d: d["automatisations"][0].update(quoi={"action": {"type": "musique", "commande": "suivant"}}), "Musique"), "eco": ("donnees", lambda d: d.update(eco_auto80=True), "80"), "port": ("sondes", lambda d: d["cibles"][0].update(port=446), "446"),
+           "adresse": ("sondes", lambda d: d["cibles"][0].update(adresse="nas2.local"), "nas2.local"), "aube": ("reveils", lambda d: d["reveils"][0].update(aube=30), "aube"), "avance": ("rappels", lambda d: d["dates"][0].update(avance=1), "avance"),
+           "jours": ("rappels", lambda d: d["rappels"][0].update(jours=["mar"]), "mar"), "couleur": ("tableau", lambda d: d["notes"][0].update(couleur="bleu"), "bleu"), "icone": ("pieces", lambda d: d["pieces"][0].update(icone="moon"), "icône")}
+    faux = {}
+    for nom, (sec, faire, dit) in cas.items():
+        d = copy.deepcopy(propre)
+        faire(d[sec])
+        c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": {sec: d[sec]}}, PHRASE))
+        ch = [x for x in a["sections"][0]["changements"]] if c == 200 else [str(a)]
+        if not any(dit in x for x in ch):
+            faux[nom] = (ch, a["sections"][0]["refuses"] if c == 200 else "")
+    verifier("X28", not faux, "PC, routine, automatisation, forfait, sonde, réveil, rappel… : %d changements d'un seul champ, tous annoncés en clair" % len(cas), faux)
+
+    def feuilles(v, ch=()):
+        if isinstance(v, dict):
+            for k in v:
+                yield from feuilles(v[k], ch + (k,))
+        elif isinstance(v, list):
+            for k in range(len(v)):
+                yield from feuilles(v[k], ch + (k,))
+            yield ch + ("+",) if v else ch
+        else:
+            yield ch
+    essais_, muets = 0, []
+    brut = lambda h, sec: {k: h.notifs.reglages()["types"] if k == TR.CLE_NOTIFS else getattr(h, "node", h).state.get(k) for s in TR.SECTIONS if s[0] == sec for k in s[2]}      # noqa: E731
+
+    def sans_date(v):
+        return {k: sans_date(x) for k, x in v.items() if k not in ("modifie", "id")} if isinstance(v, dict) else [sans_date(x) for x in v] if isinstance(v, list) else v
+    base, origine = {}, {}
+    for sec in TR.IDS:
+        o, _ = b.h.transfert._rejouer(propre, [sec])
+        base[sec] = brut(o, sec)
+        origine[sec] = brut(b.h, sec)
+    for sec in TR.IDS:
+        for ch in list(feuilles(propre[sec])):
+            for neuf in (True, False, 0, 1, 7, 45, "", "x", "08:08", "bleu", "2027-01-01", "exemple.fr", "02:00:00:00:00:77", None, []):
+                d = copy.deepcopy(propre[sec])
+                p = d
+                for k in ch[:-1]:
+                    p = p[k]
+                if ch[-1] == "+":
+                    p.append(copy.deepcopy(p[0]))
+                    if isinstance(p[-1], dict) and "nom" in p[-1]:
+                        p[-1]["nom"] = "Copie"
+                else:
+                    p[ch[-1]] = neuf
+                o, _, diff = b.h.transfert._comparer({sec: d}, [sec])
+                essais_ += 1
+                # comparé à l'import de son propre export : tout écart de l'état brut doit avoir changé la différence montrée
+                # (une valeur refusée laisse la clé telle qu'elle était : rien n'a changé non plus)
+                if any(sans_date(v) not in (sans_date(base[sec][k]), sans_date(origine[sec][k])) for k, v in brut(o, sec).items()) and not [x for x, _ in diff[sec] if x not in dits[sec]]:
+                    muets.append((sec, ch, neuf))
+                if ch[-1] == "+":
+                    break
+    verifier("X29", essais_ > 700 and not muets, "%d fichiers, une valeur changée chacun : l'état ne change jamais sans une ligne d'aperçu" % essais_, muets[:12])
+    # ce qui a changé entre l'aperçu et la confirmation
+    c, a = apercu(b, f)
+    y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau"]}
+    bon = b.tel("POST", "/api/configuration", y)[1]["bon"]
+    b.tel("POST", "/api/tableau", {"action": "note", "texte": "Entre-temps", "couleur": "bleu"})
+    avant = copy.deepcopy(b.n.state.d)
+    c, r = b.tel("POST", "/api/configuration", y, bon=bon)
+    ok = c == 409 and r["code"] == "apercu_change" and any("Entre-temps" in x for x in r["apercu"]["sections"][0]["changements"]) and b.n.state.d == avant
+    r2 = b.deux("/api/configuration", {"action": "importer", "apercu": r.get("apercu", {}).get("apercu"), "sections": ["tableau"]})
+    verifier("X30", ok and r2[0] == 200, "un réglage a bougé depuis l'aperçu : rien n'est importé, l'aperçu est refait et peut être confirmé", (c, r, r2))
+    # deux imports confirmés ensemble
+    c, a = apercu(b, f)
+    y = [{"action": "importer", "apercu": a["apercu"], "sections": [x]} for x in ("tableau", "courses")]
+    bs = [b.tel("POST", "/api/configuration", x)[1]["bon"] for x in y]
+    porte, vrai, codes = threading.Barrier(2, timeout=10), b.h.transfert._comparer, []
+    b.h.transfert._comparer = lambda *z: (time.sleep(0.3), vrai(*z))[1]
+
+    def aller(k):
+        porte.wait()
+        codes.append(b.tel("POST", "/api/configuration", y[k], bon=bs[k])[0])
+    fils = [threading.Thread(target=aller, args=(k,)) for k in (0, 1)]
+    [x.start() for x in fils], [x.join() for x in fils]
+    b.h.transfert._comparer = vrai
+    verifier("X31", sorted(codes) == [200, 409], "deux imports confirmés en même temps : un seul passe", codes)
+    # A73-14 : l'essai à blanc ne touche pas au vrai hub
+    b = Essai()
+    remplir(b)
+    apps = b.n.apps
+    avant = (b.h.agenda._version, apps.avant_commande, copy.deepcopy(b.n.state.d), len(b.h.relais), b.h.routines.sur_action, copy.deepcopy(b.h.modes.etat()) if callable(getattr(b.h.modes, "etat", None)) else None)
+    b.ecrits.clear(), b.lances.clear(), b.dits.clear()
+    for _ in range(3):
+        apercu(b, f)
+    apres = (b.h.agenda._version, apps.avant_commande, copy.deepcopy(b.n.state.d), len(b.h.relais), b.h.routines.sur_action, copy.deepcopy(b.h.modes.etat()) if callable(getattr(b.h.modes, "etat", None)) else None)
+    verifier("X32", avant == apres and [x for x in b.lances if x[0] != "openssl"] == [] and not b.dits and not [p for p, _ in b.ecrits if "activite" not in p and "connexions" not in p], "trois aperçus : ni le vrai hub (agenda, crochet des apps, relais), ni un fichier, ni une commande", (avant[0], apres[0]))
+    o, r = TR.Ombre(b.h), []
+    for fn in (lambda: o.minecraft, lambda: o.agent, lambda: o.modes.changer, lambda: setattr(o.modes, "version", 3), lambda: o.node.apps.maitrise.regler):
+        try:
+            fn()
+            r.append("passé")
+        except TR.HorsOmbre:
+            r.append("arrêté")
+    verifier("X33", r == ["arrêté"] * 5, "un module qui voudrait autre chose du vrai hub est arrêté", r)
+    # la marque « Permettre quand même » n'arrive jamais
+    forte = {"nom": "Forte", "actif": True, "declencheur": {"type": "telephone", "sens": "arrivee"}, "quoi": {"action": {"type": "pc", "cible": "pc"}}, "delai_min": 5, "vacances": False, "absent": True, "tiers": ["pc:pc::"]}
+    c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": {"routines": {"routines": [], "automatisations": [forte, dict(forte, tiers=True, nom="Forte 2")]}}}, PHRASE))
+    r = b.deux("/api/configuration", {"action": "importer", "apercu": a["apercu"], "sections": ["routines"]})
+    l = b.h.automatismes.liste()
+    verifier("X34", r[0] == 200 and len(l) == 2 and not any(x["actif"] or x["tiers"] for x in l) and any("Permettre quand même" in x for x in a["sections"][0]["refuses"]), "automatisation qui touche un PC : arrive éteinte, sans la marque, et l'aperçu le dit", (r, l, a["sections"][0]["refuses"]))
+
     # un fichier hostile, bien signé
     bonne = {"nom": "R1", "icone": "moon", "actions": liste[0]["actions"], "horaire": None}
     mal = {"tableau": {"notes": [{"texte": "x" * 5000}, {"texte": 5}, 7, {"texte": "ok", "couleur": "jaune", "id": "../../x"}] + [{"texte": "n%d" % k} for k in range(500)], "comptes": "x", "favoris": [{"nom": "F", "duree_s": 10 ** 12}]},

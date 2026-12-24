@@ -302,6 +302,10 @@ class System:
         except OSError:
             return False
 
+    def renommer(self, de, vers):
+        """1.0.73 : `de` prend la place de `vers`, d'un coup."""
+        os.replace(de, vers)
+
     def statvfs(self, path):
         """(total, libre) en octets, ou None."""
         try:
@@ -932,6 +936,9 @@ class FakeSystem(System):
         for k in ks:
             del self.files[k]
         return bool(ks)
+
+    def renommer(self, de, vers):
+        self.files[vers] = self.files.pop(de)
 
     def statvfs(self, path):
         best = None
