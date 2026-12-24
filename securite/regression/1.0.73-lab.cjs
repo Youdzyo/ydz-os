@@ -55,7 +55,8 @@ n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=Fal
 n.local.open = False
 h = n.hub
 h.sondes.reel, h.sondes.depart = True, -1000.0
-h.voisins.liste = lambda: [{"mac": "02:00:00:aa:bb:01", "ip": "192.168.1.50", "nom": "<img src=x onerror=window.__xss=1>", "connu": True, "moi": False, "en_ligne": True}]
+h.voisins.liste = lambda: [{"mac": "02:00:00:aa:bb:01", "ip": "192.168.1.50", "nom": "<img src=x onerror=window.__xss=1>", "connu": True, "moi": False, "en_ligne": True},
+                            {"mac": "02:00:00:aa:bb:02", "ip": "192.168.1.51", "nom": "Enceinte de la grande chambre du premier", "connu": True, "moi": False, "en_ligne": True}]
 n.collector.refresh_docker(); n._raw = n.collector.collect()
 srv = serve(n, port, os.path.join(sys.argv[1], "ui"), host="127.0.0.1", tries=1)
 def boucle():
@@ -158,6 +159,15 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('A1', flux && vuFlux && ev.length === 1 && ev[0][1] === 200, 'un téléphone déverrouillé ouvre le flux (200, plus jamais 401) et reçoit une notification', ev);
     verifier('A2', relus <= 2 && ev.every((x) => !x[2]), `l'état n'est plus relu en boucle (${relus} lecture(s) en 5 s) ; le jeton n'est jamais dans l'adresse`, ev);
 
+    // le flux par écarts : la page a exactement l'état de la tour
+    for (let i = 0; i < 6; i++) { await req('POST', '/api/tableau', { action: 'note', texte: `Mot ${i} ${MECHANT}`, couleur: 'jaune' }, SESSION); await pause(300); }
+    const ecarts = async () => { const v = (await req('GET', '/api/etat', undefined, SESSION)).j, p = await q.evaluate(() => import('/js/noyau.js').then((m) => m.S.etat)); const net = (x) => JSON.stringify(trie(x)), trie = (x) => Array.isArray(x) ? x.map(trie) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().filter((k) => !['heure', 'reste_s'].includes(k)).map((k) => [k, trie(x[k])])) : x;
+      return [...['tableau', 'quotidien', 'musique', 'auth', 'visiteur', 'courses', 'labo', 'ventilo'].filter((k) => net(p[k]) !== net(v[k])).map((k) => [k, net(p[k]).slice(0, 300), net(v[k]).slice(0, 300)]), ...(p.tableau.notes.length === 6 ? [] : ['notes'])]; };
+    let differe = null; const memes = await attendre(async () => { differe = await ecarts(); return !differe.length; }, 9000);
+    const ouverts = rep.filter(([u]) => u === '/api/events').length;
+    verifier('A3', memes && ouverts === 1, 'après six changements reçus par écarts, la page a exactement l\'état de la tour, sans rouvrir le flux', [differe, ouverts]);
+    for (const n of (await req('GET', '/api/etat', undefined, SESSION)).j.tableau.notes) await req('POST', '/api/tableau', { action: 'note_faite', id: n.id }, SESSION);
+
     // ================================================================================ les onglets
     rep.length = 0;
     await aller(q, 'pi');
@@ -174,6 +184,18 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.evaluate(() => [...document.querySelectorAll('[data-action="lb-ranger"]')].find((b) => b.dataset.ref.startsWith('mac:')).click());
     await q.waitForSelector('.dialogue .liste-choix .choix'); await q.tap('.dialogue .liste-choix .choix');
     verifier('B5', !!(await attendre(() => q.evaluate(() => [...document.querySelectorAll('.lb-piece:not(.lb-reste) [data-ref]')].some((b) => b.dataset.ref.startsWith('mac:'))))), 'un appareil se range dans une pièce en deux touches');
+    // A73-17 : un nom de 40 caractères reste dans sa carte, sur les trois écrans
+    const piece = (await req('GET', '/api/pieces', undefined, SESSION)).j.pieces[0].id;
+    await req('POST', '/api/pieces', { action: 'ranger', ref: 'mac:02:00:00:aa:bb:02', piece }, SESSION); await req('POST', '/api/pieces', { action: 'piece', nom: 'Chambre d\'amis du fond' }, SESSION);
+    const larges = {};
+    for (const [w, h] of [[390, 844], [1024, 600], [1280, 800]]) {
+      await q.setViewportSize({ width: w, height: h }); await aller(q, 'pi'); await aller(q, 'maison'); await q.waitForFunction(() => document.querySelectorAll('.lb-piece').length >= 3);
+      larges[w] = await q.evaluate(() => { const l = [...document.querySelectorAll('.lb-piece')].map((c) => { const b = c.getBoundingClientRect(); return [...c.querySelectorAll('li, li *, header *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > b.right + 1 || r.left < b.left - 1 || r.right > innerWidth + 1); }).length; });
+        return { dehors: l.reduce((a, b) => a + b, 0), etats: [...document.querySelectorAll('.lb-piece li small')].every((e) => e.getBoundingClientRect().width > 8), nom: document.body.innerText.includes('Enceinte de la') }; });
+      if (w === 390) await capture(q, 'tel-maison-noms-longs.png');
+    }
+    await q.setViewportSize(TEL.viewport);
+    verifier('B10', Object.values(larges).every((x) => !x.dehors && x.etats && x.nom), 'un nom de 40 caractères : rien ne sort de sa carte à 390, 1024 et 1280 ; « là » et « absent » restent visibles', larges);
     await aller(q, 'sondes');
     const ajouter = async (o) => { await q.tap('.lb-barre [data-action="lb-cible"]'); await q.waitForSelector('.dialogue'); await q.fill('.dialogue [data-champ="nom"]', o.nom); if (o.port) await q.tap('.dialogue [data-t="tcp"]'); await q.fill('.dialogue [data-champ="adresse"]', o.adresse); if (o.port) await q.fill('.dialogue [data-champ="port"]', String(o.port)); await q.tap('.dialogue [data-action="lb-ok"]'); };
     await ajouter({ nom: 'Mauvaise', adresse: 'file:///etc/passwd' });
@@ -243,7 +265,10 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     // ================================================================================ emporter et reprendre
     await req('POST', '/api/tableau', { action: 'note', texte: 'Rendre le livre', couleur: 'jaune' }, SESSION);
     await dire({ routine: true });
-    await aller(q, 'config'); await q.fill('[data-champ="phrase"]', PHRASE); await pause(200);
+    await aller(q, 'config');
+    const force = []; for (const t of ['court', 'azertyuiopqsdf', 'vélo citron lampe', 'vélo citron lampe orage']) { await q.fill('[data-champ="phrase"]', t); await pause(120); force.push(await texte(q, '.lb-solidite')); }
+    verifier('E0', /Encore/.test(force[0]) && /Faible/.test(force[1]) && /Correcte/.test(force[2]) && /Solide/.test(force[3]), 'la phrase : sa solidité est dite pendant qu\'on tape', force);
+    await q.fill('[data-champ="phrase"]', PHRASE); await pause(200);
     const [tel] = await Promise.all([q.waitForEvent('download', { timeout: 15000 }), q.tap('[data-action="lb-exporter"]')]);
     const fichier = path.join(tmp, 'config.json'); await tel.saveAs(fichier);
     const brut = fs.readFileSync(fichier, 'utf8');
@@ -289,6 +314,24 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const ferme = await attendre(async () => !!(await q.$('.verrou-ecran')) && (await dire()).flux === 0);
     await q.reload(); await pause(1500);
     verifier('F4', !!rouvert && !!ferme && !!(await q.$('.verrou-ecran')) && (await req('GET', '/api/connexions', undefined, SESSION)).s === 401, 'le code rouvre la page et son flux ; reverrouillée, la recharger ne la rouvre pas', [!!rouvert, !!ferme]);
+    // A73-16 : cachée trop longtemps PUIS rechargée (ce que fait un téléphone qui a jeté la page)
+    await taper(q, PIN); await attendre(async () => !(await q.$('.verrou-ecran')));
+    const ouverte = () => q.evaluate(() => sessionStorage.getItem('ydz_jeton'));
+    const cacher = (min) => q.evaluate((m) => sessionStorage.setItem('ydz_cachee', String(Date.now() - m * 60000)), min);
+    await q.addInitScript(() => { const v = sessionStorage.getItem('ydz_essai_cachee'); if (v) { sessionStorage.setItem('ydz_cachee', v); sessionStorage.removeItem('ydz_essai_cachee'); } });      // (le pagehide du rechargement écrirait l'heure de maintenant)
+    const recharger = async (min) => { await q.evaluate((m) => sessionStorage.setItem('ydz_essai_cachee', String(Date.now() - m * 60000)), min); await q.reload(); await pause(1800); return !!(await q.$('.verrou-ecran')); };
+    const j1 = await ouverte(), r1 = await recharger(1), r6 = await recharger(6);
+    const morte = (await req('GET', '/api/etat', undefined, { Authorization: `Bearer ${j1}`, ...J })).s;
+    verifier('F5', !!j1 && !r1 && r6 && morte === 401, 'cachée 1 minute puis rechargée : ouverte ; 6 minutes : verrouillée avant tout affichage, et la session est fermée sur la tour', [!!j1, r1, r6, morte]);
+    await taper(q, PIN); await attendre(async () => !(await q.$('.verrou-ecran')));
+    await cacher(6); await q.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pause(800);
+    verifier('F6', !!(await q.$('.verrou-ecran')), 'de retour sur la page après 6 minutes : verrouillée');
+    // une page à l'écran qui ne demande rien dit qu'elle est là
+    await taper(q, PIN); await attendre(async () => !(await q.$('.verrou-ecran')));
+    await req('POST', '/api/auth/verrou', { fond_min: 1 }); await q.reload(); await pret(q); await pause(1500);
+    rep.length = 0; await pause(33000);
+    const signes = rep.filter(([u]) => u === '/api/auth').length;
+    verifier('F7', signes >= 1 && signes <= 2 && !(await q.$('.verrou-ecran')) && (await dire()).flux === 1, `page à l'écran sans un geste : ${signes} signe(s) de vie en 33 s, elle reste ouverte`, [signes, rep.map((x) => x[0])]);
     await T.ctx.close();
 
     // ================================================================================ l'écran de la tour, sans code
@@ -300,6 +343,12 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     for (const o of ['securite', 'connexions', 'invites']) { await aller(p, o); }
     const sousCode = /code est demandé/.test(await texte(p));
     verifier('G1', sousCode && !luesE.some(([u, c]) => /bilan|connexions|codes-invites/.test(u) || c === 401), 'écran sans code : bilan, connexions et invités attendent le code, sans rien demander tout seuls', luesE.filter(([, c]) => c !== 200));
+    // A73-11, A73-20 : ni adresse de cible, ni lien secret
+    await req('POST', '/api/sondes', { action: 'cible', nom: 'Webhook', type: 'http', adresse: 'https://nas.local:5001/JETONSECRET' }, { Authorization: `Bearer ${(await req('POST', '/api/auth/connexion', { pin: PIN }, J)).j.jeton}`, ...J });
+    await aller(p, 'pi'); await aller(p, 'sondes'); await attendre(async () => /Webhook/.test(await texte(p)));
+    const cachee = await texte(p); await capture(p, 'ecran-1024-sondes.png');
+    await p.evaluate(() => { location.hash = '#/reglages/visiteurs'; }); await attendre(async () => /Voir avec le code/.test(await texte(p, '.scene')));
+    verifier('G5', /Webhook/.test(cachee) && /adresse cachée/.test(cachee) && !/JETONSECRET|nas\.local/.test(await p.content()) && /Voir avec le code/.test(await texte(p, '.scene')) && !(await p.$('[data-action="pe-case"]')), 'écran sans code : le nom et l\'état des cibles, pas leur adresse ; ni lien secret, ni composition de la page d\'état', cachee.slice(0, 200));
     verifier('G2', luesE.some(([u, c]) => u === '/api/events' && c === 200), 'l\'écran garde son flux d\'événements');
     await dire({ verrouille: true });
     await req('POST', '/api/horloge', { action: 'minuteur', duree_s: 1, nom: 'Pâtes' });

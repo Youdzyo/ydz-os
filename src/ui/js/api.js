@@ -341,7 +341,15 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       }
     };
   }
+  // 1.0.73 : le flux n'envoie l'état qu'une fois, puis ce qui change (ydz/ecarts.py). [0] enlève, [1, valeur] remplace, [2, écart] descend. Rien n'est
+  // modifié sur place : la page garde ses anciens objets tant qu'elle les dessine.
+  function appliquer(a, d) {
+    const out = Array.isArray(a) ? [...a] : { ...a };
+    for (const [k, v] of Object.entries(d)) { if (v[0] === 0) delete out[k]; else out[k] = v[0] === 1 ? v[1] : appliquer(out[k], v[1]); }
+    return out;
+  }
   function ouvrirAvecSession() {
+    let etat = null, entendu = Date.now();
     const ctl = new AbortController(), jeton = session.jeton;
     const moi = { close: () => ctl.abort() };
     source = moi;
@@ -350,14 +358,17 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       for (const l of bloc.split("\n")) { if (l.startsWith("event: ")) type = l.slice(7); else if (l.startsWith("data: ")) donnees += l.slice(6); }
       if (!donnees) return;                                   // « : ping »
       const d = JSON.parse(donnees);
-      if (type === "etat") { finSonde(); lien(true); surEtat(d); } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
+      if (type === "etat" || type === "ecart") { etat = type === "etat" ? d : appliquer(etat, d); finSonde(); lien(true); surEtat(structuredClone(etat)); /* la page écrit parfois dans l'état : jamais dans celui-ci */ } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
     };
+    // la tour bat au moins toutes les 15 s : 40 s de silence, c'est une connexion morte (téléphone qui change de réseau)
+    const garde = setInterval(() => { if (Date.now() - entendu > 40000) ctl.abort(); }, 10000);
     (async () => {
-      const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}` }, signal: ctl.signal, cache: "no-store" });
+      const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}`, "X-YDZ-Flux": "ecarts" }, signal: ctl.signal, cache: "no-store" });
       if (!rep.ok || !rep.body) throw new Error(String(rep.status));
       const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let reste = ""; ;) {
         const { value, done } = await lecteur.read();
+        entendu = Date.now();
         if (done || source !== moi) return;
         reste += value;
         const blocs = reste.split("\n\n");
@@ -365,6 +376,7 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
         blocs.forEach(recevoir);
       }
     })().catch(() => {}).finally(() => {
+      clearInterval(garde);
       if (source !== moi) return;                             // fermé par nous
       // coupé : session finie (la relecture le dira et reverrouillera), tour qui redémarre, trop de pages ouvertes
       source = null;

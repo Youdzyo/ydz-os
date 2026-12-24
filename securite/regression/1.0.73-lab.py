@@ -35,6 +35,7 @@ from ydz import bilan as BI              # noqa: E402
 from ydz import codes_invites as CI      # noqa: E402
 from ydz import config                   # noqa: E402
 from ydz import connexions as CO         # noqa: E402
+from ydz import ecarts as EC             # noqa: E402
 from ydz import lab as LA                # noqa: E402
 from ydz import majydz                   # noqa: E402
 from ydz import mondes                   # noqa: E402
@@ -1499,6 +1500,84 @@ def section_flux(e, ports):
     verifier("K3", ferme and "secret-apres" not in recu, "session fermée : le flux s'arrête avant le message suivant", (ferme, recu[-200:]))
     r = {nom: ouvrir(ports["tour"], en)[1].split("\r\n")[0] for nom, en in (("rien", {}), ("fausse", {"Authorization": "Bearer x"}), ("dans l'adresse", {}))}
     verifier("K4", all(" 401" in x for x in r.values()), "sans session : toujours 401", r)
+    # le flux par écarts : fidèle, groupé, et muet quand rien ne bouge
+    import random
+    alea, faux = random.Random(73), []
+
+    def valeur(p_=0):
+        c_ = alea.randrange(9 if p_ < 3 else 6)
+        return (None, True, False, 1, 1.0, "é<b>")[c_] if c_ < 6 else [valeur(p_ + 1) for _ in range(alea.randrange(4))] if c_ == 6 else {alea.choice("abcdef"): valeur(p_ + 1) for _ in range(alea.randrange(5))}
+
+    def bouger(v_, p_=0):
+        if isinstance(v_, dict) and v_ and alea.random() < 0.8:
+            q_ = dict(v_)
+            k_ = alea.choice(list(q_))
+            if alea.random() < 0.2:
+                del q_[k_]
+            else:
+                q_[k_] = bouger(q_[k_], p_ + 1)
+            return q_
+        if isinstance(v_, list) and v_ and alea.random() < 0.7:
+            q_ = list(v_)
+            q_[alea.randrange(len(q_))] = valeur(p_ + 1)
+            return q_
+        return valeur(p_ + 1)
+    for _ in range(4000):
+        a = {k_: valeur() for k_ in "abcdef"}
+        b = {k_: v_ for k_, v_ in ((k_, bouger(v_) if alea.random() < 0.5 else v_) for k_, v_ in a.items()) if alea.random() > 0.05}
+        d = json.loads(json.dumps(EC.ecart(a, b)))
+        if json.dumps(EC.appliquer(a, d), sort_keys=True) != json.dumps(b, sort_keys=True) or bool(d) != (json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True)):
+            faux.append((a, b, d))
+    verifier("K7", not faux, "4 000 états au hasard : l'écart appliqué redonne exactement l'état, et n'est vide que s'ils sont pareils", faux[:1])
+    e_ = {"heure": 1, "noeuds": [{"cpu": 3, "nom": "a"}], "horloge": {"minuteurs": []}}
+    sv, envois = EC.Suivi(e_, 0.0), []
+    for k_ in range(1, 61):                                  # une minute, un état par seconde, seules les mesures bougent
+        sv.nouveau({"heure": k_, "noeuds": [{"cpu": k_ % 7, "nom": "a"}], "horloge": {"minuteurs": []}})
+        d = sv.a_dire(float(k_))
+        if d:
+            envois.append((k_, d))
+    calme = EC.Suivi(e_, 0.0)
+    for k_ in range(1, 61):
+        calme.nouveau(copy.deepcopy(e_))
+        assert calme.a_dire(float(k_)) is None
+    act = EC.Suivi(e_, 0.0)
+    act.nouveau(dict(e_, heure=9))
+    a = act.a_dire(3.0)
+    act.nouveau(dict(e_, horloge={"minuteurs": [1]}))
+    b = act.a_dire(1.5), act.a_dire(4.0)
+    act.nouveau(dict(e_, horloge={"minuteurs": [2]}))
+    c = act.a_dire(5.0), act.a_dire(6.0)
+    verifier("K8", len(envois) == 10 and a is None and b[1] == {"horloge": [2, {"minuteurs": [1, [1]]}]} and c == (None, {"horloge": [2, {"minuteurs": [2, {"0": [1, 2]}]}]}), "au plus un envoi toutes les 2 s, les mesures toutes les 6 s, rien si rien ne bouge, rien de perdu", (len(envois), a, b, c))
+
+    def suivre(port_, plus, secondes, faire=None):
+        k_, t_ = ouvrir(port_, dict({"Authorization": "Bearer " + j2, "X-YDZ-Flux": "ecarts"}, **plus))
+        k_.settimeout(0.3)
+        fin_ = time.monotonic() + secondes
+        n_ = 0
+        while time.monotonic() < fin_:
+            if faire and n_ < 8:
+                faire(n_)
+                n_ += 1
+            try:
+                b_ = k_.recv(262144)
+                if not b_:
+                    break
+                t_ += b_.decode("utf-8", "replace")
+            except OSError:
+                pass
+        k_.close()
+        ev = [(x_.split("\n")[0][7:], json.loads(x_.split("data: ", 1)[1])) for x_ in t_.split("\r\n\r\n", 1)[1].split("\n\n") if x_.startswith("event: ")]
+        return ev
+    e.h.auth.limiter = authmod.RateLimiter(e.s)
+    j2 = e.sess = e.ouvrir()
+    ev = suivre(ports["tour"], {}, 7.0, lambda n_: (e.tel("POST", "/api/tableau", {"action": "note", "texte": "n%d" % n_, "couleur": "jaune"}), e.h.publier()))
+    etat = ev[0][1]
+    for q_, d in ev[1:]:
+        if q_ == "ecart":
+            etat = EC.appliquer(etat, d)
+    vrai = json.loads(json.dumps(e.tel("GET", "/api/etat")[1]))
+    diff = [k_ for k_ in vrai if k_ not in ("heure", "noeuds", "horloge", "quotidien", "affichage", "journee", "historique") and etat.get(k_) != vrai[k_]]
+    verifier("K9", [q_ for q_, _ in ev].count("etat") == 1 and 1 <= sum(q_ == "ecart" for q_, _ in ev) <= 4 and not diff and [x_["texte"] for x_ in etat["tableau"]["notes"]][-1] == "n7", "en vrai HTTP : un état, puis des écarts groupés ; appliqués, ils donnent l'état de la tour", ([q_ for q_, _ in ev], diff))
     # A73-19 : mode Invités : l'écran garde son flux, sans aucune notification
     cle_ = {"X-YDZ-Local": e.s.files[authmod.LocalToken.KIOSK_FILE].strip()}
 

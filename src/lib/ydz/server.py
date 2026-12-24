@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import auth as authmod
 from .connexions import appareil_de, infos as infos_connexion
+from .ecarts import BATTEMENT_S, Suivi
 from .core import ApiError
 from .photos import Fichier, MAX_VIGNETTE
 
@@ -325,8 +326,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self._secu()
             self.end_headers()
-            self._event("etat", self._etat_pour(ctx, node.hub.snapshot(node.status())))
-            lent = bool(ctx.get("relaye") or ctx.get("tailscale"))      # de loin (4G) : un état toutes les 3 s au plus, comme la relecture d'avant
+            loin = bool(ctx.get("relaye") or ctx.get("tailscale"))
+            etat = self._etat_pour(ctx, node.hub.snapshot(node.status()))
+            self._event("etat", etat)
+            # 1.0.73 : une page qui sait lire les écarts ne reçoit que ce qui change (ecarts.py). L'écran de la tour (EventSource, sur la machine même)
+            # et les anciennes pages reçoivent toujours l'état entier : l'écran à chaque fois, les autres toutes les 3 secondes au plus.
+            suivi = Suivi(etat, time.monotonic(), loin) if session and self.headers.get("X-YDZ-Flux") == "ecarts" else None
             dit = time.monotonic()
             while not node.stop.is_set():
                 if ctx.get("ecran"):
@@ -336,19 +341,31 @@ class Handler(BaseHTTPRequestHandler):
                 if session and not node.hub.auth.valid(session):
                     break
                 try:
-                    kind, data = q.get(timeout=15)
+                    kind, data = q.get(timeout=min(2.0, suivi.delai(time.monotonic())) if suivi else 15)
                     if session and not node.hub.auth.valid(session):
                         break
-                    if kind == "etat" and lent:
-                        if time.monotonic() - dit < 3:
-                            continue
-                        dit = time.monotonic()
-                    if kind != "etat" and node.hub.invites.concerne(ctx):
+                    if kind == "etat" and suivi:
+                        suivi.nouveau(self._etat_pour(ctx, data))
+                    elif kind == "etat" and session and time.monotonic() - dit < 3:
+                        continue
+                    elif kind != "etat" and node.hub.invites.concerne(ctx):
                         continue                                  # 1.0.68 : ni notification ni tâche pour les invités
-                    self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
+                    else:
+                        dit = time.monotonic() if kind == "etat" else dit
+                        self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
                 except queue.Empty:
-                    self.wfile.write(b": ping\n\n")
-                    self.wfile.flush()
+                    if not suivi:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                if suivi:
+                    mono = time.monotonic()
+                    d = suivi.a_dire(mono)
+                    if d:
+                        self._event("ecart", d)
+                    elif mono - suivi.signe >= BATTEMENT_S:
+                        suivi.signe = mono
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
         except (OSError, ValueError):
             pass
         finally:
