@@ -760,7 +760,7 @@ class Transfert:
                            apercu=self._apercu({i: a["sections"][i] for i in a["sections"] if i in choix}, qui, a["t"]))
         valeurs = {}
         for i, _, cl, _, _, _, _ in SECTIONS:
-            if i in choix:
+            if i in choix and diff[i]:                       # une section où rien ne change n'est pas réécrite
                 for k in cl:
                     v = ombre.notifs.reglages()["types"] if k == CLE_NOTIFS else ombre.state.get(k)
                     if v is not None:
@@ -770,7 +770,11 @@ class Transfert:
             # A73-15 : la copie d'avant attend sous un autre nom ; elle ne remplace la précédente qu'une fois l'import écrit
             self.sys.write(FICHIER_AVANT + ".neuf", json.dumps({"t": int(self.sys.now()), "sections": choix, "cles": avant}, ensure_ascii=True, separators=(",", ":")), mode=0o600)
             self._ecrire(valeurs)                            # une seule écriture : tout, ou rien
-            self.sys.renommer(FICHIER_AVANT + ".neuf", FICHIER_AVANT)
+            try:
+                self.sys.renommer(FICHIER_AVANT + ".neuf", FICHIER_AVANT)
+            except OSError:
+                self._remettre(avant)                        # sans copie d'avant, pas d'annulation possible : on défait
+                raise
         except OSError:
             try:
                 self.sys.remove(FICHIER_AVANT + ".neuf")
@@ -819,6 +823,12 @@ class Transfert:
             return None
         return dict(d, sections=[i for i in IDS if i in d["sections"]])
 
+    def _remettre(self, cles):
+        self._ecrire({k: v[0] for k, v in cles.items() if v})
+        for k, v in cles.items():
+            if not v:
+                self.state.delete(k)
+
     def annuler(self, b):
         """Remet les réglages d'avant le dernier import, une fois."""
         if set(b) != {"action"}:
@@ -835,10 +845,7 @@ class Transfert:
         if d is None:
             raise ApiError(409, "Aucun import à annuler.", "rien")
         try:                                                 # la copie d'avant ne part qu'une fois les réglages remis
-            self._ecrire({k: v[0] for k, v in d["cles"].items() if v})
-            for k, v in d["cles"].items():
-                if not v:
-                    self.state.delete(k)
+            self._remettre(d["cles"])
             self.sys.remove(FICHIER_AVANT)
         except OSError:
             raise ApiError(507, "La tour n'a pas pu écrire (carte pleine ?). Réessaie quand il y aura de la place.", "disque")

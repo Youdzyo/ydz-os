@@ -981,6 +981,9 @@ def section_transfert():
     b.avance(601)
     verifier("X14", r == 409 and b.deux("/api/configuration", dict(x, apercu=a["apercu"]))[0] == 409, "aperçu d'une autre session, ou vieux de dix minutes : refusé", r)
 
+    def plein(*z, **k):
+        raise OSError(28, "plein")
+
     # A73-13 : phrases faciles
     r = {p: e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": p})[0] for p in ("azertyuiopqs", "motdepasse12", "m0tdepasse2026", "Justin2026!!", "passwordpassword", "aaaaaaaabcde", "abcabcabcabc", "wxcvbnwxcvbn", "Marseille-Paris-2026", "1234567890ab", "toulouse-toulouse-31")}
     verifier("X24", set(r.values()) == {400}, "phrases faciles (mots courants, suites de clavier, répétitions, noms de la maison) : refusées", r)
@@ -1083,6 +1086,24 @@ def section_transfert():
     [x.start() for x in fils], [x.join() for x in fils]
     b.h.transfert._comparer = vrai
     verifier("X31", sorted(codes) == [200, 409], "deux imports confirmés en même temps : un seul passe", codes)
+    # A73-15 : l'import rate à chacune de ses trois écritures : rien ne change, et « annuler » garde l'import d'avant, ou n'est pas proposé
+    r = []
+    for panne in ("neuf", "etat", "renommer"):
+        for deja in (False, True):
+            b = Essai()
+            if deja:
+                a = apercu(b, f)[1]
+                b.deux("/api/configuration", {"action": "importer", "apercu": a["apercu"], "sections": ["courses"]})
+            a = apercu(b, f)[1]
+            y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau"]}
+            bon, avant, w, rn = b.tel("POST", "/api/configuration", y)[1]["bon"], copy.deepcopy(b.n.state.d), b.s.write, b.s.renommer
+            b.s.write = lambda p_, d_, mode=None: plein() if panne == "neuf" and str(p_).endswith(".neuf") or panne == "etat" and str(p_).endswith("etat.json") else w(p_, d_, mode)
+            b.s.renommer = (lambda *z: plein()) if panne == "renommer" else rn
+            c = b.tel("POST", "/api/configuration", y, bon=bon)[0]
+            b.s.write, b.s.renommer = w, rn
+            an = b.tel("GET", "/api/configuration")[1]["annulable"]
+            r.append((panne, deja, c == 507, b.n.state.d == avant, (an or {}).get("sections") == (["courses"] if deja else None), not [p_ for p_ in b.s.files if str(p_).endswith(".neuf")]))
+    verifier("X35", all(all(x[2:]) for x in r), "A73-15 : carte pleine à chaque étape : rien ne change, « annuler » n'est jamais proposé à tort, l'import d'avant reste annulable", [x for x in r if not all(x[2:])])
     # A73-14 : l'essai à blanc ne touche pas au vrai hub
     b = Essai()
     remplir(b)
@@ -1149,8 +1170,6 @@ def section_transfert():
     y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau", "courses"]}
     bon = b.tel("POST", "/api/configuration", y)[1]["bon"]
 
-    def plein(*z, **k):
-        raise OSError(28, "plein")
     b.s.write = plein
     c = b.tel("POST", "/api/configuration", y, bon=bon)[0]
     b.s.write = w
