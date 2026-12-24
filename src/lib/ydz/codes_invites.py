@@ -258,7 +258,10 @@ class CodesInvites:
             s = self.sessions.get(h)
             c = next((x for x in self.actifs() if x["id"] == s["code"]), None) if s else None
             if s and c is None:
-                self._fermer(lambda x: x is s, "expire")
+                # code retiré ou fini : la page se ferme. Heure fausse (avant la création) : refusée pour l'instant, la page revivra avec l'heure (A73-04)
+                x0 = next((x for x in self._lire() if x["id"] == s["code"]), None)
+                if x0 is None or self.sys.now() >= x0["cree"] - 120:
+                    self._fermer(lambda x: x is s, "expire")
             if c is None:
                 return None
             s["vu"] = self.sys.monotonic()

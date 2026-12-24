@@ -673,9 +673,9 @@ def section_sondes():
     def verser():
         k_, _ = goutte.accept()
         try:
-            for o in b"HTTP/1.1 200 " * 40:
+            for o in b"HTTP/1.1 200 " * 60:
                 k_.sendall(bytes([o]))
-                time.sleep(0.1)
+                time.sleep(0.02)                             # plus court que le plus petit délai d'une lecture : seul le délai global arrête
         except OSError:
             pass
     threading.Thread(target=verser, daemon=True).start()
