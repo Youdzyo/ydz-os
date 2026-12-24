@@ -11,6 +11,7 @@ import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesA
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
 import { sceneDemo, sceneLire, sceneAgir, sceneRappels, bulletinDemo, anneeDemo } from "./demo-scene.js";      // 1.0.72
+import { apparenceDemo, favorisRev, favorisRoutes, nomEpingle, playlistChoisir, playlistsEtat } from "./demo-favoris.js";      // 1.0.74
 import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
 import { laboDemo73, bonDemo, typesLabDemo, pageDemo } from "./demo-lab.js";                             // 1.0.73
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
@@ -172,11 +173,11 @@ const MUS_AUTO = { nuit_actif: false, nuit_volume: 30, pause_critique: true };  
 if (new URLSearchParams(location.search).get("morceau") === "1") Object.assign(MUS, { allumee: true, joue: true, numero: 3 });
 function musiqueDemo() {
   return { ...MUS, commande: MUS.commande ? { ...MUS.commande } : null, rapport_il_y_a_s: MUS.allumee ? 1 : null, morceaux: 30,
-    auto: { ...MUS_AUTO, nuit_baisse: false, volume_avant: null }, pause_alerte: null };
+    auto: { ...MUS_AUTO, nuit_baisse: false, volume_avant: null }, pause_alerte: null, ...playlistsEtat() };
 }
 function musiqueAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"], flash: [], regler_auto: ["nuit_actif", "nuit_volume", "pause_critique"] }[b.action];
+  const permis = { regler: ["allumee", "volume"], suivant: [], choisir: ["morceau"], flash: [], regler_auto: ["nuit_actif", "nuit_volume", "pause_critique"], playlist: ["id"] }[b.action];
   if (!permis) return err(400, "action", "Action inconnue (regler, suivant, choisir, flash, rapport).");
   if (Object.keys(b).some((k) => k !== "action" && !permis.includes(k))) return err(400, "champ", "Champ non permis.");
   if (b.action === "regler_auto") {
@@ -193,9 +194,10 @@ function musiqueAgir(b) {
     if ("volume" in b) MUS.volume = b.volume;
   } else {
     if (b.action === "choisir" && !ent(b.morceau, 0, 29)) return err(400, "morceau", "« morceau » : un entier de 0 à 29.");
+    if (b.action === "playlist" && !playlistChoisir(b.id)) return err(404, "inconnu_id", "Cette playlist n'existe plus.");
     MUS.allumee = true;
     MUS.seq += 1;
-    MUS.commande = b.action === "choisir" ? { type: "choisir", morceau: b.morceau } : { type: b.action === "flash" ? "flash" : "suivant" };
+    MUS.commande = b.action === "playlist" ? { type: "playlist" } : b.action === "choisir" ? { type: "choisir", morceau: b.morceau } : { type: b.action === "flash" ? "flash" : "suivant" };
     if (b.action !== "flash") MUS.numero = b.action === "choisir" ? b.morceau : ((MUS.numero ?? -1) + 1) % 30;
   }
   if (MUS.allumee && MUS.numero == null) MUS.numero = Math.min(29, Math.floor(alea(0, 30)));
@@ -205,14 +207,14 @@ function musiqueAgir(b) {
 
 // 1.0.49 : flash info (démonstration). Même contrat que ydz/infos.py ; titres FICTIFS, aucun réseau. Chaque
 // « Actualiser » apporte trois titres nouveaux.
-const INF = { actif: false, source: "franceinfo", tous_les: 3, nombre: 3, n: 1, maj: null };
+const INF = { entre: true, fixe: { matin: { actif: false, heure: "08:00" }, soir: { actif: false, heure: "19:30" } }, actif: new URLSearchParams(location.search).get("flash") === "1", source: "franceinfo", tous_les: 3, nombre: 3, n: 1, maj: null };
 const INF_SOURCES = [{ cle: "franceinfo", nom: "franceinfo" }, { cle: "lemonde", nom: "Le Monde" }, { cle: "france24", nom: "France 24" }];
 function infosDemo() {
   const titres = [];
   if (INF.actif) for (let k = 3 * (INF.n - 1) + 1; k < 3 * (INF.n - 1) + 7; k++) titres.push(`Titre d'essai n° ${k} (démo) : ceci n'est pas une vraie information`);
   return { actif: INF.actif, source: INF.source, sources: INF_SOURCES, tous_les: INF.tous_les, nombre: INF.nombre, titres,
     maj: INF.actif ? INF.maj : null, etat: INF.actif && INF.maj ? "ok" : "jamais", erreur: null, en_cours: false,
-    bornes: { tous_les: [2, 10], nombre: [1, 5] }, voix_ecran: false };
+    bornes: { tous_les: [2, 10], nombre: [1, 5] }, voix_ecran: false, entre: INF.entre, fixe: clone(INF.fixe) };
 }
 function infosAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -223,7 +225,8 @@ function infosAgir(b) {
   if ("source" in b && !INF_SOURCES.some((x) => x.cle === b.source)) return err(400, "source", "Source inconnue : choisis-en une de la liste.");
   if ("tous_les" in b && !ent(b.tous_les, 2, 10)) return err(400, "tous_les", "« tous_les » : un entier de 2 à 10.");
   if ("nombre" in b && !ent(b.nombre, 1, 5)) return err(400, "nombre", "« nombre » : un entier de 1 à 5.");
-  for (const k of ["actif", "source", "tous_les", "nombre"]) if (k in b) INF[k] = b[k];
+  for (const k of ["actif", "source", "tous_les", "nombre", "entre"]) if (k in b) INF[k] = b[k];
+  for (const q of ["matin", "soir"]) if (b.fixe?.[q]) Object.assign(INF.fixe[q], b.fixe[q]);
   if (INF.actif && !INF.maj) INF.maj = maintenant();
   return ok(infosDemo());
 }
@@ -286,6 +289,7 @@ function etatComplet() {
     jeux: jeuxDemo(inst, minecraftDemo(), app, horsLigne),   // 1.0.70
     routines: routinesDemo(),   // 1.0.71
     scene: sceneDemo(),         // 1.0.72
+    favoris: favorisRev(), apparence: apparenceDemo(),      // 1.0.74
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),
@@ -435,7 +439,7 @@ function affichageDemo(noeuds) {
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
       icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
       heures, jours: jours7Demo(), maj: maintenant() },
-    pc: { nom: "PC de Justin", en_ligne: true, depuis: DEMO_DEBUT - 2 * 3600 - 840 },
+    pc: { nom: "PC du bureau", en_ligne: true, depuis: DEMO_DEBUT - 2 * 3600 - 840 },
     services: [
       { id: "homeassistant", nom: "Home Assistant", icone: "house-plug", noeud: "forge", etat: "ok" },
       { id: "minecraft", nom: "Minecraft", icone: "pickaxe", noeud: "forge", etat: "ok" },
@@ -587,8 +591,8 @@ const APPAREILS = [
   ["a4:3e:51:8c:02:01", "192.168.1.1", "livebox", "Livebox", 60 * J, 0, true],
   ["d8:3a:dd:12:7a:42", "192.168.1.42", "vault", "", 41 * J, 0, true],
   ["d8:3a:dd:12:7a:43", "192.168.1.43", "pulse", "", 41 * J, 0, true],
-  ["f2:6b:91:3c:aa:35", "192.168.1.35", "iPhone de Justin", "", 60 * J, 0, true],
-  ["2c:f0:5d:a1:b2:40", "192.168.1.40", "DESKTOP 7K2QH1", "PC de Justin", 60 * J, 0, true],
+  ["f2:6b:91:3c:aa:35", "192.168.1.35", "iPhone d'Alex", "", 60 * J, 0, true],
+  ["2c:f0:5d:a1:b2:40", "192.168.1.40", "DESKTOP 7K2QH1", "PC du bureau", 60 * J, 0, true],
   ["8c:79:f5:20:11:52", "192.168.1.52", "Samsung", "TV Samsung", 60 * J, 0, true],
   ["78:c8:81:4e:90:60", "192.168.1.60", "PS5 712", "PS5", 52 * J, 0, true],
   ["a8:51:ab:77:31:36", "192.168.1.36", "iPad", "iPad du salon", 60 * J, 0, true],
@@ -600,7 +604,7 @@ const APPAREILS = [
   ["f0:18:98:aa:12:45", "192.168.1.45", "MacBook Air", "", 25 * J, 2 * J + 4 * H, false],
 ].map(([mac, ip, nom_auto, nom_perso, depuis, vu, en_ligne, moi]) => ({
   mac, ip, nom_auto, nom_perso, premiere_vue: DEMO_DEBUT - depuis, derniere_vue: DEMO_DEBUT - vu, en_ligne, moi: Boolean(moi),
-  // 1.0.58 : un seul inconnu (le téléphone arrivé il y a 40 min) ; l'iPhone de Justin est suivi
+  // 1.0.58 : un seul inconnu (le téléphone arrivé il y a 40 min) ; l'iPhone d'Alex est suivi
   connu: Boolean(moi) || mac !== "02:7d:c4:19:e8:77", prevenir: mac === "f2:6b:91:3c:aa:35",
 }));
 const SUIVI = { alerte_inconnus: "chaque_jour" };
@@ -1133,10 +1137,10 @@ let IPHONE = {
     { uid: 5, app: "Messages", titre: "Maman", sous_titre: "", message: "Tu rentres manger ce soir ?", categorie: "Réseau social", categorie_icone: "message-square", important: false, silencieux: false, maj: DEMO_DEBUT - 120 },
     { uid: 4, app: "WhatsApp", titre: "Sam", sous_titre: "", message: "On lance une partie Minecraft ? 😄", categorie: "Réseau social", categorie_icone: "message-square", important: false, silencieux: false, maj: DEMO_DEBUT - 600 },
     { uid: 3, app: "Calendrier", titre: "Rendez-vous dentiste", sous_titre: "", message: "Dans 40 minutes · Cabinet, 2e étage", categorie: "Agenda", categorie_icone: "calendar", important: false, silencieux: false, maj: DEMO_DEBUT - 900 },
-    { uid: 2, app: "Mail", titre: "AT Auto", sous_titre: "", message: "Votre facture est disponible", categorie: "E-mail", categorie_icone: "mail", important: false, silencieux: true, maj: DEMO_DEBUT - 3600 },
+    { uid: 2, app: "Mail", titre: "Garage du Centre", sous_titre: "", message: "Votre facture est disponible", categorie: "E-mail", categorie_icone: "mail", important: false, silencieux: true, maj: DEMO_DEBUT - 3600 },
     { uid: 1, app: "Téléphone", titre: "Appel manqué", sous_titre: "", message: "Nina (auto-école)", categorie: "Appel manqué", categorie_icone: "phone-missed", important: true, silencieux: false, maj: DEMO_DEBUT - 7200 },
   ],
-  media: { present: true, titre: "Blinding Lights", artiste: "The Weeknd", album: "After Hours", app: "Musique", etat: "lecture", en_lecture: true, maj: DEMO_DEBUT - 30 },
+  media: { present: true, titre: "Lumières du port", artiste: "Les Marées", album: "Phares", app: "Musique", etat: "lecture", en_lecture: true, maj: DEMO_DEBUT - 30 },
 };
 function iphoneDemo() {
   const a = IPHONE.actif;
@@ -1218,8 +1222,8 @@ const ACT = (() => {
   const a = (h, texte, origine, qui, ok = true, erreur = null) => L.push({ t: DEMO_DEBUT - Math.round(h * H), type: "action", texte, origine, qui, ok, erreur });
   const auto = (h, texte, ok = true, categorie = null) => L.push({ t: DEMO_DEBUT - Math.round(h * H), type: "auto", texte, origine: "auto", qui: "YDZ", ok, categorie, niveau: ok ? "info" : "warn" });
   if (DEMO_Q.get("matin") === "1") { auto(3.2, "PULSE ne répond plus", false, "noeud"); auto(3.1, "PULSE est de nouveau en ligne", true, "noeud"); }
-  a(0.3, "Réveil de PC de Justin", "tailscale", "justin@icloud.com");
-  a(0.35, "Connexion avec le code PIN", "tailscale", "justin@icloud.com");
+  a(0.3, "Réveil de PC du bureau", "tailscale", "alex@exemple.fr");
+  a(0.35, "Connexion avec le code PIN", "tailscale", "alex@exemple.fr");
   auto(0.7, "Nouvel appareil sur le réseau : 192.168.1.77 (02:7D:C4:19:E8:77)", true, "nouvel_appareil");
   a(2, "Paquet 1.0.11 installé", "reseau", "192.168.1.40");
   a(2.02, "Connexion avec le code PIN", "reseau", "192.168.1.40");
@@ -1231,7 +1235,7 @@ const ACT = (() => {
   a(7.12, "Connexion avec le code PIN", "reseau", "192.168.1.35", false, "Code incorrect. Encore 4 essais.");
   auto(9, "Test de débit de la nuit : ↓ 241,7 Mbit/s", true, "debit");
   auto(22, "Sam a rejoint le serveur Minecraft (2/10)", true, "minecraft");
-  a(23, "Extinction de PC de Justin", "tailscale", "justin@icloud.com");
+  a(23, "Extinction de PC du bureau", "tailscale", "alex@exemple.fr");
   a(26, "Réglages de Minecraft modifiés sur FORGE", "reseau", "192.168.1.40");
   auto(26.5, "FORGE chauffe : 76 °C", false, "temperature");
   a(27, "Installation de WireGuard (wg-easy) sur PULSE", "reseau", "192.168.1.40");
@@ -1239,7 +1243,7 @@ const ACT = (() => {
   a(27.3, "Notification de test", "reseau", "192.168.1.40");
   auto(29, "Sauvegarde automatique envoyée sur le PC (3,4 Mo)", true, "sauvegarde");
   auto(33, "Test de débit de la nuit : ↓ 228,4 Mbit/s", true, "debit");
-  a(46, "Réveil de PC de Justin", "ecran", "Écran du Pi");
+  a(46, "Réveil de PC du bureau", "ecran", "Écran du Pi");
   a(47, "Partage « photos » créé", "reseau", "192.168.1.40");
   a(47.5, "Installation de Jellyfin sur VAULT", "reseau", "192.168.1.40", false, "Le téléchargement a échoué. Ouvre le journal de la tâche pour le détail.");
   a(47.4, "Installation de Jellyfin sur VAULT", "reseau", "192.168.1.40");
@@ -1582,12 +1586,12 @@ function laboDemo() {
 }
 const DEMANDES = DEMO_Q.get("appairage") === "1" ? [{ nom: "raspberrypi", ip: "192.168.1.57", expire_s: 280 }] : [];
 const WIFI = {
-  actif: true, filaire: DEMO_Q.get("wifi") === "filaire", connecte: "MensHome5GHz", bascule: null, fin: 0,
+  actif: true, filaire: DEMO_Q.get("wifi") === "filaire", connecte: "MaisonBleue5GHz", bascule: null, fin: 0,
   reseaux: [
-    ["MensHome5GHz", 78, "WPA2", 5180], ["MensHome", 64, "WPA2", 2437], ["Livebox-A1B2", 41, "WPA2", 2412],
+    ["MaisonBleue5GHz", 78, "WPA2", 5180], ["MaisonBleue", 64, "WPA2", 2437], ["Livebox-A1B2", 41, "WPA2", 2412],
     ["Freebox-7C21", 33, "WPA3", 5500], ["Café ☕ invités", 22, "Ouvert", 2462], ["Bbox-3F9E2A", 15, "WPA2", 2437],
   ],
-  enregistres: [{ nom: "MensHome5GHz", uuid: "4f6a1c2e-1b7d-4c55-9a3e-0d8e2b7c1a01", ssid: "MensHome5GHz" }, { nom: "preconfigured", uuid: "9b2d7e40-5c1a-4e8f-b6d3-71a2c4e9f002", ssid: "MensHome" }],
+  enregistres: [{ nom: "MaisonBleue5GHz", uuid: "4f6a1c2e-1b7d-4c55-9a3e-0d8e2b7c1a01", ssid: "MaisonBleue5GHz" }, { nom: "preconfigured", uuid: "9b2d7e40-5c1a-4e8f-b6d3-71a2c4e9f002", ssid: "MaisonBleue" }],
 };
 // 1.0.53 : terminal web (ttyd). ?terminal=panne|arrete|absent|casse pour essayer la carte « ne répond pas ».
 const TERM = (() => {
@@ -1659,7 +1663,7 @@ const BT = {
   ],
   proches: [
     { mac: "E4:17:D8:6B:02:91", nom: "Clavier Logitech K380", type: "clavier", code: "482917", etape: "taper" },
-    { mac: "5C:E9:1E:A0:33:7B", nom: "iPhone de Justin", type: "telephone", code: "715204", etape: "confirmer" },
+    { mac: "5C:E9:1E:A0:33:7B", nom: "iPhone d'Alex", type: "telephone", code: "715204", etape: "confirmer" },
     { mac: "0C:3B:50:8E:61:D2", nom: "AirPods Pro", type: "casque" },
     { mac: "C8:2E:18:44:9F:10", nom: "", type: "autre" },
   ],
@@ -1756,7 +1760,7 @@ let AGENTS_PROGRAMMES = [
     passages: [
       { quand: aHeure(-1, 8, 0), etat: "sautee", resultat: "sautée : une mission était déjà en cours" },
       { quand: aHeure(-2, 8, 0), etat: "termine", resultat: "Tout va bien sur la tour : 52 °C, processeur à 18 %, aucune alerte. YDZ OS est à jour." },
-      { quand: aHeure(0, 8, 0), etat: "termine", resultat: "Tout va bien sur la tour, Justin : 49 °C, processeur à 14 %, disque système utilisé à 38 %. Aucune alerte en cours. YDZ OS est à jour ; Jellyfin a une nouvelle version à installer." },
+      { quand: aHeure(0, 8, 0), etat: "termine", resultat: "Tout va bien sur la tour, Alex : 49 °C, processeur à 14 %, disque système utilisé à 38 %. Aucune alerte en cours. YDZ OS est à jour ; Jellyfin a une nouvelle version à installer." },
     ].sort((a, b) => a.quand - b.quand) },
 ];
 const AGENTS_MEMOIRE = {
@@ -1768,7 +1772,7 @@ const AGENTS_MEMOIRE = {
     ],
     ag2: [{ quand: aHeure(-1, 18, 30), tache: "Y a-t-il des mises à jour à installer ?", resultat: "3 mises à jour d'apps sont disponibles : Jellyfin, Uptime Kuma et Pi-hole.", etat: "termine" }],
   },
-  equipe: [{ quand: aHeure(0, 8, 0), tache: "Fais le point complet sur la tour.", resultat: "Tout va bien sur la tour, Justin : 49 °C et aucune alerte.", etat: "termine" }],
+  equipe: [{ quand: aHeure(0, 8, 0), tache: "Fais le point complet sur la tour.", resultat: "Tout va bien sur la tour, Alex : 49 °C et aucune alerte.", etat: "termine" }],
 };
 function prochainProg(p) {
   if (!p.actif) return null;
@@ -1861,7 +1865,7 @@ function lancerMission(tache) {
   plus(t + 8000, () => {
     const notes = m.membres.map((mb) => mb.note).join(" ");
     Object.assign(m, { etat: "termine", phase: "fini", progression: 100, fin: maintenant(),
-      resultat: `Tout va bien sur la tour, Justin.\n${notes}\nUne seule chose à faire : installer la mise à jour de Jellyfin quand tu veux.` });
+      resultat: `Tout va bien sur la tour, Alex.\n${notes}\nUne seule chose à faire : installer la mise à jour de Jellyfin quand tu veux.` });
     m.membres.forEach((mb) => { const r = run(mb); if (r) Object.assign(r, { etat: "termine", progression: 100, resultat: mb.note, fin: m.fin }); });
     notifier("Mission d'équipe accomplie.", "ok");
   });
@@ -1920,6 +1924,12 @@ function lancerTacheAgent(a, tache) {
   }, 34000);
 }
 
+// 1.0.74 : le nom et l'icône de ce qu'un favori désigne, ou null s'il n'existe pas
+const nomFavori = (type, ref) => {
+  if (type === "app") return app(ref) ? [app(ref).nom, app(ref).icone] : null;
+  if (type === "minuteur") { const f = tableauDemo().favoris.find((x) => x.id === ref); return f ? [f.nom, "timer"] : null; }
+  return nomEpingle(type, ref);
+};
 function router(methode, chemin, corps, bon) {
   const [voie, requete = ""] = chemin.split("?");
   const q = new URLSearchParams(requete);
@@ -1965,6 +1975,7 @@ function router(methode, chemin, corps, bon) {
   }
 
   // Musique de la tour (1.0.45)
+  { const r = favorisRoutes(methode, voie, corps, noterAction, nomFavori); if (r) { if (P) setTimeout(() => diffuser("surEtat", etat()), 0); return r; } }      // 1.0.74
   if (G && voie === "/api/musique") return lu(musiqueDemo());
   if (P && voie === "/api/musique") return musiqueAgir(corps);
   // Minuteur et réveil (1.0.57)
@@ -2132,8 +2143,8 @@ function router(methode, chemin, corps, bon) {
     if ("commande" in corps) {
       if (!["lecture", "pause", "lecture_pause", "suivant", "precedent", "volume_plus", "volume_moins"].includes(corps.commande)) return err(400, "commande", "Commande média inconnue.");
       if (corps.commande === "lecture_pause") IPHONE.media.en_lecture = !IPHONE.media.en_lecture, IPHONE.media.etat = IPHONE.media.en_lecture ? "lecture" : "pause";
-      if (corps.commande === "suivant") Object.assign(IPHONE.media, { titre: "Save Your Tears", artiste: "The Weeknd", album: "After Hours", en_lecture: true, etat: "lecture" });
-      if (corps.commande === "precedent") Object.assign(IPHONE.media, { titre: "In Your Eyes", artiste: "The Weeknd", album: "After Hours", en_lecture: true, etat: "lecture" });
+      if (corps.commande === "suivant") Object.assign(IPHONE.media, { titre: "Vent d'ouest", artiste: "Les Marées", album: "Phares", en_lecture: true, etat: "lecture" });
+      if (corps.commande === "precedent") Object.assign(IPHONE.media, { titre: "Jetée nord", artiste: "Les Marées", album: "Phares", en_lecture: true, etat: "lecture" });
       return ok({ commande: corps.commande });
     }
     if (corps.effacer === true) { IPHONE.notifs = []; return ok(iphoneDemo()); }

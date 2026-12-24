@@ -380,7 +380,7 @@ try:
     latin = rss(["Été à Noël, déjà"], entete='<?xml version="1.0" encoding="ISO-8859-1"?>').decode().encode("iso-8859-1")
     verifier("X8", essai(latin)["titres"] == ["Été à Noël, déjà"], "flux en ISO-8859-1 décodé correctement")
     st_x = essai(rss(["Titre"]))
-    verifier("X9", set(st_x) == {"actif", "source", "sources", "tous_les", "nombre", "titres", "maj", "etat", "erreur", "en_cours", "bornes", "voix_ecran"}
+    verifier("X9", set(st_x) == {"actif", "source", "sources", "tous_les", "nombre", "entre", "fixe", "titres", "maj", "etat", "erreur", "en_cours", "bornes", "voix_ecran"}
              and "exemple.invalid" not in json.dumps(st_x) and "texte long" not in json.dumps(st_x),
              "rien d'autre que les titres n'est gardé (ni liens, ni descriptions)")
 

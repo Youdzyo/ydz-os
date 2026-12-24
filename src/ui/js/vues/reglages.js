@@ -13,6 +13,7 @@ import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./genera
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
 import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";   // 1.0.57 : rapport du matin ; 1.0.58 : phrases du suivi
+import { charger as chargerPlaylists } from "../playlists.js";   // 1.0.74
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
 import { panneauPhotos, chargerPhotos, actionsPhotos } from "./photos.js";             // 1.0.60 : cadre photo
@@ -1015,7 +1016,7 @@ const vue = {
     }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
-    if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
+    if (section === "musique") await Promise.all([chargerInfos(), chargerPlaylists()]).catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
   async lireJournal(protege) {

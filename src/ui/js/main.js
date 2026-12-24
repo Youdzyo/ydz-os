@@ -32,7 +32,8 @@ import { vueScene, actionsScene } from "./scene-tour.js";                     //
 import labo from "./vues/labo.js";                                          // 1.0.73 : home lab et sécurité
 import sante from "./vues/sante.js";                                        // 1.0.66 : santé du Pi, agenda de la tour, journal
 import { ouvrirAssistant } from "./vues/assistant.js";
-import { ouvrirPalette } from "./palette.js";
+import { ouvrirPalette, oublier as oublierRecherche } from "./palette.js";
+import { barre as barreFavoris, actionsFavoris, suivreEtat as suivreFavoris } from "./favoris.js";      // 1.0.74
 import { raccourcisClavier } from "./raccourcis.js";
 import * as apparence from "./apparence.js";                                // 1.0.74 : thème clair ou sombre, accent
 import * as verrou from "./verrou.js";
@@ -94,8 +95,9 @@ function coque() {
     return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>
       ${invites().restreint || dialogues.length ? `<div class="calques">${rendreDialogues()}</div>` : ""}${panneauMusique()}${voileQuotidien()}${calquesEcran()}${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}${voileSonnerie()}`;
   }
+  const favoris = v === terminal ? "" : barreFavoris("app");          // 1.0.74 : à côté du menu sur PC, au-dessus de lui sur téléphone
   return `
-  <div class="coque">
+  <div class="coque${favoris ? " avec-favoris" : ""}">
     <nav class="rail" aria-label="Navigation">
       <a class="logo" href="#/accueil" aria-label="YDZ OS">YDZ</a>
       <button type="button" class="rail-recherche" data-action="palette" aria-label="Recherche rapide (Ctrl+K)" title="Recherche rapide (Ctrl+K)">${ic("search")}<span>Rechercher</span><kbd>⌘K</kbd></button>
@@ -104,7 +106,7 @@ function coque() {
           ${ic(icone)}<span>${nom}</span>${id === "accueil" && alerte && alerte !== "ok" ? `<i class="point ${alerte}"></i>` : ""}</a>`).join("")}
       </div>
       <button type="button" class="rail-verrou ${ver.ton}" data-action="verrou">${ic(ver.icone)}<span>${ver.texte}</span></button>
-    </nav>
+    </nav>${favoris}
     <main class="scene vue-${S.route.vue}" data-cle="vue-${S.route.vue}-${esc(S.route.args.join("-"))}">${bandeauPin()}${bandeauEco()}${invites().actif && S.route.vue !== "ecran" ? `<a class="ev-ligne-invites" href="#/ecran" data-cle="ev-ligne">${pastilleInvites()}<span>L'écran de la tour cache ce qui est privé.</span>${ic("chevron-right", "pale")}</a>` : ""}${S.etat ? v.rendu(S.route.args) : ""}</main>
   </div>
   <div class="calques">${rendreDialogues()}</div>
@@ -135,6 +137,7 @@ const globales = {
     ...actionsTableau,   // 1.0.68 : post-it, minuteurs favoris
     ...actionsJournee,   // 1.0.69 : cocher un article, Pomodoro, pages « Courses » et « Pomodoro » de l'écran
     ...actionsRoutines,  // 1.0.71 : lancer ou arrêter une routine marquée pour l'écran
+    ...actionsFavoris,   // 1.0.74 : favoris épinglés
     ...actionsScene,     // 1.0.72 : mini-jeux, gamelle
     ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
@@ -330,6 +333,7 @@ function etatRecu(e) {
   if (e.labo?.nom && document.title !== e.labo.nom) document.title = e.labo.nom;   // 1.0.13 : « Home Pi Lab »
   // écran HDMI : curseur de la souris visible si Réglages > Écran le demande (1.0.12)
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && e.affichage?.curseur));
+  suivreFavoris(e);                                  // 1.0.74
   demandesAppairage(e);
   historiser(e);
   suivreTaches(e.taches, premierEtat);
@@ -356,7 +360,7 @@ const canal = api.flux({
 });
 
 // Déverrouillage réussi : on recharge l'état et on relance le flux en direct.
-verrou.definirSurVerrouillage(() => canal.suspendre());      // 1.0.73
+verrou.definirSurVerrouillage(() => { canal.suspendre(); oublierRecherche(); });      // 1.0.73
 verrou.definirSurDeverrouillage(async () => {
   session.verrouille = false;
   try { S.etat = await api.lire("/api/etat"); premierEtat = true; historiser(S.etat); } catch { /* reparti */ }
@@ -499,6 +503,7 @@ async function lancer() {
   }
   S.etat = premier;
   apparence.suivreEtat(premier, ecranTour());
+  suivreFavoris(premier);
   suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);

@@ -1015,7 +1015,7 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .appareil-textes b { display: flex; align-items: center; gap: 8px; font-size: 16.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appareil.absent .appareil-textes b { color: var(--texte-2); font-weight: 500; }
 .appareil-textes small { display: flex; gap: 10px; color: var(--texte-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; }
-.appareil-textes .mac { font: 12px var(--mono); opacity: 0.8; align-self: center; overflow: hidden; text-overflow: ellipsis; }
+.appareil-textes .mac { font: 12px var(--mono); align-self: center; overflow: hidden; text-overflow: ellipsis; }
 .appareil-etat { display: inline-flex; align-items: center; gap: 7px; color: var(--texte-3); font-size: 14px; white-space: nowrap; }
 .appareil-etat .voyant { width: 9px; height: 9px; }
 .appareil .btn.rond { width: 42px; min-height: 42px; height: 42px; }
@@ -1448,7 +1448,7 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .trophee-txt b { font-weight: 600; color: var(--texte-2); }
 .trophee-txt small { font-size: 13px; color: var(--texte-2); }
 .trophee-txt em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--texte-2); opacity: .85; }
-.trophee:not(.gagne) .trophee-txt b { opacity: .78; }
+.trophee:not(.gagne) .trophee-txt b { opacity: .9; }
 .trophee.gagne { background: color-mix(in srgb, var(--c) 10%, var(--surface-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 38%, transparent); }
 .trophee.gagne .trophee-icone { background: color-mix(in srgb, var(--c) 22%, transparent); color: color-mix(in srgb, var(--c) var(--teinte-force), var(--texte)); }
 .trophee.gagne .trophee-txt b { color: var(--texte); }
@@ -2338,7 +2338,7 @@ button.pastille-mode:active { transform: scale(0.97); }
 .cp-case { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cp-vignette { display: block; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
 .cp-vignette { position: relative; width: 100%; padding: 0; color: var(--texte-3); }          /* 1.0.65 : carré neutre, vignette par-dessus */
-.cp-vignette > .ic { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; opacity: 0.6; }
+.cp-vignette > .ic { position: absolute; inset: 0; margin: auto; width: 28px; height: 28px; opacity: 0.85; }
 .cp-vignette > span { position: absolute; inset: 0; }
 .cp-vignette img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.35s ease; }
 .cp-vignette img[src] { opacity: 1; }

@@ -1,4 +1,5 @@
 // Accueil : la tour d'un coup d'œil.
+import { barre as barreFavoris } from "../favoris.js";      // 1.0.74
 import { esc, ic, octets, memoire, debit, debitCourt, duree, pct, trace, ilYA, val } from "../outils.js";
 import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialogue, confirmer, toast, dialogues } from "../noyau.js";
 import { etatCommun, heure, jour } from "../cadre.js";
@@ -736,6 +737,7 @@ function rendreAffichage(e, tete) {
     ? pageDetente()
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
        ${bandeTableau(e, true, avecRoutines(bandeEcran(e), e))}
+       ${barreFavoris("ecran")}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}

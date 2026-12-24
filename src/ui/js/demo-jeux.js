@@ -8,8 +8,8 @@ const SERVEURS = { minecraft: ["java", 25565, "tcp"], "minecraft-bedrock": ["bed
 const veille = Q.get("jeu") === "veille";
 const R = { arret_vide: { actif: veille, minutes: 30 }, reveil: { actif: veille, liste_blanche: true }, redemarrage: { actif: false, heure: "05:00", jours: [...JOURS] },
   mondes: { actif: true, frequence: "jour", heure: "04:30", jour: "lun", garder: 5, avant_maj: true }, alertes: { lenteur: false, plantage: false } };
-const LB = { active: true, noms: ["Justin", "Manon_31", "Sam"] };
-const TEMPS = [["Sam", 1.2, 11.4, 31, 124], ["Justin", 1.9, 9.6, 27.5, 210], ["Manon_31", 0, 3.1, 8.2, 22], ["Le_Vrai_Thomas", 0, 0.75, 2.5, 6]].map(([nom, a, b, c, d], i) => ({ nom, aujourdhui: h(a), j7: h(b), mois: h(c), total: h(d), vu: T0 - [20, 20, 90000, 260000][i] }));
+const LB = { active: true, noms: ["Alex", "Pixel_31", "Sam"] };
+const TEMPS = [["Sam", 1.2, 11.4, 31, 124], ["Alex", 1.9, 9.6, 27.5, 210], ["Pixel_31", 0, 3.1, 8.2, 22], ["Zephyr_09", 0, 0.75, 2.5, 6]].map(([nom, a, b, c, d], i) => ({ nom, aujourdhui: h(a), j7: h(b), mois: h(c), total: h(d), vu: T0 - [20, 20, 90000, 260000][i] }));
 const aHeure = (jours, hm) => { const d = new Date(); d.setDate(d.getDate() + jours); d.setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0); return Math.floor(d / 1000); };
 let ARCHIVES = [[0, "04:30", "auto", 1.42e9], [-1, "18:12", "maj", 1.41e9], [-1, "04:30", "auto", 1.39e9], [-2, "04:30", "auto", 1.36e9]].map(([j, t, raison, octets]) => ({ nom: `monde-${j}`, t: aHeure(j, t), octets, raison })).filter((a) => a.t < T0);
 let refus = Q.get("jeu") === "refus" ? { t: T0 - 7200, ok: false, texte: "Mise à jour refusée : le monde n'a pas pu être archivé avant. Pas assez de place : le monde fait 1,6 Go, il faut garder 2 Go libres, et il reste 1,1 Go. Rien n'a été fait." } : null;
@@ -45,7 +45,7 @@ export function jeuxAgir(b, noter, ...a) {
     return ok("Réglage enregistré.");
   }
   if (b.action === "dire") { if (!String(b.texte || "").trim()) return err(400, "texte", "Écris le message à afficher dans le jeu."); noter("Message envoyé dans le jeu"); return ok("Message affiché dans le jeu."); }
-  if (b.action === "joueurs") return ok("2 joueurs sur 10 : Justin, Sam.");
+  if (b.action === "joueurs") return ok("2 joueurs sur 10 : Alex, Sam.");
   if (b.action === "sauver") return ok("Le serveur enregistre le monde.");
   if (b.action === "heure") return ok("Heure du jeu changée.");
   if (b.action === "meteo") return ok("Météo du jeu changée.");

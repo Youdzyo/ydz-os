@@ -1,0 +1,174 @@
+/* YDZ 1.0.74 — recherche, favoris, playlists, flash info, et les défauts d'affichage corrigés. Chargée en dernier. */
+
+/* ------------------------------------------------------------------------------------------------ menu de gauche (PC, écran tactile)
+   Défaut (a) : « Rechercher ⌘K » en ligne débordait des 104 px du menu et touchait « Accueil » ; et avec dix pages, le menu dépassait
+   en hauteur sous 900 px. La recherche est une touche comme les autres, le menu se tasse, puis défile. */
+@media (min-width: 761px) {
+  .rail { padding: 14px 0 10px; gap: 6px; min-height: 0; }
+  .logo { flex: none; padding: 6px 6px 8px; }
+  .rail-recherche { flex: none; flex-direction: column; justify-content: center; gap: 4px; width: 84px; min-height: 58px; margin: 0; padding: 7px 2px; border-radius: 16px; font-size: 13px; font-weight: 500; text-align: center; }
+  .rail-recherche .ic { width: 20px; height: 20px; }
+  .rail-recherche span { flex: none; }
+  .rail-recherche kbd { display: none; }
+  .rail-menu { min-height: 0; gap: 3px; justify-content: safe center; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .rail-menu::-webkit-scrollbar { display: none; }
+  .rail-lien { flex: 0 0 auto; min-height: clamp(50px, calc((100vh - 236px) / 10), 82px); }
+  .rail-lien.actif::before { left: -10px; top: 24%; bottom: 24%; }
+  .rail-verrou { flex: none; }
+}
+@media (min-width: 761px) and (max-height: 900px) { .rail-lien { gap: 3px; border-radius: 16px; font-size: 13px; } .rail-lien .ic { width: 22px; height: 22px; } .rail-lien .point { top: 6px; } }
+@media (min-width: 761px) and (max-height: 640px) { .rail { padding: 8px 0 6px; } .rail-recherche { min-height: 50px; } .rail-verrou { min-height: 48px; gap: 2px; } }
+
+/* ------------------------------------------------------------------------------------------------ titres de page au téléphone
+   Défaut (b) : le titre était coupé (« Serveurs de… ») : il passe à la ligne, et les boutons gardent leur place. */
+@media (max-width: 760px) {
+  .entete h1 { white-space: normal; overflow: visible; text-overflow: clip; font-size: clamp(19px, 5.6vw, 22px); line-height: 1.2; overflow-wrap: break-word; }
+  .entete-titres p { white-space: normal; }
+  .entete-titres { flex: 1 1 0; min-width: 0; }
+}
+
+/* ------------------------------------------------------------------------------------------------ écran de la tour
+   Défaut (d) : quatre colonnes ne tiennent pas dans 1024 px : « Services » perdait tous ses noms. Trois colonnes, et le PC et la
+   consommation en une bande dessous. La page tient aussi en 600 px de haut (538 px fixes auparavant : l'en-tête sortait de l'écran). */
+.affichage .maison { height: min(538px, calc(100vh - 206px)); }
+@media (max-width: 1100px) {
+  .affichage .maison { gap: 12px; }
+  .affichage .maison .carte { padding: 14px 16px; gap: 8px; }
+  .affichage .maison.maison4 { grid-template-columns: 1.12fr 1fr 1.05fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .affichage .maison4 .maison-col { grid-column: 1 / -1; grid-template: auto / 1fr 1fr; gap: 12px; }
+  .affichage .maison4 .maison-col .carte { flex-direction: row; align-items: center; gap: 14px; min-height: 0; height: 50px; padding: 0 16px; }
+  .affichage .maison4 .maison-col :is(.tuile-pied, .pc-ecran, .conso-chiffres, .tuile-corps p) { display: none; }
+  .affichage .maison4 .maison-col .tuile-corps { flex: 1; justify-content: flex-end; align-items: flex-end; }
+  .affichage .maison4 .maison-col .chiffre { font-size: 22px; }
+  .affichage .maison .meteo-maint { gap: 14px; }
+  .affichage .maison .meteo-icone .ic { width: 58px; height: 58px; }
+  .affichage .maison .meteo-temp { font-size: 52px; }
+  .affichage .maison .meteo-maint p { font-size: 15px; margin-top: 3px; }
+  .affichage .maison .meteo-jours { gap: 2px; margin-left: 0; justify-content: space-between; }
+  .affichage .maison .meteo-jours li { min-width: 0; padding: 6px 2px; background: none; gap: 3px; }
+  .affichage .maison .meteo-jours .ic { width: 22px; height: 22px; }
+  .affichage .maison .meteo-jours b { font-size: 15.5px; }
+  .affichage .maison .services li em:not(.etiquette) { display: none; }
+  .affichage .maison .services li em.etiquette { font-size: 0; gap: 0; padding: 5px; }
+  .affichage .maison .services li em.etiquette .ic { width: 15px; height: 15px; }
+  .affichage .maison .services ul { gap: 6px; }
+  .affichage .maison .services .services-nom { font-size: 15.5px; line-height: 1.15; }
+  .affichage .maison .services-resume .chiffre { font-size: 30px; }
+  .affichage .maison .app-icone.mini { width: 32px; height: 32px; }
+}
+@media (max-width: 1100px) and (max-height: 640px) {
+  .affichage .maison .meteo-heures { display: none; }
+  .affichage .maison .services li:nth-child(n + 6) { display: none; }
+}
+/* Défaut (e) : la pastille du minuteur (à gauche) et celle du mode (à droite) flottent au-dessus de la signature. Quand l'une est là, la
+   signature garde seulement ce qui tient au milieu : la version et les points des pages. */
+.affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > :is(span:not(.pages), i, img) { display: none; }
+.affichage .scene:has(> .minuteur-pastille) footer.signature { padding-left: 320px; }
+.affichage .scene:has(> .mode-ecran) footer.signature { padding-right: 330px; }
+.affichage footer.signature { min-height: 46px; margin-top: 18px; opacity: 0.94; }
+.affichage footer.signature .sig-maj { opacity: 1; }
+.minuteur-pastille .mp-nom { max-width: 90px; }
+
+/* ------------------------------------------------------------------------------------------------ recherche */
+.calque:has(.palette) { padding-top: 7vh; }
+.dialogue.palette { width: min(680px, 94vw); max-height: min(76vh, 760px); }
+.palette-tete { padding: 8px 8px 8px 20px; }
+.palette-tete .btn { flex: none; }
+.palette-champ { min-height: 48px; font-size: 18px; }
+.palette-liste { flex: 1; min-height: 0; padding: 4px 8px 10px; gap: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--trait-fort) transparent; }
+.palette-liste section { display: flex; flex-direction: column; gap: 1px; }
+.palette-liste h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 12px 5px; color: var(--texte-3); font: 600 13px var(--corps); letter-spacing: 0.02em; }
+.palette-liste h3 small { font-weight: 400; font-size: 13px; }
+.palette-ligne { display: flex; align-items: center; border-radius: var(--rayon-2); scroll-margin: 34px 0 8px; }
+.palette-ligne.actif { background: var(--accent-fond); }
+@media (hover: hover) { .palette-ligne:hover { background: var(--surface-2); } .palette-ligne.actif:hover { background: var(--accent-fond); } }
+.palette-item, .palette-item.actif { flex: 1; min-width: 0; min-height: 52px; padding: 6px 12px; gap: 14px; background: none; }
+.palette-item .ic { width: 21px; height: 21px; }
+.palette-textes { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.palette-nom { font-size: 16.5px; font-weight: 500; }
+.palette-item.actif .palette-nom { color: var(--texte); }
+.palette-cat { padding: 0; background: none; border-radius: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-pied { font-size: 13px; padding: 10px 20px; }
+.favori-etoile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; color: var(--texte-3); }
+.favori-etoile .ic { width: 21px; height: 21px; }
+.favori-etoile.actif { color: var(--accent-clair); } .favori-etoile.actif .ic { fill: currentColor; }
+@media (max-width: 760px) {
+  .calque:has(.palette) { padding: 0; place-items: stretch; }
+  .dialogue.palette { width: 100%; height: 100%; max-height: none; border-radius: 0; padding: env(safe-area-inset-top, 0px) 0 var(--bas); }
+  .palette-pied { display: none; }
+}
+body.clavier-ouvert .dialogue.palette { max-height: calc(100vh - 300px); }
+
+/* ------------------------------------------------------------------------------------------------ favoris
+   PC : une colonne à côté du menu ; téléphone : une rangée au-dessus du menu ; écran de la tour : une rangée sur sa page d'accueil. */
+.favoris-barre { display: flex; scrollbar-width: none; }
+.favoris-barre::-webkit-scrollbar { display: none; }
+.favori { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 0; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte); font-weight: 500; }
+.favori > .ic { width: 22px; height: 22px; color: var(--accent-clair); }
+.favori > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.favori > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texte-2); font-size: 12px; font-weight: 400; }
+.favori.non { background: none; color: var(--texte-2); } .favori.non > .ic { color: var(--texte-3); }
+.favori.ranger { background: none; box-shadow: none; color: var(--texte-3); } .favori.ranger > .ic { color: inherit; }
+.favori:active { transform: scale(0.95); }
+@media (hover: hover) { .favori:hover { background: var(--surface-3); } }
+@media (min-width: 761px) {
+  .coque.avec-favoris { grid-template-columns: var(--rail) 96px minmax(0, 1fr); }
+  .fb-app { flex-direction: column; gap: 6px; padding: 14px 8px; overflow-y: auto; border-right: 1px solid var(--trait); background: var(--fond); z-index: 2; }
+  .fb-app .favori { flex: 0 0 auto; min-height: 58px; padding: 6px 4px; font-size: 12.5px; gap: 4px; }
+}
+@media (min-width: 761px) and (max-width: 1500px) { .avec-favoris .accueil-tete .pastille.demo { font-size: 0; gap: 0; } }
+@media (min-width: 761px) and (max-height: 860px) { .fb-app .favori { min-height: 50px; gap: 2px; padding: 4px; } .fb-app .favori > .ic { width: 20px; height: 20px; } }
+@media (max-width: 760px) {
+  .coque.avec-favoris { grid-template-rows: minmax(0, 1fr) auto auto; }
+  .coque.avec-favoris > .rail { grid-row: 3; }
+  .fb-app { grid-row: 2; gap: 8px; padding: 8px 12px; overflow-x: auto; overscroll-behavior: contain; border-top: 1px solid var(--trait); background: var(--fond); }
+  .fb-app .favori { flex: 0 0 auto; flex-direction: row; min-height: 48px; max-width: 190px; padding: 0 16px 0 13px; gap: 9px; font-size: 15px; border-radius: 15px; }
+  .fb-app .favori.ranger { padding: 0 13px; } .fb-app .favori.ranger > span { display: none; }
+  .avec-favoris ~ .messages { bottom: calc(150px + var(--bas)); }
+}
+body.clavier-ouvert .fb-app { visibility: hidden; }
+.fb-ecran { gap: 10px; }
+.fb-ecran .favori { pointer-events: auto; flex: 1 1 0; min-height: 66px; padding: 8px; font-size: 16px; }
+.fb-ecran .favori > .ic { width: 26px; height: 26px; }
+.fb-ecran .favori > small { font-size: 13.5px; }
+.fb-ecran:is(.n9, .n10, .n11, .n12) { gap: 7px; } .fb-ecran:is(.n9, .n10, .n11, .n12) .favori { padding: 8px 4px; font-size: 13.5px; } .fb-ecran:is(.n9, .n10, .n11, .n12) .favori > small { font-size: 12px; }
+/* 1024 × 600 : les favoris prennent la place des minuteurs du tableau (un minuteur s'épingle aussi) ; les boutons des pages restent */
+@media (max-height: 640px) {
+  .affichage .vue-accueil:has(> .fb-ecran) { gap: 9px; }
+  .affichage .vue-accueil:has(> .fb-ecran) .tableau-ecran .tb-favori { display: none; }
+  .affichage .vue-accueil:has(> .fb-ecran) .tableau-ecran { flex-direction: row; display: flex; align-items: center; gap: 10px; }
+  .affichage .vue-accueil:has(> .fb-ecran) .tbe-haut { flex: 1; min-width: 0; }
+  .affichage .vue-accueil:has(> .fb-ecran) .tb-favoris { flex: none; }
+  .affichage .vue-accueil:has(> .fb-ecran) .tb-comptes { display: none; }
+  .fb-ecran .favori { min-height: 60px; }
+}
+.fav-liste { display: flex; flex-direction: column; gap: 6px; }
+.fav-liste li { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 4px 6px 4px 0; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.fav-liste li > .ic { width: 22px; height: 22px; color: var(--accent-clair); }
+.fav-liste li.pris { background: var(--surface-3); box-shadow: inset 0 0 0 2px var(--accent), var(--br-ombre); }
+.fav-poignee { display: grid; place-items: center; align-self: stretch; width: 48px; color: var(--texte-3); cursor: grab; touch-action: none; }
+.fav-liste.en-main, .fav-liste.en-main * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.fav-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fav-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-txt small { color: var(--texte-2); font-size: 14px; line-height: 1.3; }
+@media (max-width: 760px) { .fav-liste [data-action="fav-bouger"] { display: none; } }        /* au doigt : la poignée ; le clavier et la souris gardent les flèches */
+
+/* ------------------------------------------------------------------------------------------------ playlists, flash info */
+.pl-liste { display: flex; flex-direction: column; gap: 6px; }
+.pl-ligne { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 6px 8px; border-radius: 18px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
+.pl-ligne.actif { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-fond); }
+.pl-ligne > .btn { flex: none; }
+.pl-textes { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-textes b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-textes small { color: var(--texte-2); font-size: 14.5px; }
+.pl-plage { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--trait); }
+.pl-plage-choix { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--texte-2); }
+.pl-plage-choix label { display: inline-flex; align-items: center; gap: 8px; }
+.pl-plage-choix .champ, .flash-fixe .champ { width: auto; min-width: 112px; min-height: 50px; color-scheme: inherit; }
+.pl-choix .musique-morceau em { min-width: 1.6em; color: var(--accent-clair); font-weight: 700; }
+.flash-fixe { display: flex; flex-direction: column; gap: 10px; }
+.flash-fixe-choix { display: inline-flex; align-items: center; gap: 14px; }
+.flash-fixe > small { color: var(--texte-2); font-size: 14.5px; line-height: 1.4; }
+.fb-stop { position: absolute; top: 6px; right: 6px; }
+.flash-bandeau:has(.fb-stop) { padding-right: 62px; }
+.mp-flash { position: relative; } .mp-flash:has(.fb-stop) { padding-right: 58px; }

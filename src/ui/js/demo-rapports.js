@@ -42,7 +42,7 @@ function uneSemaine(l, i, jusquIci) {
     apps: { installees: i === 3 ? 1 : 0, retirees: 0 }, missions: Math.round(k * (1 + alea(i, 9) * 2)), taches_agents: Math.round(k * (4 + alea(i, 10) * 6)),
     inconnus: i === 4 ? 1 : 0, donnees: { octets: Math.round(go * 1e9) },
     rappels: { affiches: aff, faits: Math.max(0, aff - manques), manques: Math.min(aff, manques) },
-    jeux: i > 4 ? [] : [["Sam", 9], ["Justin", 7.5], ["Manon_31", 2.4]].map(([nom, h], n) => ({ nom, s: Math.round(k * h * 3600 * (0.6 + alea(i, 11 + n))) })),   // 1.0.70
+    jeux: i > 4 ? [] : [["Sam", 9], ["Alex", 7.5], ["Pixel_31", 2.4]].map(([nom, h], n) => ({ nom, s: Math.round(k * h * 3600 * (0.6 + alea(i, 11 + n))) })),   // 1.0.70
   };
 }
 

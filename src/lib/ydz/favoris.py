@@ -82,7 +82,7 @@ class Favoris:
             return (f["nom"], "timer", True) if f else None
         if t == "playlist":
             p = self.hub.playlists.trouver(ref)
-            return (p["nom"], "list-music", True) if p else None
+            return (p["nom"], "disc-3", True) if p else None
         return "", "", True
 
     # ------------------------------------------------------------------------------------- lire

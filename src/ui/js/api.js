@@ -124,6 +124,7 @@ async function finEleve(e, fn) {
 }
 
 export const lire = (chemin) => appel("GET", chemin);
+export const lireMuet = (chemin) => brut("GET", chemin);         // 1.0.74 : une lecture de fond : refusée, elle ne demande jamais le code
 export const lireProtege = (chemin) => appel("GET", chemin, undefined, true); // journal, diagnostic
 export const agir = (chemin, corps) => appel("POST", chemin, corps === undefined ? {} : corps, true);
 

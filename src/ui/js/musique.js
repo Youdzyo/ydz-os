@@ -36,9 +36,10 @@
 // morceaux (STATION_CHILL) branchée sur le contrôleur ; le moteur, lui, ne connaît que des partitions.
 
 import { esc, ic } from "./outils.js";
-import { rendre, S, toast, interrupteur } from "./noyau.js";
+import { rendre, S, toast, interrupteur, btn, choisir } from "./noyau.js";
 import { agir, lire, session } from "./api.js";
-import { NOMS, NB_MORCEAUX, partition, creerFile, gainVolume } from "./musique-partitions.js";
+import { NOMS, NB_MORCEAUX, partition, gainVolume } from "./musique-partitions.js";
+import { actionsPlaylists, blocPlaylists, charger as chargerPlaylists, choisirIci, courante, creerSource, playlists, suivre as suivrePlaylists } from "./playlists.js";   // 1.0.74
 
 const mtof = (n) => 440 * 2 ** ((n - 69) / 12);
 export const PLAFOND_NOEUDS = 700;      // nœuds vivants au plus (le moteur saute des notes au-delà)
@@ -524,7 +525,7 @@ function nouvelleCommande(m) {
   const nouvelle = m.id !== vu.id || m.seq > vu.seq;     // autre id : démon redémarré (ou séquence repartie à 1)
   if (!nouvelle) return null;
   const c = m.commande;
-  if (c.type === "suivant" || c.type === "flash" || (c.type === "choisir" && entierEntre(c.morceau, 0, NB_MORCEAUX - 1))) { executees++; return c; }
+  if (c.type === "suivant" || c.type === "playlist" || c.type === "flash" || (c.type === "choisir" && entierEntre(c.morceau, 0, NB_MORCEAUX - 1))) { executees++; return c; }
   return null;
 }
 
@@ -533,10 +534,12 @@ function appliquerEcran(m) {
   if (!prisEnCharge) return;
   if (m.volume !== etat.volume && Date.now() > glisseJusqua) reglerVolume(m.volume);
   const cmd = nouvelleCommande(m);
+  if (cmd?.type === "flash" && cmd.seul === true) { titresSeuls(); if (m.allumee === etat.allumee) { rendre(); return; } }      // 1.0.74 : flash à heure fixe
   if (m.allumee) {
     if (cmd?.type === "choisir") demarrer(cmd.morceau);
     else if (cmd?.type === "suivant") { arreterFlash(); if (ctx) moteur.changer(file.prochain()); demarrer(); }
-    else if (cmd?.type === "flash") flashSurEcran();      // 1.0.49 : « Écouter un flash maintenant » depuis le téléphone
+    else if (cmd?.type === "playlist") { arreterFlash(); file.recommencer(); if (ctx) moteur.changer(file.prochain()); demarrer(); }      // 1.0.74
+    else if (cmd?.type === "flash" && !cmd.seul) flashSurEcran();      // 1.0.49 : « Écouter un flash maintenant » depuis le téléphone
     else if (!ctx || !etat.allumee) demarrer();          // sans geste : le kiosque est lancé avec l'autoplay permis
     else if (!enMarche() && Date.now() - repriseA > 10000) {
       // contexte resté suspendu (navigateur sans la permission) : on retente de temps en temps ; sinon le premier
@@ -592,11 +595,12 @@ if (typeof window !== "undefined" && !enCadre) {
       }
       rapporter();
     }
+    else if (etat.allumee && !piloteTour()) suivrePlaylists();          // 1.0.74 : aucune requête tant qu'aucune playlist n'existe
   }, 1000);
 }
 
 let ctx = null, moteur = null, minuterie = null;
-const file = creerFile(NB_MORCEAUX);
+const file = creerSource(() => courante(roleEcran() ? tour || {} : null));      // 1.0.74 : les 30 morceaux, ou la playlist du moment
 
 const enMarche = () => Boolean(ctx && ctx.state === "running");
 /** 1.0.55 — le volume général de cet appareil (0 à 100, celui de la musique) : les bruitages des Bureaux le suivent. */
@@ -668,6 +672,36 @@ function suivant() {
   rendre();
 }
 
+/** 1.0.74 : une playlist (null : tous les morceaux), là où la musique joue : cet appareil, ou l'écran de la tour. */
+export function jouerPlaylist(id) {
+  if (piloteTour() || roleEcran()) {
+    if (roleEcran() && ctx && !enMarche()) ctx.resume().catch(() => {});
+    return envoyer({ action: "playlist", id });
+  }
+  const lancer = () => {
+    if (!choisirIci(id)) { toast("Cette playlist n'existe plus.", "erreur"); return; }
+    file.recommencer();
+    if (ctx) { arreterFlash(); moteur.changer(file.prochain()); }
+    demarrer();
+  };
+  if (id === null || playlists().some((p) => p.id === id)) { lancer(); return undefined; }
+  return chargerPlaylists().then(lancer);
+}
+/** 1.0.74 : ce que les favoris et la recherche savent faire de la musique : lecture, pause, suivant, volume (0 à 100). */
+export function commanderMusique(quoi, v) {
+  if (!commandesActives()) { toast("Ce navigateur ne sait pas jouer de son.", "erreur"); return undefined; }
+  if (quoi === "suivant") return actionsMusique["musique-suivant"]();
+  if (quoi === "volume") {
+    if (piloteTour()) return envoyer({ action: "regler", volume: v });
+    reglerVolume(v); rendre();
+    if (roleEcran()) return envoyer({ action: "regler", volume: v });
+    sauver();
+    return undefined;
+  }
+  const x = vue();
+  return (quoi === "lecture") === (x.allumee && x.phase !== "attente") ? undefined : actionsMusique["musique-lecture"]();
+}
+
 function reglerVolume(v) {
   etat.volume = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
   moteur?.volume(etat.volume);
@@ -720,7 +754,13 @@ const RELIRE_INFOS_MS = 5 * 60 * 1000;           // l'appareil qui joue redemand
 const synthese = () => (typeof window !== "undefined" && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null);
 
 // --- la voix : meilleure voix française de l'appareil (locale d'abord) ; la liste arrive souvent après coup
-const VOIX = { voix: null, cherchee: false, amorcee: false };
+const VOIX = { voix: null, cherchee: false, amorcee: false, toutes: [] };
+// 1.0.74 : la voix et le débit choisis sur CET appareil (chaque appareil a les siennes)
+const CLE_VOIX = "ydz_voix";
+export const DEBITS = [[0.8, "Lent"], [1, "Normal"], [1.2, "Rapide"], [1.4, "Très rapide"]];
+const reglageVoix = { uri: "", debit: 1 };
+try { const x = JSON.parse(localStorage.getItem(CLE_VOIX) || "{}"); if (typeof x.uri === "string") reglageVoix.uri = x.uri.slice(0, 300); if (DEBITS.some(([d]) => d === x.debit)) reglageVoix.debit = x.debit; } catch { /* sans mémoire */ }
+function garderVoix(plus) { Object.assign(reglageVoix, plus); try { localStorage.setItem(CLE_VOIX, JSON.stringify(reglageVoix)); } catch { /* pour cette page */ } choisirVoix(); rendre(); }
 function choisirVoix() {
   const s = synthese();
   let l = [];
@@ -729,7 +769,8 @@ function choisirVoix() {
   const note = (v) => (/^fr[-_]fr$/i.test(v.lang) ? 4 : 0) + (v.localService ? 2 : 0) + (v.default ? 1 : 0);
   fr.sort((a, b) => note(b) - note(a));
   const avant = VOIX.voix;
-  VOIX.voix = fr[0] || null;
+  VOIX.toutes = fr;
+  VOIX.voix = fr.find((v) => v.voiceURI === reglageVoix.uri) || fr[0] || null;
   if (l.length || !s) VOIX.cherchee = true;
   if (avant !== VOIX.voix) rendre();
 }
@@ -774,13 +815,13 @@ function dire(texte, j) {
     let u;
     try {
       u = new window.SpeechSynthesisUtterance(String(texte));
-      u.lang = "fr-FR"; u.voice = VOIX.voix; u.volume = volumeVoix(); u.rate = 1; u.pitch = 1;
+      u.lang = "fr-FR"; u.voice = VOIX.voix; u.volume = volumeVoix(); u.rate = reglageVoix.debit; u.pitch = 1;
     } catch { resoudre("erreur"); return; }
     u.onend = () => fin("fini");
     u.onerror = (e) => fin(e?.error === "interrupted" || e?.error === "canceled" ? "fini" : "erreur");
     // garde-fou : ~1,5 s + 90 ms par caractère (20 s au plus) ; au-delà, on coupe et on passe à la suite
     garde = setTimeout(() => { if (j === FLASH.jeton) { try { s.cancel(); } catch { /* déjà muette */ } } noter("garde-fou"); fin("fini"); },
-      Math.min(20000, 1500 + 90 * String(texte).length));
+      Math.min(25000, 1500 + (90 * String(texte).length) / Math.min(1, reglageVoix.debit)));
     // file figée (Safari, Chrome) : resume() relance une synthèse restée en pause
     relance = setInterval(() => { try { if (s.paused) s.resume(); } catch { /* rien */ } }, 1000);
     try {
@@ -802,6 +843,7 @@ function marquerLu(t) {
 const FLASH = { infos: null, lueA: 0, compte: 0, phase: null, titres: [], i: -1, jeton: 0, fin: 0, attentes: new Set(), jingle: null, sansVoix: false, joues: 0, journal: [] };
 const noter = (x) => { FLASH.journal.push(x); if (FLASH.journal.length > 60) FLASH.journal.shift(); };
 
+const FIXES = { matin: "08:00", soir: "19:30" };
 function infosValides(d) {
   if (!d || typeof d !== "object" || typeof d.actif !== "boolean") return null;
   const titres = Array.isArray(d.titres) ? d.titres.filter((t) => typeof t === "string" && t.trim()).slice(0, 20).map((t) => t.slice(0, 220)) : [];
@@ -812,6 +854,7 @@ function infosValides(d) {
     maj: Number.isFinite(d.maj) ? d.maj : null, etat: ["ok", "jamais", "echec"].includes(d.etat) ? d.etat : "jamais",
     erreur: typeof d.erreur === "string" ? d.erreur.slice(0, 120) : null, en_cours: d.en_cours === true,
     voix_ecran: typeof d.voix_ecran === "boolean" ? d.voix_ecran : null,
+    entre: d.entre !== false, fixe: Object.fromEntries(Object.entries(FIXES).map(([q, h]) => { const f = d.fixe?.[q]; return [q, { actif: f?.actif === true, heure: /^([01]\d|2[0-3]):[0-5]\d$/.test(f?.heure || "") ? f.heure : h }]; })),      // 1.0.74
   };
 }
 function recevoirInfos(d) {
@@ -846,7 +889,7 @@ function aLire(inf, tout = false) {
 function entracte(fin) {
   FLASH.compte++;
   const inf = FLASH.infos;
-  if (!inf?.actif || FLASH.phase || FLASH.compte < inf.tous_les) return false;
+  if (!inf?.actif || !inf.entre || FLASH.phase || FLASH.compte < inf.tous_les) return false;
   const t = aLire(inf);
   if (!t.length) { noter("rien de nouveau"); return false; }     // rien de nouveau : pas de flash (on réessaie au prochain)
   FLASH.compte = 0;
@@ -935,6 +978,36 @@ function flashMaintenant(titres) {
   flashTic();
   return true;
 }
+/** 1.0.74 : les titres seuls : la voix (ou l'affichage), sans jingle, sans lancer ni couper de musique. Si elle joue, le flash ordinaire. */
+function parlerSeul(titres) {
+  if (!titres?.length || enCadre) return false;
+  if (etat.allumee && enMarche()) return flashMaintenant(titres);
+  arreterFlash();
+  amorcerVoix();
+  FLASH.jeton++; FLASH.titres = titres.slice(); FLASH.i = -1; FLASH.sansVoix = !aUneVoix(); FLASH.joues++; FLASH.fin = 0;
+  noter("seul");
+  lireTitres(FLASH.jeton);
+  return true;
+}
+function titresSeuls() { chargerInfos(true).then((inf) => { if (inf?.actif) parlerSeul(aLire(inf, true)); }); }
+/** « Lire les titres maintenant » (page, favori, recherche) : sur cet appareil, ou sur l'écran de la tour s'il est choisi. Des titres de plus
+ *  d'une demi-heure sont redemandés d'abord : la même cadence que la musique. */
+export async function lireLesTitres() {
+  amorcerVoix();                                      // pendant le geste : sans lui, un iPhone reste muet
+  if (session.demo || session.auth?.connecte || session.auth?.local || roleEcran()) await chargerInfos();
+  let inf = FLASH.infos;
+  if (!inf?.actif) { toast("Le flash info est éteint : allume-le dans Réglages › Musique.", "info", 6000); return; }
+  if (!inf.titres.length || !inf.maj || Date.now() / 1000 - inf.maj > 1800) {
+    toast("La tour va chercher les titres…");
+    const r = await agir("/api/infos", { action: "actualiser" });
+    recevoirInfos(r);
+    for (let k = 0; k < 14 && FLASH.infos.en_cours; k++) { await new Promise((f) => setTimeout(f, 1500)); await chargerInfos(); }
+    inf = FLASH.infos;
+  }
+  if (!inf.titres.length) { toast(inf.erreur ? `Pas de titres : ${inf.erreur}` : "Aucun titre pour l'instant.", "erreur"); return; }
+  if (piloteTour()) { await envoyer({ action: "flash" }); return; }
+  parlerSeul(aLire(inf, true));
+}
 // Écran de la tour : commande « flash » reçue du démon (le téléphone a appuyé sur « Écouter un flash maintenant »).
 function flashSurEcran() {
   chargerInfos(true).then((inf) => {
@@ -960,7 +1033,7 @@ function ligneFlash(classe) {
   const n = FLASH.titres.length;
   return `<div class="${classe}" data-cle="${classe}" role="status" aria-live="polite">
     <span class="fb-marque">${ic("newspaper")}Flash info${FLASH.phase === "titre" && n > 1 ? ` <em>${FLASH.i + 1}/${n}</em>` : ""}</span>
-    <p class="fb-texte">${texteFlash()}</p></div>`;
+    <p class="fb-texte">${texteFlash()}</p>${S.affichage ? "" : `<button type="button" class="btn rond discret fb-stop" data-action="flash-stop" aria-label="Arrêter la lecture">${ic("x")}</button>`}</div>`;
 }
 
 // ============================================================================================ interface
@@ -1067,6 +1140,7 @@ export function reglagesMusique() {
         <div class="mp-commandes">${boutonsLecture(false, v)}</div></div>
       ${glissiereVolume(v)}
     </div>
+    ${blocListes(v)}
     ${blocFlash(v)}
     ${blocAuto()}
     <h2 class="rubrique">Les morceaux</h2>
@@ -1074,6 +1148,11 @@ export function reglagesMusique() {
       <em>${String(i + 1).padStart(2, "0")}</em><span>${esc(nom)}</span>${i === v.numero && ph === "lecture" ? ic("volume-2") : ""}</button>`).join("")}</div>
     <p class="panneau-note">${note} Rien n'est téléchargé : chaque morceau est composé et joué sur place.
       Sur la tour, le son sort par la sortie choisie dans Réglages › Général › Son.</p>`;
+}
+/** 1.0.74 : la playlist suivie là où la musique joue. */
+function blocListes(v) {
+  const l = v.tour || roleEcran() ? courante(tour || {}) : courante(null);
+  return blocPlaylists(l?.cle || null, l?.plage || null, !commandesActives());
 }
 // 1.0.63 : Réglages › Musique › réglages automatiques de la musique de la tour (ydz/musique.py, « regler_auto »)
 function blocAuto() {
@@ -1112,6 +1191,14 @@ function etatVoix(inf) {
   if (roleEcran()) return `<p class="flash-voix">${ic("mic")}${esc(ici)}</p>`;
   return `<p class="flash-voix">${ic("mic")}${esc(piloteTour() ? tour : ici)}</p>${piloteTour() ? "" : `<p class="flash-voix discret">${ic("monitor")}${esc(tour)}</p>`}`;
 }
+/** 1.0.74 : la voix et le débit de cet appareil, et ce qu'on entendra vraiment. */
+function blocVoix(inf) {
+  const voix = aUneVoix(), muet = VOIX.cherchee && !voix;
+  return `${etatVoix(inf)}${muet ? `<p class="bandeau warn">${ic("volume-x")}${roleEcran() ? "Cet écran n'a pas de voix française installée : pendant un flash, les titres s'affichent en grand, sans être lus." : "Ce navigateur ne propose aucune voix française : pendant un flash, les titres s'affichent, sans être lus."}</p>` : ""}
+    ${voix ? `<div class="flash-ligne"><span class="reglage-nom">Voix de cet appareil</span>${btn("flash-voix", esc(VOIX.voix.name || "Voix française"), { icone: "mic" })}</div>
+    <div class="flash-ligne"><span class="reglage-nom">Débit</span><div class="segments" role="radiogroup" aria-label="Débit de la voix">${DEBITS.map(([d, nom]) => `<button type="button" role="radio" aria-checked="${d === reglageVoix.debit}" class="${d === reglageVoix.debit ? "actif" : ""}" data-action="flash-debit" data-v="${d}"><span>${nom}</span></button>`).join("")}</div></div>` : ""}
+    <p class="flash-voix discret">${ic("info")}<span>La voix est celle du navigateur : les iPhone, les Android et les PC en ont une ; l'écran de la tour n'en a une que si une voix est installée sur le Pi.</span></p>`;
+}
 function pas(action, valeur, lo, hi, libelle, unite) {
   return `<div class="flash-ligne"><span class="reglage-nom">${libelle}</span>
     <div class="flash-pas"><button type="button" class="btn rond" data-action="${action}" data-d="-1" aria-label="Moins"${valeur <= lo ? " disabled" : ""}>${ic("minus")}</button>
@@ -1134,12 +1221,19 @@ function blocFlash() {
     <div class="flash-ligne flash-source"><span class="reglage-nom">Source</span>
       <div class="segments" role="radiogroup" aria-label="Source des titres">${inf.sources.map((x) => `<button type="button" role="radio" aria-checked="${x.cle === inf.source}"
         class="${x.cle === inf.source ? "actif" : ""}" data-action="flash-source" data-s="${esc(x.cle)}"><span>${esc(x.nom)}</span></button>`).join("")}</div></div>
-    ${pas("flash-tous", inf.tous_les, 2, 10, "Un flash tous les", "morceaux")}
+    <label class="reglage en-ligne"><span class="reglage-nom">${ic("music")} Entre deux morceaux</span>${interrupteur("flash-entre", inf.entre, {}, "Entre deux morceaux")}
+      <small>Pendant que la musique joue, là où elle joue.</small></label>
+    ${inf.entre ? pas("flash-tous", inf.tous_les, 2, 10, "Un flash tous les", "morceaux") : ""}
+    <div class="flash-fixe">${[["matin", "Chaque matin", "sunrise"], ["soir", "Chaque soir", "sunset"]].map(([q, nom, i]) => `<div class="reglage en-ligne" data-cle="ff-${q}"><span class="reglage-nom">${ic(i)} ${nom}</span>
+      <span class="flash-fixe-choix"><input class="champ" type="time" value="${inf.fixe[q].heure}" data-fin="flash-fixe-heure" data-q="${q}" aria-label="${nom}, heure">${interrupteur("flash-fixe", inf.fixe[q].actif, { q }, nom)}</span></div>`).join("")}
+      <small>À cette heure, l'écran de la tour lit les titres, même sans musique (il ne la lance pas). Jamais pendant sa nuit, en mode Nuit, Absent, Cinéma, Vacances ou Invités. Un téléphone fermé ne lit rien.</small></div>
     ${pas("flash-nombre", inf.nombre, 1, 5, "Titres par flash", inf.nombre > 1 ? "titres" : "titre")}
     <div class="flash-ligne flash-recup">${etatRecuperation(inf)}
       <button type="button" class="btn discret" data-action="flash-actualiser">${ic("refresh-cw")}<span>Actualiser</span></button></div>
-    ${etatVoix(inf)}
-    <div class="actions"><button type="button" class="btn plein" data-action="flash-maintenant" data-musique-commande${off || (inf.titres.length ? "" : " disabled")}>${ic("play")}<span>Écouter un flash maintenant</span></button></div>
+    ${blocVoix(inf)}
+    <div class="actions"><button type="button" class="btn plein" data-action="flash-maintenant" data-musique-commande${off || (inf.titres.length ? "" : " disabled")}>${ic("play")}<span>Écouter un flash maintenant</span></button>
+      ${btn("flash-lire", "Lire les titres, sans musique", { icone: "newspaper" })}</div>
+    <p class="note-fine">${ic("signal")}<span>Données : un flux pèse de 20 à 200 Ko (512 Ko au plus). La tour en lit un par demi-heure au plus pendant la musique ; les deux flashs à heure fixe en ajoutent au plus deux par jour.</span></p>
     ${inf.titres.length ? "" : `<p class="panneau-note">Aucun titre pour l'instant : ils arrivent quand la musique joue (ou avec « Actualiser »).</p>`}` : ""}
   </div>`;
 }
@@ -1187,6 +1281,19 @@ export const actionsMusique = {
   "flash-nombre"({ d }) {
     const n = (FLASH.infos?.nombre ?? 3) + (d === "1" ? 1 : -1);
     return n >= 1 && n <= 5 ? envoyerInfos({ action: "regler", nombre: n }) : undefined;
+  },
+  // 1.0.74 : playlists, flash à la demande et à heure fixe, voix de cet appareil
+  ...actionsPlaylists,
+  "pl-jouer"({ id }) { return jouerPlaylist(id || null); },
+  "flash-lire"() { return lireLesTitres(); },
+  "flash-stop"() { arreterFlash(); if (etat.allumee && moteur && !moteur.morceau) moteur.demarrer(file.prochain()); },
+  "flash-entre"() { return envoyerInfos({ action: "regler", entre: !(FLASH.infos?.entre) }); },
+  "flash-fixe"({ q }) { return FIXES[q] ? envoyerInfos({ action: "regler", fixe: { [q]: { actif: !FLASH.infos?.fixe[q].actif } } }) : undefined; },
+  "flash-fixe-heure"({ q, valeur }) { return FIXES[q] && /^([01]\d|2[0-3]):[0-5]\d$/.test(valeur || "") ? envoyerInfos({ action: "regler", fixe: { [q]: { heure: valeur } } }) : undefined; },
+  "flash-debit"({ v }) { const d = Number(v); if (DEBITS.some(([x]) => x === d)) garderVoix({ debit: d }); },
+  async "flash-voix"() {
+    const uri = await choisir({ titre: "Quelle voix ?", valeur: VOIX.voix?.voiceURI, options: VOIX.toutes.map((x) => ({ valeur: x.voiceURI, nom: String(x.name || "Voix").slice(0, 80), aide: `${x.lang}${x.localService ? "" : " · passe par Internet"}` })) });
+    if (typeof uri === "string") garderVoix({ uri });
   },
   "flash-actualiser"() {
     return envoyerInfos({ action: "actualiser" }).then((r) => {
