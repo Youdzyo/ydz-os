@@ -331,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
             self._event("etat", etat)
             # 1.0.73 : une page qui sait lire les écarts ne reçoit que ce qui change (ecarts.py). L'écran de la tour (EventSource, sur la machine même)
             # et les anciennes pages reçoivent toujours l'état entier : l'écran à chaque fois, les autres toutes les 3 secondes au plus.
-            suivi = Suivi(etat, time.monotonic(), loin) if session and self.headers.get("X-YDZ-Flux") == "ecarts" else None
+            suivi = Suivi(etat, time.monotonic(), loin, node.sys.now) if session and self.headers.get("X-YDZ-Flux") == "ecarts" else None
             dit = time.monotonic()
             while not node.stop.is_set():
                 if ctx.get("ecran"):

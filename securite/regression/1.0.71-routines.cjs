@@ -252,14 +252,16 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.reload(); await pret(q);
     await q.waitForSelector('[data-action="rt-p-effacer"]');
     await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
-    const tenu = await (await q.waitForSelector('[data-tenir]')).boundingBox();      // 1.0.73 : la tour demande un second geste : tenir le bouton 2 secondes
-    await q.mouse.move(tenu.x + tenu.width / 2, tenu.y + tenu.height / 2); await q.mouse.down(); await pause(2300); await q.mouse.up();
-    verifier('Q11', await attendre(async () => (await dire()).hist === 0), 'historique effacé, après confirmation');
+    // 1.0.73 : ce qui efface se demande en deux gestes : la tour refuse le premier (rien n'est effacé), puis le bouton se tient 2 secondes
+    const deuxGestes = async () => { const avant = (await dire()).hist, b = await (await q.waitForSelector('[data-tenir]')).boundingBox(); await q.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await q.mouse.down(); await pause(2300); await q.mouse.up(); return avant; };
+    const garde = await deuxGestes();
+    verifier('Q11', garde > 0 && await attendre(async () => (await dire()).hist === 0), 'historique effacé, après confirmation');
     // B71-01, B71-10 : ce que la page dit, historique éteint, et « Effacer » toujours là
     await q.tap('[data-action="rt-p"][data-k="historique"]');
+    await deuxGestes();
     await q.waitForSelector('[data-action="rt-p"][data-k="historique"][aria-checked="false"]');
     const dit = await texte(q);
-    await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]');
+    await q.tap('[data-action="rt-p-effacer"]'); await q.tap(D + '[data-action="valider"]'); await deuxGestes();
     verifier('Q22', /laissent quand même leur heure dans le journal d'activité, sans dire pourquoi, jusqu'à « Effacer »/.test(dit) && /dans les 30 minutes avant de partir, il finit aussi à ton retour/.test(dit) && await attendre(() => q.evaluate(() => !document.querySelector('.calque .dialogue'))), 'historique éteint : la page dit ce qui reste, et « Effacer » marche', dit);
     await aller(q, 'pc');
     await q.waitForSelector('[data-action="rt-q"]');

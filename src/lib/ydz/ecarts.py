@@ -56,7 +56,8 @@ def appliquer(a, d):
 class Suivi:
     """Ce qu'un client a reçu, et ce qui attend de partir."""
 
-    def __init__(self, etat, mono, loin=False):
+    def __init__(self, etat, mono, loin=False, heure=None):
+        self.heure = heure                                   # fonction : l'heure de la tour au moment d'envoyer (l'état, lui, a pu attendre 2 secondes)
         self.connu, self.attend = self.copie(etat), None
         self.dit = self.signe = mono
         self.pas, self.lent = (PAS_LOIN_S, MESURES_LOIN_S) if loin else (PAS_S, MESURES_S)
@@ -77,6 +78,8 @@ class Suivi:
         if self.attend is None or mono - self.dit < self.pas:
             return None
         etat = self.copie(self.attend)
+        if self.heure and "heure" in etat:
+            etat["heure"] = int(self.heure())
         d = ecart(self.connu, etat)
         if not d:
             self.attend = None
