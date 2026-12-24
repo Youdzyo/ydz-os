@@ -332,6 +332,16 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     rep.length = 0; await pause(33000);
     const signes = rep.filter(([u]) => u === '/api/auth').length;
     verifier('F7', signes >= 1 && signes <= 2 && !(await q.$('.verrou-ecran')) && (await dire()).flux === 1, `page à l'écran sans un geste : ${signes} signe(s) de vie en 33 s, elle reste ouverte`, [signes, rep.map((x) => x[0])]);
+    // la session finit et c'est une LECTURE ordinaire qui l'apprend : l'écran de verrouillage, jamais un dialogue « Code PIN » posé sur les données
+    const barre = () => q.evaluate(() => document.documentElement.classList.contains('verrouille') && !!document.querySelector('.verrou-ecran') && !document.querySelector('.dialogue'));
+    await q.evaluate(() => { window.__lire = () => import('/js/api.js').then((m) => m.lire('/api/apps')).then(() => 'lu', (e) => e.code); });
+    await dire({ verrouille: true }); const code8 = await q.evaluate(() => window.__lire()); await pause(150);
+    verifier('F8', code8 === 'annule' && await barre(), 'session finie, apprise par une lecture : écran de verrouillage tout de suite, aucun dialogue par-dessus les données', [code8]);
+    await q.evaluate(() => { const o = new MutationObserver(async () => { if (document.documentElement.classList.contains('verrouille')) return; o.disconnect(); window.__ouvrait = !!document.querySelector('.verrou-ecran');
+      await fetch('/api/auth/deconnexion', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('ydz_jeton')}` }, body: '{}' }); await window.__lire(); window.__fait = true; }); o.observe(document.documentElement, { attributes: true }); });
+    await taper(q, PIN); await attendre(() => q.evaluate(() => window.__fait)); await pause(900);
+    const ouvrait = await q.evaluate(() => window.__ouvrait === true && window.__fait === true);
+    verifier('F9', ouvrait && await barre(), 'session finie pendant l\'animation d\'ouverture : verrouillée, et elle le reste', [ouvrait]);
     await T.ctx.close();
 
     // ================================================================================ l'écran de la tour, sans code

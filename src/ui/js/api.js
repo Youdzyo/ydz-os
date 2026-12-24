@@ -23,6 +23,7 @@ export const session = {
 
 let simulateur = null; // module demo.js, chargé seulement si besoin
 let surPinRequis = null; // posé par l'interface : () => Promise<bool>
+let surSessionFinie = null; // 1.0.73 : posé par l'interface : la tour ne connaît plus la session de cet appareil (écran de verrouillage)
 let surConfirmation = null; // 1.0.73 : posé par l'interface : (erreur 428) => Promise<bool> (le second geste)
 
 try { session.jeton = sessionStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
@@ -42,6 +43,7 @@ export function cacheeTropLongtemps() {
 }
 
 export function definirDemandePin(fn) { surPinRequis = fn; }
+export function definirSessionFinie(fn) { surSessionFinie = fn; }
 export function definirConfirmation(fn) { surConfirmation = fn; }
 
 function memoriserJeton(j) {
@@ -107,9 +109,16 @@ async function appel(methode, chemin, corps, protege) {
     }
     if (surPinRequis && !(await surPinRequis())) throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
   }
+  const jeton = session.jeton;
   try {
     return await avecBon(methode, chemin, corps);
   } catch (e) {
+    // 1.0.73 (A73-16) : la tour a fermé la session de ce téléphone. Un simple dialogue « Code PIN » laissait les données à l'écran derrière lui, et
+    // « Annuler » les gardait : l'appareil se reverrouille. (Une nouvelle session ouverte entre-temps n'est pas touchée.)
+    if (e.code === "pin_requis" && jeton && !session.auth.local && surSessionFinie) {
+      if (session.jeton === jeton) { memoriserJeton(null); session.auth.connecte = false; surSessionFinie(); }
+      throw new ErreurApi("La session de cet appareil est finie.", "annule", 0);
+    }
     if (e.code === "pin_requis" && surPinRequis) {
       memoriserJeton(null);
       // 1.0.45 : sur l'écran de la tour, « pin_requis » ne veut pas dire que l'écran est déconnecté, seulement que

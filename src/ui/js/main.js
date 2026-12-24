@@ -351,14 +351,16 @@ const canal = api.flux({
   surTache: tacheRecue,
   surNotification: (n) => toast(n.texte, n.niveau === "info" ? "info" : "erreur"),
   surLien: (ok) => { if (S.lien !== ok) { S.lien = ok; rendre(); if (ok) api.rafraichirAuth().then(rendre).catch(() => {}); } },
-  surVerrou: () => { session.auth.connecte = false; canal.suspendre(); verrou.verrouiller("session"); },
+  surVerrou: sessionFinie,
 });
+function sessionFinie() { session.auth.connecte = false; canal.suspendre(); verrou.verrouiller("session"); }
 
 // Déverrouillage réussi : on recharge l'état et on relance le flux en direct.
 verrou.definirSurVerrouillage(() => canal.suspendre());      // 1.0.73
 verrou.definirSurDeverrouillage(async () => {
   session.verrouille = false;
   try { S.etat = await api.lire("/api/etat"); premierEtat = true; historiser(S.etat); } catch { /* reparti */ }
+  if (session.verrouille) return;             // la session a fini entre-temps : l'écran de verrouillage est revenu
   await api.rafraichirAuth().catch(() => {});
   canal.demarrer();
   charger();
@@ -487,6 +489,7 @@ async function lancer() {
   document.documentElement.classList.toggle("affichage", S.affichage);
   const [premier] = await Promise.all([api.demarrer(), icones()]);
   api.definirDemandePin(demanderPin);
+  api.definirSessionFinie(sessionFinie);
   api.definirConfirmation(demanderConfirmation);
   if (session.verrouille) {
     // Appareil du réseau non déverrouillé : on montre l'écran de verrouillage, rien d'autre n'est chargé.

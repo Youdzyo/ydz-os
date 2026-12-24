@@ -28,7 +28,8 @@ function minutesInactivite() { return (session.auth?.verrou?.inactivite_min ?? S
 function minutesFond() { return (session.auth?.verrou?.fond_min ?? S.etat?.auth?.verrou?.fond_min ?? 5); }
 
 export function verrouiller(raison) {
-  if (V.actif || session.auth?.local || session.demo && !window.YDZ_VERROU_DEMO) return;
+  if ((V.actif && !V.ouverture) || session.auth?.local || session.demo && !window.YDZ_VERROU_DEMO) return;
+  clearTimeout(V.minuteur);            // 1.0.73 : la session peut finir pendant l'animation d'ouverture
   V.actif = true;
   // 1.0.73 : `session.verrouille` ne repassait jamais à vrai après un premier déverrouillage : l'écran de verrouillage n'était pas dessiné quand la
   // page se reverrouillait. Et la session se ferme aussi sur la tour : recharger la page ne la rouvre plus.
@@ -53,7 +54,7 @@ function deverrouille() {
   V.ouverture = true;                  // flou -> net
   document.documentElement.classList.remove("verrouille");
   rendre();
-  setTimeout(() => {
+  V.minuteur = setTimeout(() => {
     V.actif = false;
     V.ouverture = false;
     if (rythme) { clearInterval(rythme); rythme = null; }
