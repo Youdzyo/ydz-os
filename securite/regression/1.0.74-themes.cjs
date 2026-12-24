@@ -147,6 +147,7 @@ const CONTRASTES = () => {
     const seuils = { texte: 4.5, texte2: 4.5, texte3: 4.5, lien: 4.5, bouton: 4.5, accentTexte: 4.5, accentGrand: 3, etats: 4.5, etatsTeintes: 4.5, danger: 4.5, sens: 4.5 };
     const rates = mesures.flatMap((m) => Object.keys(seuils).filter((k) => m[k] < seuils[k]).map((k) => `${m.theme}/${m.accent} ${k} ${m[k].toFixed(2)}`));
     verifier('C1', mesures.length === 16 && !rates.length, 'huit teintes × clair et sombre : texte 4,5:1 au moins, grands aplats et pictogrammes 3:1', rates);
+    if (CAPTURES) fs.mkdirSync(CAPTURES, { recursive: true });
     if (CAPTURES) fs.writeFileSync(path.join(CAPTURES, 'contrastes.json'), JSON.stringify(mesures.map((m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 100) / 100 : v]))), null, 1));
     const nets = await p.evaluate(() => { const R = document.documentElement, lire = () => ['ok', 'warn', 'crit'].map((n) => getComputedStyle(R).getPropertyValue(`--${n}-rvb`).split(',').map(Number)); const s = lire(); R.dataset.theme = 'clair'; const c = lire(); R.dataset.theme = 'sombre'; return [s, c].map(([o, w, k]) => o[1] > o[0] && o[1] > o[2] && k[0] > k[1] * 1.5 && k[0] > k[2] * 1.5 && w[0] > w[2] * 2 && w[1] > w[2]); });
     verifier('C2', nets[0] && nets[1], 'vert, ambre et rouge restent vert, ambre et rouge dans les deux thèmes');
