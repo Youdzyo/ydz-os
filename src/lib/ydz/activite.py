@@ -105,8 +105,16 @@ def libelle(node, path, b, d):
             return "Musique de la tour : %s" % ("lecture" if b["allumee"] else "pause")
         return {"regler": "Musique de la tour : volume", "suivant": "Musique de la tour : morceau suivant",
                 "choisir": "Musique de la tour : morceau choisi",
-                "flash": "Musique de la tour : flash info",
+                "flash": "Musique de la tour : flash info", "playlist": "Musique de la tour : playlist",
                 "regler_auto": "Musique de la tour : réglages automatiques"}.get(a, "Musique de la tour")
+    if path == "/api/favoris":                    # 1.0.74 : rien du client n'est repris
+        return {"epingler": "Favori épinglé", "retirer": "Favori retiré", "ordonner": "Favoris rangés"}.get(
+            b.get("action") if isinstance(b.get("action"), str) else None, "Favoris")
+    if path == "/api/apparence":
+        return "Thème par défaut de la tour"
+    if path == "/api/playlists":
+        return {"playlist": "Playlist modifiée" if "id" in b else "Playlist créée", "supprimer": "Playlist supprimée",
+                "plage": "Playlists du matin et du soir : réglage"}.get(b.get("action") if isinstance(b.get("action"), str) else None, "Playlists")
     if path == "/api/horloge":                    # 1.0.57 : minuteur et réveil (le nom choisi n'est jamais repris)
         a = b.get("action") if isinstance(b.get("action"), str) else None
         if a == "minuteur" and type(b.get("duree_s")) is int and 0 < b["duree_s"] <= 86400:

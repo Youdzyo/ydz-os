@@ -47,7 +47,7 @@ CALME_S = 600                              # sans synchronisation, l'horloge est
 ICONES = ("moon", "door-open", "clapperboard", "sun", "music", "lightbulb", "laptop", "gamepad-2", "house", "bell", "timer", "sparkles")
 MODES = {"normal": (), "nuit": ("1h", "3h", "7h"), "absent": ("1h", "3h", "7h"), "cinema": ("1h", "3h", "7h"), "travail": ("1h", "2h", "4h")}
 DUREES = {"1h": "1 heure", "2h": "2 heures", "3h": "3 heures", "4h": "4 heures", "7h": "jusqu'à 7 h"}
-MUSIQUE = ("lecture", "pause", "suivant", "morceau", "volume")
+MUSIQUE = ("lecture", "pause", "suivant", "morceau", "volume", "playlist")      # 1.0.74 : playlist
 ECRAN = ("page", "auto", "allumer", "veille")
 PAGES = tuple(p for p in PAGES_TELE if p != "veilleuse")
 LANCEURS = {"session": "à la main", "ecran": "depuis l'écran", "jeton": "par un raccourci", "horaire": "à l'heure dite", "auto": "par une automatisation"}
@@ -146,6 +146,11 @@ def _v_musique(hub, a):
         return {"commande": c, "valeur": _borne(a, "valeur", (0, 100), "Volume")}
     if c == "morceau":
         return {"commande": c, "valeur": _borne(a, "valeur", (0, NB_MORCEAUX - 1), "Morceau")}
+    if c == "playlist":
+        i = a.get("valeur")
+        if not isinstance(i, str) or hub.playlists.trouver(i) is None:
+            raise ApiError(400, "Cette playlist n'existe plus.", "valeur")
+        return {"commande": c, "valeur": i}
     return {"commande": c}
 
 
@@ -444,7 +449,8 @@ class Routines:
     def _f_musique(self, c, a):
         k = a["commande"]
         self.hub.musique.agir({"lecture": {"action": "regler", "allumee": True}, "pause": {"action": "regler", "allumee": False}, "suivant": {"action": "suivant"},
-                               "volume": {"action": "regler", "volume": a.get("valeur")}, "morceau": {"action": "choisir", "morceau": a.get("valeur")}}[k])
+                               "volume": {"action": "regler", "volume": a.get("valeur")}, "morceau": {"action": "choisir", "morceau": a.get("valeur")},
+                               "playlist": {"action": "playlist", "id": a.get("valeur")}}[k])
 
     def _f_ecran(self, c, a):
         b = {"action": "tele", "commande": a["commande"]}
@@ -522,6 +528,7 @@ class Routines:
         apps = self.hub.node.apps
         return {"modes": [{"id": m, "nom": NOMS_MODES[m], "durees": list(d)} for m, d in MODES.items()], "pages": list(PAGES), "teintes": list(TEINTES),
                 "intensites": list(INTENSITES), "icones": list(ICONES), "morceaux": NB_MORCEAUX,
+                "playlists": [{"id": p["id"], "nom": p["nom"]} for p in self.hub.playlists.status()["playlists"]],      # 1.0.74
                 "favoris": [{"id": f["id"], "nom": f["nom"]} for f in self.hub.tableau.status()["favoris"]],
                 "pcs": [{"id": t["id"], "nom": str(t.get("nom") or "PC")[:40]} for t in self.hub.wol.targets()],
                 "apps": [{"id": i, "nom": apps.catalog[i].get("nom", i)} for i in sorted(apps._installed()) if i in apps.catalog],

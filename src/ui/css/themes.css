@@ -1,0 +1,109 @@
+/* YDZ — thèmes (1.0.74) : TOUTES les couleurs de l'interface sont ici, en variables. Chargée avant ydz.css.
+   L'attribut data-theme ("sombre" ou "clair") et data-accent sont posés sur <html> par js/theme-tot.js AVANT le premier affichage.
+   Sans eux (premier passage, JavaScript absent) : le thème sombre et l'accent « Braise », comme depuis la 1.0.0.
+
+   1. les teintes d'accent : pour chacune, quatre valeurs pour le sombre (--as-*) et quatre pour le clair (--ac-*) ;
+   2. les jetons du thème sombre, repris par les calques qui restent sombres quoi qu'il arrive (nuit, cadre photo, veilleuse…) ;
+   3. les jetons du thème clair.
+   Une teinte ou un jeton changé ici se vérifie avec securite/regression/1.0.74-themes.cjs (contrastes calculés).
+   Variables « -rvb » : la même couleur en trois nombres, pour rgba(var(--…-rvb), alpha). */
+
+/* ------------------------------------------------------------------------------------------- 1. teintes d'accent */
+:root, [data-accent="terracotta"] {   /* Braise */
+  --as: #d9713f; --as-rvb: 217, 113, 63; --as-clair: #f08d5c; --as-sur: #1b0c04; --as-texte: #f6c1a4;
+  --ac: #bd5423; --ac-rvb: 189, 84, 35; --ac-clair: #983d0b; --ac-sur: #ffffff; --ac-texte: #7a330d;
+}
+[data-accent="ambre"] {   /* Ambre */
+  --as: #e0a33d; --as-rvb: 224, 163, 61; --as-clair: #f3bd5f; --as-sur: #241a06; --as-texte: #f5d9a4;
+  --ac: #966000; --ac-rvb: 150, 96, 0; --ac-clair: #7c4e00; --ac-sur: #ffffff; --ac-texte: #664000;
+}
+[data-accent="sauge"] {   /* Forêt */
+  --as: #6aa877; --as-rvb: 106, 168, 119; --as-clair: #8cc79a; --as-sur: #0a1810; --as-texte: #bfe3c8;
+  --ac: #2f7a47; --ac-rvb: 47, 122, 71; --ac-clair: #226238; --ac-sur: #ffffff; --ac-texte: #1d5530;
+}
+[data-accent="lagon"] {   /* Lagon */
+  --as: #3fa9a3; --as-rvb: 63, 169, 163; --as-clair: #6fcbc5; --as-sur: #04191a; --as-texte: #b3e6e2;
+  --ac: #127874; --ac-rvb: 18, 120, 116; --ac-clair: #0c5f5b; --ac-sur: #ffffff; --ac-texte: #0a5350;
+}
+[data-accent="azur"] {   /* Océan */
+  --as: #4f90d0; --as-rvb: 79, 144, 208; --as-clair: #74b0e8; --as-sur: #06131f; --as-texte: #b9d8f5;
+  --ac: #2a6db0; --ac-rvb: 42, 109, 176; --ac-clair: #1f5e9d; --ac-sur: #ffffff; --ac-texte: #184b7d;
+}
+[data-accent="lilas"] {   /* Lilas */
+  --as: #a87fd0; --as-rvb: 168, 127, 208; --as-clair: #c4a0e8; --as-sur: #140a1f; --as-texte: #ddc9f3;
+  --ac: #7d4fb0; --ac-rvb: 125, 79, 176; --ac-clair: #6e41a0; --ac-sur: #ffffff; --ac-texte: #573281;
+}
+[data-accent="rose"] {   /* Rose */
+  --as: #d06a8e; --as-rvb: 208, 106, 142; --as-clair: #e890b0; --as-sur: #1f0a12; --as-texte: #f4c3d4;
+  --ac: #b03f68; --ac-rvb: 176, 63, 104; --ac-clair: #9d3159; --ac-sur: #ffffff; --ac-texte: #7d2546;
+}
+[data-accent="ardoise"] {   /* Ardoise */
+  --as: #9aa3ad; --as-rvb: 154, 163, 173; --as-clair: #bcc5ce; --as-sur: #0e1216; --as-texte: #d9dfe5;
+  --ac: #5a6572; --ac-rvb: 90, 101, 114; --ac-clair: #4c5663; --ac-sur: #ffffff; --ac-texte: #3c4550;
+}
+
+/* ------------------------------------------------------------------------------------------- 2. sombre (le défaut) */
+:root,
+:root[data-theme="clair"] :is(.nuit, .voile-veille, .alerte-ecran, .cadre-photo, .photo-jour, .galerie, .dlg-galerie, .aube, .sonnerie, .ev-calque, .ev-critique, .evm-disque, .mini-badge, .mj-fin, .ag-scene-bouton, .terminal-cadre, .toujours-sombre),
+:root[data-theme="clair"] .scene:has(> .ciel) :is(.accueil-tete, .signature) {
+  color-scheme: dark;
+  --fond: #000000; --surface: #0d0c0b; --surface-2: #151311; --surface-3: #201d1a;
+  --trait: rgba(255, 236, 220, 0.09); --trait-fort: rgba(255, 236, 220, 0.17);
+  --texte: #f5efe8; --texte-2: #b5aba0; --texte-3: #8f857b;
+  --accent: var(--as); --accent-rvb: var(--as-rvb); --accent-clair: var(--as-clair); --sur-accent: var(--as-sur); --accent-texte: var(--as-texte);
+  --accent-fond: rgba(var(--as-rvb), 0.14);
+  --ok: #86c79a; --ok-rvb: 134, 199, 154; --ok-texte: #a9dcb8;
+  --warn: #e9b44c; --warn-rvb: 233, 180, 76; --warn-texte: #f1cc84;
+  --crit: #f0645a; --crit-rvb: 240, 100, 90; --crit-texte: #ff9d95;
+  --crit-titre: #ffd9d5; --crit-appui: #ff8177; --sur-crit: #230806; --crit-message: #331613;
+  /* surfaces d'usage */
+  --surface-appui: #2a2622; --surface-appui-2: #332e29; --surface-champ: #080706; --surface-dialogue: #100e0d; --surface-message: #24201c;
+  --surface-clavier: #0b0a09; --surface-clavier-2: #171513; --surface-flot: #1d1916; --surface-flot-2: #26211d; --surface-scene-1: rgba(16, 18, 26, 0.74); --surface-scene-2: rgba(16, 18, 26, 0.86);
+  --sur-texte: #100e0c; --sur-texte-2: #5d554d; --sur-teinte: #14110f; --bouton-rond: #fff7f0; --texte-journal: #cfc6bb;
+  --ombre-rvb: 0, 0, 0; --ombre-k: 1; --voile: rgba(0, 0, 0, 0.74); --reflet: rgba(255, 255, 255, 0.04); --teinte-force: 100%;
+  /* teintes de sens : modes, pauses, pluie, jeux ; mode Invités ; graphiques */
+  --t-nuit: #9db4f0; --t-nuit-rvb: 157, 180, 240;
+  --t-cinema: #d79be8; --t-cinema-rvb: 215, 155, 232;
+  --t-travail: #7fc3d9; --t-travail-rvb: 127, 195, 217;
+  --t-soleil: #f0a36b; --t-soleil-rvb: 240, 163, 107;
+  --t-pause: #7fc3a9; --t-pause-rvb: 127, 195, 169;
+  --t-pluie: #8fbfe6; --t-pluie-rvb: 143, 191, 230;
+  --t-bleu: #5aa9e6; --t-bleu-rvb: 90, 169, 230;
+  --t-invites: #a9e0d6; --t-invites-fond: #17302f; --t-invites-trait: #3f8f85; --g-1: #6aa9ff; --g-2: #c58bff; --g-3: #4fd0b0;
+}
+/* La couleur du texte est héritée : un calque resté sombre dans une page claire la reprend. */
+:root[data-theme="clair"] :is(.nuit, .voile-veille, .alerte-ecran, .cadre-photo, .photo-jour, .galerie, .dlg-galerie, .aube, .sonnerie, .ev-calque, .ev-critique, .evm-disque, .mini-badge, .mj-fin, .ag-scene-bouton, .terminal-cadre, .toujours-sombre),
+:root[data-theme="clair"] .scene:has(> .ciel) :is(.accueil-tete, .signature) { color: var(--texte); }
+
+/* Un élément qui porte sa propre teinte (le choix d'une teinte dans les réglages) reprend les jetons d'accent à partir d'elle. */
+.accent-choix { --accent: var(--as); --accent-rvb: var(--as-rvb); --accent-clair: var(--as-clair); --sur-accent: var(--as-sur); }
+:root[data-theme="clair"] .accent-choix { --accent: var(--ac); --accent-rvb: var(--ac-rvb); --accent-clair: var(--ac-clair); --sur-accent: var(--ac-sur); }
+/* Les deux fonds, côte à côte, pour l'aperçu des thèmes. */
+:root { --ex-sombre: #000000; --ex-sombre-carte: #201d1a; --ex-clair: #f4f0ea; --ex-clair-carte: #d9cfc3; }
+
+/* ------------------------------------------------------------------------------------------- 3. clair */
+:root[data-theme="clair"] {
+  color-scheme: light;
+  --fond: #f4f0ea; --surface: #fffdfa; --surface-2: #f1ebe3; --surface-3: #e6ded4;
+  --trait: rgba(74, 48, 26, 0.13); --trait-fort: rgba(74, 48, 26, 0.24);
+  --texte: #1f1914; --texte-2: #51483f; --texte-3: #655b51;
+  --accent: var(--ac); --accent-rvb: var(--ac-rvb); --accent-clair: var(--ac-clair); --sur-accent: var(--ac-sur); --accent-texte: var(--ac-texte);
+  --accent-fond: rgba(var(--ac-rvb), 0.1);
+  --ok: #1f6b3a; --ok-rvb: 31, 107, 58; --ok-texte: #1d6136;
+  --warn: #7d5000; --warn-rvb: 125, 80, 0; --warn-texte: #734a00;
+  --crit: #b02a21; --crit-rvb: 176, 42, 33; --crit-texte: #a1261e;
+  --crit-titre: #7d1a13; --crit-appui: #97211a; --sur-crit: #ffffff; --crit-message: #fbe4e1;
+  --surface-appui: #dbd1c5; --surface-appui-2: #cfc4b6; --surface-champ: #ffffff; --surface-dialogue: #fffdfa; --surface-message: #fffdfa;
+  --surface-clavier: #e9e2d8; --surface-clavier-2: #d9cfc3; --surface-flot: #fffdfa; --surface-flot-2: #ece5db; --surface-scene-1: rgba(255, 253, 250, 0.94); --surface-scene-2: rgba(255, 253, 250, 0.96);
+  --sur-texte: #fffdfa; --sur-texte-2: #cfc6bb; --sur-teinte: #ffffff; --bouton-rond: #ffffff; --texte-journal: #453d35;
+  --ombre-rvb: 74, 48, 26; --ombre-k: 0.36; --voile: rgba(48, 34, 22, 0.46); --reflet: rgba(255, 255, 255, 0.7); --teinte-force: 58%;
+  /* teintes de sens : modes, pauses, pluie, jeux ; mode Invités ; graphiques */
+  --t-nuit: #3b54a5; --t-nuit-rvb: 59, 84, 165;
+  --t-cinema: #833a9b; --t-cinema-rvb: 131, 58, 155;
+  --t-travail: #19647b; --t-travail-rvb: 25, 100, 123;
+  --t-soleil: #984609; --t-soleil-rvb: 152, 70, 9;
+  --t-pause: #1c674d; --t-pause-rvb: 28, 103, 77;
+  --t-pluie: #21629a; --t-pluie-rvb: 33, 98, 154;
+  --t-bleu: #2a6fa9; --t-bleu-rvb: 42, 111, 169;
+  --t-invites: #17524b; --t-invites-fond: #d9efec; --t-invites-trait: #3f8f85; --g-1: #2f6fcb; --g-2: #8445c7; --g-3: #1b8069;
+}

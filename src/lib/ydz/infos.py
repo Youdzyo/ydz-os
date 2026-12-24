@@ -8,6 +8,13 @@ l'écran de la tour).
   d'une liste FERMÉE), tous_les (un flash tous les N morceaux), nombre (titres par flash).
   Titres : en MÉMOIRE seulement (aucune écriture disque par récupération).
 
+1.0.74 : « entre » (entre deux morceaux ; vrai au départ, comme avant) et « fixe » : un flash à heure fixe, matin et soir, éteints au
+départ. À l'heure dite, l'écran de la tour lit les titres (commande « flash_seul » de musique.py) : la musique n'est ni lancée ni coupée.
+Jamais pendant la nuit de l'écran, le mode Invités, une sonnerie, ni les modes Nuit, Absent, Cinéma et Vacances. L'heure passée se rattrape
+5 minutes, jamais plus ; rien n'est écrit au passage de l'heure. Les titres suivent la MÊME cadence qu'avant (une récupération par demi-heure
+au plus, toutes causes confondues) : les deux flashs du jour ajoutent au plus deux récupérations quand personne n'écoute de musique, et le
+total ne dépasse jamais ce que la 1.0.49 fait en jouant de la musique. En économie de données, ils lisent les titres déjà là, ou se taisent.
+
 Sécurité — c'est la tour (root) qui contacte un site :
   - les adresses sont écrites ICI, en dur, en HTTPS ; le client ne choisit qu'une clé de la liste (jamais une
     adresse, un hôte ou un chemin) ;
@@ -30,7 +37,9 @@ import xml.etree.ElementTree as ET
 from urllib.parse import urljoin, urlsplit
 
 from .core import ApiError
+from .horloge import JOURS, RE_HEURE
 from .majydz import hote_autorise
+from .routines import Garde, echeance
 
 CLE = "infos_flash"
 # Liste FERMÉE des sources : clé -> (nom affiché, adresse du flux). Rien d'autre n'est jamais contacté.
@@ -43,6 +52,10 @@ ORDRE = ("franceinfo", "lemonde", "france24")
 SOURCE_DEFAUT = "franceinfo"
 TOUS_LES = (2, 10, 3)            # bornes et valeur par défaut : un flash tous les N morceaux
 NOMBRE = (1, 5, 3)               # titres lus par flash
+
+FIXES = {"matin": "08:00", "soir": "19:30"}      # 1.0.74 : heures proposées, éteintes
+FIXE_VERIF_S, FIXE_PATIENCE_S = 5, 45            # coup d'œil à l'heure ; attente des titres avant de lire ceux qu'on a
+SILENCE = ("nuit", "absent", "cinema", "vacances")
 
 TAILLE_MAX = 512 * 1024          # octets d'un flux, au plus
 DELAI = 8                        # secondes (connexion, puis chaque lecture)
@@ -202,6 +215,9 @@ class Infos:
         self.fils = 0                    # nombre de fils de récupération lancés (essais)
         self.requetes = 0                # nombre de requêtes HTTP émises (essais)
         self.n_simule = 0
+        self.garde = Garde(self.sys)     # 1.0.74 : flash à heure fixe
+        self._faits = {q: int(self.sys.now()) for q in FIXES}      # en mémoire : une heure d'avant le démarrage ne se rattrape pas
+        self._fixe_vu = self._fixe = None
         # Couche « récupérer des octets » : Systeme.http_brut sur la tour ; flux factice en simulation. Les essais
         # la remplacent (faux serveur local) : même signature (méthode, url, en-têtes, timeout=, max_octets=).
         self.brut = self._brut_simule if getattr(self.sys, "sim", False) else self._brut_reel
@@ -213,10 +229,20 @@ class Infos:
         return {"actif": r.get("actif") if isinstance(r.get("actif"), bool) else False,
                 "source": r.get("source") if r.get("source") in SOURCES else SOURCE_DEFAUT,
                 "tous_les": r.get("tous_les") if entier(r.get("tous_les"), TOUS_LES[0], TOUS_LES[1]) else TOUS_LES[2],
-                "nombre": r.get("nombre") if entier(r.get("nombre"), NOMBRE[0], NOMBRE[1]) else NOMBRE[2]}
+                "nombre": r.get("nombre") if entier(r.get("nombre"), NOMBRE[0], NOMBRE[1]) else NOMBRE[2],
+                "entre": r.get("entre") is not False, "fixe": self._fixes(r.get("fixe"))}
+
+    @staticmethod
+    def _fixes(d):
+        d, out = d if isinstance(d, dict) else {}, {}
+        for q, heure in FIXES.items():
+            x = d.get(q) if isinstance(d.get(q), dict) else {}
+            h = x.get("heure")
+            out[q] = {"actif": x.get("actif") is True, "heure": h if isinstance(h, str) and RE_HEURE.fullmatch(h) else heure}
+        return out
 
     def _sauver(self, r):
-        self.state.set(CLE, {k: r[k] for k in ("actif", "source", "tous_les", "nombre")})
+        self.state.set(CLE, {k: r[k] for k in ("actif", "source", "tous_les", "nombre", "entre", "fixe")})
 
     # --- qui écoute ? ------------------------------------------------------------------------------------
     def quelqu_un_ecoute(self):
@@ -242,7 +268,7 @@ class Infos:
             titres = list(self.titres) if r["actif"] and self.titres_source == r["source"] else []
             d = {"actif": r["actif"], "source": r["source"],
                  "sources": [{"cle": k, "nom": SOURCES[k][0]} for k in ORDRE],
-                 "tous_les": r["tous_les"], "nombre": r["nombre"], "titres": titres,
+                 "tous_les": r["tous_les"], "nombre": r["nombre"], "entre": r["entre"], "fixe": r["fixe"], "titres": titres,
                  "maj": self.maj if self.titres_source == r["source"] else None,
                  "etat": self.etat, "erreur": ERREURS.get(self.erreur) if self.etat == "echec" else None,
                  "en_cours": self.en_cours, "bornes": {"tous_les": list(TOUS_LES[:2]), "nombre": list(NOMBRE[:2])}}
@@ -275,14 +301,15 @@ class Infos:
         self.peut_etre_recuperer()
         return self.status()
 
-    def peut_etre_recuperer(self, force=False):
-        """Lance un fil de récupération si tout le permet. Renvoie (lancé ?, secondes d'attente)."""
+    def peut_etre_recuperer(self, force=False, fixe=False):
+        """Lance un fil de récupération si tout le permet. Renvoie (lancé ?, secondes d'attente). `fixe` (1.0.74) : pour un flash à heure
+        fixe : personne n'écoute peut-être, mais la cadence et l'économie de données valent toujours."""
         r = self.reglages()
         if not r["actif"]:
             return False, 0
         if not force and self._eco():                 # 1.0.59 : mode économie de données : rien tout seul
             return False, 0
-        if not force and not self.quelqu_un_ecoute():
+        if not force and not fixe and not (r["entre"] and self.quelqu_un_ecoute()):
             return False, 0
         with self.lock:
             if self.en_cours:
@@ -301,6 +328,40 @@ class Infos:
                 self.en_cours = False
             return False, APRES_ECHEC
         return True, 0
+
+    # --- heure fixe (1.0.74) --------------------------------------------------------------------------------
+    def _silence(self):
+        """Un flash à heure fixe ne parle pas la nuit, ni devant des invités, ni par-dessus une sonnerie, ni dans une maison vide."""
+        h = self.hub
+        return h.modes.actif() in SILENCE or bool(h.maison.nuit()["en_cours"]) or h.invites.actif() or h.horloge.sonnerie is not None
+
+    def tick(self):
+        """Boucle du hub. Ne lève jamais, n'écrit rien."""
+        try:
+            self.garde.tick()
+            t = self.sys.monotonic()
+            if self._fixe is None and self._fixe_vu is not None and t - self._fixe_vu < FIXE_VERIF_S:
+                return
+            self._fixe_vu = t
+            r = self.reglages()
+            if self._fixe is None:
+                for q, x in r["fixe"].items():
+                    c = echeance(x["heure"], JOURS, self.sys.now()) if r["actif"] and x["actif"] else None
+                    if self.garde.due(c, self._faits[q]):
+                        self._faits[q] = c
+                        if not self._silence():
+                            self._fixe = t
+                            self.peut_etre_recuperer(fixe=True)
+                return
+            if self.en_cours and t - self._fixe < FIXE_PATIENCE_S:
+                return
+            self._fixe = None
+            if r["actif"] and self.status()["titres"] and not self._silence():
+                self.hub.musique.flash_seul()
+                self.hub.publier()
+        except Exception as ex:                       # noqa: BLE001
+            self._fixe = None
+            print("ydzd : flash info à heure fixe : %r" % ex, flush=True)
 
     # --- récupération (fil à part) -------------------------------------------------------------------------
     def _brut_simule(self, methode, url, entetes=None, timeout=DELAI, max_octets=None):
@@ -373,9 +434,9 @@ class Infos:
             d = self.status()
             d.update({"lance": lance, "attente_s": attente})
             return d
-        champs = [k for k in ("actif", "source", "tous_les", "nombre") if k in b]
+        champs = [k for k in ("actif", "source", "tous_les", "nombre", "entre", "fixe") if k in b]
         if not champs:
-            raise ApiError(400, "Indique « actif », « source », « tous_les » ou « nombre ».", "champ")
+            raise ApiError(400, "Indique « actif », « source », « tous_les », « nombre », « entre » ou « fixe ».", "champ")
         if "actif" in b and not isinstance(b["actif"], bool):
             raise ApiError(400, "« actif » doit valoir vrai ou faux.", "actif")
         if "source" in b and (not isinstance(b["source"], str) or b["source"] not in SOURCES):
@@ -384,9 +445,20 @@ class Infos:
             raise ApiError(400, "« tous_les » : un entier de %d à %d." % TOUS_LES[:2], "tous_les")
         if "nombre" in b and not entier(b["nombre"], NOMBRE[0], NOMBRE[1]):
             raise ApiError(400, "« nombre » : un entier de %d à %d." % NOMBRE[:2], "nombre")
+        if "entre" in b and not isinstance(b["entre"], bool):
+            raise ApiError(400, "« entre » doit valoir vrai ou faux.", "entre")
+        f = b.get("fixe")
+        if "fixe" in b and (not isinstance(f, dict) or not f or any(
+                q not in FIXES or not isinstance(x, dict) or not x or set(x) - {"actif", "heure"} or not isinstance(x.get("actif", False), bool)
+                or not isinstance(x.get("heure", "08:00"), str) or not RE_HEURE.fullmatch(x.get("heure", "08:00")) for q, x in f.items())):
+            raise ApiError(400, "« fixe » : matin et soir, chacun « actif » (vrai ou faux) et « heure » (07:30).", "fixe")
         with self.lock:
             r = self.reglages()
-            r.update({k: b[k] for k in champs})
+            if "fixe" in b:                            # une heure déjà passée aujourd'hui attend demain
+                for q in f:
+                    r["fixe"][q].update(f[q])
+                    self._faits[q] = int(self.sys.now())
+            r.update({k: b[k] for k in champs if k != "fixe"})
             self._sauver(r)
             if not r["actif"]:                         # éteint : on oublie les titres (rien ne reste en mémoire)
                 self.titres, self.titres_source, self.maj = [], None, None

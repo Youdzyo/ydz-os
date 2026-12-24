@@ -21,7 +21,7 @@ import agents from "./vues/agents.js";
 import iphone from "./vues/iphone.js";
 import rapport from "./vues/rapport.js";                                    // 1.0.60 : rapport du mois
 import ecran from "./vues/ecran.js";                                        // 1.0.68 : télécommande de l'écran de la tour
-import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites, ordreRecent } from "./ecran.js";   // 1.0.68
+import { calquesEcran, etatEcran, actionsEcran, pastilleInvites, invites, ordreRecent, ecranTour } from "./ecran.js";   // 1.0.68
 import { actionsTableau } from "./tableau.js";                              // 1.0.68 : post-it, comptes à rebours, favoris
 import journee from "./vues/journee.js";                                    // 1.0.69 : page « Quotidien »
 import { actionsJournee, etatJournee } from "./journee.js";                 // 1.0.69 : courses, Pomodoro (écran de la tour, accueil)
@@ -34,7 +34,7 @@ import sante from "./vues/sante.js";                                        // 1
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette } from "./palette.js";
 import { raccourcisClavier } from "./raccourcis.js";
-import { appliquerSauvegarde as appliquerAccent } from "./apparence.js";
+import * as apparence from "./apparence.js";                                // 1.0.74 : thème clair ou sombre, accent
 import * as verrou from "./verrou.js";
 import { creerVeilleVersion } from "./veille-version.js";
 import { panneauMusique, actionsMusique } from "./musique.js";   // 1.0.42 : musique de fond (interface seule)
@@ -62,7 +62,7 @@ const MENU = [
   ["reglages", "Réglages", "settings"],
 ];
 const racine = document.getElementById("ydz");
-appliquerAccent();   // 1.0.34 : applique la couleur d'accent choisie sur cet appareil, avant le premier rendu
+apparence.demarrer(() => rendre());   // 1.0.74 : le thème est déjà posé (theme-tot.js) ; ici, il suit l'heure et l'appareil
 const vueCourante = () => VUES[S.route.vue] || accueil;
 
 // --------------------------------------------------------------------------------------- coque
@@ -326,6 +326,7 @@ let premierEtat = true;
 function etatRecu(e) {
   S.etat = e;
   suivreVersion(e);
+  apparence.suivreEtat(e, ecranTour());               // 1.0.74 : défaut de la tour, soleil, nuit de l'écran
   if (e.labo?.nom && document.title !== e.labo.nom) document.title = e.labo.nom;   // 1.0.13 : « Home Pi Lab »
   // écran HDMI : curseur de la souris visible si Réglages > Écran le demande (1.0.12)
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && e.affichage?.curseur));
@@ -497,6 +498,7 @@ async function lancer() {
     return;
   }
   S.etat = premier;
+  apparence.suivreEtat(premier, ecranTour());
   suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);

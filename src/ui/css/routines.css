@@ -17,7 +17,7 @@
 .rt-marques { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .rt-marques:empty { display: none; }
 .rt-marques i { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-clair); font-style: normal; font-size: 14.5px; }
-.rt-marques i.rate { color: #f1cc84; }
+.rt-marques i.rate { color: var(--warn-texte); }
 .rt-marques .ic { flex: none; width: 16px; height: 16px; }
 .rt-auto { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; padding: 16px 16px 16px 18px; }
 .rt-auto.off .rt-corps-carte { opacity: 0.55; }
@@ -46,7 +46,7 @@
 .rt-puces-texte { display: grid; gap: 10px; padding-left: 20px; list-style: disc; color: var(--texte-2); line-height: 1.4; }
 .rt-aide { display: flex; align-items: flex-start; gap: 9px; color: var(--texte-3); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .rt-aide .ic { flex: none; width: 17px; height: 17px; margin-top: 2px; }
-.rt-aide.rate { color: #f1cc84; }
+.rt-aide.rate { color: var(--warn-texte); }
 .rt-heures { display: flex; gap: 10px; }
 .rt-heures .qr-heure { flex: 1 1 0; }
 .rt-ouvrir summary { min-height: 44px; display: flex; align-items: center; color: var(--accent-clair); font-weight: 600; cursor: pointer; }
@@ -79,7 +79,7 @@
 .rt-etape b { flex: none; width: 1.3em; color: var(--texte-3); font-size: 15px; }
 .rt-etape .ic { flex: none; width: 21px; height: 21px; color: var(--accent-clair); }
 .rt-etape span { flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.rt-etape small { display: block; color: #f1cc84; font-weight: 400; font-size: 14px; }
+.rt-etape small { display: block; color: var(--warn-texte); font-weight: 400; font-size: 14px; }
 .rt-si em { flex: none; }
 .rt-si > span { min-width: 0; }
 .rt-si { display: flex; gap: 10px; font: 600 19px/1.3 var(--titre); overflow-wrap: anywhere; }
