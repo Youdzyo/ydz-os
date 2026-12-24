@@ -32,8 +32,8 @@ CLE = "codes_invites"
 DUREES = {"1h": 3600, "3h": 3 * 3600, "6h": 6 * 3600, "1j": 86400, "3j": 3 * 86400, "7j": 7 * 86400}
 DROITS = (("accueil", "Voir l'accueil réduit", "L'heure, la météo, et si la tour va bien. Aucun détail."),
           ("musique", "Piloter la musique", "Lecture, pause, morceau suivant, volume jusqu'à 70."),
-          ("minuteur", "Lancer un minuteur", "Un à la fois. Il sonne sur l'écran de la tour."),
-          ("message", "Afficher un message à l'écran", "Un par minute, signé « Invité ». Il ne rallume pas l'écran."),
+          ("minuteur", "Lancer un minuteur", "Un à la fois. Il sonne sur l'écran de la tour, sans le rallumer la nuit."),
+          ("message", "Afficher un message à l'écran", "Un par minute, deux en attente au plus, signé « Invité ». Il ne rallume pas l'écran."),
           ("jeu", "Voir comment rejoindre le jeu", "S'il est en marche, et l'adresse que tu donnes déjà à tes visiteurs."))
 IDS_DROITS = tuple(d[0] for d in DROITS)
 CODES_MAX, SESSIONS_MAX = 3, 5             # codes en même temps ; sessions par code

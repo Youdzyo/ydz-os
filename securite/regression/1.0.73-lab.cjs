@@ -346,7 +346,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     // A73-11, A73-20 : ni adresse de cible, ni lien secret
     await req('POST', '/api/sondes', { action: 'cible', nom: 'Webhook', type: 'http', adresse: 'https://nas.local:5001/JETONSECRET' }, { Authorization: `Bearer ${(await req('POST', '/api/auth/connexion', { pin: PIN }, J)).j.jeton}`, ...J });
     await aller(p, 'pi'); await aller(p, 'sondes'); await attendre(async () => /Webhook/.test(await texte(p)));
-    const cachee = await texte(p); await capture(p, 'ecran-1024-sondes.png');
+    const cachee = await texte(p); await p.mouse.click(500, 300); await pause(700); await capture(p, 'ecran-1024-sondes.png');
     await p.evaluate(() => { location.hash = '#/reglages/visiteurs'; }); await attendre(async () => /Voir avec le code/.test(await texte(p, '.scene')));
     verifier('G5', /Webhook/.test(cachee) && /adresse cachée/.test(cachee) && !/JETONSECRET|nas\.local/.test(await p.content()) && /Voir avec le code/.test(await texte(p, '.scene')) && !(await p.$('[data-action="pe-case"]')), 'écran sans code : le nom et l\'état des cibles, pas leur adresse ; ni lien secret, ni composition de la page d\'état', cachee.slice(0, 200));
     verifier('G2', luesE.some(([u, c]) => u === '/api/events' && c === 200), 'l\'écran garde son flux d\'événements');

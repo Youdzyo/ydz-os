@@ -527,6 +527,8 @@ CHAMPS = {"texte": "texte", "couleur": "couleur", "date": "date", "icone": "icô
           "utilisateur": "compte", "actions": "actions", "horaire": "horaire", "ecran": "lançable depuis l'écran sans code", "jeton": "lançable par Siri", "declencheur": "déclencheur", "quoi": "ce qu'elle fait",
           "delai_min": "délai entre deux départs", "vacances": "pendant le mode Vacances", "absent": "pendant le mode Absent", "tiers": "« Permettre quand même »", "refs": "appareils", "type": "type",
           "adresse": "adresse", "port": "port", "intervalle_min": "minutes entre deux sondes", "nom": "nom", "fixe": "PC principal", "": "réglage"}
+MOTS = {"mode": "mode", "duree": "pendant", "favori": "minuteur favori", "commande": "ordre", "valeur": "valeur", "page": "page", "teinte": "teinte", "intensite": "force", "minutes": "minutes", "eteindre": "éteindre",
+        "texte": "texte", "cible": "PC", "app": "app", "sens": "ordre", "quand": "au", "decalage": "minutes de décalage", "seuil": "à partir de", "alerte": "alerte"}
 VOLATILS = ("id", "modifie", "corrige")                      # ni affichés, ni comparés : le numéro interne, et la date du dernier enregistrement
 
 
@@ -536,14 +538,14 @@ def dire(v):
     if isinstance(v, list):
         return " ; ".join(dire(x) for x in v) or "rien"
     if isinstance(v, dict):
-        return ", ".join("%s %s" % (LIBELLES.get(k, CHAMPS.get(k, k)), dire(x)) for k, x in v.items() if k not in VOLATILS)
+        return ", ".join("%s : %s" % (LIBELLES.get(k, CHAMPS.get(k, MOTS.get(k, k))), dire(x)) for k, x in v.items() if k not in VOLATILS)
     return "rien" if v in (None, "") else str(v)[:120]
 
 
 def dire_action(a):
     from .routines import VERIFIER
     t = a.get("type")
-    return (VERIFIER[t][2] if isinstance(t, str) and t in VERIFIER else str(t)[:40]) + "".join(" (%s)" % x for x in [", ".join("%s %s" % (k, dire(v)) for k, v in sorted(a.items()) if k != "type")] if x)
+    return (VERIFIER[t][2] if isinstance(t, str) and t in VERIFIER else str(t)[:40]) + "".join(" (%s)" % x for x in [", ".join("%s : %s" % (MOTS.get(k, k), dire(v)) for k, v in sorted(a.items()) if k != "type" and v is not None)] if x)
 
 
 def _fiches(genre, l, titre=None, **dits):
@@ -611,7 +613,7 @@ def difference(avant, apres):
     for f in apres:
         a = next((x for x in reste if x[0] == f[0] and x[2] == f[2]), None) or next((x for x in reste if x[:2] == f[:2] and not any(y[2] == x[2] and y[0] == x[0] for y in apres)), None)
         if a is None:
-            out.append(("Ajouté : %s%s" % (f[1], " : " + ", ".join("%s %s" % (CHAMPS.get(k, k), d) for k, (v, d) in f[3].items() if k and k != "nom" and v not in (None, "", [], False)) if f[3] else ""), ["+", f[1], {k: v for k, (v, _) in f[3].items()}]))
+            out.append(("Ajouté : %s%s" % (f[1], " : " + ", ".join("%s : %s" % (CHAMPS.get(k, k), d) for k, (v, d) in f[3].items() if k and k != "nom" and v not in (None, "", [], False)) if f[3] else ""), ["+", f[1], {k: v for k, (v, _) in f[3].items()}]))
             continue
         reste.remove(a)
         for k in list(f[3]) + [x for x in a[3] if x not in f[3]]:

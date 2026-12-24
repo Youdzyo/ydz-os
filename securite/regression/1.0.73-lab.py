@@ -886,6 +886,17 @@ def section_verrou():
     e.s.m += 13 * 3600
     e.h.auth.sessions[e.sess]["signe"] = e.s.m
     verifier("V9", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "et une session de plus de 12 heures, même page ouverte et « Jamais »")
+    # le verrouillage ne coupe ni une routine en cours (1.0.71), ni la scène de l'écran (1.0.72)
+    e = Essai()
+    e.tel("POST", "/api/routines", {"action": "routine", "nom": "Longue", "icone": "moon", "actions": [{"type": "attendre", "minutes": 10}, {"type": "message", "texte": "Fin de la routine", "minutes": 5}]})
+    c = e.tel("POST", "/api/routines", {"action": "lancer", "id": e.h.routines.liste()[0]["id"]})[0]
+    e.h.routines.tick()
+    j, encours = e.sess, len(e.h.routines.courantes)
+    for _ in range(130):
+        e.avance(5)
+        e.h.routines.tick()
+    m = [x["texte"] for x in e.h.ecran_vivant.file]
+    verifier("V11", c == 200 and encours == 1 and not e.h.auth.valid(j) and m == ["Fin de la routine"] and e.ecran("GET", "/api/scene")[0] == 200, "session verrouillée pendant une routine de dix minutes : la routine va au bout, la scène de l'écran reste", (c, encours, m))
     e = Essai()
     r = [e.ecran("POST", "/api/auth/verrou", {"fond_min": x})[0] for x in (1, 5, 30, 1)]
     verifier("V10", r == [200, 401, 401, 200], "« app cachée » : l'écran sans code peut raccourcir, pas allonger", r)

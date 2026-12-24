@@ -112,7 +112,7 @@ const heureDe = (t) => new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2
 function calqueMessage(m, attente) {
   const n = [...m.texte].length;
   return `<div class="ev-calque ev-message ${n <= 18 ? "court" : n <= 60 ? "moyen" : "long"}" data-cle="ev-m-${m.id}" role="alertdialog" aria-label="Message" data-action="ev-message-fermer" data-id="${m.id}">
-    <p class="ev-sur">${ic("message-square")}${m.par === "siri" ? "Dicté à Siri" : "Message"} · ${heureDe(m.depuis)}</p>
+    <p class="ev-sur">${ic("message-square")}${m.par === "siri" ? "Dicté à Siri" : m.par === "invite" ? "D'un invité" : "Message"} · ${heureDe(m.depuis)}</p>
     <p class="ev-texte">${esc(m.texte)}</p>
     <p class="ev-pied">${ic("touche")}Touche l'écran pour fermer${attente ? ` · ${attente} autre${attente > 1 ? "s" : ""} ensuite` : ""}</p>
   </div>`;

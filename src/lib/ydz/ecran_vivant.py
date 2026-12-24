@@ -346,7 +346,7 @@ class EcranVivant:
             m = self.file[0] if self.file and self.file[0]["debut"] is not None else None
             message = None
             if m is not None:
-                message = {"id": m["id"], "texte": m["texte"], "depuis": m["depuis"], "par": m["par"],
+                message = {"id": m["id"], "texte": m["texte"], "depuis": m["depuis"], "par": "invite" if m["jeton"] == "invites" else m["par"],
                            "fin": int(round(now + m["minutes"] * 60 - (t - m["debut"]))) if m["minutes"] else None}
             v = self.veilleuse
             r = self.reglages()
