@@ -1629,11 +1629,30 @@ def section_flux(e, ports):
         x.close()
 
 
+# ===================================================================================================== G. le simulateur ne sort pas
+def section_garde():
+    """A73-06 : en dernier : rien de ce qui précède n'a tenté de sortir ; puis chaque porte de sortie, essayée exprès."""
+    from ydz import sim
+    avant = list(sim.SORTIES_REFUSEES)
+    verifier("G1", not avant, "tous ces essais : aucune connexion ni aucun nom hors de 127.0.0.1, même tentés", avant[:10])
+    e = Essai()
+    r = [e.s.tcp_ouvert("192.168.1.35", 22), e.s.tcp_ouvert("192.168.1.35", 445), e.s.http("GET", "http://192.168.1.35/"), e.s.http("GET", "https://exemple.fr/"), e.s.sonde("192.168.1.35", 80), e.h.wol._online("192.168.1.35") in (True, False, None)]
+    verifier("G2", r == [False, False, (0, None), (0, None), None, True] and not sim.SORTIES_REFUSEES, "le simulateur répond de lui-même pour une adresse d'exemple, sans rien ouvrir", (r, sim.SORTIES_REFUSEES))
+    refus_ = []
+    for fn in (lambda: socket.create_connection(("192.168.1.35", 22), 0.2), lambda: socket.create_connection(("exemple.fr", 80), 0.2), lambda: socket.getaddrinfo("nas.local", 80),
+               lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("192.168.1.255", 9)), lambda: sysapi.System.sonde(None, "192.168.1.35", 80, None, 0.2)):
+        try:
+            refus_.append(fn())
+        except OSError as ex:
+            refus_.append(type(ex).__name__)
+    verifier("G3", refus_ == ["OSError", "gaierror", "gaierror", "OSError", None] and len(sim.SORTIES_REFUSEES) == 5, "et la garde refuse au niveau des sockets : TCP, noms, UDP", (refus_, sim.SORTIES_REFUSEES))
+
+
 if __name__ == "__main__":
     voulues = next((a[10:].split(",") for a in sys.argv if a.startswith("--section=")), None)      # --section=verrou,invite : seulement celles-là
     tour = []
     for nom_, fn_ in (("defaut", section_defaut), ("acces", lambda: tour.extend(section_acces())), ("labo", section_labo), ("sondes", section_sondes), ("bilan", section_bilan), ("journal", section_journal), ("verrou", section_verrou),
-                      ("bons", section_bons), ("invite", section_invite), ("transfert", section_transfert), ("page", section_page), ("flux", lambda: section_flux(*(tour or section_acces())))):
+                      ("bons", section_bons), ("invite", section_invite), ("transfert", section_transfert), ("page", section_page), ("flux", lambda: section_flux(*(tour or section_acces()))), ("garde", section_garde)):
         if voulues is None or nom_ in voulues:
             t_ = time.time()
             fn_()
