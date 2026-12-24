@@ -139,7 +139,8 @@ const petitesCibles = (sel) => [...document.querySelectorAll(`${sel} button, ${s
     await p.fill('[data-champ="ed_nom"]', 'Poubelle verte');
     await p.tap('[data-action="qr-freq"][data-v="2semaines"]');
     await pause(200);
-    await p.tap('[data-action="qr-jour"][data-j="jeu"]');
+    // le jour d'aujourd'hui est déjà coché à l'ouverture : un jeudi, toucher « jeu » le décocherait (l'essai échouait chaque jeudi)
+    if (!(await p.evaluate(() => document.querySelector('[data-action="qr-jour"][data-j="jeu"]').getAttribute('aria-pressed') === 'true'))) await p.tap('[data-action="qr-jour"][data-j="jeu"]');
     await p.tap('[data-action="qr-annonce"][data-v="son"]');
     await pause(200);
     r = await p.evaluate((f) => ({ large: document.documentElement.scrollWidth, petits: (new Function(`return (${f})`)())('.qr-editeur'),
