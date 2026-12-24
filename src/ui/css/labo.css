@@ -40,10 +40,11 @@
 
 /* la maison */
 .lb-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.lb-piece, .lb-piece ul { grid-template-columns: minmax(0, 1fr); }      /* A73-17 : un nom de 40 caractères ne pousse plus la carte */
 .lb-piece { display: grid; gap: 8px; padding: 14px 14px 12px; min-width: 0; align-content: start; }
 .lb-piece header { display: flex; align-items: center; gap: 11px; min-height: 44px; }
 .lb-piece header > .ic { width: 24px; height: 24px; color: var(--accent-clair); }
-.lb-piece h2 { flex: 1; min-width: 0; font: 600 19px/1.2 var(--titre); overflow-wrap: anywhere; }
+.lb-piece h2 { flex: 1; min-width: 0; font: 600 19px/1.2 var(--titre); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .lb-piece header small { color: var(--texte-3); font-size: 14.5px; white-space: nowrap; }
 .lb-piece .btn.rond { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
 .lb-piece ul { display: grid; gap: 6px; }
@@ -51,6 +52,7 @@
 .lb-piece li button:active { background: var(--surface-3); }
 .lb-piece li .ic { width: 20px; height: 20px; color: var(--texte-3); }
 .lb-piece li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-piece li small, .lb-piece li .lb-point, .lb-piece li .ic { flex: none; }
 .lb-piece li small { color: var(--texte-3); font-size: 14.5px; }
 .lb-page p .lien-texte, .lb-pied .lien-texte { margin-left: 0; }
 .lb-vide { padding: 6px 2px 8px; color: var(--texte-3); font-size: 16px; }

@@ -337,6 +337,7 @@ def section_acces():
     return e, ports
 
 
+CLE_MODE_INVITES = __import__("ydz.invites", fromlist=["x"]).CLE
 LA_MIENNE = re.compile(r"/api/(labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite)(/|$)")
 
 
@@ -706,6 +707,26 @@ def section_bilan():
     e.s.which = w
     l = BI.lire_ports('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("python3",pid=1,fd=3))\nLISTEN 0 5 [::1]:631 [::]:*\nLISTEN 0 5 192.168.1.10%eth0:4444 0.0.0.0:* users:(("<b>x</b>",pid=2,fd=1))\nn\'importe quoi\nLISTEN 0 5 0.0.0.0:99999 x')
     verifier("B7", [(x["port"], x["portee"]) for x in l] == [(80, "partout"), (631, "tour"), (4444, "reseau")] and "<" not in l[2]["programme"], "lecture de ss : portées, lignes fausses et noms hostiles", l)
+    # A73-18 : ce que le bilan dit doit être vrai
+    def ports_(texte):
+        e.s._cmd_ss = lambda argv, input: texte
+        e.h.bilan._ports = None
+        q = e.tel("GET", "/api/bilan")[1]
+        return {x_["id"]: x_ for x_ in q["points"]}["ports"], {x_["port"]: x_ for x_ in q["ports"]}
+    L_ = 'LISTEN 0 128 0.0.0.0:%d 0.0.0.0:* users:(("%s",pid=1,fd=3))\n'
+    a, pa = ports_(L_ % (80, "python3") + L_ % (7681, "ttyd"))
+    b_, pb = ports_(L_ % (80, "python3") + L_ % (7681, "nc"))
+    c_, pc = ports_(L_ % (80, "python3") + "LISTEN 0 128 0.0.0.0:7681 0.0.0.0:*\n")
+    d_, pd = ports_(L_ % (80, "python3") + L_ % (22, "sshd"))
+    verifier("B11", a["etat"] == "revoir" and "toute la maison" in a["texte"] and pb[7681]["qui"] == pc[7681]["qui"] == "autre" and b_["etat"] == c_["etat"] == "revoir" and d_["etat"] == "ok" and "22" in " ".join(d_["details"]), "port 7681 : jamais « bon » d'office ; un autre programme à sa place se voit ; SSH est dit", (a, pb.get(7681), pc.get(7681), d_))
+    del e.s._cmd_ss
+    e.h.bilan._ports = None
+    e.n.sante.integrite.resume = lambda: {"etat": "modifie"}
+    e.n.state.set("visiteur_actif", True)
+    e.n.state.set("visiteur_page", {"actif": True})
+    x = {x["id"]: x for x in e.tel("GET", "/api/bilan")[1]["points"]}
+    verifier("B12", "image saine" in x["integrite"]["conseil"] and "ne suffit pas" in x["integrite"]["conseil"] and "page d'état" in x["visiteurs"]["texte"] and "effacer la mémoire des agents" in x["ecran"]["texte"] and "Installer, effacer" not in x["ecran"]["texte"]
+             and str(sum(a_[2] for a_ in ACTIONS)) in x["confirmation"]["texte"], "fichiers modifiés, espace visiteurs, écran, double confirmation : des phrases exactes", {k: (x[k]["texte"], x[k]["conseil"]) for k in ("integrite", "visiteurs", "ecran", "confirmation")})
     e.h.bilan._pin = lambda: 1 / 0
     x = {x["id"]: x for x in e.tel("GET", "/api/bilan")[1]["points"]}["pin"]
     verifier("B8", x["etat"] == "non_verifie", "un contrôle qui plante : « non vérifié »", x)
@@ -1478,6 +1499,34 @@ def section_flux(e, ports):
     verifier("K3", ferme and "secret-apres" not in recu, "session fermée : le flux s'arrête avant le message suivant", (ferme, recu[-200:]))
     r = {nom: ouvrir(ports["tour"], en)[1].split("\r\n")[0] for nom, en in (("rien", {}), ("fausse", {"Authorization": "Bearer x"}), ("dans l'adresse", {}))}
     verifier("K4", all(" 401" in x for x in r.values()), "sans session : toujours 401", r)
+    # A73-19 : mode Invités : l'écran garde son flux, sans aucune notification
+    cle_ = {"X-YDZ-Local": e.s.files[authmod.LocalToken.KIOSK_FILE].strip()}
+
+    def entendre(texte, avant=None):
+        k_, t_ = ouvrir(ports["tour"], cle_)
+        k_.settimeout(3)
+        if avant:
+            avant()
+        time.sleep(0.3)
+        e.n.events.publish("notification", {"niveau": "info", "texte": texte})
+        e.n.events.publish("etat", e.h.snapshot(e.n.status()))
+        try:
+            while "event: etat" not in t_.split("\r\n\r\n", 1)[-1] or texte not in t_ and len(t_) < 400000:
+                b_ = k_.recv(65536)
+                if not b_:
+                    break
+                t_ += b_.decode("utf-8", "replace")
+        except OSError:
+            pass
+        k_.close()
+        return texte in t_
+    a = entendre("colis-arrive")
+    e.h.auth.limiter = authmod.RateLimiter(e.s)
+    e.sess = e.ouvrir()
+    r = e.tel("POST", "/api/invites", {"duree": "2h"})[0]
+    b = entendre("colis-secret"), entendre("colis-secret-2")
+    e.n.state.delete(CLE_MODE_INVITES)
+    verifier("K6", a and r == 200 and b == (False, False), "A73-19 : en mode Invités, aucune notification dans le flux de l'écran", (a, r, b))
     j = e.ouvrir()
     gardes, codes = [], []
     for _ in range(e.n.events.MAX_CLIENTS + 2):

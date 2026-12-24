@@ -169,7 +169,7 @@ function editerCible(c) {
 // ------------------------------------------------------------------------------------------------ le bilan de sécurité
 const ETATS_POINT = { mauvais: ["circle-x", "crit", "à corriger"], revoir: ["triangle-alert", "warn", "à revoir"], non_verifie: ["circle-help", "", "non vérifié"], info: ["info", "", "pour info"], ok: ["circle-check", "ok", "bon"] };
 const ORDRE_POINTS = ["mauvais", "revoir", "non_verifie", "info", "ok"];
-const LIENS = /^(sante|apps|ecran|routines|labo\/[a-z]{1,12}|reglages\/[a-z-]{1,24})$/;
+const LIENS = /^(sante|terminal|apps|ecran|routines|labo\/[a-z]{1,12}|reglages\/[a-z-]{1,24})$/;
 const PORTEES = { partout: "ouvert à toute la maison", reseau: "ouvert sur une adresse de la maison", tailscale: "Tailscale seulement", tour: "la tour seulement" };
 function unPoint(p) {
   const e = dans(ETATS_POINT, p.etat, ETATS_POINT.non_verifie), ouvert = V.donnees[`pt-${p.id}`];
@@ -191,7 +191,7 @@ function ongletSecurite() {
     <div class="jn-col">
       ${bloc("infos", "info", "Bon à savoir", `<ul class="controles lb-points">${infos.map(unPoint).join("")}</ul>`)}
       ${bloc("ports", "network", "Ports ouverts sur la tour", d.ports ? `<ul class="lb-ports">${liste(d.ports).map((p) => `<li class="${p.qui === "autre" && p.portee !== "tour" ? "warn" : ""}"><b>${esc(p.port)}</b><span>${esc(p.nom)}<small>${dans(PORTEES, p.portee, "")}</small></span></li>`).join("")}</ul>${note("Lus sur la tour elle-même : aucun balayage du réseau ni d'Internet.")}` : note("La tour n'a pas pu lire cette liste : non vérifié.", "circle-help"))}
-      ${bloc("confirmations", "shield-alert", "Double confirmation", c ? `<p class="texte">Ce qui efface des données demande toujours un second geste, que la tour vérifie. Pour le reste, choisis :</p>
+      ${bloc("confirmations", "shield-alert", "Double confirmation", c ? `<p class="texte">Ce qui efface un journal, un historique, une mémoire ou des données d'app demande toujours un second geste, que la tour vérifie. Pour le reste, choisis :</p>
         ${liste(c.actions).filter((a) => a.reglable).map((a) => `<label class="reglage en-ligne"><span class="reglage-nom">${esc(a.nom)}</span>${interrupteur("lb-confirmer", a.actif, { id: a.id }, a.nom)}</label>`).join("")}
         <details class="rt-ouvrir"><summary>Toujours confirmé (${liste(c.actions).filter((a) => !a.reglable).length})</summary><ul class="rt-puces-texte">${liste(c.actions).filter((a) => !a.reglable).map((a) => `<li>${esc(a.nom)}</li>`).join("")}<li>Formater un disque (une phrase à retaper)</li></ul></details>` : attendre)}</div></div>`;
 }
