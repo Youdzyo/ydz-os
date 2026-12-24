@@ -1214,9 +1214,9 @@ function blocFlash() {
   }
   const off = commandesActives() ? "" : " disabled";
   return `${entete}<div class="carte bloc flash-carte">
-    <label class="reglage en-ligne"><span class="reglage-nom">${ic("newspaper")} Flash info entre les morceaux</span>
+    <label class="reglage en-ligne"><span class="reglage-nom">${ic("newspaper")} Flash info</span>
       <button type="button" class="inter${inf.actif ? " actif" : ""}" role="switch" aria-checked="${inf.actif}" data-action="flash-actif" data-musique-commande aria-label="Flash info"><i></i></button>
-      <small>La tour ira chercher les titres du jour sur le site choisi, puis une voix les lit entre deux morceaux, comme à la radio.</small></label>
+      <small>La tour ira chercher les titres du jour sur le site choisi, puis une voix les lit : entre deux morceaux, à heure fixe ou quand tu le demandes.</small></label>
     ${inf.actif ? `
     <div class="flash-ligne flash-source"><span class="reglage-nom">Source</span>
       <div class="segments" role="radiogroup" aria-label="Source des titres">${inf.sources.map((x) => `<button type="button" role="radio" aria-checked="${x.cle === inf.source}"

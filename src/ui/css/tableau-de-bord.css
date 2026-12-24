@@ -24,7 +24,8 @@
 @media (max-width: 760px) {
   .entete h1 { white-space: normal; overflow: visible; text-overflow: clip; font-size: clamp(19px, 5.6vw, 22px); line-height: 1.2; overflow-wrap: break-word; }
   .entete-titres p { white-space: normal; }
-  .entete-titres { flex: 1 1 0; min-width: 0; }
+  .entete-titres { flex: 1 1 138px; min-width: 0; }
+  .entete-titres ~ :not(.etat-commun, .horloge-mini) { order: 5; }            /* le bouton propre à la page passe dessous, pas le titre */
 }
 
 /* ------------------------------------------------------------------------------------------------ écran de la tour
@@ -60,6 +61,15 @@
   .affichage .maison .meteo-heures { display: none; }
   .affichage .maison .services li:nth-child(n + 6) { display: none; }
 }
+@media (max-width: 1500px) {
+  .maison4 .services li em:not(.etiquette) { display: none; }                 /* l'état reste dit par le voyant ; un souci garde son mot sous le nom */
+  .maison4 .services li em.etiquette { font-size: 0; gap: 0; min-width: 0; padding: 5px; }
+  .maison4 .services li em.etiquette .ic { width: 15px; height: 15px; }
+}
+@media (max-height: 640px) {
+  .affichage .ecran-iphone .maison-col { grid-template-rows: 1.9fr 1fr; }
+  .affichage .ecran-iphone .carte { gap: 6px; }
+}
 /* Défaut (e) : la pastille du minuteur (à gauche) et celle du mode (à droite) flottent au-dessus de la signature. Quand l'une est là, la
    signature garde seulement ce qui tient au milieu : la version et les points des pages. */
 .affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > :is(span:not(.pages), i, img) { display: none; }
@@ -67,6 +77,7 @@
 .affichage .scene:has(> .mode-ecran) footer.signature { padding-right: 330px; }
 .affichage footer.signature { min-height: 46px; margin-top: 18px; opacity: 0.94; }
 .affichage footer.signature .sig-maj { opacity: 1; }
+.affichage footer.signature .musique-bouton { margin: 0 0 0 12px; }
 .minuteur-pastille .mp-nom { max-width: 90px; }
 
 /* ------------------------------------------------------------------------------------------------ recherche */
@@ -126,6 +137,13 @@ body.clavier-ouvert .dialogue.palette { max-height: calc(100vh - 300px); }
   .fb-app .favori.ranger { padding: 0 13px; } .fb-app .favori.ranger > span { display: none; }
   .avec-favoris ~ .messages { bottom: calc(150px + var(--bas)); }
 }
+@media (min-width: 761px) and (max-width: 1100px) {      /* petit écran tactile : les icônes seules, le nom reste dit (title) */
+  .coque.avec-favoris { grid-template-columns: var(--rail) 68px minmax(0, 1fr); }
+  .fb-app .favori > :is(span, small) { display: none; }
+  .fb-app .favori { min-height: 48px; }
+  .avec-favoris .accueil-tete .appareils-ts { display: none; }
+  .avec-favoris .accueil-tete .salut > div { max-width: 250px; }
+}
 body.clavier-ouvert .fb-app { visibility: hidden; }
 .fb-ecran { gap: 10px; }
 .fb-ecran .favori { pointer-events: auto; flex: 1 1 0; min-height: 66px; padding: 8px; font-size: 16px; }
@@ -169,6 +187,7 @@ body.clavier-ouvert .fb-app { visibility: hidden; }
 .flash-fixe { display: flex; flex-direction: column; gap: 10px; }
 .flash-fixe-choix { display: inline-flex; align-items: center; gap: 14px; }
 .flash-fixe > small { color: var(--texte-2); font-size: 14.5px; line-height: 1.4; }
+@media (max-width: 760px) { .flash-fixe .reglage-nom .ic { display: none; } .flash-fixe-choix { gap: 10px; } }
 .fb-stop { position: absolute; top: 6px; right: 6px; }
 .flash-bandeau:has(.fb-stop) { padding-right: 62px; }
 .mp-flash { position: relative; } .mp-flash:has(.fb-stop) { padding-right: 58px; }

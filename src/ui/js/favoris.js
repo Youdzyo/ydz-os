@@ -74,7 +74,7 @@ function vuIci(f) {
   if (x.absent) x.court = "Disparu";
   else if (!x.permis) x.court = "Code demandé";
   else if (S.affichage && (f.type === "app" || (f.type === "page" && PAGES[f.ref][2] === undefined) || /^mode-(?!normal)/.test(f.type === "action" ? f.ref : ""))) {
-    x.permis = false; x.court = "Sur ton téléphone"; x.raison = "Ce favori ne s'ouvre pas sur cet écran.";
+    x.permis = false; x.court = "Téléphone"; x.raison = "Ce favori ne s'ouvre pas sur cet écran.";
   }
   return x;
 }
