@@ -4,6 +4,27 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.72] — 2026-12-24 — Scène et fun
+
+### Ajouté
+- `scene.py` (chat, décors, records des mini-jeux, niveau et séries, bulletin, bilan de l'année, astuces), extensions de `agents.py` (apparence des agents, missions à échéance, mémoire consultable), `scene-tour.js`, `vues/scene.js`, mini-jeux 2048, Paires et Morpion, ambiances sonores synthétisées, joueurs Minecraft en visite, quatre trophées de fiabilité.
+- Routes `/api/scene*` : lecture au niveau « lecture », changements au niveau « action », refusées aux visiteurs, au mode Invités, aux jetons et aux pairs.
+
+### Changé
+- `src/ui/img/bureaux/decor.png` : l'affiche du mur de gauche est remplacée par une affiche originale.
+- Données d'exemple : prénoms et pseudos inventés partout.
+- Sur l'écran, une alerte critique et un message passent devant un dialogue ou un jeu resté ouvert.
+
+### Sécurité et fiabilité (relecture indépendante, constats A72)
+- A72-01 : `/api/agents*` et `/api/scene*` refusés explicitement à un nœud pair. A72-03 : le décor libre d'un bureau ne part plus dans l'état du mode Invités.
+- A72-04 à A72-06, A72-08 : records (durée comptée depuis le début de la partie, effacement), affection du chat à l'abri d'un saut d'horloge, noms d'agents normalisés.
+- A72-09 à A72-12 : calques de l'écran (alerte, message, sonnerie, plaque du niveau), page Mémoire à 390 px.
+- A72-14 : essais corrigés ; l'essai `1.0.55-bureaux-chat-trophees.mjs` est déterministe.
+- Limites connues : non essayé sur un vrai Pi ni un vrai écran ; coût mesuré hors du Pi.
+
+### Tests
+- Nouveaux : `1.0.72-scene.mjs`, `1.0.72-scene.py`, `1.0.72-scene.cjs`.
+
 ## [1.0.71] — 2026-12-23 — Routines et automatisations
 
 ### Ajouté

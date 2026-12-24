@@ -529,6 +529,14 @@
    "taille": 4449736,
    "sha256": "c4f3bb42f36e06f9c24676f3dce6af805e51a036f60c1b0d49048becffc55b06",
    "notes": "notes/1.0.71.md"
+  },
+  {
+   "version": "1.0.72",
+   "titre": "YDZ OS 1.0.72 — Scène et fun",
+   "fichier": "ydz-1.0.72.zip",
+   "taille": 4508077,
+   "sha256": "73f834af91348fdc8ce3fb24dad2e529367378e4dc5c0bd67b034119bd5b3f05",
+   "notes": "notes/1.0.72.md"
   }
  ]
 }
