@@ -1508,7 +1508,14 @@ def h_acces_set(n, r):
 # --- espace visiteurs (1.0.16) : lecture protégée (le lien avec secret n'est rendu qu'à une session) ---
 @route("GET", "/api/visiteur", "lecture", hub=True)
 def h_visiteur(n, r):
-    return n.hub.visiteur.status_complet()
+    if r.q.get("complet") == "1" and n.hub.auth.pin_set:
+        exiger_preuve_forte(n, r.ctx, "voir le lien secret des visiteurs")
+    return _visiteur(n, r, n.hub.visiteur.status_complet())
+
+
+def _visiteur(n, r, d):
+    """A73-20 : l'écran de la tour sans code ne lit ni le lien secret (celui de la page d'état en est la suite), ni ce que la page d'état montre."""
+    return dict({k: v for k, v in d.items() if k != "page"}, lien_public=None, lien_cache=True) if n.hub.auth.pin_set and ecran_seul(n, r.ctx) else d
 
 
 @route("POST", "/api/visiteur", "action", hub=True)
@@ -1519,22 +1526,22 @@ def h_visiteur_set(n, r):
     if r.b.get("actif") or "app" in r.b or "page" in r.b:
         exiger_preuve_forte(n, r.ctx, "ouvrir l'espace visiteurs ou changer ce qu'il affiche")
     if "actif" in r.b:
-        return dict(n.hub.visiteur.regler(bool(r.b["actif"])), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler(bool(r.b["actif"]))), ok=True)
     if "app" in r.b:
-        return dict(n.hub.visiteur.regler_adresse(r.str("app"), r.str("adresse")), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler_adresse(r.str("app"), r.str("adresse"))), ok=True)
     if "page" in r.b:                                        # 1.0.73 : la page d'état : ce qu'elle montre, champ par champ
-        return dict(n.hub.visiteur.regler_page(r.b["page"]), ok=True)
-    return dict(n.hub.visiteur.status_complet(), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler_page(r.b["page"])), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.status_complet()), ok=True)
 
 
 @route("POST", "/api/visiteur/lien", "action", hub=True)
 def h_visiteur_lien(n, r):
-    return dict(n.hub.visiteur.roter(), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.roter()), ok=True)
 
 
 @route("POST", "/api/visiteur/couper", "action", hub=True)
 def h_visiteur_couper(n, r):
-    return dict(n.hub.visiteur.couper(), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.couper()), ok=True)
 
 
 # --- agenda du jour (iCloud, lecture seule), rappels, Wi-Fi invités (1.0.18) ------------------------------
@@ -2425,7 +2432,13 @@ def h_pieces_set(n, r):
 
 @route("GET", "/api/sondes", "lecture", hub=True)
 def h_sondes(n, r):
-    return n.hub.sondes.status()
+    """A73-11 : l'écran de la tour sans code voit le nom des cibles, leur état et leur historique, jamais leur adresse. `?complet=1` demande le code."""
+    if not n.hub.auth.pin_set or not ecran_seul(n, r.ctx):
+        return n.hub.sondes.status()
+    if r.q.get("complet") == "1":
+        exiger_preuve_forte(n, r.ctx, "voir l'adresse des cibles")
+    d = n.hub.sondes.status()
+    return dict(d, sans_adresses=True, cibles=[{k: v for k, v in c.items() if k not in ("adresse", "port", "code", "type")} for c in d["cibles"]])
 
 
 @route("POST", "/api/sondes", "action", hub=True)

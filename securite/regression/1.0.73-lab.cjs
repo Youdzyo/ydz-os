@@ -48,7 +48,7 @@ visiteur.FICHIER_ETAT, visiteur.FICHIER_CONFIG = t + "/public/etat.json", t + "/
 with socket.socket() as k:
     k.bind(("127.0.0.1", 0)); port = k.getsockname()[1]
 s = SimSystem("forge", sys.argv[1])
-s.resolve = lambda h: "192.168.1.20"
+s.resolve = lambda h: "192.168.1.30"
 s.sonde = lambda ip, p, w, d: None if p == 81 else (0 if w is None else 200, 12)
 n = Node(s, config.Config(*config.parse_conf("noeuds=forge\nrole=forge\n")), sys.argv[1])
 n.state.set("affichage", dict(n.state.get("affichage", {}) or {}, nuit_actif=False, matin_actif=False, rotation_s=0))

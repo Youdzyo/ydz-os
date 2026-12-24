@@ -123,7 +123,7 @@ function uneSonde(c) {
   const e = dans(ETATS_SONDE, c.etat, ETATS_SONDE.attente), b = objet(c.bilans), h = liste(c.heures);
   const pannes = h.filter((x) => x && x[0] < x[1]).length;
   return `<article class="carte lb-sonde" data-cle="lb-so-${esc(c.id)}">
-    <header><button type="button" class="lb-titre" data-action="lb-cible" data-id="${esc(c.id)}"><b>${esc(c.nom)}</b><small>${esc(c.adresse)}${c.port ? ` · port ${nf(c.port).replace(/\s/g, "")}` : ""}</small></button><span class="pastille ${e[0]}"><i></i>${e[1]}</span></header>
+    <header><button type="button" class="lb-titre" data-action="lb-cible" data-id="${esc(c.id)}"><b>${esc(c.nom)}</b><small>${c.adresse === undefined ? "adresse cachée sur cet écran" : esc(c.adresse)}${c.port ? ` · port ${nf(c.port).replace(/\s/g, "")}` : ""}</small></button><span class="pastille ${e[0]}"><i></i>${e[1]}</span></header>
     <div class="lb-heures" role="img" aria-label="24 dernières heures : ${pannes ? `${pannes} heure${s(pannes)} avec une panne` : h.some(Boolean) ? "aucune panne" : "pas encore de sonde"}">${h.map((x) => `<i class="${!x ? "" : x[0] === x[1] ? "ok" : x[0] ? "warn" : "crit"}"></i>`).join("")}</div>
     <p class="lb-heures-aide"><span>il y a 24 h</span><span>maintenant</span></p>
     <dl class="lb-taux"><div><dt>24 h</dt><dd>${taux(b.j1)}</dd></div><div><dt>7 jours</dt><dd>${taux(b.j7)}</dd></div><div><dt>30 jours</dt><dd>${taux(b.j30)}</dd></div><div><dt>Réponse</dt><dd>${fini(b.j1?.ms) ? `${nf(b.j1.ms)} ms` : "–"}</dd></div></dl>
@@ -137,7 +137,7 @@ function ongletSondes() {
   const l = liste(d.cibles);
   return `<div class="lb-barre"><p class="lb-resume">${ic("radio-tower")}<b>${l.length ? `${l.length} cible${s(l.length)} sur ${nf(objet(d.bornes).cibles)}` : "Aucune cible"}</b></p>${btn("lb-cible", "Ajouter une cible", { icone: "plus", classe: l.length ? "discret" : "plein", off: l.length >= (objet(d.bornes).cibles || 12) })}</div>
     ${l.length ? `<div class="lb-sondes">${l.map(uneSonde).join("")}</div>` : vide("radio-tower", "Ta box, ton NAS, un site", "La tour vérifie de temps en temps qu'ils répondent, et garde l'historique. Rien n'est contacté tant que tu n'ajoutes pas de cible.")}
-    ${l.length ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Me prévenir quand une cible tombe ou revient</span>${interrupteur("lb-type", d.alerte === true, { t: "sonde", o: "sondes" }, "Prévenir quand une cible tombe")}<small>Après deux échecs de suite. Si plusieurs tombent ensemble : un seul message.</small></label>` : ""}
+    ${l.length ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Me prévenir quand une cible tombe ou revient</span>${interrupteur("lb-type", d.alerte === true, { t: "sonde", o: "sondes" }, "Prévenir quand une cible tombe")}<small>Après deux échecs de suite. Si plusieurs tombent ensemble : un seul message. Une cible instable (3 changements en une heure) : un message, puis 6 heures de silence.</small></label>` : ""}
     ${note(d.cout_jour ? `Tes cibles sur Internet coûtent environ <b>${octets(d.cout_jour)} par jour</b> de 4G, soit ${octets(d.cout_jour * 30)} par mois.${d.economie ? " Économie de données allumée : une sonde par heure pour celles-là." : ""} Le compteur de <a class="lien-texte" href="#/reglages/donnees">Données 4G</a> les compte.` : "Une cible de la maison ne coûte pas de 4G.", "signal")}`;
 }
 function editerCible(c) {
@@ -148,7 +148,7 @@ function editerCible(c) {
       <div class="jn-reglage"><p>Nom</p>${champ("nom", x.nom, { placeholder: "Ma box", max: 30, label: "Nom" })}</div>
       <div class="jn-reglage"><p>Comment vérifier</p><div class="segments"><button type="button" class="${x.type === "http" ? "actif" : ""}" data-action="lb-type-sonde" data-t="http" aria-pressed="${x.type === "http"}">Une page web</button><button type="button" class="${x.type === "tcp" ? "actif" : ""}" data-action="lb-type-sonde" data-t="tcp" aria-pressed="${x.type === "tcp"}">Un port</button></div></div>
       <div class="jn-reglage"><p>${x.type === "http" ? "Adresse de la page" : "Adresse et port"}</p><div class="${x.type === "tcp" ? "lb-deux" : ""}">${champ("adresse", x.adresse, { placeholder: x.type === "http" ? "https://exemple.fr" : "192.168.1.1", max: 300, label: "Adresse" })}${x.type === "tcp" ? champ("port", x.port, { placeholder: "443", max: 5, chiffres: true, label: "Port" }) : ""}</div>
-        ${note(x.type === "http" ? "La tour demande seulement « es-tu là ? » : ni la page, ni ses redirections ne sont lues." : "La tour ouvre une connexion et la referme aussitôt.")}</div>
+        ${note(x.type === "http" ? "La tour demande seulement « es-tu là ? » : ni la page, ni ses redirections ne sont lues. En https, elle ne vérifie pas que c'est le bon serveur." : "La tour ouvre une connexion et la referme aussitôt.")}${note(`Pour une app de la tour, regarde <a class="lien-texte" href="#/apps/sante">Santé des apps</a> : la tour ne se sonde pas elle-même.`, "layout-grid")}</div>
       <div class="jn-reglage"><p>Toutes les</p><div class="rt-choix">${liste(d?.intervalles).map((m) => `<button type="button" class="${m === x.min ? "actif" : ""}" data-action="lb-min" data-m="${nf(m)}">${m === 60 ? "1 h" : `${nf(m)} min`}</button>`).join("")}</div></div>
       ${c ? `<label class="reglage en-ligne"><span class="reglage-nom">Allumée</span>${interrupteur("lb-actif", x.actif, {}, "Allumée")}</label>` : ""}</div>
       <footer class="dlg-pied">${c ? btn("lb-suppr", "Retirer", { icone: "trash-2", classe: "danger-texte discret" }) : btn("fermer", "Annuler", { classe: "discret" })}${btn("lb-ok", "Enregistrer", { icone: "check", classe: "plein" })}</footer>`,
@@ -326,7 +326,7 @@ function montrerApercu(r) {
 // ------------------------------------------------------------------------------------------------ la page d'état des visiteurs (Réglages › Espace visiteurs)
 export function cartePageEtat(vue) {
   const p = vue.visiteur?.page;
-  if (!p) return "";
+  if (!p) return vue.visiteur?.lien_cache ? `<div class="carte bloc" data-cle="vi-page"><h2 class="bloc-titre">${ic("lock")}Lien secret et page d'état</h2><p class="texte">Cachés sur cet écran : le code est demandé.</p><div class="actions">${btn("pe-ouvrir", "Voir avec le code", { icone: "lock-open" })}</div></div>` : "";
   const a = objet(p.apercu), m = vue.donnees.peMessage ?? p.message ?? "";
   const ligne = (k, nom, aide, off = false) => `<label class="reglage en-ligne"><span class="reglage-nom">${nom}</span>${interrupteur("pe-case", p[k] === true && !off, { k }, nom)}<small>${aide}</small></label>`;
   return `<div class="carte bloc" data-cle="vi-page"><h2 class="bloc-titre">${ic("activity")}Page d'état</h2>
@@ -338,6 +338,7 @@ export function cartePageEtat(vue) {
     ${p.lien ? `<div class="lien-visiteur"><code>${esc(p.lien)}</code></div><div class="actions">${btn("vi-copier", "Copier le lien", { icone: "copy", d: { url: p.lien } })}</div>` : ""}` : ""}</div>`;
 }
 export const actionsPageEtat = {
+  async "pe-ouvrir"() { this.visiteur = await lire("/api/visiteur?complet=1"); },
   async "pe-case"({ k }) { this.visiteur = await agir("/api/visiteur", { page: { [k]: !(this.visiteur?.page?.[k] === true) } }); },
   async "pe-message"() { this.visiteur = await agir("/api/visiteur", { page: { message: this.donnees.peMessage ?? "" } }); this.donnees.peMessage = undefined; toast("Message enregistré.", "ok"); },
 };
@@ -383,7 +384,13 @@ const vue = {
       const v = await choisir({ titre: `Où est « ${nom} » ?`, valeur: piece, options: [...p.map((x) => ({ nom: x.nom, valeur: x.id })), ...(piece ? [{ nom: "Nulle part (à ranger)", valeur: "" }] : [])] });
       if (v !== undefined && v !== piece) await envoyer("maison", { action: "ranger", ref, piece: v || null });
     },
-    "lb-cible"({ id }) { editerCible(id ? liste(V.d.sondes?.cibles).find((c) => c.id === id) : null); },
+    async "lb-cible"({ id }) {
+      if (id && V.d.sondes?.sans_adresses) {      // A73-11 : l'écran sans code n'a pas les adresses : le code est demandé, puis oublié après 2 minutes
+        V.d.sondes = await lire("/api/sondes?complet=1");
+        clearTimeout(vue.oubli); vue.oubli = setTimeout(() => { V.d.sondes = null; relire("sondes", true).catch(() => {}); }, 120000);
+      }
+      editerCible(id ? liste(V.d.sondes?.cibles).find((c) => c.id === id) : null);
+    },
     async "lb-relire"({ o }) {
       if (!Object.hasOwn(ROUTES, o)) return;
       await relire(o, true);

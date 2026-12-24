@@ -519,18 +519,18 @@ def section_sondes():
     verifier("S7", [k for k, v in r.items() if v] == ["192.168.1.1", "10.0.0.2", "93.184.216.34"], "adresse obtenue revérifiée : ni boucle locale, ni lien local, ni groupe, ni réservée", r)
     # le vrai déroulé, avec une sonde fabriquée
     faites, noms, rep = [], [], {}
-    ip = {"nas.local": "192.168.1.20", "exemple.fr": "93.184.216.34", "piege.exemple.fr": "127.0.0.1"}
+    ip = {"nas.local": "192.168.1.30", "exemple.fr": "93.184.216.34", "piege.exemple.fr": "127.0.0.1"}
     e.s.resolve = lambda x: (noms.append(x), ip.get(x))[1]
     e.s.sonde = lambda a, p, w, d: (faites.append((a, p, w and w["hote"], d, e.s.m)), rep.get(a, (0 if w is None else 200, 12)))[1]
     e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
     i = f(nom="NAS", type="tcp", adresse="NAS.local.", port=445)[1]["cibles"][0]["id"]
     e.avance(1800, 2)
-    verifier("S8", len(faites) in (6, 7) and all(b[4] - a[4] >= 300 for a, b in zip(faites, faites[1:])) and faites[0][:2] == ("192.168.1.20", 445) and faites[0][3] == 5.0, "toutes les 5 minutes, pas plus ; l'adresse contactée est celle qui a été vérifiée", faites[:3])
+    verifier("S8", len(faites) in (6, 7) and all(b[4] - a[4] >= 300 for a, b in zip(faites, faites[1:])) and faites[0][:2] == ("192.168.1.30", 445) and faites[0][3] == 5.0, "toutes les 5 minutes, pas plus ; l'adresse contactée est celle qui a été vérifiée", faites[:3])
     verifier("S9", len(noms) == len(faites), "un nom résolu une seule fois par sonde", (len(noms), len(faites)))
     n0 = len(faites)
     for k in range(12):                                       # couper, rallumer, retirer, remettre : pas une sonde de plus
         f(id=i, actif=False), e.avance(4, 2), f(id=i, actif=True), e.avance(4, 2)
-    e.tel("POST", "/api/sondes", {"action": "supprimer", "id": i})
+    e.deux("/api/sondes", {"action": "supprimer", "id": i})
     i = f(nom="NAS", type="tcp", adresse="nas.local", port=445)[1]["cibles"][0]["id"]
     e.avance(100, 2)
     verifier("S10", len(faites) - n0 <= 1, "couper et recréer une cible ne donne pas de sonde plus tôt", len(faites) - n0)
@@ -539,7 +539,7 @@ def section_sondes():
     e.avance(700, 2)
     d = next(x for x in e.tel("GET", "/api/sondes")[1]["cibles"] if x["nom"] == "Piège")
     verifier("S11", not n0 and not [x for x in faites if x[0].startswith("127.")] and d["etat"] == "ko" and "permise" in d["raison"], "un nom qui mène à la tour elle-même : jamais contacté", d)
-    e.tel("POST", "/api/sondes", {"action": "supprimer", "id": d["id"]})
+    e.deux("/api/sondes", {"action": "supprimer", "id": d["id"]})
     s = f(nom="Mon site", type="http", adresse="https://exemple.fr/", intervalle_min=5)[1]
     site = next(x for x in s["cibles"] if x["nom"] == "Mon site")
     inventaire = json.dumps(e.h.donnees.status() if hasattr(e.h.donnees, "status") else {}, ensure_ascii=False)
@@ -562,7 +562,7 @@ def section_sondes():
     # historique et alertes
     def alerte(coche):
         e = Essai()
-        e.s.resolve = lambda x: "192.168.1.20"
+        e.s.resolve = lambda x: "192.168.1.30"
         rep.clear()
         e.s.sonde = lambda a, p, w, d: rep.get(a, (200, 10))
         e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
@@ -609,8 +609,78 @@ def section_sondes():
     verifier("S23", all(len(x["heures"]) <= SO.HEURES for x in g.values()) and c["bilans"]["j30"]["pct"] is not None and len(c["heures"]) == 24 and set(g[c["id"]]) == {"cle", "heures"}, "30 jours gardés, pas plus ; rien que des comptes par heure", [len(x["heures"]) for x in g.values()])
     for x in e.h.sondes.cibles():
         e.h.sondes.debit.vus.clear()
-        e.tel("POST", "/api/sondes", {"action": "supprimer", "id": x["id"]})
+        e.deux("/api/sondes", {"action": "supprimer", "id": x["id"]})
     verifier("S24", json.loads(e.s.files[SO.FICHIER]) == {} and e.tel("GET", "/api/sondes")[1]["cibles"] == [], "plus de cible : plus d'historique")
+    # A73-09 : la tour, ses ponts Docker, ses conteneurs
+    trie = "Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 192.168.1.20\n        /32 host LOCAL\n     |-- 192.168.1.255\n        /32 link BROADCAST\nLocal:\n     |-- 127.0.0.1\n        /32 host LOCAL\n     |-- 172.17.0.1\n        /32 host LOCAL\n     |-- 100.70.1.2\n        /32 host LOCAL\n     |-- 192.168.1.44\n        /32 host LOCAL\n"
+    route = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n" \
+            "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\nbr-abc\t000014AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\nmaison\t00001E0A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+    e = Essai(fichiers={"/proc/net/fib_trie": trie, "/proc/net/route": route, "/sys/class/net/maison/bridge": ""})
+    x = {ip_: SO.chez_la_tour(e.s, ip_) for ip_ in ("192.168.1.20", "192.168.1.44", "172.17.0.1", "172.17.0.2", "172.20.3.4", "10.30.0.7", "100.70.1.2", "192.168.1.1", "192.168.1.21", "10.31.0.7", "93.184.216.34", "100.70.1.3")}
+    verifier("S26", [k for k, v in x.items() if not v] == ["192.168.1.1", "192.168.1.21", "10.31.0.7", "93.184.216.34", "100.70.1.3"], "A73-09 : ses adresses, le pont Docker, les conteneurs : reconnus ; la maison et Internet : permis", x)
+    f2 = lambda **b: (e.h.sondes.debit.vus.clear(), e.tel("POST", "/api/sondes", dict({"action": "cible", "nom": "A"}, **b)))[1]      # noqa: E731
+    y = [f2(type="tcp", adresse=a_, port=80) for a_ in ("192.168.1.20", "172.17.0.2")] + [f2(type="http", adresse="http://172.17.0.2:9000/relay/0/on"), f2(type="tcp", adresse="127.0.0.1", port=22)]
+    touches = []
+    e.s.resolve, e.s.sonde = (lambda n_: {"ma-tour.local": "192.168.1.20", "conteneur.local": "172.17.0.3"}.get(n_)), (lambda *a_: touches.append(a_) or (200, 5))
+    e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
+    f2(type="tcp", adresse="ma-tour.local", port=80), f2(type="http", adresse="http://conteneur.local:9000/")
+    e.avance(700, 2)
+    c = e.tel("GET", "/api/sondes")[1]["cibles"]
+    verifier("S27", all(q[0] == 400 for q in y) and "Santé des apps" in y[0][1]["erreur"] and not touches and all(q["etat"] == "ko" and "Santé des apps" in q["raison"] for q in c), "en chiffres : refusée à la création ; par un nom : jamais contactée ; la raison renvoie à la Santé des apps", ([q[0] for q in y], touches, [q.get("raison") for q in c]))
+
+    # A73-10 : une cible qui tombe et revient sans cesse
+    e = alerte(True)
+    motif, n_ = [None, None, (200, 5)], [0]
+
+    def va_et_vient(a_, p_, w_, d_):
+        if a_ != "192.168.1.10":
+            return (200, 5)
+        n_[0] += 1
+        return motif[n_[0] % 3]
+    e.s.sonde = va_et_vient
+    e.avance(24 * 3600, 5)
+    t = [q["texte"] for q in e.dits]
+    verifier("S28", 4 <= len(t) <= 12 and sum("instable" in q for q in t) in (3, 4, 5) and "6 heures" in next(q for q in t if "instable" in q), "A73-10 : 24 h de va-et-vient : un message « instable », puis 6 heures de silence (%d messages au lieu de 192)" % len(t), t)
+    e = alerte(True)
+    e.s.sonde = lambda a_, p_, w_, d_: None if a_ == "192.168.1.10" and (e.s.m // 900 % 2 or fige[0]) else (200, 5)
+    fige = [False]
+    e.avance(4 * 3600, 5)
+    k = [q for q in e.dits if "instable" in q["texte"]]
+    fige[0] = True
+    e.dits.clear()
+    e.avance(7 * 3600, 5)
+    verifier("S29", len(k) == 1 and [q["texte"] for q in e.dits].count("« C0 » ne répond plus") == 1, "à la fin du silence, une cible restée à terre est annoncée, une fois", ([q["texte"] for q in k], [q["texte"] for q in e.dits]))
+
+    # A73-11 : ce que lit l'écran sans code ; une cible jointe par Tailscale
+    e = Essai()
+    s_ = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Webhook", "type": "http", "adresse": "https://nas.local:5001/webhook/JETONSECRET"})[1]
+    e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Chez Alex", "type": "tcp", "adresse": "100.101.7.8", "port": 445})
+    x = e.ecran("GET", "/api/sondes")[1]
+    d = json.dumps(x, ensure_ascii=False)
+    complet = e.n.dispatch("GET", "/api/sondes", {"complet": "1"}, None, {"local": True, "client": "x"})[0], e.n.dispatch("GET", "/api/sondes", {"complet": "1"}, None, {"local": True, "client": "x", "token": e.sess})[1]["cibles"][0]["adresse"]
+    verifier("S30", "Webhook" in d and "attente" in d and not any(q in d for q in ("JETONSECRET", "nas.local", "100.101")) and "JETONSECRET" in json.dumps(s_) and complet == (401, "https://nas.local:5001/webhook/JETONSECRET"), "A73-11 : l'écran sans code voit le nom et l'état, pas l'adresse ; l'adresse demande le code", (d[:300], complet))
+    c = e.tel("GET", "/api/sondes")[1]["cibles"][1]
+    e.h.economie = lambda: True
+    eco_ = e.tel("GET", "/api/sondes")[1]["cibles"][1]["intervalle_reel_min"]
+    verifier("S31", c["internet"] and c["cout_jour"] == 288 * SO.OCTETS["tcp"] and eco_ == 60, "une cible jointe par Tailscale compte dans les données 4G, et suit l'économie", c)
+    # A73-19 : un serveur au goutte-à-goutte
+    goutte = socket.socket()
+    goutte.bind(("127.0.0.1", 0))
+    goutte.listen(1)
+
+    def verser():
+        k_, _ = goutte.accept()
+        try:
+            for o in b"HTTP/1.1 200 " * 40:
+                k_.sendall(bytes([o]))
+                time.sleep(0.1)
+        except OSError:
+            pass
+    threading.Thread(target=verser, daemon=True).start()
+    t0 = time.monotonic()
+    x = sonde("127.0.0.1", goutte.getsockname()[1], h, 0.8)
+    verifier("S32", x is None and time.monotonic() - t0 < 1.6, "A73-19 : un octet de temps en temps : le délai vaut pour le tout", (x, time.monotonic() - t0))
+
     e = Essai(fichiers={SO.FICHIER: '{"' + "a" * 8 + '": {"cle": 3}, "x": [[[1]]]}'})
     e.n.state.set("sondes", {"cibles": [{"id": "aaaaaaaa", "nom": "A", "type": "http", "adresse": "file:///etc/shadow"}, {"id": "bbbbbbbb", "nom": "B", "type": "tcp", "adresse": "nas.local", "port": 80}, 5, {"id": 4}]})
     verifier("S25", [x["nom"] for x in e.tel("GET", "/api/sondes")[1]["cibles"]] == ["B"], "état ou historique abîmé sur le disque : l'entrée fausse saute, rien ne tombe")
@@ -1341,6 +1411,9 @@ def section_page():
     verifier("E3", set(a) == {"maj", "tout_va_bien", "jeux", "message"} and a["jeux"] == [{"nom": "Minecraft", "en_ligne": True}] and b["jeux"][0]["adresse"] == "mc.exemple.fr" and "joueurs" not in b["jeux"][0], "rien que les cases cochées, champ par champ", (a, b))
     r = [e.tel("POST", "/api/visiteur", {"page": x})[0] for x in ({"temperature": True}, {"tour": 1}, {"message": 5}, {"message": "x" * 161}, {"message": "x" * 9999}, {}, [], "x")]
     verifier("E4", all(x == 400 for x in r), "champ inventé, mauvais type, message trop long : refusés", r)
+    x = [e.ecran("GET", "/api/visiteur"), e.ecran("POST", "/api/visiteur", {}), e.ecran("POST", "/api/visiteur/lien", {})]
+    v2 = e.n.dispatch("GET", "/api/visiteur", {"complet": "1"}, None, {"local": True, "client": "x"})[0], e.tel("GET", "/api/visiteur")[1]
+    verifier("E8", all("page" not in q[1] and q[1].get("lien_public") is None and q[1].get("lien_cache") for q in x) and v2[0] == 401 and "page" in v2[1], "A73-20 : l'écran sans code ne lit ni la composition de la page d'état, ni le lien secret ; un téléphone connecté, si", (x[0][1].keys(), v2[0]))
     # le vrai petit serveur des visiteurs
     port = port_libre()
     secret = json.load(open(visiteur.FICHIER_CONFIG))["secret"]

@@ -642,7 +642,7 @@ function blocVisiteurs(vue) {
   const actif = v.actif;
   const lien = v.lien_public;
   let tete;
-  if (actif && v.funnel_ok && lien) tete = ["warn", "globe", "Espace visiteurs ouvert", "Toute personne qui a le lien peut voir tes serveurs de jeu. Rien d'autre."];
+  if (actif && v.funnel_ok && (lien || v.lien_cache)) tete = ["warn", "globe", "Espace visiteurs ouvert", "Toute personne qui a le lien peut voir tes serveurs de jeu. Rien d'autre."];
   else if (actif) tete = ["crit", "triangle-alert", "Espace visiteurs activé, lien en panne", esc(v.erreur || v.raison_si_indispo || "Le lien public n'a pas pu être créé. Vérifie Tailscale.")];
   else tete = ["", "users", "Espace visiteurs", pret ? "Coupé. Active-le pour obtenir un lien secret à partager avec tes amis." : "Coupé. Active d'abord les adresses HTTPS (Accès à distance), puis reviens ici."];
   const jeux = S.etat.minecraft !== undefined && S.etat.minecraft !== null;
