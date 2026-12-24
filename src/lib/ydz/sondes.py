@@ -50,6 +50,7 @@ ECO_MIN = 60
 OCTETS = {"tcp": 500, "http": 1300, "https": 7500}        # une sonde, nom compris (ordre de grandeur)
 RE_ETIQUETTE = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
 RE_CHEMIN = re.compile(r"/[A-Za-z0-9/._~%-]{0,199}")
+PONT_DOCKER = ipaddress.ip_network("172.17.0.0/16")
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 LOCAUX = (".local", ".lan", ".home", ".box", ".internal", ".home.arpa")
 ACTIONS = {"cible": {"id", "nom", "type", "adresse", "port", "intervalle_min", "actif"}, "supprimer": {"id"}}
@@ -116,12 +117,13 @@ def chez_la_tour(sys, ip):
         return True
     lignes = [l.split() for l in (sys.read("/proc/net/route", "", maxi=128 * 1024) or "").splitlines()[1:]]
     lignes = [l for l in lignes if len(l) >= 8 and all(re.fullmatch(r"[0-9A-Fa-f]{8}", l[k]) for k in (1, 7))]
-    dehors = {l[0] for l in lignes if l[1] == "00000000"}
+    dehors, maison = {l[0] for l in lignes if l[1] == "00000000"}, False
     for l in lignes:
         dest, masque = (int.from_bytes(bytes.fromhex(l[k])[::-1], "big") for k in (1, 7))
+        maison = maison or bool(masque) and l[0] in dehors and int(a) & masque == dest
         if masque and l[0] not in dehors and int(a) & masque == dest and (RE_PONT.match(l[0]) or re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", l[0]) and sys.exists("/sys/class/net/%s/bridge" % l[0])):
             return True
-    return False
+    return a in PONT_DOCKER and not maison                   # le réseau par défaut de Docker, même quand la table n'a pas pu être lue
 
 
 class Sondes:
