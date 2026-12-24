@@ -830,7 +830,7 @@ def h_set_pin(n, r):
         a.set_pin(r.b.get("pin"))
     except ValueError as ex:
         raise ApiError(400, str(ex), "pin_invalide")
-    n.hub.codes_invites.fermer_tout("code")
+    n.hub.codes_invites.tout_revoquer(infos_connexion(r.ctx))      # 1.0.73 (A73-05) : les codes d'invité aussi, pas seulement leurs pages
     return {"ok": True}
 
 

@@ -155,7 +155,7 @@ class Horloge:
                     and isinstance(m.get("nom"), str) and len(m["nom"]) <= NOM_BRUT_MAX and len(mins) < MAX_MINUTEURS \
                     and all(x["id"] != m["id"] for x in mins):
                 mins.append({"id": m["id"], "nom": nettoyer_nom(m["nom"]), "fin": min(m["fin"], now + DUREE_MAX),
-                             "duree_s": m["duree_s"], **({"m": 1} if m.get("m") == 1 else {})})
+                             "duree_s": m["duree_s"], **{k: 1 for k in ("m", "inv") if m.get(k) == 1}})
                 if m.get("m") == 1:
                     self.eph.add(m["id"])
         revs, corrige = [], False
@@ -244,7 +244,7 @@ class Horloge:
         mins = []
         for m in d["minuteurs"]:
             reste = self._reste(m["id"], m["fin"], now)
-            mins.append(dict({k: v for k, v in m.items() if k != "m"}, fin=int(round(now + reste)), reste_s=max(0, int(round(reste)))))
+            mins.append(dict({k: v for k, v in m.items() if k not in ("m", "inv")}, fin=int(round(now + reste)), reste_s=max(0, int(round(reste)))))
         return {"minuteurs": mins,
                 "reveils": [{"id": r["id"], "heure": r["heure"], "jours": list(r["jours"]), "nom": r["nom"],
                              "actif": r["actif"], "aube": r["aube"], "prochain": self.prochain(r, now)}
@@ -276,9 +276,10 @@ class Horloge:
             del self._debits[min(self._debits, key=lambda k: self._debits[k][-1] if self._debits[k] else 0)]
         l.append(t)
 
-    def agir(self, b, client=None):
+    def agir(self, b, client=None, invite=False):
         """Corps déjà décodé (dict). Lève ApiError(400/404/409/429). Renvoie (état, changé_pour_l_ecran).
-        `client` : qui demande (adresse), pour le débit ; None = appel interne, sans débit."""
+        `client` : qui demande (adresse), pour le débit ; None = appel interne, sans débit. `invite` (1.0.73, A73-03) : le minuteur d'un
+        invité sonne, mais ne rallume jamais l'écran la nuit et ne prend aucun des rallumages de Justin."""
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
             raise ApiError(400, "Action inconnue (minuteur, minuteur_annuler, reveil_regler, reveil_supprimer, "
@@ -299,7 +300,7 @@ class Horloge:
                 if len(d["minuteurs"]) >= MAX_MINUTEURS:
                     raise ApiError(409, "Déjà %d minuteurs en cours : annule-en un d'abord." % MAX_MINUTEURS, "plein")
                 ident = self._nouvel_id(d)
-                d["minuteurs"].append({"id": ident, "nom": nom, "fin": int(now) + b["duree_s"], "duree_s": b["duree_s"], **({"m": 1} if effacable() else {})})
+                d["minuteurs"].append({"id": ident, "nom": nom, "fin": int(now) + b["duree_s"], "duree_s": b["duree_s"], **({"m": 1} if effacable() else {}), **({"inv": 1} if invite else {})})
                 self._echeances[ident] = self.sys.monotonic() + b["duree_s"]
                 self._ecrire(d)
                 ecran = True
@@ -429,7 +430,7 @@ class Horloge:
         except Exception:
             return False
 
-    def _rallumer(self, compter=True):
+    def _rallumer(self, compter=True, invite=False):
         """L'écran doit se voir : rétroéclairage (écran tactile DSI, sysfs, comme un appui) et sortie HDMI (le hub écrit
         « jour » dans /run/ydz/ecran-nuit, que le guetteur du kiosque lit déjà). Aucune commande nouvelle.
         A57-04 : la nuit, 4 rallumages par heure au plus ; au-delà, la sonnerie existe (pages ouvertes, son) mais
@@ -438,6 +439,9 @@ class Horloge:
         réveil déjà compté) : rallumé toujours, hors limite et sans consommer de rallumage."""
         t = self.sys.monotonic()
         self._rallumages = [x for x in self._rallumages if t - x < 3600]
+        if self._de_nuit() and invite:                       # A73-03
+            self._rallume = False
+            return
         if self._de_nuit() and compter:
             if len(self._rallumages) >= RALLUMAGES_NUIT:
                 self._rallume = False
@@ -552,6 +556,7 @@ class Horloge:
             d = self._lire()
             change = d["corrige"]          # A57-06 : un « modifie » du futur (horloge corrigée depuis) est réécrit au présent
             vivantes = set()
+            d_invite = False
             for m in list(d["minuteurs"]):
                 vivantes.add(m["id"])
                 fin_m = self._echeance(m["id"], m["fin"], now)        # A57-06 : l'heure murale peut sauter
@@ -559,7 +564,7 @@ class Horloge:
                     d["minuteurs"].remove(m)
                     change = True
                     if mono - fin_m <= RETARD_MINUTEUR:
-                        nouvelle = self._sonner(m["id"], "minuteur", m["nom"], now)
+                        nouvelle, d_invite = self._sonner(m["id"], "minuteur", m["nom"], now), m.get("inv") == 1
                     else:
                         manques += 1
             rep = d["repetition"]
@@ -623,7 +628,7 @@ class Horloge:
                     pass
         if nouvelle:
             self._annoncer(d, nouvelle)
-            self._rallumer(compter=nouvelle["type"] != "reveil")      # A63-02 : un réveil rallume toujours l'écran
+            self._rallumer(compter=nouvelle["type"] != "reveil", invite=nouvelle["type"] == "minuteur" and d_invite)      # A63-02 : un réveil rallume toujours l'écran
         elif aube_debut:
             # 1.0.63 : le lever de soleil rallume l'écran (même la nuit) ; compté une fois par réveil et par heure
             cle_aube = (self.aube["id"], self.aube["fin"])

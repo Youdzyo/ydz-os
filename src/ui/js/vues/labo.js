@@ -22,6 +22,7 @@ const fini = (v) => typeof v === "number" && Number.isFinite(v);
 const dans = (table, cle, defaut) => (typeof cle === "string" && Object.hasOwn(table, cle) ? table[cle] : defaut);
 const s = (n) => (n > 1 ? "s" : "");
 const nf = (v, d = 0) => (fini(v) ? v.toLocaleString("fr-FR", { maximumFractionDigits: d }) : "–");
+const heure = (t) => (fini(t) && t > 0 ? new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "–");
 const quand = (t) => (fini(t) && t > 0 ? new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
 const bloc = (cle, icone, titre, corps, droite = "") => `<section class="carte bloc" data-cle="lb-${cle}"><header class="jn-tete"><h2 class="bloc-titre">${ic(icone)}${titre}</h2>${droite}</header>${corps}</section>`;
 const note = (texte, icone = "info") => `<p class="note-fine">${ic(icone)}<span>${texte}</span></p>`;
@@ -210,9 +211,9 @@ function ongletConnexions() {
   const l = liste(d.sessions), j = liste(d.journal), n = V.donnees.lignes || 40, m = objet(d.verrou).inactivite_min;
   return `<div class="jn-deux"><div class="jn-col">${bloc("sessions", "lock-open", "Ouvertes en ce moment", l.length ? `<ul class="lb-sessions">${l.map((x) => { const i = objet(x.infos); return `<li>${ic(dans(ICONES_APP, i.appareil, "globe"))}<span><b>${esc(i.appareil || "Autre")}${x.invite ? ` <em class="pastille accent">Invité : ${esc(x.invite)}</em>` : x.moi ? ` <em class="pastille ok">cet appareil</em>` : ""}</b><small>${ou(i)} · depuis ${duree(Math.max(0, Date.now() / 1000 - x.debut))}</small></span>${x.moi ? "" : btn("lb-fermer", "Fermer", { classe: "petit discret", d: { id: x.id } })}</li>`; }).join("")}</ul>` : note("Aucune session ouverte."))}
       <a class="carte bloc sa-lien" href="#/reglages/code-pin">${ic("timer-reset")}<span><b>Verrouillage automatique</b><small>${m ? `Un appareil se reverrouille après ${nf(m)} minutes sans rien faire` : "Jamais tout seul (12 heures au plus)"}</small></span>${ic("chevron-right", "pale")}</a></div>
-    ${bloc("journal", "scroll-text", "30 derniers jours", j.length ? `<ol class="lb-journal">${j.slice(0, n).map((e) => { const q = dans(QUOI, e.quoi, ["info", "Autre", ""]); return `<li class="${q[2]}">${ic(q[0])}<span><b>${q[1]}${e.nom ? ` : ${esc(e.nom)}` : ""}${e.n > 1 ? ` <em>${nf(e.n)} fois</em>` : ""}</b><small>${esc(e.appareil)}, ${ou(e)}${e.raison ? ` · ${dans(RAISONS, e.raison, "")}` : ""}</small></span><time>${esc(quand(e.t))}</time></li>`; }).join("")}</ol>
+    ${bloc("journal", "scroll-text", "30 derniers jours", j.length ? `<ol class="lb-journal">${j.slice(0, n).map((e) => { const q = dans(QUOI, e.quoi, ["info", "Autre", ""]); return `<li class="${q[2]}">${ic(q[0])}<span><b>${q[1]}${e.nom ? ` : ${esc(e.nom)}` : ""}${e.n > 1 ? ` <em>${nf(e.n)} fois</em>` : ""}</b><small>${e.plusieurs ? "Plusieurs adresses" : `${esc(e.appareil)}, ${ou(e)}`}${e.n > 1 && e.depuis < e.t ? ` · de ${heure(e.depuis)} à ${heure(e.t)}` : ""}${e.raison ? ` · ${dans(RAISONS, e.raison, "")}` : ""}</small></span><time>${esc(quand(e.t))}</time></li>`; }).join("")}</ol>
       ${j.length > n ? `<div class="actions">${btn("lb-plus", "Voir plus", { classe: "discret" })}</div>` : ""}` : note("Rien pour l'instant."), j.length ? btn("lb-effacer", "", { icone: "trash-2", classe: "rond discret", titre: "Effacer le journal" }) : "")}</div>
-    ${note("Jamais un code, même faux. Le genre d'appareil est celui que le navigateur annonce : une indication, pas une preuve.", "shield-check")}`;
+    ${note("Jamais un code, même faux. Le genre d'appareil est celui que le navigateur annonce : une indication, pas une preuve. Un même appareil fait une ligne par jour.", "shield-check")}`;
 }
 
 // ------------------------------------------------------------------------------------------------ les codes d'invité

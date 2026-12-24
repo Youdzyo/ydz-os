@@ -9,12 +9,14 @@ DROITS (DROITS, liste fermée, cochés un par un) : l'accueil réduit (heure, m�
 minute, ne rallume jamais l'écran), comment rejoindre le serveur de jeu (l'adresse que Justin a déjà choisie pour ses visiteurs).
 
 LE CODE. 8 chiffres tirés au hasard par la tour, montrés une fois, gardés sous forme d'empreinte (PBKDF2, comme le code PIN). Sa porte
-n'est pas celle du code PIN : le code de Justin y est « incorrect », et inversement. Les essais se comptent avec ceux du code PIN (même
-limiteur, mêmes budgets par appareil et par canal), et un code d'invité juste ne remet AUCUN compteur à zéro (RateLimiter.rembourser) :
-il ne donne pas un essai de plus sur le code de Justin.
+n'est pas celle du code PIN : le code de Justin y est « incorrect », et inversement. Ses essais ont leur PROPRE limiteur (A73-02 : mêmes
+règles, 5 ratés par appareil, 20 par canal en 15 min) : de faux codes d'invité ne ferment jamais la porte du code PIN, et inversement. Un code
+juste ne remet aucun compteur à zéro (RateLimiter.rembourser), et un même code n'ouvre pas plus de 20 pages par heure.
 
 FIN. À l'heure dite (heure de la tour ET temps écoulé : avancer ou reculer l'horloge ne prolonge rien), ou d'un geste de Justin. Les
-sessions d'invité sont en mémoire : un redémarrage redemande le code. Changer le code PIN ou « déconnecter partout » les ferme aussi.
+sessions d'invité sont en mémoire : un redémarrage redemande le code. « Déconnecter partout » ferme les pages ; changer le code PIN retire
+aussi les CODES (A73-05). Un code n'est EFFACÉ que si l'heure est sûre (A73-04) : après une coupure, le Pi démarre avec une heure ancienne ; le
+code est alors refusé, mais il attend.
 """
 import re
 import secrets
@@ -24,6 +26,7 @@ from . import auth as authmod
 from .core import ApiError
 from .ecran_vivant import Debit, champs, nettoyer_texte
 from .horloge import RE_ID, entier
+from .routines import Garde
 
 CLE = "codes_invites"
 DUREES = {"1h": 3600, "3h": 3 * 3600, "6h": 6 * 3600, "1j": 86400, "3j": 3 * 86400, "7j": 7 * 86400}
@@ -40,6 +43,7 @@ VOLUME_MAX = 70
 MINUTEUR_MIN = (1, 180)
 MESSAGE_MAX, MESSAGE_MIN = 100, 5
 MESSAGE_S = 60
+ENTREES_H = 20                             # pages ouvertes par heure avec un même code
 PREFIXE = "ydzi_"
 RE_JETON = re.compile(r"ydzi_[A-Za-z0-9_-]{43}")
 RE_CODE = re.compile(r"[0-9]{%d}" % CHIFFRES)
@@ -55,6 +59,10 @@ class CodesInvites:
         self._fins = {}                    # id du code -> échéance monotone
         self.messages = {}                 # id du code -> instant (monotone) de son dernier message : se reconnecter n'en donne pas un de plus
         self.debit = Debit(self.sys.monotonic)
+        self.limiter = authmod.RateLimiter(self.sys)         # A73-02 : à part de celui du code PIN
+        self.garde = Garde(self.sys)
+        self.entrees = {}                  # id du code -> instants (monotones) de ses entrées de l'heure
+        self._dit = None                   # instant de la dernière alerte « porte des invités »
 
     # ------------------------------------------------------------------------------------- les codes gardés
     def _lire(self):
@@ -74,7 +82,9 @@ class CodesInvites:
         now, t, duree = self.sys.now(), self.sys.monotonic(), DUREES[x["duree"]]
         if now < x["cree"] - 120:
             return -1
-        fin = self._fins.setdefault(x["id"], t + min(duree, x["cree"] + duree - now))
+        fin = t + min(duree, x["cree"] + duree - now)
+        if self.garde.sure():                                # une heure encore douteuse ne fixe aucune échéance
+            fin = self._fins.setdefault(x["id"], fin)
         return min(x["cree"] + duree - now, fin - t)
 
     def actifs(self):
@@ -86,7 +96,8 @@ class CodesInvites:
         try:
             with self.lock:
                 l = self._lire()
-                finis = [x for x in l if self._reste(x) <= 0]
+                # une heure d'avant la création est une heure fausse : le code est refusé pour l'instant, jamais effacé
+                finis = [x for x in l if self._reste(x) <= 0 and self.sys.now() >= x["cree"] - 120] if l and self.garde.sure() else []
                 if finis:
                     self.state.set(CLE, {"liste": [x for x in l if x not in finis]})
                     for x in finis:
@@ -142,6 +153,18 @@ class CodesInvites:
             self._fermer(lambda s: s["code"] == i, "revoque")
         self.hub.connexions.noter("invite_revoque", infos, nom=x["nom"])
 
+    def tout_revoquer(self, infos=None):
+        """A73-05 : le code PIN change : tous les codes d'invité partent avec."""
+        with self.lock:
+            l = self._lire()
+            if l:
+                self.state.set(CLE, {"liste": []})
+            self._fins.clear()
+            self._fermer(lambda s: True, "code")
+        for x in l:
+            self.hub.connexions.noter("invite_revoque", infos, nom=x["nom"])
+        return len(l)
+
     def liste(self):
         """Les sessions d'invité ouvertes, pour la page des connexions."""
         t = self.sys.monotonic()
@@ -172,7 +195,7 @@ class CodesInvites:
         code, au = b["code"], self.hub.auth
         canal = authmod.canal_de(ctx)
         canal = canal if canal in authmod.CANAUX else "reseau"
-        res, reste, motif = au.limiter.reserver(au._cle(ctx.get("client"), canal), canal)
+        res, reste, motif = self.limiter.reserver(au._cle(ctx.get("client"), canal), canal)
         if res is None:
             self.hub.connexions.noter("bloque", infos)
             raise ApiError(429, "Trop d'essais. Réessaie dans %d s." % reste, "trop_d_essais", attente_s=reste)
@@ -185,13 +208,19 @@ class CodesInvites:
                     trouve = x
         finally:
             if trouve is not None:
-                au.limiter.rembourser(res)
+                self.limiter.rembourser(res)
             else:
-                au.limiter.terminer(res, False)
+                self.limiter.terminer(res, False)
         if trouve is None:
-            au.alerter()
+            self._alerter()
             self.hub.connexions.noter("invite_echec", infos)
             raise ApiError(401, "Code incorrect.", "code_incorrect")
+        with self.lock:
+            t = self.sys.monotonic()
+            l = [x for x in self.entrees.get(trouve["id"], []) if t - x < 3600]
+            if len(l) >= ENTREES_H:
+                raise ApiError(429, "Ce code a ouvert trop de pages en une heure : réessaie plus tard.", "trop_vite", attente_s=int(3600 - (t - l[0])) + 1)
+            self.entrees = dict({k: v for k, v in self.entrees.items() if t - v[-1] < 3600}, **{trouve["id"]: l + [t]})
         jeton = PREFIXE + secrets.token_urlsafe(32)
         with self.lock:
             siennes = [k for k, s in self.sessions.items() if s["code"] == trouve["id"]]
@@ -206,6 +235,14 @@ class CodesInvites:
                                              "minuteur": None}
         self.hub.connexions.noter("invite_ouverture", infos, nom=trouve["nom"])
         return jeton
+
+    def _alerter(self):
+        """La porte des invités vient de se fermer pour tout un canal : une alerte par heure au plus, seulement si un code est en cours."""
+        ev, t = self.limiter.prendre_alerte(), self.sys.monotonic()
+        if ev and ev[1] == "canal" and self.actifs() and (self._dit is None or t - self._dit >= 3600):
+            self._dit = t
+            self.hub.alerte("pin", "warn", "Beaucoup de faux codes d'invité %s : la porte des invités y est fermée 15 minutes. Ton code PIN n'est pas concerné."
+                            % authmod.LIBELLES_ALERTE[ev[0]], canal=ev[0], cle_limite=("invites", ev[0], int(t)))
 
     @staticmethod
     def _h(jeton):
@@ -303,7 +340,7 @@ class CodesInvites:
             if any(m["nom"] == "Invité" for m in en_cours):
                 raise ApiError(409, "Un minuteur d'invité tourne déjà.", "plein")
             avant = {m["id"] for m in en_cours}
-            e, _ = self.hub.horloge.agir({"action": "minuteur", "duree_s": b["minutes"] * 60, "nom": "Invité"}, client="invite:" + s["id"])
+            e, _ = self.hub.horloge.agir({"action": "minuteur", "duree_s": b["minutes"] * 60, "nom": "Invité"}, client="invite:" + s["id"], invite=True)
             s["minuteur"] = next((m["id"] for m in e["minuteurs"] if m["id"] not in avant), None)
         return "Minuteur lancé."
 
@@ -322,7 +359,10 @@ class CodesInvites:
         with self.lock:
             if self._attente(s):
                 raise ApiError(429, "Un message par minute : attends un peu.", "trop_vite")
-            self.hub.ecran_vivant.agir({"action": "message", "texte": "Invité : " + texte, "minutes": MESSAGE_MIN})
+            try:                                             # A73-03 : les budgets d'un jeton (2 en attente pour TOUS les invités), derrière ceux de Justin
+                self.hub.ecran_vivant.agir({"action": "message", "texte": "Invité : " + texte, "minutes": MESSAGE_MIN}, par="siri", jeton="invites")
+            except ApiError as ex:
+                raise ApiError(409, "Des messages d'invités attendent déjà : réessaie plus tard.", "plein") if ex.code == "plein" else ex
             self.messages = {k: t for k, t in self.messages.items() if self.sys.monotonic() - t < MESSAGE_S}
             self.messages[s["code"]] = self.sys.monotonic()
         return "Message envoyé à l'écran."

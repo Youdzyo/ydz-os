@@ -8,26 +8,38 @@ dans une liste fermée (appareil_de) : c'est une indication, un programme peut m
 
 LIRE demande une session ouverte par le code (ou root), même sur l'écran de la tour ; EFFACER aussi, avec une confirmation (bons.py).
 
-BORNES. 30 jours et 500 lignes. Les codes refusés, les essais bloqués et les usages d'un jeton sont comptés par tranche (« 12 fois »),
-et écrits quand leur tranche est finie : un appareil qui insiste n'use pas la carte SD. Au repos, aucune écriture ; le ménage des lignes
-trop vieilles réécrit le fichier une fois par jour au plus, et seulement s'il y a de quoi.
+REGROUPÉ PAR JOUR (A73-01). Même genre, même provenance, même jour : UNE ligne, avec un compteur et « de… à… ». Un invité qui entre 500 fois, un
+appareil qui tape des codes toute la nuit : une ligne.
+
+QUATRE CATÉGORIES, CHACUNE SES PLACES (CATEGORIES). Ce qu'un anonyme ou un invité peut provoquer ne chasse donc jamais une session ouverte sur la
+tour, ni l'inverse. Dans une catégorie, au-delà de N lignes différentes par jour, la suite est comptée sur une ligne « plusieurs adresses » ; et
+chaque catégorie a la place de 8 jours pleins : une ligne n'est jamais chassée avant 7 jours, quoi que fasse qui que ce soit. Seul « Effacer »,
+sous code, vide le journal. Au-delà de 30 jours, une ligne disparaît.
+
+ÉCRITURES. Une ligne nouvelle est écrite tout de suite ; ses compteurs, 10 minutes après, en une fois. Au repos, aucune écriture ; le ménage
+des lignes trop vieilles réécrit le fichier une fois par jour au plus, et seulement s'il y a de quoi.
 """
 import json
 import threading
-from collections import deque
+import time
 
 from .auth import est_tailscale
 
 FICHIER = "/var/lib/ydz/connexions.jsonl"
-GARDER, AGE_MAX_S = 500, 30 * 86400
-MARGE = 200
-TRANCHE_S = {"echec": 600, "bloque": 600, "jeton_usage": 3600, "invite_echec": 600}      # comptés par tranche
-CLES_MAX = 40                              # tranches ouvertes en même temps ; au-delà, « plusieurs adresses »
+AGE_MAX_S, GARDE_J = 30 * 86400, 8
+# catégorie -> (genres de lignes, lignes différentes par jour avant « plusieurs adresses »)
+CATEGORIES = {"tour": (("ouverture", "fin", "invite_cree", "invite_revoque", "jeton_cree", "jeton_revoque", "efface"), 21), "echecs": (("echec", "bloque"), 15),
+              "invites": (("invite_ouverture", "invite_fin", "invite_echec"), 14), "jetons": (("jeton_usage",), 7)}
+PLACES = {c: GARDE_J * (n + len(q)) for c, (q, n) in CATEGORIES.items()}
+CATEGORIE = {q: c for c, (l, _) in CATEGORIES.items() for q in l}
+GARDER = sum(PLACES.values())              # 560
+MARGE = 300                                # lignes du fichier en plus (compteurs mis à jour) avant de le refaire
+COMPTE_S = 600                             # un compteur part sur le disque 10 minutes au plus tard après avoir bougé
 MENAGE_S = 86400
-QUOI = ("ouverture", "echec", "bloque", "fin", "invite_cree", "invite_ouverture", "invite_echec", "invite_fin", "invite_revoque",
-        "jeton_cree", "jeton_usage", "jeton_revoque", "efface")
+QUOI = tuple(CATEGORIE)
 RAISONS = ("inactivite", "cachee", "duree", "deconnexion", "partout", "code", "fermee", "place", "revoque", "expire")
 APPAREILS = ("iPhone", "iPad", "Android", "Mac", "Windows", "Linux", "Raccourci Siri", "Écran de la tour", "Commande de la tour", "Autre")
+PLUSIEURS = "::"                           # à la place de l'adresse : « plusieurs adresses »
 OU = ("ecran", "local", "tailscale", "distance")
 
 
@@ -63,54 +75,69 @@ def ligne_propre(e):
     if not isinstance(e, dict) or not entier(e.get("t"), 0, 2 ** 40) or e.get("quoi") not in QUOI:
         return None
     ip, nom = e.get("ip"), e.get("nom")
-    return {"t": e["t"], "quoi": e["quoi"], "appareil": e.get("appareil") if e.get("appareil") in APPAREILS else "Autre",
+    return {"t": e["t"], "depuis": e["depuis"] if entier(e.get("depuis"), 0, e["t"]) else e["t"], "quoi": e["quoi"], "appareil": e.get("appareil") if e.get("appareil") in APPAREILS else "Autre",
             "ou": e.get("ou") if e.get("ou") in OU else "local",
             "ip": ip[:45] if isinstance(ip, str) and all(c in "0123456789abcdefABCDEF.: " for c in ip) else None,
             "nom": nom[:40] if isinstance(nom, str) else None, "n": e["n"] if entier(e.get("n"), 1, 10 ** 6) else 1,
             "raison": e.get("raison") if e.get("raison") in RAISONS else None}
 
 
+def cle_ligne(e):
+    """Ce qui fait que deux lignes sont la même : le jour, le genre, d'où, qui."""
+    return (time.strftime("%Y-%m-%d", time.localtime(e["depuis"])), e["quoi"], e["ou"], e["ip"], e["appareil"], e["nom"], e["raison"])
+
+
 class Connexions:
     def __init__(self, hub):
         self.hub, self.sys = hub, hub.sys
         self.lock = threading.RLock()
-        self.lignes = deque(maxlen=GARDER)
-        self.tranches = {}                 # clé -> {"e": ligne, "fin": monotone}
+        self.lignes = {}                   # clé -> ligne ; la plus ancienne d'abord
+        self.sales = {}                    # clés dont le compteur a bougé -> instant (monotone) où l'écrire
         self.n_fichier = 0
         self._menage = self.sys.monotonic()
         try:
             brut = self.sys.read(FICHIER, "", maxi=1024 * 1024) or ""
         except OSError:
             brut = ""
-        for l in brut.splitlines()[-2 * GARDER:]:
+        for l in brut.splitlines()[-2 * (GARDER + MARGE):]:
             try:
                 e = ligne_propre(json.loads(l))
             except (ValueError, RecursionError):
                 e = None
             if e:
-                self.lignes.append(e)
+                self.lignes[cle_ligne(e)] = e                # une ligne réécrite (compteur) remplace la précédente
             self.n_fichier += 1
+        self._places()
+
+    def _places(self):
+        """(sous self.lock) Chaque catégorie garde ses lignes les plus récentes, dans ses places à elle."""
+        for c, maxi in PLACES.items():
+            l = [k for k, e in self.lignes.items() if CATEGORIE[e["quoi"]] == c]
+            for k in sorted(l, key=lambda k: self.lignes[k]["t"])[:max(0, len(l) - maxi)]:
+                del self.lignes[k]
+                self.sales.pop(k, None)
 
     # ------------------------------------------------------------------------------------- écrire
     def noter(self, quoi, i=None, raison=None, nom=None):
-        """Une ligne. `i` : voir infos(). Comptée par tranche pour les genres de TRANCHE_S."""
-        i = i or {}
-        e = ligne_propre({"t": int(self.sys.now()), "quoi": quoi, "appareil": i.get("appareil"), "ou": i.get("ou"), "ip": i.get("ip"), "nom": nom, "n": 1, "raison": raison})
+        """Une ligne, ou un de plus au compteur de celle du jour. `i` : voir infos()."""
+        i, now = i or {}, int(self.sys.now())
+        e = ligne_propre({"t": now, "quoi": quoi, "appareil": i.get("appareil"), "ou": i.get("ou"), "ip": i.get("ip"), "nom": nom, "n": 1, "raison": raison})
         if e is None:
             return
         with self.lock:
-            if quoi not in TRANCHE_S:
-                self.lignes.append(e)
-                return self._ajouter([e])
-            cle = (quoi, e["ou"], e["ip"], nom)
-            if cle not in self.tranches and len(self.tranches) >= CLES_MAX:
-                e.update(ip=None, appareil="Autre")
-                cle = (quoi, e["ou"], "plusieurs", None)
-            a = self.tranches.get(cle)
+            k = cle_ligne(e)
+            if k not in self.lignes:
+                c = CATEGORIE[quoi]
+                if sum(x[0] == k[0] and CATEGORIE[x[1]] == c and x[3] != PLUSIEURS for x in self.lignes) >= CATEGORIES[c][1]:
+                    e.update(ip=PLUSIEURS, appareil="Autre", ou="local", nom=None, raison=None)
+                    k = cle_ligne(e)
+            a = self.lignes.get(k)
             if a is None:
-                self.tranches[cle] = {"e": e, "fin": self.sys.monotonic() + TRANCHE_S[quoi]}
-            else:
-                a["e"]["n"] = min(10 ** 6, a["e"]["n"] + 1)
+                self.lignes[k] = e
+                self._places()
+                return self._ajouter([e])
+            a["n"], a["t"] = min(10 ** 6, a["n"] + 1), max(a["t"], now)
+            self.sales.setdefault(k, self.sys.monotonic() + COMPTE_S)
 
     def sur_session(self, quoi, i, raison=None):
         """Auth.sur_session."""
@@ -127,18 +154,18 @@ class Connexions:
             pass
 
     def _refaire(self):
-        self.sys.write(FICHIER, "".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in self.lignes), mode=0o600)
+        self.sys.write(FICHIER, "".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in self.lignes.values()), mode=0o600)
         self.n_fichier = len(self.lignes)
+        self.sales.clear()
 
     def tick(self, force=False):
-        """Boucle du hub, et arrêt du démon (force) : les tranches finies partent sur le disque. Ne lève jamais."""
+        """Boucle du hub, et arrêt du démon (force) : les compteurs qui ont bougé partent sur le disque, ensemble. Ne lève jamais."""
         try:
             with self.lock:
                 mono = self.sys.monotonic()
-                finies = [k for k, a in self.tranches.items() if force or a["fin"] <= mono]
-                if finies:
-                    l = [self.tranches.pop(k)["e"] for k in finies]
-                    self.lignes.extend(l)
+                if self.sales and (force or min(self.sales.values()) <= mono):
+                    l = [self.lignes[k] for k in self.sales if k in self.lignes]
+                    self.sales.clear()
                     self._ajouter(l)
                 if mono - self._menage >= MENAGE_S:
                     self._menage = mono
@@ -148,10 +175,11 @@ class Connexions:
 
     def _vieilles(self):
         limite = self.sys.now() - AGE_MAX_S
-        l = [e for e in self.lignes if e["t"] >= limite]
-        if len(l) != len(self.lignes):
-            self.lignes.clear()
-            self.lignes.extend(l)
+        vieilles = [k for k, e in self.lignes.items() if e["t"] < limite]
+        for k in vieilles:
+            del self.lignes[k]
+            self.sales.pop(k, None)
+        if vieilles:
             self._refaire()
 
     # ------------------------------------------------------------------------------------- lire, effacer
@@ -159,13 +187,12 @@ class Connexions:
         """Du plus récent au plus ancien ; 30 jours au plus, même si le ménage n'est pas encore passé."""
         limite = self.sys.now() - AGE_MAX_S
         with self.lock:
-            l = list(self.lignes) + [dict(a["e"]) for a in self.tranches.values()]
-        return [dict(e) for e in sorted(reversed(l), key=lambda e: -e["t"]) if e["t"] >= limite][:GARDER]
+            l = [dict(e, ip=None if e["ip"] == PLUSIEURS else e["ip"], plusieurs=e["ip"] == PLUSIEURS) for e in reversed(self.lignes.values())]
+        return [e for e in sorted(l, key=lambda e: -e["t"]) if e["t"] >= limite]
 
     def effacer(self, i=None):
         """Tout, sur le disque aussi ; il reste une ligne, qui dit quand il a été vidé et depuis quel appareil."""
         with self.lock:
             self.lignes.clear()
-            self.tranches.clear()
             self._refaire()
         self.noter("efface", i)

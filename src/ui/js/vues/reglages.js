@@ -786,7 +786,7 @@ export function ouvrirChangementPin() {
     const etapes = [...(defini ? ["ancien"] : []), "nouveau", "encore"];
     const titres = { ancien: "Code actuel", nouveau: defini ? "Nouveau code" : "Choisis un code", encore: "Encore une fois" };
     const min6 = S.etat.auth?.pin_min || 6;
-    const sous = { ancien: "Saisis le code PIN actuel.", nouveau: `${min6} à 8 chiffres. Évite les suites (123456) et les chiffres identiques.`, encore: "Retape le même code pour vérifier." };
+    const sous = { ancien: "Saisis le code PIN actuel.", nouveau: `${min6} à 8 chiffres. Évite les suites (123456) et les chiffres identiques.${defini ? " Les codes d'invité en cours seront retirés aussi." : ""}`, encore: "Retape le même code pour vérifier." };
     const d = ouvrir({
       classe: "pin",
       donnees: { pin: "", erreur: "", secoue: 0, i: 0, saisies: {} },
@@ -1382,7 +1382,7 @@ const vue = {
     async "pin-verrouiller"() { await deconnexion(); toast("Appareil verrouillé."); },
     async "verrou-inactivite"() {
       const v = await choisir({ titre: "Verrouiller après une inactivité de", valeur: S.etat.auth?.verrou?.inactivite_min,
-        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }, { nom: "Jamais", aide: "12 heures au plus, comme toute session", valeur: 0 }] });
+        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }, { nom: "Jamais", aide: "Tant que l'app reste à l'écran, 12 heures au plus. Cachée, elle suit l'autre réglage", valeur: 0 }] });
       if (v !== undefined) { await agir("/api/auth/verrou", { inactivite_min: v }); await rafraichirAuth(); toast("Enregistré.", "ok"); }
     },
     async "verrou-fond"() {
@@ -1391,7 +1391,7 @@ const vue = {
       if (v !== undefined) { await agir("/api/auth/verrou", { fond_min: v }); await rafraichirAuth(); toast("Enregistré.", "ok"); }
     },
     async "deconnexion-partout"() {
-      if (!(await confirmer({ titre: "Déconnecter tous les appareils ?", texte: "Toutes les sessions ouvertes (téléphone, ordinateur) devront ressaisir le code.", libelle: "Déconnecter", icone: "lock" }))) return;
+      if (!(await confirmer({ titre: "Déconnecter tous les appareils ?", texte: "Toutes les sessions ouvertes (téléphone, ordinateur) devront ressaisir le code. Les invités retaperont le leur.", libelle: "Déconnecter", icone: "lock" }))) return;
       await agir("/api/auth/deconnexion-partout"); await deconnexion(); toast("Tous les appareils sont déconnectés.", "ok");
     },
     async "badge-luminosite"({ valeur }) {

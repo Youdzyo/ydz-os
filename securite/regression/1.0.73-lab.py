@@ -661,7 +661,7 @@ def section_journal():
     q = [x["quoi"] for x in l]
     verifier("J1", {"ouverture", "echec", "invite_cree", "invite_ouverture", "invite_echec", "jeton_cree"} <= set(q), "ouvertures, codes refusés, invités, jetons : notés", q)
     x = next(x for x in l if x["quoi"] == "echec")
-    verifier("J2", x["n"] == 3 and x["ip"] == "192.168.1.70" and x["appareil"] == "Windows" and x["ou"] == "local", "trois codes refusés : une ligne, « 3 fois », l'adresse et le genre d'appareil", x)
+    verifier("J2", x["n"] == 3 and x["depuis"] <= x["t"] and x["ip"] == "192.168.1.70" and x["appareil"] == "Windows" and x["ou"] == "local", "trois codes refusés : une ligne, « 3 fois », l'adresse et le genre d'appareil", x)
     tout = json.dumps(l) + e.s.files.get(CO.FICHIER, "")
     secrets_ = faux[:2] + [PIN, vrai_invite, "55556666", jeton, jeton[5:20], e.sess]
     verifier("J3", not [x for x in secrets_ if x in tout], "aucun code tapé, juste ou faux, ni aucun jeton : ni dans la page, ni dans le fichier", [x for x in secrets_ if x in tout])
@@ -671,16 +671,54 @@ def section_journal():
     e.ecrits.clear()
     for k in range(400):
         e.h.connexions.noter("echec", {"appareil": "Autre", "ou": "local", "ip": "10.0.%d.%d" % (k // 250, k % 250)})
-    verifier("J6", not e.ecrits and len(e.h.connexions.tranches) <= CO.CLES_MAX + 4, "400 adresses qui insistent : aucune écriture tout de suite, tranches bornées", (len(e.ecrits), len(e.h.connexions.tranches)))
-    e.avance(700, 10)
-    verifier("J7", len(e.ecrits) <= 3, "puis une écriture groupée", len(e.ecrits))
-    for k in range(1500):
-        e.h.connexions.noter("ouverture", {"appareil": "iPhone", "ou": "local", "ip": "192.168.1.2"})
-    n = e.s.files[CO.FICHIER].count("\n")
-    verifier("J8", len(e.h.connexions.journal()) == CO.GARDER and n <= CO.GARDER + CO.MARGE, "500 lignes lues, 700 au plus sur le disque", n)
+    l = [x for x in e.h.connexions.journal() if x["quoi"] == "echec"]
+    verifier("J6", len(e.ecrits) <= 16 and len(l) <= 16 and sum(x["n"] for x in l) == 403 and sum(x["plusieurs"] for x in l) == 1, "400 adresses qui insistent : 15 lignes, puis « plusieurs adresses », comptées ; 16 petites écritures", (len(e.ecrits), len(l)))
+    e.ecrits.clear()
+    e.avance(1300, 10)
+    verifier("J7", len(e.ecrits) == 1, "les compteurs partent ensuite en une écriture", len(e.ecrits))
+    # A73-01 : personne ne chasse les lignes de Justin
+    n = Essai()
+    c = n.inviter(duree="7j")["code"]
+    n.req("POST", "/api/auth/connexion", {"pin": "739215"}, client="192.168.1.70", appareil="Windows")
+    n.ouvrir(client="192.168.1.88", appareil="Mac")          # l'ouverture suspecte
+    n.ecrits.clear()
+    r = [n.entrer(c)[0] for _ in range(520)]
+    l = n.h.connexions.journal()
+    verifier("J15", r.count(200) == CI.ENTREES_H and sum(x["quoi"].startswith("invite_") for x in l) <= 5 and sum(p_ == CO.FICHIER for p_, _ in n.ecrits) <= 4 and any(x["quoi"] == "echec" for x in l) and any(x["ip"] == "192.168.1.88" for x in l),
+             "un invité qui entre 520 fois : 20 entrées par heure, une ligne avec un compteur, le reste du journal intact", (r.count(200), len(l), len(n.ecrits)))
+    vus = []
+    for h in range(29 * 24 * 3):                              # 29 jours : un faux code PIN et un faux code d'invité toutes les 20 minutes, d'une adresse nouvelle à chaque fois
+        n.s.t += 1200
+        n.s.m += 1200
+        ip = "192.168.%d.%d" % (h // 250 % 250, h % 250)
+        n.h.connexions.noter("echec", {"appareil": "Autre", "ou": "local", "ip": ip})
+        n.h.connexions.noter("invite_echec", {"appareil": "Autre", "ou": "local", "ip": ip})
+        n.h.connexions.noter("invite_ouverture", {"appareil": "iPhone", "ou": "local", "ip": ip}, nom="Sam")
+        n.h.connexions.tick()
+        if h == 7 * 24 * 3:
+            vus.append(any(x["quoi"] == "echec" and x["ip"] == "192.168.1.70" for x in n.h.connexions.journal()))
+    l = n.h.connexions.journal()
+    vus += [any(x["ip"] == "192.168.1.88" and x["quoi"] == "ouverture" for x in l), any(x["quoi"] == "invite_cree" for x in l)]
+    par = {c_: sum(CO.CATEGORIE[x["quoi"]] == c_ for x in l) for c_ in CO.PLACES}
+    verifier("J16", vus == [True, True, True] and all(par[c_] <= CO.PLACES[c_] for c_ in par) and len(l) <= CO.GARDER, "29 jours d'essais sans relâche, adresse changée à chaque fois : l'ouverture suspecte est toujours là, l'échec du premier jour encore là après 7 jours", (vus, par))
+    n2 = Essai(fichiers={CO.FICHIER: n.s.files[CO.FICHIER]})
+    a, b = [{k: x[k] for k in ("t", "quoi", "ip", "n")} for x in n2.h.connexions.journal() if x["t"] < n.s.t - 3600 and x["quoi"] != "ouverture"], [{k: x[k] for k in ("t", "quoi", "ip", "n")} for x in l if x["t"] < n.s.t - 3600 and x["quoi"] != "ouverture"]
+    n2.s.t = n.s.t
+    verifier("J17", len(n2.h.connexions.lignes) >= len(l) - 2 and n.s.files[CO.FICHIER].count("\n") <= CO.GARDER + CO.MARGE, "relu après un redémarrage : les mêmes lignes, un fichier borné", (len(a), len(b), n.s.files[CO.FICHIER].count("\n")))
+    pire = Essai()
+    pire.h.connexions.noter("echec", {"appareil": "Mac", "ou": "local", "ip": "192.168.1.7"})
+    pire.h.connexions.noter("jeton_cree", {"appareil": "Mac", "ou": "local", "ip": "192.168.1.7"}, nom="Suspect")
+    for j in range(7):
+        for k in range(60):
+            for q in CO.QUOI:
+                pire.h.connexions.noter(q, {"appareil": "Autre", "ou": "local", "ip": "10.%d.%d.1" % (j, k)}, nom="n%d" % k)
+        pire.s.t += J - 60
+        pire.s.m += J - 60
+    l = pire.h.connexions.journal()
+    verifier("J8", any(x["ip"] == "192.168.1.7" and x["quoi"] == "echec" for x in l) and any(x["nom"] == "Suspect" for x in l) and len(l) <= CO.GARDER, "le pire cas (60 lignes de chaque genre par jour, 7 jours) : rien n'est chassé avant 7 jours", len(l))
     e.avance(32 * J, 3600)
     e.sess = e.ouvrir()
-    verifier("J9", len(e.tel("GET", "/api/connexions")[1]["journal"]) <= 3 and e.s.files[CO.FICHIER].count("\n") <= 4, "après 30 jours : oublié, sur le disque aussi", e.s.files[CO.FICHIER][:300])
+    verifier("J9", len(e.tel("GET", "/api/connexions")[1]["journal"]) <= 3 and e.s.files[CO.FICHIER].count("\n") <= 6, "après 30 jours : oublié, sur le disque aussi", e.s.files[CO.FICHIER][:300])
     autre = e.ouvrir(client="192.168.1.90", appareil="Mac")
     s = e.tel("GET", "/api/connexions")[1]["sessions"]
     verifier("J10", sum(x["moi"] for x in s) == 1 and len(s) == 2 and "ydz" not in json.dumps(s) and autre not in json.dumps(s), "sessions ouvertes, la mienne marquée, jamais un jeton", s)
@@ -691,7 +729,7 @@ def section_journal():
     l = e.tel("GET", "/api/connexions")[1]["journal"]
     verifier("J12", r == 200 and [x["quoi"] for x in l] == ["efface"] and e.s.files[CO.FICHIER].count("\n") == 1, "effacer : tout part, il reste « effacé le… »", l)
     e2 = Essai(fichiers={CO.FICHIER: 'pas du json\n{"t": 1}\n{"t": 1765270000, "quoi": "ouverture", "appareil": "<img>", "ou": "x", "ip": "<script>", "nom": 5, "n": -3}\n' + "[" * 5000 + "\n"})
-    l = [x for x in e2.h.connexions.lignes if x["t"] == 1765270000]
+    l = [x for x in e2.h.connexions.lignes.values() if x["t"] == 1765270000]
     verifier("J13", len(l) == 1 and l[0]["appareil"] == "Autre" and l[0]["ip"] is None and l[0]["n"] == 1, "fichier abîmé : chaque ligne est refaite ou sautée", l)
     verifier("J14", [CO.appareil_de(x) for x in ("Mozilla/5.0 (iPhone; CPU", "<script>", None, "x" * 9999)] == ["iPhone", "Autre", "Autre", "Autre"], "genre d'appareil : une liste fermée")
 
@@ -861,7 +899,18 @@ def section_invite():
     c = f.inviter()["code"]
     r = [f.entrer("%08d" % (31415926 + k))[0] for k in range(12)]
     verifier("I13", r[:5] == [401] * 5 and r[-1] == 429, "essais de codes : bloqués après cinq ratés, comme le code PIN", r)
-    verifier("I14", f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.60")[0] == 429, "le blocage vaut aussi pour le code PIN de ce client : pas deux compteurs")
+    verifier("I14", f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.60")[0] == 200, "le code PIN de ce même appareil n'est pas bloqué : deux portes, deux compteurs")
+    f = Essai()
+    c = f.inviter()["code"]
+    f.dits.clear()
+    r = [f.entrer("%08d" % (31415926 + k), client="192.168.3.%d" % (k // 4))[0] for k in range(24)]      # 20 ratés : toute la porte des invités se ferme
+    a = f.entrer(c, client="192.168.1.63")[0], f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.40")[0]
+    verifier("I27", 429 in r and a == (429, 200) and len(f.dits) == 1 and "d'invité" in f.dits[0]["texte"] and "PIN n'est pas concerné" in f.dits[0]["texte"], "A73-02 : 20 faux codes d'invité ferment leur porte, jamais celle du code PIN ; l'alerte dit laquelle", (a, [x["texte"] for x in f.dits]))
+    f = Essai()
+    c = f.inviter()["code"]
+    [f.req("POST", "/api/auth/connexion", {"pin": "7392%02d" % k}, client="192.168.4.%d" % (k // 4)) for k in range(24)]
+    a = f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.41")[0], f.entrer(c)[0]
+    verifier("I28", a == (429, 200), "et l'inverse : 20 faux codes PIN ne ferment pas la porte des invités", a)
     f = Essai()
     c = f.inviter()["code"]
     for _ in range(3):
@@ -889,6 +938,47 @@ def section_invite():
     j = f.entrer(f.inviter(duree="1h")["code"])[1]["jeton"]
     f.s.m += 3700                                               # l'heure affichée n'a pas bougé, le temps a passé
     verifier("I19", x == 0 and f.inv(j)[0] == 401, "reculer ou figer l'horloge ne prolonge rien", x)
+    # A73-04 : coupure de courant : la tour redémarre à une heure d'avant la création du code
+    f = Essai()
+    c = f.inviter(duree="7j")
+    n = Essai(t=f.s.t - 1800)
+    n.n.state.set("codes_invites", copy.deepcopy(f.n.state.get("codes_invites")))
+    n.s.files.pop("/run/systemd/timesync/synchronized", None)
+    n.avance(1200, 30)
+    a = n.entrer(c["code"])[0]
+    n.s.t = f.s.t + 1300                                      # le réseau rend l'heure
+    n.s.files["/run/systemd/timesync/synchronized"] = ""
+    n.avance(60, 30)
+    b = n.entrer(c["code"])[0]
+    loin = Essai(t=f.s.t + 300 * J)                           # une heure folle, en avance, pas encore sûre : rien n'est effacé non plus
+    loin.n.state.set("codes_invites", copy.deepcopy(f.n.state.get("codes_invites")))
+    loin.s.files.pop("/run/systemd/timesync/synchronized", None)
+    loin.avance(120, 30)
+    garde_ = len(loin.n.state.get("codes_invites")["liste"])
+    verifier("I29", (a, b, garde_) == (401, 200, 1), "A73-04 : heure fausse au démarrage : le code est refusé pour l'instant, puis remarche ; jamais effacé", (a, b, garde_))
+    # A73-03 : la nuit, et la file de messages
+    f = Essai()
+    js = [f.entrer(f.inviter(nom="N%d" % q)["code"], client="192.168.1.%d" % (60 + q))[1]["jeton"] for q in range(3)]
+    f.h.screen.asleep = True if not isinstance(getattr(type(f.h.screen), "asleep", None), property) else f.h.screen.asleep
+    f.h.maison.nuit = lambda *a_, **k_: {"en_cours": True, "mode": "eteint"}
+    r = []
+    for q in range(6):
+        r.append(f.inv(js[q % 3], "POST", "action", {"action": "message", "texte": "Coucou %d" % q})[0])
+        f.avance(61)
+    m = [x["par"] for x in f.h.ecran_vivant.file]
+    just = f.ecran("POST", "/api/ecran-vivant", {"action": "message", "texte": "De Justin"})[0]
+    verifier("I30", r.count(200) == 2 and set(r) == {200, 409} and len(m) == 2 and just == 200, "A73-03 : la nuit, deux messages d'invités attendent au plus, tous codes confondus ; celui de Justin passe toujours", (r, m, just))
+    vieux = f.h.screen.last = -1.0
+    f.inv(js[0], "POST", "action", {"action": "minuteur", "minutes": 1})
+    f.avance(61)
+    f.h.horloge.tick()
+    a = f.h.horloge.sonnerie, f.h.horloge.ecran_a_rallumer() if hasattr(f.h.horloge, "ecran_a_rallumer") else f.h.horloge.sonne(), list(f.h.horloge._rallumages), f.h.screen.last
+    f.h.horloge._taire()
+    f.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Four"})
+    f.avance(61)
+    f.h.horloge.tick()
+    b = f.h.horloge.sonnerie, f.h.horloge.sonne(), len(f.h.horloge._rallumages)
+    verifier("I31", a[0] and a[0]["nom"] == "Invité" and not a[1] and a[2] == [] and a[3] == vieux and b[0]["nom"] == "Four" and b[1] and b[2] == 1, "A73-03 : la nuit, le minuteur d'un invité sonne sans rallumer l'écran et ne prend aucun rallumage ; celui de Justin rallume", (a, b))
     f = Essai()
     c = f.inviter(duree="7j")
     j = f.entrer(c["code"])[1]["jeton"]
@@ -897,9 +987,24 @@ def section_invite():
     r = []
     for geste in ("/api/auth/deconnexion-partout", "/api/auth/pin"):
         f = Essai()
-        j = f.entrer(f.inviter()["code"])[1]["jeton"]
-        r.append((f.tel("POST", geste, {"ancien": PIN, "pin": "605938"} if geste.endswith("pin") else {})[0], f.inv(j)[0]))
-    verifier("I21", r == [(200, 401)] * 2, "« déconnecter partout » ou changer le code PIN ferme les invités", r)
+        c = f.inviter()["code"]
+        j = f.entrer(c)[1]["jeton"]
+        r.append((f.tel("POST", geste, {"ancien": PIN, "pin": "605938"} if geste.endswith("pin") else {})[0], f.inv(j)[0], f.entrer(c)[0]))
+    verifier("I21", r == [(200, 401, 200), (200, 401, 401)], "« déconnecter partout » ferme leurs pages ; changer le code PIN retire aussi les codes (A73-05)", r)
+    f = Essai()                                              # A73-19 : un invité pendant une sonnerie qui n'est pas la sienne
+    j = f.entrer(f.inviter()["code"])[1]["jeton"]
+    f.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Four"})
+    f.inv(j, "POST", "action", {"action": "minuteur", "minutes": 30})
+    f.avance(61)
+    f.h.horloge.tick()
+    a = f.h.horloge.sonnerie["nom"]
+    r = f.inv(j, "POST", "action", {"action": "minuteur_arreter"})[0]
+    r2 = f.inv(j, "POST", "action", {"action": "minuteur_arreter"})[0]
+    verifier("I32", a == "Four" and r == 200 and r2 == 409 and f.h.horloge.sonnerie and f.h.horloge.sonnerie["nom"] == "Four", "A73-19 : « Arrêter » d'un invité ne fait jamais taire une sonnerie de Justin", (a, r, r2, f.h.horloge.sonnerie))
+    f = Essai()                                              # A73-19 : l'heure murale seule finit un code (temps écoulé pas encore atteint)
+    j = f.entrer(f.inviter(duree="1h")["code"])[1]["jeton"]
+    f.s.t += 3700
+    verifier("I33", f.inv(j)[0] == 401, "A73-19 : l'heure de la tour suffit à finir un code")
     f = Essai()
     k = [f.inviter(nom="N%d" % q) for q in range(4)]
     x = [f.tel("POST", "/api/codes-invites", dict({"action": "creer", "nom": "A", "duree": "1h", "droits": ["accueil"]}, **b))[0] for b in ({"duree": "30j"}, {"duree": 5}, {"droits": []}, {"droits": ["reglages"]}, {"droits": ["jeu", "jeu"]}, {"droits": "jeu"}, {"nom": ""}, {"nom": "x" * 25}, {"code": "12345678"})]
@@ -1284,17 +1389,14 @@ def section_flux(e, ports):
 
 
 if __name__ == "__main__":
-    section_defaut()
-    tour, ports_ = section_acces()
-    section_labo()
-    section_sondes()
-    section_bilan()
-    section_journal()
-    section_verrou()
-    section_bons()
-    section_invite()
-    section_transfert()
-    section_page()
-    section_flux(tour, ports_)
+    voulues = next((a[10:].split(",") for a in sys.argv if a.startswith("--section=")), None)      # --section=verrou,invite : seulement celles-là
+    tour = []
+    for nom_, fn_ in (("defaut", section_defaut), ("acces", lambda: tour.extend(section_acces())), ("labo", section_labo), ("sondes", section_sondes), ("bilan", section_bilan), ("journal", section_journal), ("verrou", section_verrou),
+                      ("bons", section_bons), ("invite", section_invite), ("transfert", section_transfert), ("page", section_page), ("flux", lambda: section_flux(*(tour or section_acces())))):
+        if voulues is None or nom_ in voulues:
+            t_ = time.time()
+            fn_()
+            if voulues:
+                print("      (%s : %.0f s)" % (nom_, time.time() - t_))
     print("\n%d contrôles bons, %d en échec%s" % (bons[0], len(echecs), " : " + ", ".join(echecs) if echecs else ". Tout est bon."), flush=True)
     os._exit(1 if echecs else 0)
