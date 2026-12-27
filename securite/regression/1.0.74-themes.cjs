@@ -179,6 +179,14 @@ const CONTRASTES = () => {
       await X.ctx.close();
     }
 
+    for (const [id, ancien, nouveau] of [['E4', 'ambre', 'mousse'], ['E5', 'sauge', 'lagon']]) {   // teintes d'avant la 1.0.74 qui n'existent plus
+      const X = await ouvrir({}, id, { ydz_accent: ancien });
+      await X.p.goto(`${B}/?demo=1`, { waitUntil: 'commit' }); await pret(X.p);
+      const fin = await theme(X.p), garde = await X.p.evaluate(() => localStorage.getItem('ydz_accent'));
+      verifier(id, fin[1] === nouveau && garde === nouveau, `un appareil qui avait choisi « ${ancien} » passe à « ${nouveau} », pas à la teinte par défaut`, { fin, garde });
+      await X.ctx.close();
+    }
+
     // ============================================================================== K : aucune couleur en dur oubliée
     // Permis hors de themes.css : ce qui garde ses couleurs exprès (calques toujours sombres, ciel, veilleuse, post-it, pièces des jeux, QR, portraits, impression).
     const PERMIS = /\.(nuit|voile-veille|cadre-photo|cp-|galerie|dlg-galerie|ga-|photo-jour|pj-|aube|eco-|evm-disque|ciel|ev-(calque|message|critique|wifi|veilleuse|teintes)|t-(ambre|peche|corail|rose|miel)|tb-(note|couleur|fait|compte)|mj-|bag-portrait|ag-postit|ag-apercu-canvas|ag-perso-choix|nuance|alerte-ecran|jn-lune|trophee-ok|apercu-ecran|ag-scene\.plein|mini-badge|terminal-cadre|sonnerie|scene:has\(> \.ciel\))/;

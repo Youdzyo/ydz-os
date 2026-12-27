@@ -13,6 +13,14 @@
   var LEVER = 450, COUCHER = 1170;                    // 7 h 30 et 19 h 30 : sans météo réglée, la tour ne connaît pas le soleil
   var FONDS = { sombre: "#000000", clair: "#f4f0ea" };  // --fond de css/themes.css : la barre du navigateur
 
+  // Deux teintes proposées jusqu'à la 1.0.73 n'existent plus (elles se confondaient avec l'ambre d'alerte et le vert « tout va bien »).
+  // L'appareil qui en avait choisi une garde la teinte la plus proche, au lieu de retomber sans rien dire sur celle par défaut.
+  try {
+    var ancienne = window.localStorage.getItem("ydz_accent");
+    if (ancienne === "ambre") window.localStorage.setItem("ydz_accent", "mousse");
+    if (ancienne === "sauge") window.localStorage.setItem("ydz_accent", "lagon");
+  } catch (e) { /* stockage fermé : la teinte de la tour */ }
+
   function lire(cle) { try { return window.localStorage.getItem(cle); } catch (e) { return null; } }
   function dans(liste, v, defaut) { return liste.indexOf(v) >= 0 ? v : defaut; }
   function minutes(hm, defaut) { var m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hm || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : defaut; }
