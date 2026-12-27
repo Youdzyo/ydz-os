@@ -493,6 +493,15 @@ const CONTRASTES = () => {
       await Y.ctx.close();
     }
     verifier('D5', !Object.keys(net).length, 'page Réseau de l\'écran, 1024 × 600 à 1920 × 1080 : ni légende, ni chiffres, ni courbes l\'un sur l\'autre', net);
+    const matin = {};
+    for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
+      const Y = await ouvrir({ viewport: { width: w, height: h } }, `matin ${w}`); await Y.p.goto(`${B}/?demo=1&affichage=1&matin=1&pas=1&page=0`); await pret(Y.p); await pause(900);
+      const m = await Y.p.evaluate(() => { const R = (x) => x.getBoundingClientRect(), t = document.querySelector('.matin'), s = document.querySelector('.matin-salut'); if (!t) return null; const f = document.querySelector('footer.signature'), txt = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+        return { haut: R(t).top >= 0, bas: R(t).bottom <= R(f).top + 1 && R(f).bottom <= innerHeight, texte: [...s.querySelectorAll('h1, .ms-heure, dl')].every((x) => txt(x).right <= R(s).right && txt(x).bottom <= R(s).bottom) }; });
+      if (!m || !m.haut || !m.bas || !m.texte) matin[w] = m;
+      await capture(Y.p, `ecran-${w}-matin.png`); await Y.ctx.close();
+    }
+    verifier('D7', !Object.keys(matin).length, 'rapport du matin : entier de 1024 × 600 à 1920 × 1080, l\'heure dans sa carte', matin);
     for (const [w, h] of [[1280, 720], [1280, 800], [1440, 900], [1920, 1080]]) {
       const Y = await ouvrir({ viewport: { width: w, height: h } }, `favoris ${w}`); await Y.p.goto(`${B}/?demo=1&favoris=12`); await pret(Y.p); await pause(500);
       const c = await Y.p.evaluate(() => [...document.querySelectorAll('.fb-app .favori > :is(span, small)')].map((x) => [x.textContent, x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1]));
