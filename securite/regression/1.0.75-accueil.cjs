@@ -1,6 +1,7 @@
 // Régression 1.0.75 — « Nouvel accueil » (la mosaïque), au navigateur.
 //
 //   node securite/regression/1.0.75-accueil.cjs [dossier des captures]
+//   YDZ_COURT=1 : trois tailles et une teinte seulement (fautes semées) ; YDZ_SRC : un autre dossier src
 //
 // Démon simulé EN MÉMOIRE sur un port libre de 127.0.0.1 (jamais ydzd --sim) ; l'interface en démonstration est servie par le même démon, avec sa
 // vraie CSP. Rien ne part vers Internet. Sections : G la grille ; T toutes les tailles et tous les états ; C contrastes, huit teintes ; H textes
@@ -185,15 +186,16 @@ const DEFAUTS = () => {
       await x.ctx.close();
     };
     let nT = 0;
-    for (const theme of ['sombre', 'clair']) {
+    const COURT = process.env.YDZ_COURT === '1';
+    for (const theme of COURT ? ['sombre'] : ['sombre', 'clair']) {
       await taille('tel-390', TEL, '', theme);
       await taille('pc-1440', PC, '', theme);
-      for (const [w, h] of ECRANS) await taille(`ecran-${w}`, EC(w, h), 'affichage=1&page=0&', theme);
+      for (const [w, h] of COURT ? ECRANS.slice(0, 1) : ECRANS) await taille(`ecran-${w}`, EC(w, h), 'affichage=1&page=0&', theme);
     }
-    for (const [w, h] of [[360, 740], [768, 1024], [1100, 700], [1280, 720]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
-    await taille('ecran-1366', EC(1366, 768), 'affichage=1&page=0&', 'sombre');
-    await taille('ecran-1280-720', EC(1280, 720), 'affichage=1&page=0&', 'sombre');
-    for (const n of [1, 3, 5, 7, 8, 10]) {      // chaque nombre de favoris, au plus petit écran
+    for (const [w, h] of COURT ? [] : [[360, 740], [768, 1024], [1100, 700], [1280, 720]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
+    if (!COURT) await taille('ecran-1366', EC(1366, 768), 'affichage=1&page=0&', 'sombre');
+    if (!COURT) await taille('ecran-1280-720', EC(1280, 720), 'affichage=1&page=0&', 'sombre');
+    for (const n of COURT ? [] : [1, 3, 5, 7, 8, 10]) {      // chaque nombre de favoris, au plus petit écran
       const x = await ouvrir(EC(1024, 600), `ecran ${n} favoris`);
       await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=12&matin=0&majydz=0#/accueil`); await pret(x.p);
       await x.p.evaluate(async (k) => { const f = await import('/js/favoris.js'); for (const y of f.lire().slice(k)) await f.retirer(y.id); }, n); await pause(500);
@@ -208,12 +210,12 @@ const DEFAUTS = () => {
     for (const [w, h, base] of [[1440, 2600, ''], [1280, 800, 'affichage=1&page=0&']]) for (const theme of ['sombre', 'clair']) {
       await K.p.setViewportSize({ width: w, height: h });
       await K.p.goto('about:blank'); await K.p.goto(`${B}/?demo=1&${base}${DENSE}&apparence=${theme}#/accueil`); await pret(K.p, 900);
-      for (const a of ACCENTS) {
+      for (const a of COURT ? ACCENTS.slice(0, 1) : ACCENTS) {
         await K.p.evaluate((v) => { document.documentElement.dataset.accent = v; }, a); await pause(60);
         const r = await K.p.evaluate(CONTRASTES); lus += r.n; mauvais.push(...r.mauvais.map((m) => `${w} ${theme} ${a} : ${m}`));
       }
     }
-    verifier('C1', lus > 2000 && !mauvais.length, `${lus} textes et pictogrammes mesurés : au moins 4,5:1 (3:1 en grand et pour les pictogrammes)`, mauvais.slice(0, 12));
+    verifier('C1', lus > (COURT ? 300 : 2000) && !mauvais.length, `${lus} textes et pictogrammes mesurés : au moins 4,5:1 (3:1 en grand et pour les pictogrammes)`, mauvais.slice(0, 12));
     await K.ctx.close();
 
     // ============================================================================== H : textes hostiles

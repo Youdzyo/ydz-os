@@ -180,7 +180,7 @@ a.mq-corps:active { background: var(--surface-2); }
 
 /* ------------------------------------------------------------------------------------------------ arranger */
 .dialogue.dlg-arranger { width: min(720px, 96vw); }
-.arr-appareils { display: flex; margin-bottom: 14px; } .arr-appareils button { flex: 1; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .arr-appareils .ic { width: 18px; height: 18px; }
+.arr-appareils { display: flex; margin-bottom: 14px; } .arr-appareils button { flex: 1; min-height: 46px; display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; } .arr-appareils .ic { width: 18px; height: 18px; }
 .arr-liste { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .arr-liste li { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 5px 6px 5px 0; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); }
 .arr-liste li > .ic { flex: none; width: 21px; height: 21px; color: var(--accent-clair); }
