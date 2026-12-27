@@ -11,6 +11,7 @@ import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesA
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
 import { sceneDemo, sceneLire, sceneAgir, sceneRappels, bulletinDemo, anneeDemo } from "./demo-scene.js";      // 1.0.72
+import { habiller } from "./demo-accueil.js";      // 1.0.75
 import { accueilDemo, aVoirDemo, apparenceDemo, favorisRev, favorisRoutes, nomEpingle, playlistChoisir, playlistsEtat } from "./demo-favoris.js";      // 1.0.74
 import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
 import { laboDemo73, bonDemo, typesLabDemo, pageDemo } from "./demo-lab.js";                             // 1.0.73
@@ -233,7 +234,7 @@ function infosAgir(b) {
   return ok(infosDemo());
 }
 
-const etat = () => reduireDemo(etatComplet());        // 1.0.68 : mode Invités (?invites=1)
+const etat = () => habiller(reduireDemo(etatComplet()));        // 1.0.68 : mode Invités (?invites=1)
 function etatComplet() {
   tic();
   const alertes = [];

@@ -20,6 +20,9 @@
 .vue-accueil .crit > .voyant.grand { box-shadow: 0 0 0 5px rgba(var(--crit-rvb), 0.18); }
 .vue-accueil .voyant.ok::after, .vue-accueil .tb-compte.jour-j::after { content: none; }        /* ni halo qui respire ni reflet : rien ne bouge au repos */
 
+@media (max-width: 1500px) { .accueil-tete .pastille.demo { font-size: 0; gap: 0; } }
+.affichage .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
+
 /* ------------------------------------------------------------------------------------------------ la grille et les tuiles */
 .mosaique { display: grid; gap: 14px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(76px, auto); }
 .mosaique.c6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }

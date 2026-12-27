@@ -262,26 +262,11 @@ input[type="range"]::-moz-range-thumb { width: 34px; height: 34px; border-radius
 .salut.crit h1 { color: var(--crit); }
 .horloge { font: 300 62px/1 var(--titre); letter-spacing: -0.04em; color: var(--texte); padding-left: 6px; }
 
-.noeuds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; flex: 1 1 auto !important; min-height: 286px; }
-.noeud { position: relative; display: flex; flex-direction: column; padding: 20px 22px 16px; gap: 12px; cursor: pointer; overflow: hidden; transition: transform 0.14s var(--doux), box-shadow 0.25s; animation: entree 0.4s var(--doux) both; }
-.noeud:nth-child(2) { animation-delay: 0.05s; }
-.noeud:nth-child(3) { animation-delay: 0.1s; }
-.noeud:active { transform: scale(0.985); }
-.noeud::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, var(--accent), transparent 70%); opacity: 0.85; }
-.noeud.warn::before { background: linear-gradient(90deg, var(--warn), transparent 70%); }
-.noeud.crit::before { background: linear-gradient(90deg, var(--crit), transparent 70%); }
-.noeud.off::before, .noeud.libre::before { background: var(--trait-fort); }
-.noeud header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.noeud h2 { font: 600 21px/1.1 var(--titre); letter-spacing: 0.03em; }
-.noeud header p { color: var(--texte-3); font-size: 15px; margin-top: 4px; }
-.noeud header .voyant { margin-top: 6px; }
-.noeud-temp { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex: 1; min-height: 62px; }
 .temp-grande { font: 400 58px/0.9 var(--titre); letter-spacing: -0.045em; }
 .temp-grande sup { font: 500 17px var(--titre); letter-spacing: 0; color: var(--texte-3); vertical-align: top; margin-left: 4px; position: relative; top: 4px; }
-.noeud-temp.warn .temp-grande { color: var(--warn); }
-.noeud-temp.crit .temp-grande { color: var(--crit); }
+
 .courbe { flex: 1; max-width: 170px; height: 44px; overflow: visible; }
-.noeud .courbe { max-width: none; width: 0; min-width: 0; height: 100%; min-height: 56px; max-height: 120px; align-self: stretch; margin: auto 0 4px; }
+
 .courbe path.aire { stroke: none; }
 .courbe path:not(.aire) { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .courbe path.tx { stroke: var(--texte-3); }
@@ -290,16 +275,7 @@ input[type="range"]::-moz-range-thumb { width: 34px; height: 34px; border-radius
 .mesure-nom { display: flex; align-items: center; gap: 6px; color: var(--texte-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; }
 .mesure-nom .ic { width: 15px; height: 15px; }
 .mesure b { font: 500 19px var(--titre); letter-spacing: -0.02em; }
-.noeud footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--texte-3); font-size: 14.5px; padding-top: 10px; border-top: 1px solid var(--trait); flex-wrap: wrap; }
-.noeud footer span { display: inline-flex; align-items: center; gap: 6px; }
-.noeud footer .ic { width: 15px; height: 15px; }
-.noeud footer .alerte { color: var(--warn); flex-basis: 100%; }
-.noeud.hors-ligne .noeud-temp, .noeud.hors-ligne .mesures { opacity: 0.32; }
-.noeud.libre { cursor: default; box-shadow: inset 0 0 0 1px var(--trait); background: transparent; border: 1.5px dashed var(--trait-fort); }
-.noeud.libre h2 { color: var(--texte-3); }
-.libre-texte { color: var(--texte-3); font-size: 16px; margin-top: auto; }
 
-.tuiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .tuile { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; min-height: 188px; transition: transform 0.14s var(--doux); animation: entree 0.4s 0.12s var(--doux) both; overflow: hidden; }
 .tuile:active { transform: scale(0.98); }
 .tuile-nom { display: flex; align-items: center; gap: 8px; color: var(--texte-3); font-size: 14.5px; font-weight: 500; letter-spacing: 0.02em; }
@@ -315,13 +291,9 @@ input[type="range"]::-moz-range-thumb { width: 34px; height: 34px; border-radius
 .helice { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: var(--accent-fond); color: var(--accent); flex: none; }
 .helice .ic { width: 38px; height: 38px; stroke-width: 1.6; animation: tourne var(--tour, 2s) linear infinite; }
 .helice.test { background: var(--accent); color: var(--sur-accent); }
-.debits { display: grid; gap: 4px; flex: 1; align-content: center; }
-.debits > div { display: flex; align-items: baseline; gap: 8px; }
-.debits .ic { width: 18px; height: 18px; color: var(--accent); align-self: center; }
-.debits .tx .ic { color: var(--texte-3); }
-.debits small { color: var(--texte-3); font-size: 14px; }
+
 .courbe.double { max-width: none; width: 100%; height: 40px; flex: none; }
-.pile-apps { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .app-icone { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 17px; background: var(--surface-3); color: var(--texte-2); flex: none; }
 .app-icone .ic { width: 28px; height: 28px; stroke-width: 1.6; }
 .app-icone.mini { width: 40px; height: 40px; border-radius: 12px; background: var(--accent-fond); color: var(--accent-clair); font-size: 14px; font-weight: 600; }
@@ -680,7 +652,6 @@ body.clavier-ouvert { --h-clavier: 296px; }
 
 /* ------------------------------------------------------------------------------- intermédiaire */
 @media (max-width: 1100px) {
-  .tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grille-apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fiche-app, .deux-colonnes { grid-template-columns: 1fr; }
   .reglages { grid-template-columns: 240px minmax(0, 1fr); }
@@ -714,9 +685,7 @@ body.clavier-ouvert { --h-clavier: 296px; }
   .salut h1 { font-size: 25px; }
   .salut p { font-size: 15px; white-space: normal; }
   .horloge { display: none; }
-  .noeuds, .tuiles, .grille-apps, .modes, .as-apps { grid-template-columns: 1fr; }
-  .noeuds { min-height: 0; flex: none !important; }
-  .tuiles { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grille-apps, .modes, .as-apps { grid-template-columns: 1fr; }
   .tuile { min-height: 168px; padding: 14px 16px; }
   .tuile .chiffre { font-size: 34px; }
   .tuile .chiffre.moyen { font-size: 21px; }
@@ -781,7 +750,6 @@ body.clavier-ouvert { --h-clavier: 296px; }
   body.clavier-ouvert { --h-clavier: 240px; }
 }
 @media (max-width: 420px) {
-  .tuiles { grid-template-columns: 1fr 1fr; }
   .mesure-nom .ic { display: none; }
 }
 
@@ -844,17 +812,6 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .affichage .tuile .chevron, .affichage .tuile-lien { display: none; }
 /* Écran d'affichage : nœuds sur toute la largeur s'il n'y en a qu'un, chiffres plus grands, rien d'étiré à vide */
 .affichage .vue-accueil { justify-content: center; overflow: hidden; }
-.affichage .noeuds { flex: 0 0 auto !important; min-height: 0; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
-.affichage .noeud { min-height: 0; }
-
-/* Accueil : appareils connectés au réseau, entre la phrase d'état et l'heure */
-.accueil-tete .appareils { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; margin-right: 18px; padding: 10px 18px; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); font-size: 17px; white-space: nowrap; }
-.accueil-tete .appareils .ic { width: 20px; height: 20px; color: var(--accent); }
-.accueil-tete .appareils b { font: 600 26px var(--titre); color: var(--texte); font-variant-numeric: tabular-nums; }
-.accueil-tete .appareils .appareils-ts { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--trait-fort); }
-.accueil-tete .appareils .ts-n { font: 600 1em var(--corps); color: inherit; }
-.accueil-tete .appareils .appareils-ts .ic { width: 17px; height: 17px; color: var(--ok); }
-@media (max-width: 760px) { .accueil-tete .appareils { order: 3; margin: 6px 0 0; width: 100%; justify-content: center; font-size: 14px; padding: 8px 12px; gap: 8px; } .accueil-tete .appareils b { font-size: 20px; } .accueil-tete .appareils .appareils-ts { margin-left: 4px; padding-left: 10px; } }
 
 /* Mode affichage : signature discrète « YDZ OS · version » sous les tuiles */
 .signature { display: none; }
@@ -867,12 +824,12 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .affichage .signature .pages em.actif { width: 20px; border-radius: 4px; background: var(--accent); }
 
 /* 1.0.9 — écran du Pi : 5 tuiles, météo, PC, page « maison », nuit, alertes */
-.affichage .tuiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
 .meteo-mini { display: inline-flex; align-items: center; gap: 8px; margin-right: 10px; color: var(--texte-2); }
 .meteo-mini .ic { width: 30px; height: 30px; color: var(--accent); }
 .meteo-mini b { font: 400 34px var(--titre); letter-spacing: -0.03em; color: var(--texte); }
 .accueil-tete .meteo-mini { margin-left: auto; }
-.accueil-tete .appareils ~ .meteo-mini { margin-left: 0; }
+
 .pc-ecran { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--surface-3); color: var(--texte-3); flex: none; }
 .pc-ecran .ic { width: 30px; height: 30px; }
 .pc-ecran.ok { background: var(--accent-fond); color: var(--accent-clair); }
@@ -935,17 +892,14 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .alerte-ecran h2 { font: 500 64px var(--titre); letter-spacing: -0.03em; }
 .alerte-ecran ul { display: flex; flex-direction: column; gap: 10px; font-size: 30px; color: var(--texte); }
 .alerte-ecran p { color: var(--texte-2); font-size: 20px; margin-top: 12px; }
-.affichage .pile-apps { flex-wrap: nowrap; overflow: hidden; }
+
 .affichage .maison { flex: 0 0 auto; height: 538px; }
 .maison.maison4 { grid-template-columns: 1.4fr 1fr 1.05fr 0.95fr; }
 .maison .carte { padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
 .maison .conso .tuile-corps { flex: 1; }
 
-/* 1.0.18 — Perso : prochain rendez-vous (en-tête), carte « Aujourd'hui », QR Wi-Fi invités */
-.agenda-prochain { display: flex; align-items: center; gap: 9px; max-width: 420px; padding: 7px 14px; border-radius: 999px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); min-width: 0; }
-.agenda-prochain .ic { width: 19px; height: 19px; color: var(--accent); flex: none; }
-.agenda-prochain b { font: 500 17px var(--titre); color: var(--texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agenda-prochain span { color: var(--texte-2); font-size: 15px; white-space: nowrap; flex: none; }
+/* 1.0.18 — Perso : carte « Aujourd'hui », QR Wi-Fi invités */
+
 .carte.jour { gap: 10px; }
 .agenda-liste { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
 .agenda-liste li { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--trait); }
@@ -1106,11 +1060,7 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .noms-mc li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px; background: var(--surface-3); font-weight: 500; font-size: 15px; }
 .noms-mc .voyant { width: 8px; height: 8px; }
 .app-pied .sur .ic { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }
-.tuile-pied.minecraft { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.tuile-pied.minecraft span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tuile-pied.minecraft .ic { width: 15px; height: 15px; flex: none; color: var(--texte-3); }
-.tuile-pied.minecraft.joueurs { color: var(--texte-2); }
-.tuile-pied.minecraft.joueurs .ic { color: var(--ok); }
+
 @media (max-width: 1100px) {
   .types-alertes { grid-template-columns: 1fr; }
 }
@@ -1145,9 +1095,7 @@ body.clavier-ouvert { --h-clavier: 296px; }
 .maj-app small { color: var(--texte-2); font-size: 14px; }
 .adresse em.etiquette { flex: none; }
 .adresse.https .ic:first-child { color: var(--ok); }
-.tuile-pied.maj-apps-pied { display: flex; align-items: center; gap: 8px; color: var(--accent-clair); min-width: 0; }
-.tuile-pied.maj-apps-pied > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tuile-pied.maj-apps-pied .ic { width: 17px; height: 17px; flex: none; }
+
 /* accès à distance */
 .acces-etat .sv-tete .texte b { color: var(--texte); }
 .liens-https { display: grid; gap: 8px; margin-top: 12px; }
@@ -1960,28 +1908,6 @@ main.scene:has(.ag-scene.plein) { animation: none; transform: none; }
 .minuteur-pastille .mp-nom { font-size: 20px; font-weight: 600; color: var(--texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .minuteur-pastille em { font-style: normal; font-weight: 700; font-size: 20px; color: var(--accent-clair); }
 
-/* Accueil : raccourcis et minuteurs en cours */
-.bande-horloge { display: flex; flex-wrap: wrap; gap: 10px; }
-.puce-horloge {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 999px; max-width: 100%;
-  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-size: 16px; font-weight: 600;
-  transition: transform 0.12s var(--doux), background 0.2s;
-}
-.puce-horloge > .ic { width: 20px; height: 20px; color: var(--accent-clair); }
-.puce-horloge span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3); }
-.puce-horloge.en-cours { padding-left: 6px; color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.puce-horloge.en-cours .mp-anneau { width: 38px; height: 38px; --fond-anneau: var(--surface-2); }
-.puce-horloge.en-cours .mp-anneau .ic { width: 17px; height: 17px; }
-.puce-horloge.en-cours b { font: 600 21px var(--titre); font-variant-numeric: tabular-nums; }
-.puce-horloge.info { color: var(--texte-3); background: transparent; }
-@media (max-width: 760px) {
-  .bande-horloge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .puce-horloge { justify-content: center; min-height: 48px; padding: 0 12px; font-size: 15.5px; }
-  .puce-horloge.en-cours, .puce-horloge.info { grid-column: 1 / -1; justify-content: flex-start; }
-}
-@media (hover: hover) { button.puce-horloge:hover { background: var(--surface-3); } }
-
 /* Panneau « Minuteur et réveil » */
 .dlg-horloge .intertitre { display: flex; align-items: center; gap: 8px; }
 .dlg-horloge .intertitre:first-child { margin-top: 6px; }
@@ -2132,21 +2058,7 @@ button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3
   .reglage-inconnus .segments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .reglage-inconnus .segments button { min-height: 44px; }
 }
-/* accueil : pastille « inconnu » dans le compteur d'appareils, bande « suivi » */
-.accueil-tete .appareils .appareils-inconnus { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 4px 12px 4px 10px; border-radius: 999px; background: rgba(var(--warn-rvb), 0.16); color: var(--warn); font-weight: 600; font-size: 0.92em; }
-.accueil-tete .appareils .appareils-inconnus .ic { width: 17px; height: 17px; color: var(--warn); }
-.bande-suivi { display: flex; flex-wrap: wrap; gap: 10px; }
-.puce-suivi { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; border-radius: 16px; max-width: 100%;
-  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte-2); font-size: 15px; font-weight: 500; text-decoration: none; }
-.puce-suivi > .ic { flex: none; width: 19px; height: 19px; color: var(--texte-3); }
-.puce-suivi span { min-width: 0; line-height: 1.3; }
-.puce-suivi.ok > .ic { color: var(--ok); }
-.puce-suivi.warn { color: var(--texte); box-shadow: inset 0 0 0 1.5px rgba(var(--warn-rvb), 0.5); background: rgba(var(--warn-rvb), 0.08); }
-.puce-suivi.warn > .ic { color: var(--warn); }
-.puce-suivi.crit { color: var(--texte); box-shadow: inset 0 0 0 1.5px rgba(var(--crit-rvb), 0.6); background: rgba(var(--crit-rvb), 0.08); }
-.puce-suivi.crit > .ic { color: var(--crit); }
-@media (hover: hover) { .puce-suivi:hover { background: var(--surface-3); } }
-@media (max-width: 760px) { .bande-suivi { flex-direction: column; gap: 8px; } .puce-suivi { width: 100%; font-size: 14.5px; } }
+
 /* Réglages › Accès à distance : clé Tailscale */
 .cle-tailscale .cle-tete { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; margin-bottom: 6px; }
 .cle-tailscale .cle-phrase { font: 500 19px/1.3 var(--titre); color: var(--texte); margin-bottom: 4px; }
@@ -2159,10 +2071,6 @@ button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3
   .cle-tailscale .cle-phrase { font: 600 17px/1.35 var(--corps); }
   .cle-tailscale .cle-tete .texte { font-size: 15px; }
   .sauvegarde-etat .sv-tete h2 { font-size: 17.5px; line-height: 1.3; }
-}
-@media (max-width: 760px) {
-  .accueil-tete .appareils.avec-inconnus { flex-wrap: wrap; row-gap: 6px; white-space: normal; }
-  .accueil-tete .appareils .appareils-inconnus { margin-left: 4px; }
 }
 
 /* ======================================================================== 1.0.59 : modes en un bouton, données 4G */
@@ -2179,7 +2087,7 @@ button.puce-horloge:active { transform: scale(0.96); background: var(--surface-3
 .bande-modes { display: flex; flex-direction: column; gap: 10px; }
 .bm-tete { display: flex; align-items: center; gap: 12px; min-height: 34px; flex-wrap: wrap; }
 .bm-tete .intertitre { margin: 0; }
-.bm-aide { color: var(--texte-3); font-size: 14.5px; }
+
 .bm-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }   /* 1.0.63 : six modes */
 .bm-btn { --teinte: var(--accent-clair); --fond-teinte: var(--accent-fond);
   display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 16px 12px 12px; border-radius: 20px; text-align: left;
@@ -2236,7 +2144,6 @@ button.pastille-mode:active { transform: scale(0.97); }
   .bm-txt { display: contents; }
   .bm-txt b { font-size: 16.5px; }
   .bm-txt small { grid-column: 1 / -1; font-size: 13px; }
-  .bm-aide { display: none; }
   .mode-change { flex-direction: column; gap: 6px; }
   .pastille-mode { font-size: 14.5px; }
 }
@@ -2408,16 +2315,6 @@ button.pastille-mode:active { transform: scale(0.97); }
 .cp-reglages > .reglage .reglage-nom .ic { color: var(--accent-clair); }
 
 /* ===================================================================== 1.0.61 : « Parler à la tour », Raccourcis Siri */
-.bande-parler { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 16px 10px 10px; border-radius: 20px; text-align: left;
-  background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); transition: transform 0.12s var(--doux), background 0.2s; }
-.bande-parler:active { transform: scale(0.985); }
-.bande-parler .bp-ic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--accent-fond); color: var(--accent-clair); }
-.bande-parler .bp-ic .ic { width: 22px; height: 22px; }
-.bande-parler .bp-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.bande-parler .bp-txt b { font: 500 17px/1.15 var(--titre); color: var(--texte); }
-.bande-parler .bp-txt small { color: var(--texte-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bande-parler > .ic:last-child { flex: none; width: 18px; height: 18px; }
-@media (hover: hover) { .bande-parler:hover { background: var(--surface-2); } }
 
 .dialogue.dlg-parler { width: min(560px, 100%); }
 .dlg-parler .dlg-corps { display: flex; flex-direction: column; gap: 14px; }
@@ -2499,10 +2396,6 @@ button.pastille-mode:active { transform: scale(0.97); }
 .mesure-btn b { font: 500 19px var(--titre); letter-spacing: -0.02em; }
 .mesure-btn .mesure-plus { width: 13px; height: 13px; margin-left: auto; flex: none; }
 .lien-texte { all: unset; cursor: pointer; color: var(--accent-clair); font-weight: 600; margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
-.bandeau-lien { display: flex; align-items: center; gap: 10px; color: var(--warn-texte); text-decoration: none; }
-.bandeau-lien > span { flex: 1; min-width: 0; }
-.bandeau-lien > .ic:last-child { flex: none; width: 18px; height: 18px; }
-.vue-accueil > .bandeau-lien { margin-bottom: 4px; }
 
 /* panneau « Qui utilise le processeur » */
 .dialogue.dlg-processeur-boite { width: min(640px, 100%); }
@@ -2936,7 +2829,6 @@ html.page-cachee .ciel i { animation-play-state: paused !important; }
 /* le texte posé directement sur le ciel (en-tête, signature) : plus clair, la signature pleine */
 .scene:has(> .ciel) .accueil-tete, .scene:has(> .ciel) .signature { --texte-2: #e2dad0; --texte-3: #e2dad0; --accent-clair: #ffc09c; --warn: #f7cd77; --crit: #ffb3ac; }
 .affichage .scene:has(> .ciel) .signature { opacity: 1; }
-.scene:has(> .ciel) .accueil-tete .appareils { --texte-2: #b5aba0; }
 
 /* ------------------------------------------------------------------ 1.0.66 : santé du Pi, agenda de la tour, journal */
 .sa-lien { flex-direction: row; align-items: center; }
@@ -3289,7 +3181,7 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .bande-tableau { display: grid; gap: 12px; }
 .bande-tableau header { display: flex; align-items: center; gap: 6px; }
 .bande-tableau h2 { flex: 1; font: 600 15px var(--titre); letter-spacing: 0.02em; color: var(--texte-3); }
-.tb-vide { color: var(--texte-3); font-size: 16px; line-height: 1.4; max-width: 60ch; }
+
 .tb-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; align-items: stretch; }
 .tb-note { --n: #f3d36b; --e: #3a2c05; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; min-height: 104px; padding: 14px 8px 6px 16px; border-radius: 4px 16px 16px 16px; background: var(--n); color: var(--e); }
 .tb-note.rose, .tb-couleur.rose { --n: #f3a6b8; --e: #451421; } .tb-note.vert, .tb-couleur.vert { --n: #a9d9a0; --e: #12330d; }
@@ -3321,69 +3213,19 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .tb-icones { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tb-icones .ic { flex: none; }
 
-/* le tableau sur l'écran d'affichage : une bande compacte, les tuiles se tassent si l'écran est bas */
-.tableau-ecran { display: grid; gap: 12px; }
+/* post-it et comptes à rebours sur l'écran d'affichage : une rangée */
+
 .tbe-haut { display: flex; align-items: stretch; gap: 14px; min-width: 0; }
 .tbe-haut .tb-comptes { flex: 0 1 auto; max-width: 52%; min-width: 0; flex-wrap: nowrap; align-items: center; }
 .tbe-haut .tb-compte { flex: 0 1 auto; min-width: 0; }
 .tbe-haut .tb-notes { flex: 1 1 0; min-width: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .tbe-haut .tb-notes:has(.tb-plus) { grid-auto-columns: auto; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
-.tableau-ecran .tb-note { flex-direction: row; align-items: center; min-height: 64px; padding: 6px 4px 6px 16px; }
-.tableau-ecran .tb-note p { font-size: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: 0; }
-.tableau-ecran .tb-fait { align-self: center; }
+
 .tb-plus { display: grid; place-items: center; min-width: 56px; color: var(--texte-3); font-weight: 600; }
 .affichage .vue-accueil .tb-favoris { flex-wrap: nowrap; }
 .affichage .vue-accueil .tb-favori { flex: 1 1 0; min-width: 0; min-height: 60px; justify-content: center; }
 .affichage .vue-accueil .tb-favori span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-height: 900px) {
-  .affichage .vue-accueil:has(> .tableau-ecran) { gap: 12px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .accueil-tete { min-height: 64px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .noeud { padding-top: 14px; padding-bottom: 12px; gap: 8px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .noeuds { min-height: 0; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .noeud .courbe { height: 56px; max-height: 56px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .tuile { min-height: 0; padding: 12px 16px; gap: 6px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .tuile :is(.tuile-pied, .courbe, .jauge, .helice, .pc-ecran, .pile-apps, .tuile-corps p) { display: none; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .tuile .chiffre { font-size: 26px; }
-  .affichage .vue-accueil:has(> .tableau-ecran) .signature { margin-top: 8px; }
-}
-@media (max-width: 1100px) { .affichage .accueil-tete .agenda-prochain { display: none; } }
-@media (max-height: 640px) { .affichage .vue-accueil:has(> .tableau-ecran) > .tuiles { display: none; } }     /* 1024 × 600 : le tableau d'abord */
-/* haut de l'accueil : le titre ne passe plus sous la pastille des appareils (défaut connu à 1280 × 720) : le titre garde sa place, ce
-   sont les détails de la pastille qui s'en vont quand la largeur manque */
-@media (min-width: 761px) {
-  .accueil-tete .salut { flex: 1 0 auto; }
-  .accueil-tete .salut > div { max-width: 40vw; }
-  .accueil-tete .salut h1 { overflow: hidden; text-overflow: ellipsis; }
-  .accueil-tete .salut h1 { white-space: nowrap; }
-  .accueil-tete .appareils { flex: 0 1 auto; min-width: 0; margin-right: 0; }
-  .accueil-tete .agenda-prochain { flex: 0 1 auto; min-width: 0; }
-  /* l'écran de la tour ajoute le rendez-vous et la météo (et sa page ne dépasse pas 1500 px) : version courte partout */
-  .affichage .accueil-tete .appareils { flex: none; }
-  .affichage .accueil-tete .appareils > :is(span:not([class]), .appareils-ts) { display: none; }
-  .affichage .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
-  .accueil-tete :is(.etat-commun, .meteo-mini) { flex: none; }
-}
-@media (min-width: 761px) and (max-width: 1700px) {
-  .accueil-tete { gap: 14px; }
-  .accueil-tete .salut > div { max-width: 300px; }
-  .accueil-tete .appareils { padding: 8px 14px; gap: 8px; }
-  .accueil-tete .appareils > span:not([class]) { display: none; }
-  .accueil-tete .appareils .appareils-ts { margin-left: 0; padding-left: 10px; font-size: 17px; }
-  .accueil-tete .appareils .ts-mots { display: none; }       /* A68-15 : le chiffre reste, les mots s'en vont */
-  .accueil-tete .appareils .appareils-inconnus { margin-left: 0; }
-  .accueil-tete .horloge { font-size: 54px; }
-  .affichage .accueil-tete .meteo-mini { margin-right: 0; }
-}
 
-@media (min-width: 761px) and (max-width: 1100px) {      /* petit écran tactile, interface complète */
-  .accueil-tete { gap: 8px; }
-  .accueil-tete .salut > div { max-width: 226px; }
-  .affichage .accueil-tete .salut > div { max-width: 320px; }     /* 1.0.69 : sur l'écran d'affichage le rendez-vous est déjà caché à cette largeur, le titre a la place de se lire en entier */
-  .accueil-tete .appareils { padding: 8px 10px; gap: 6px; }
-  .accueil-tete .appareils .appareils-ts { padding-left: 6px; }
-  .accueil-tete .horloge { font-size: 40px; }              /* « 20:08 » est bien plus large que « 11:11 » */
-  .accueil-tete .pastille.demo { font-size: 0; gap: 0; }
-}
 /* page « Écran de la tour » */
 .ev-etat { display: flex; align-items: center; gap: 12px; color: var(--texte-2); font-size: 17px; }
 .ev-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -3553,16 +3395,6 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 .jn-apercu { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--surface-2); }
 .jn-apercu p { white-space: pre-line; color: var(--texte-2); line-height: 1.45; overflow-wrap: anywhere; }
 
-/* accueil : quatre tuiles */
-.bande-journee { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.jn-tuile { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 66px; padding: 10px 14px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); }
-.jn-tuile > .ic { width: 25px; height: 25px; color: var(--accent-clair); }
-.jn-tuile > span { display: grid; min-width: 0; }
-.jn-tuile b, .jn-tuile small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jn-tuile small { color: var(--texte-3); font-size: 14.5px; font-variant-numeric: tabular-nums; }
-.jn-tuile.vif { background: var(--accent-fond); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.jn-tuile.vif small { color: var(--texte-2); }
-
 /* écran de la tour */
 .tbe-haut .tb-compte.jour-j { flex: none; max-width: min(320px, 30vw); }          /* le prénom du jour ne se tasse pas */
 .jn-bouton { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; padding: 0 14px; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--trait); font-size: 17px; font-weight: 600; white-space: nowrap; pointer-events: auto; }
@@ -3598,8 +3430,6 @@ html.page-cachee .ev-calque, html.page-cachee .ev-calque * { animation-play-stat
 @media (max-width: 1000px) { .jn-deux { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   .jn-onglets a { flex-direction: column; gap: 4px; min-height: 60px; padding: 6px 0; font-size: 12.8px; letter-spacing: -0.01em; }
-  .bande-journee { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .jn-tuile { padding: 10px 12px; gap: 10px; }
   .jn-jours7 li { grid-template-columns: 40px 24px 56px 30px minmax(30px, 1fr) 34px; gap: 6px; }
   .jn-seg { flex-wrap: wrap; }
   .jn-date-rang { grid-template-columns: 0.55fr 1.35fr 1.1fr; gap: 8px; }
