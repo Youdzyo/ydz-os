@@ -112,6 +112,8 @@ def libelle(node, path, b, d):
     if path == "/api/favoris":                    # 1.0.74 : rien du client n'est repris
         return {"epingler": "Favori épinglé", "retirer": "Favori retiré", "ordonner": "Favoris rangés"}.get(
             b.get("action") if isinstance(b.get("action"), str) else None, "Favoris")
+    if path == "/api/accueil":
+        return "Accueil remis d'origine" if "origine" in b else "Accueil arrangé"
     if path == "/api/apparence":
         return "Thème par défaut de la tour"
     if path == "/api/playlists":

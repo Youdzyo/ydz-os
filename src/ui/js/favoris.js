@@ -9,7 +9,8 @@
 //   lancer(id)                   rejoue l'action, par sa route ordinaire
 //   bouton(f, { classe })        le HTML d'un bouton (à mettre dans une page rendue : ses actions sont globales)
 //   etoile(type, ref, nom)       le HTML d'une étoile « épingler / retirer »
-//   barre(lieu)                  la barre de favoris : "app" (colonne sur PC, rangée sur téléphone) ou "ecran" (tour) ; "" sans favori ou devant des invités
+//   barre()                      la barre de favoris des pages (colonne sur PC, rangée sur téléphone) ; "" sans favori ou devant des invités. Sur l'accueil,
+//                                c'est la tuile « Raccourcis » (tuiles.js)
 //   ouvrirFavoris()              le dialogue où on les range et les retire
 //   PAGES, ACTIONS, MAX          les listes fermées (les mêmes que le démon)
 // Types : page, app, routine, minuteur, playlist, action. Tout texte venu de la tour est échappé ici ; un favori n'a jamais d'adresse à lui.
@@ -123,11 +124,11 @@ export function etoile(type, ref, nom) {
   const oui = Boolean(estEpingle(type, ref));
   return `<button type="button" class="favori-etoile${oui ? " actif" : ""}" data-action="favori-basculer" data-t="${esc(type)}" data-r="${esc(ref)}" aria-pressed="${oui}" aria-label="${oui ? "Retirer" : "Épingler"} ${esc(nom)}" title="${oui ? "Retirer des favoris" : "Épingler dans les favoris"}">${ic("star")}</button>`;
 }
-export function barre(lieu) {
+export function barre() {
   const l = invites().restreint ? [] : lire();
   if (!l.length) return "";
-  return `<nav class="favoris-barre fb-${lieu} n${l.length}" data-cle="favoris-${lieu}" aria-label="Favoris">${l.map((f) => bouton(f)).join("")}
-    ${lieu === "ecran" ? "" : `<button type="button" class="favori ranger" data-action="favoris-ouvrir" data-cle="fav-ranger" aria-label="Ranger les favoris" title="Ranger les favoris">${ic("sliders-horizontal")}<span>Ranger</span></button>`}</nav>`;
+  return `<nav class="favoris-barre fb-app n${l.length}" data-cle="favoris-app" aria-label="Favoris">${l.map((f) => bouton(f)).join("")}
+    <button type="button" class="favori ranger" data-action="favoris-ouvrir" data-cle="fav-ranger" aria-label="Ranger les favoris" title="Ranger les favoris">${ic("sliders-horizontal")}<span>Ranger</span></button></nav>`;
 }
 
 /** Ranger : glisser la poignée, au doigt ou à la souris ; les flèches font pareil au clavier. */
@@ -170,7 +171,7 @@ export function ouvrirFavoris() {
           <button type="button" class="btn rond discret" data-action="fav-bouger" data-id="${i}" data-d="1" aria-label="Descendre ${esc(f.nom)}"${k < ids.length - 1 ? "" : " disabled"}>${ic("arrow-down")}</button>
           <button type="button" class="btn rond discret" data-action="fav-retirer" data-id="${i}" aria-label="Retirer ${esc(f.nom)}">${ic("x")}</button></li>`; }).join("")}</ul>`
         : `<div class="vide">${ic("star")}<h3>Aucun favori</h3><p>Ouvre la recherche et touche l'étoile d'une page, d'une app, d'une routine, d'un minuteur ou d'une action.</p></div>`}</div>
-      <footer class="dlg-pied">${btn("fav-chercher", "Ajouter depuis la recherche", { icone: "search", classe: "discret" })}${btn("fermer", "Terminé", { classe: "plein" })}</footer>`;
+      <footer class="dlg-pied">${S.affichage ? "" : btn("fav-chercher", "Ajouter depuis la recherche", { icone: "search", classe: "discret" })}${btn("fermer", "Terminé", { classe: "plein" })}</footer>`;
     },
     actions: {
       "fav-bouger"({ id, d }) { const ids = ordre().slice(), k = ids.indexOf(id), v = k + Number(d); if (k < 0 || v < 0 || v >= ids.length) return undefined; ids.splice(k, 1); ids.splice(v, 0, id); return ordonner(ids); },

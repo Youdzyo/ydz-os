@@ -24,6 +24,7 @@ import { ouvrirParler } from "./vues/parler.js";              // 1.0.61 : « Par
 import { invites } from "./ecran.js";
 import { NOMS as MORCEAUX } from "./musique-partitions.js";
 import { commanderMusique, jouerPlaylist, lireLesTitres } from "./musique.js";
+import { ouvrirArranger } from "./disposition.js";
 import { ACTIONS as ACTIONS_FAV, PAGES as PAGES_FAV, etoile, ouvrirFavoris } from "./favoris.js";
 import { actionsScene } from "./scene-tour.js";
 
@@ -99,7 +100,7 @@ function fixes() {
   A("Musique suivante", "skip-forward", () => commanderMusique("suivant"), "morceau suivant chanson", ["action", "musique-suivant"]); A("Lire les titres maintenant", "newspaper", () => lireLesTitres(), "flash info actualités nouvelles", ["action", "flash"]);
   A("Allumer la veilleuse", "lightbulb", ACTIONS_FAV.veilleuse[2], "lumière nuit", ["action", "veilleuse"]); A("Éteindre la veilleuse", "moon", ACTIONS_FAV["veilleuse-eteindre"][2], "lumière", ["action", "veilleuse-eteindre"]);
   A("Minuteur et réveil", "timer", plusTard(ouvrirHorloge), "alarme sonnerie"); A("Rappels", "list-todo", plusTard(ouvrirRappels), "ajouter rendez-vous"); A("Post-it et comptes à rebours", "sticky-note", plusTard(() => ouvrirTableau()), "tableau note"); A("Rapport du matin", "sunrise", plusTard(ouvrirMatin));
-  A("Galerie de photos", "images", plusTard(() => ouvrirGalerie())); A("Parler à la tour", "message-circle", plusTard(() => ouvrirParler()), "commande phrase"); A("Ranger les favoris", "star", plusTard(ouvrirFavoris), "épingler raccourcis");
+  A("Galerie de photos", "images", plusTard(() => ouvrirGalerie())); A("Parler à la tour", "message-circle", plusTard(() => ouvrirParler()), "commande phrase"); A("Arranger l'accueil", "layout-dashboard", plusTard(() => { location.hash = "#/accueil"; setTimeout(ouvrirArranger, 0); }), "tuiles disposition widgets ordre taille masquer"); A("Ranger les favoris", "star", plusTard(ouvrirFavoris), "épingler raccourcis");
   if (typeof actionsScene["sc-gamelle"] === "function") A("Remplir la gamelle du chat", "heart", () => actionsScene["sc-gamelle"]({}), "croquettes");
   return c;
 }

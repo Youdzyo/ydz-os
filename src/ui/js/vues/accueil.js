@@ -1,7 +1,7 @@
 // Accueil : la tour d'un coup d'œil.
-import { barre as barreFavoris } from "../favoris.js";      // 1.0.74
-import { esc, ic, octets, memoire, debit, debitCourt, duree, pct, trace, ilYA, val } from "../outils.js";
-import { S, NOM, noeud, appCatalogue, btn, jauge, pastille, ouvrir, enteteDialogue, confirmer, toast, dialogues } from "../noyau.js";
+import { actionsTuiles, aRegarder, mosaique, tuileRegarder } from "../tuiles.js";      // 1.0.75 : la mosaïque
+import { esc, ic, octets, memoire, debit, duree, pct, ilYA, val } from "../outils.js";
+import { S, NOM, noeud, appCatalogue, btn, jauge, ouvrir, enteteDialogue, confirmer, toast, dialogues } from "../noyau.js";
 import { etatCommun, heure, jour } from "../cadre.js";
 import { agir, session } from "../api.js";
 import { iconeAppareil, grapheDebits, grapheControle, quandDebit, mbit, NIVEAU_WIFI, bande, CONSEIL_WIFI_COURT } from "./reseau.js";
@@ -10,208 +10,39 @@ import { vueIphoneEcran } from "./iphone.js";
 import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bouton musique dans la signature de l'écran de la tour
 import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
-import { pastilleMinuteur, bandeHorloge } from "../horloge.js";       // 1.0.57 : minuteur et réveil
+import { pastilleMinuteur } from "../horloge.js";       // 1.0.57 : minuteur et réveil
 import { bandeRappels } from "../quotidien.js";                        // 1.0.63 : cartes de rappel
-import { pageMatin, etatSauvegarde, etatCle } from "./matin.js";     // 1.0.57 : rapport du matin ; 1.0.58 : suivi
-import { bandeModes, pastilleMode, puceForfait, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
-import { bandeParler } from "./parler.js";                                         // 1.0.61 : « Parler à la tour »
+import { pageMatin } from "./matin.js";     // 1.0.57 : rapport du matin
+import { pastilleMode, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
 import { ciel } from "../ciel.js";                                               // 1.0.65 : fond animé
 import { galerieOuverte } from "../galerie.js";                                  // 1.0.65 : galerie du cadre
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
 import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
-import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
-import { joursMeteo, bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
+import { favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
+import { joursMeteo, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { pageJeux } from "../jeux.js";                                          // 1.0.70
-import { pageRoutines, boutonEcran, bandeRoutines } from "../routines.js";      // 1.0.71
-import { bandeScene, boutonJeux, pageDetente, phraseAstuce, caresse, direBulletin, joueurs } from "../scene-tour.js";      // 1.0.72
+import { pageRoutines } from "../routines.js";      // 1.0.71
+import { boutonJeux, pageDetente, phraseAstuce, caresse, direBulletin, joueurs } from "../scene-tour.js";      // 1.0.72
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
-const tonEtat = { ok: "ok", warn: "warn", crit: "crit", halt: "off" };
-
-function phrase(e) {
-  if (e.tour.arret_en_cours) return ["La tour s'arrête", "Attends que les badges s'éteignent avant de couper le courant.", "warn"];
-  const horsLigne = e.noeuds.filter((n) => n.connu && !n.en_ligne);
-  if (e.tour.etat === "crit") return ["Attention requise", e.tour.alertes[0]?.texte || "", "crit"];
-  if (e.tour.alertes.length) return ["À surveiller", e.tour.alertes.map((a) => a.texte).join(" · "), "warn"];
-  if (horsLigne.length) return ["À surveiller", `${horsLigne.map((n) => NOM(n.nom)).join(", ")} hors ligne`, "warn"];
-  if (invites(e).restreint) return ["Tout va bien", jour(), "ok"];          // 1.0.68 : mode Invités : aucun nœud dans l'état
-  const actifs = e.noeuds.filter((n) => n.en_ligne).length;
-  return ["Tout va bien", `${actifs} nœud${actifs > 1 ? "s" : ""} en ligne · ${jour()}`, "ok"];
+/** L'état de la maison en une phrase : [titre, dessous, ton, lien]. Ce qui cloche d'abord, avec l'endroit où ça se règle. */
+function phrase(e, l) {
+  if (e.tour.arret_en_cours) return ["La tour s'arrête", "Attends que les badges s'éteignent avant de couper le courant.", "warn", ""];
+  if (invites(e).restreint) return e.tour.etat === "crit" ? ["Attention requise", e.tour.alertes[0]?.texte || "", "crit", ""] : ["Tout va bien", jour(), "ok", ""];      // 1.0.68 : aucun nœud dans l'état
+  const pire = l.find((x) => x.ton !== "info"), actifs = e.noeuds.filter((n) => n.en_ligne).length, connus = e.noeuds.filter((n) => n.connu).length, a = e.reseau_maison?.appareils;
+  const dessous = `${actifs < connus ? `${actifs} Pi sur ${connus}` : `${actifs} Pi`} en ligne${a && window.innerWidth > 1100 ? ` · ${a} appareils` : ""} · ${jour()}`;
+  return pire ? [pire.texte, dessous, pire.ton, pire.lien] : ["Tout va bien", dessous, "ok", ""];
 }
-
-function mesure(icone, nom, valeur, p, action = null) {
-  // 1.0.62 : « Processeur » se touche : il ouvre « Qui utilise le processeur » (bouton dans la carte du Pi)
-  if (action) return `<button type="button" class="mesure mesure-btn" data-action="${action.nom}" data-nom="${esc(action.noeud)}" aria-label="${nom} ${valeur} : qui l'utilise ?"><span class="mesure-nom">${ic(icone)}${nom}${ic("chevron-right", "pale mesure-plus")}</span><b>${valeur}</b>${jauge(p)}</button>`;
-  return `<div class="mesure"><span class="mesure-nom">${ic(icone)}${nom}</span><b>${valeur}</b>${jauge(p)}</div>`;
-}
-
-// 1.0.62 : bandeau « aucune sauvegarde réussie depuis N jours » (sauvegarde configurée seulement ; seuil réglable)
-export function bandeauRetardSauvegarde(e) {
-  const r = e?.sauvegarde?.retard;
-  if (!r || !Number.isInteger(r.jours) || r.jours < 1) return "";
-  const j = `${r.jours} jour${r.jours > 1 ? "s" : ""}`;
-  const quoi = r.pc_plein
-    ? "le disque du PC est plein : libère de la place sur le PC pour que la sauvegarde reparte."
-    : "allume ton PC pour que la sauvegarde parte (elle part toute seule dans les minutes qui suivent).";
-  return `<a class="bandeau warn bandeau-lien" href="#/reglages/sauvegarde" data-cle="bandeau-retard-sauvegarde">${ic("hard-drive-upload")}<span><b>Aucune sauvegarde réussie depuis ${j}</b> : ${quoi}</span>${ic("chevron-right", "pale")}</a>`;
-}
-
-// Température des dernières minutes : échelle d'au moins 12 °C pour ne pas grossir le bruit du capteur.
-function courbeTemp(nom, h) {
-  if (!h || h.temp.length < 2) return '<svg class="courbe" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true"></svg>';
-  const lo = Math.min(...h.temp), hi = Math.max(...h.temp);
-  const marge = Math.max(0, 12 - (hi - lo)) / 2 + 1;
-  const d = trace(h.temp, 200, 72, lo - marge, hi + marge);
-  return `<svg class="courbe" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="deg-${esc(nom)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path class="aire" d="${d} L200 76 L0 76 Z" transform="translate(0 4)" fill="url(#deg-${esc(nom)})"/><path d="${d}" transform="translate(0 4)"/></svg>`;
-}
-
-// Appareils vus sur le réseau de la maison (balayage du hub toutes les 5 min) et via Tailscale.
-function appareils(r) {
-  if (!r || !r.appareils) return "";
-  const ts = r.tailscale ? `<span class="appareils-ts">${ic("shield-check")}<b class="ts-n">${r.tailscale}</b> <span class="ts-mots">à distance</span></span>` : "";
-  // 1.0.58 : pastille quand un appareil inconnu est présent (le nombre seulement : l'écran est vu par qui passe)
-  const n = Number.isInteger(r.inconnus_presents) && r.inconnus_presents > 0 ? r.inconnus_presents : 0;
-  const inc = n ? `<a class="appareils-inconnus" href="#/reseau" data-cle="pastille-inconnus" aria-label="${n} appareil${n > 1 ? "s" : ""} inconnu${n > 1 ? "s" : ""} sur le réseau">${ic("shield-alert")}${n} inconnu${n > 1 ? "s" : ""}</a>` : "";
-  return `<div class="appareils${n ? " avec-inconnus" : ""}" title="Appareils présents sur le réseau de la maison">
-    ${ic("wifi")}<b>${r.appareils}</b><span>appareil${r.appareils > 1 ? "s" : ""} sur le réseau</span>${ts}${inc}
-  </div>`;
-}
-
-// 1.0.58 : bande « suivi » de l'accueil : dernière sauvegarde (vérifiée ?), inconnus présents, clé Tailscale qui expire.
-function bandeSuivi(e) {
-  const puces = [];
-  const n = Number.isInteger(e.reseau_maison?.inconnus_presents) ? e.reseau_maison.inconnus_presents : 0;
-  if (n > 0) puces.push(`<a class="puce-suivi warn" href="#/reseau" data-cle="bs-inconnus">${ic("shield-alert")}<span>${n === 1 ? "Un appareil inconnu" : `${n} appareils inconnus`} sur le réseau</span></a>`);
-  const cle = etatCle(e.acces?.cle);
-  if (cle && cle.jours !== null && cle.jours < 14) puces.push(`<a class="puce-suivi ${cle.ton}" href="#/reglages/acces" data-cle="bs-cle">${ic("key-round")}<span>${esc(cle.texte)}</span></a>`);
-  const pf = puceForfait(e);                     // 1.0.59 : forfait 4G à 80 % ou plus
-  if (pf) puces.push(pf);
-  const sv = etatSauvegarde(e.sauvegarde?.derniere);
-  if (sv) puces.push(`<a class="puce-suivi ${sv.ton}" href="#/reglages/sauvegarde" data-cle="bs-sauvegarde">${sv.verif === "en_cours" ? ic("loader-circle", "tourne") : ic(sv.icone)}<span>${esc(sv.texte)}</span></a>`);
-  return puces.length ? `<section class="bande-suivi" data-cle="bande-suivi">${puces.join("")}</section>` : "";
-}
-
-function carteNoeud(n) {
-  if (!n.connu) {
-    return `<article class="carte noeud libre" data-cle="n-${esc(n.nom)}">
-      <header><div><h2>${NOM(n.nom)}</h2><p>emplacement libre</p></div>${ic(ROLE_ICONE[n.role] || "server", "pale")}</header>
-      <p class="libre-texte">Ce Pi n'a pas encore rejoint le labo. Il apparaîtra ici tout seul après son installation.</p>
-    </article>`;
-  }
-  const h = S.hist[n.nom];
-  const ton = n.en_ligne ? tonEtat[n.etat] || "ok" : "off";
-  const actives = (n.apps || []).filter((a) => a.etat === "actif").length;
-  const chaud = n.temp >= 80 ? "crit" : n.temp >= 70 ? "warn" : "";
-  return `<article class="carte noeud ${ton}${n.en_ligne ? "" : " hors-ligne"}" data-cle="n-${esc(n.nom)}" data-action="noeud" data-nom="${esc(n.nom)}" role="button" tabindex="0">
-    <header>
-      <div><h2>${NOM(n.nom)}</h2><p>${esc(n.role_nom || n.role)}</p></div>
-      ${n.en_ligne ? `<span class="voyant ${ton}" aria-label="${ton === "ok" ? "en ligne" : "alerte"}"></span>` : pastille("off", n.etat === "halt" ? "Arrêté" : "Hors ligne", "wifi-off")}
-    </header>
-    <div class="noeud-temp ${chaud}">
-      <span class="temp-grande">${n.temp == null ? "–" : Math.round(n.temp)}<sup>°C</sup></span>
-      ${courbeTemp(n.nom, h)}
-    </div>
-    <div class="mesures">
-      ${mesure("cpu", "Processeur", pct(n.cpu), n.cpu, n.en_ligne ? { nom: "processeur", noeud: n.nom } : null)}
-      ${mesure("memory-stick", "Mémoire", pct(n.ram?.pct), n.ram?.pct)}
-      ${mesure("hard-drive", "Disque", pct(n.disk), n.disk)}
-    </div>
-    <footer>
-      <span>${esc(n.ip || n.adresse || "–")}</span>
-      <span>${n.en_ligne ? `${ic("layout-grid")}${actives ? `${actives} app${actives > 1 ? "s" : ""}` : "aucune app"}` : `vu ${ilYA(Date.now() / 1000 - (n.vu_il_y_a || 0))}`}</span>
-      ${n.alertes?.length ? `<span class="alerte">${ic("triangle-alert")}${esc(n.alertes[0])}</span>` : ""}
-    </footer>
-  </article>`;
-}
-
-function tuileVentilo(v) {
-  const vitesse = v.vitesse ?? 0;
-  const tour = vitesse > 0 ? (2.4 - (vitesse / 100) * 1.9).toFixed(2) : 0;
-  return `<a class="carte tuile ventilo" href="#/reglages/ventilateur" data-cle="t-ventilo">
-    <span class="tuile-nom">${ic("fan")}Ventilateur</span>
-    <div class="tuile-corps">
-      <span class="helice${v.test ? " test" : ""}" style="--tour:${tour}s">${ic("fan")}</span>
-      <div><b class="chiffre">${vitesse}<small>%</small></b>
-      <p>${v.pwm === false ? "Non piloté : à fond" : v.test ? "Test en cours" : esc(v.mode_nom)}</p></div>
-    </div>
-    <span class="tuile-pied">${v.noeud ? `${NOM(v.noeud)} à ${Math.round(v.temp)} °C` : "Température inconnue"}</span>
-  </a>`;
-}
-
-function tuileStockage(e) {
-  const disques = e.noeuds.filter((n) => n.en_ligne).flatMap((n) => (n.disques || []).filter((d) => d.point !== "/").map((d) => ({ ...d, noeud: n.nom })));
-  const total = disques.reduce((s, d) => s + d.total, 0), utilise = disques.reduce((s, d) => s + d.utilise, 0);
-  const p = total ? (utilise / total) * 100 : 0;
-  return `<a class="carte tuile" href="#/stockage" data-cle="t-stockage">
-    <span class="tuile-nom">${ic("hard-drive")}Stockage</span>
-    ${disques.length ? `<div class="tuile-corps colonne">
-        <b class="chiffre">${octets(total - utilise).replace(" ", "<small>")}</small></b>
-        <p>libres sur ${octets(total)}</p>
-      </div>
-      ${jauge(p)}
-      <span class="tuile-pied">${disques.length} disque${disques.length > 1 ? "s" : ""} de données · ${Math.round(p)} % utilisés</span>`
-    : `<div class="tuile-corps colonne"><b class="chiffre petit">Aucun disque</b><p>de données pour l'instant</p></div>
-       <span class="tuile-pied">Ajoute un disque</span>`}
-  </a>`;
-}
-
-function tuileDebit(e) {
-  const enLigne = e.noeuds.filter((n) => n.en_ligne && n.reseau);
-  const rx = enLigne.reduce((s, n) => s + (n.reseau.rx_bps || 0), 0), tx = enLigne.reduce((s, n) => s + (n.reseau.tx_bps || 0), 0);
-  const longueur = Math.max(0, ...Object.values(S.hist).map((h) => h.rx.length));
-  const somme = (cle) => Array.from({ length: longueur }, (_, i) => Object.values(S.hist).reduce((s, h) => s + (h[cle][h[cle].length - longueur + i] || 0), 0));
-  const sr = somme("rx"), st = somme("tx");
-  const max = Math.max(1, ...sr, ...st);
-  const r = debitCourt(rx), t = debitCourt(tx);
-  return `<a class="carte tuile debit" href="#/reseau" data-cle="t-debit">
-    <span class="tuile-nom">${ic("activity")}Débit</span>
-    <div class="debits">
-      <div>${ic("arrow-down")}<b class="chiffre moyen">${r.v}</b><small>${r.u}</small></div>
-      <div class="tx">${ic("arrow-up")}<b class="chiffre moyen">${t.v}</b><small>${t.u}</small></div>
-    </div>
-    <svg class="courbe double" viewBox="0 0 240 46" preserveAspectRatio="none" aria-hidden="true">
-      ${longueur > 1 ? `<path class="tx" d="${trace(st, 240, 42, 0, max)}" transform="translate(0 2)"/><path d="${trace(sr, 240, 42, 0, max)}" transform="translate(0 2)"/>` : ""}
-    </svg>
-  </a>`;
-}
-
-function tuileApps(e) {
-  const actives = e.noeuds.filter((n) => n.en_ligne).flatMap((n) => (n.apps || []).filter((a) => a.etat === "actif").map((a) => ({ ...a, noeud: n.nom })));
-  const arretees = e.noeuds.flatMap((n) => (n.apps || []).filter((a) => a.etat !== "actif" && a.etat !== "suspendue")).length;
-  const suspendues = e.noeuds.flatMap((n) => (n.apps || []).filter((a) => a.etat === "suspendue")).length;      // 1.0.67
-  return `<a class="carte tuile" href="#/apps" data-cle="t-apps">
-    <span class="tuile-nom">${ic("layout-grid")}Apps actives</span>
-    <div class="tuile-corps"><b class="chiffre">${actives.length}</b>
-      <div class="pile-apps">${actives.slice(0, 5).map((a) => `<span class="app-icone mini" title="${esc(appCatalogue(a.id)?.nom || a.id)}">${ic(appCatalogue(a.id)?.icone || "container")}</span>`).join("")}
-      ${actives.length > 5 ? `<span class="app-icone mini plus">+${actives.length - 5}</span>` : ""}</div>
-    </div>
-    ${e.minecraft ? piedMinecraft(e.minecraft)
-      : e.maj_apps?.length ? piedMajApps(e.maj_apps)
-      : `<span class="tuile-pied">${actives.length ? esc(actives.slice(0, 3).map((a) => appCatalogue(a.id)?.nom || a.id).join(" · ")) : "Installe ta première app"}${arretees ? ` · ${arretees} à l'arrêt` : ""}${suspendues ? ` · ${suspendues} suspendue${suspendues > 1 ? "s" : ""}` : ""}</span>`}
-  </a>`;
-}
-
-// Nouvelles versions d'apps (1.0.12) : pied de la tuile Apps quand il n'y a pas de ligne Minecraft.
-export function texteMajApps(l) {
-  if (!l?.length) return "";
-  return l.length === 1 ? `Mise à jour disponible : ${l[0].nom}` : `${l.length} mises à jour : ${l.map((x) => x.nom).join(", ")}`;
-}
-function piedMajApps(l) {
-  return `<span class="tuile-pied maj-apps-pied">${ic("download")}<span>${esc(texteMajApps(l))}</span></span>`;
-}
-
-// Joueurs Minecraft (1.0.11) : remplace le pied de la tuile Apps quand le serveur est installé.
-export function texteMinecraft(m) {
-  if (!m) return "";
-  if (!m.en_ligne) return "Minecraft : serveur hors ligne";
-  return `Minecraft : ${m.joueurs}/${m.max} joueur${m.joueurs > 1 ? "s" : ""}${m.noms?.length ? ` · ${m.noms.join(", ")}` : ""}`;
-}
-function piedMinecraft(m) {
-  return `<span class="tuile-pied minecraft${m.en_ligne && m.joueurs ? " joueurs" : ""}">${ic("pickaxe")}<span>${esc(texteMinecraft(m))}</span></span>`;
+function entete(e, l) {
+  const [titre, sous, ton, lien] = phrase(e, l), n = [...titre].length, m = e.affichage?.meteo;
+  const corps = `<span class="voyant grand ${ton}"></span><div><h1 class="${n > 44 ? "long" : n > 20 ? "moyen" : ""}">${esc(titre)}</h1><p>${esc(sous)}</p></div>`;
+  return `<header class="accueil-tete">
+    ${lien && !S.affichage ? `<a class="salut ${ton}" href="${esc(lien)}">${corps}</a>` : `<div class="salut ${ton}">${corps}</div>`}
+    <div class="tete-heure">${m && m.temp != null ? `<div class="meteo-mini" title="${esc(m.ville)} · ${esc(m.texte)}">${ic(m.icone)}<b>${val(m.temp)}°</b></div>` : ""}<time class="horloge" aria-label="Heure">${heure()}</time></div>
+    ${etatCommun()}
+  </header>`;
 }
 
 // ============================================================================ écran du Pi (mode affichage)
@@ -264,24 +95,6 @@ export function pageAffichage() {
 function rangs(html) {
   let i = 0;
   return html.replace(/<(article|div|a) class="carte\b/g, (m, t) => `<${t} style="--i:${i++}" class="carte`);
-}
-
-function meteoMini(m) {
-  if (!m) return "";
-  return `<div class="meteo-mini" title="${esc(m.ville)} · ${esc(m.texte)}">${ic(m.icone)}<b>${val(m.temp)}°</b></div>`;
-}
-
-// 1.0.18 : prochain rendez-vous de l'agenda, discret, sous l'horloge de la page « tour ».
-function heureCourte(epoch) {
-  return new Date(epoch * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-}
-function agendaProchain(ag) {
-  const p = ag?.prochain;
-  if (!p) return "";
-  const quand = p.journee_entiere ? "aujourd'hui"
-    : p.bientot_min != null && p.bientot_min < 90 ? (p.bientot_min < 1 ? "maintenant" : `dans ${p.bientot_min} min`)
-    : heureCourte(p.debut);
-  return `<div class="agenda-prochain" title="Prochain rendez-vous">${ic("calendar")}<b>${esc(p.titre)}</b><span>${esc(quand)}</span></div>`;
 }
 
 function depuis(t) {
@@ -445,9 +258,9 @@ function ligneMaj(e) {
 }
 
 // Signature (1.0.13) : « Home Pi Lab · YDZ OS 1.0.x ». La pilule active glisse d'un point à l'autre (transform).
-function signature(e, page, nb) {
+function signature(e, page, nb, arranger = false) {
   return `<footer class="signature"><img src="img/icone-32.png" alt=""><span>${esc(e.labo?.nom || "Home Pi Lab")}</span><i></i><span>YDZ OS</span><b>${esc(e.version || "–")}</b>${ligneMaj(e)}
-    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}${boutonMusique("signature")}</footer>`;
+    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}${boutonMusique("signature")}${arranger ? `<button type="button" class="sig-arranger" data-action="accueil-arranger" aria-label="Arranger l'accueil">${ic("layout-dashboard")}</button>` : ""}</footer>`;
 }
 
 // 1.0.14 : horloge douce avec les secondes. Un minuteur calé sur chaque seconde ne touche que les deux
@@ -479,7 +292,7 @@ function vueNuit(e, a) {
   return `<div class="nuit" data-cle="nuit">
     <time class="nuit-heure" aria-label="${hm}"><span class="nh-hm">${hm}</span><span class="nh-s">${s}</span></time>
     <p class="nuit-jour">${jour().replace(/^./, (c) => c.toUpperCase())}${m ? ` · ${ic(m.icone)} ${m.temp}°` : ""}</p>
-    ${e.tour.etat !== "ok" ? `<p class="nuit-alerte">${ic("triangle-alert")}${esc(phrase(e)[1])}</p>` : ""}
+    ${e.tour.etat !== "ok" ? `<p class="nuit-alerte">${ic("triangle-alert")}${esc((e.tour.alertes || []).map((a) => a.texte).join(" · "))}</p>` : ""}
     ${retour}
   </div>`;
 }
@@ -693,10 +506,7 @@ function coinEcran(e, page) {
   return mode || inv ? `<div class="mode-ecran">${inv}${mode}</div>` : "";
 }
 
-/** 1.0.71 : un bouton « Routines » de plus sur l'écran, seulement si une routine est marquée pour lui. */
-const avecRoutines = (b, e) => (b.boutons !== undefined ? { ...b, boutons: b.boutons + boutonEcran(e) + boutonJeux(e) } : b);      // 1.0.72 : « Jouer »
-
-function rendreAffichage(e, tete) {
+function rendreAffichage(e) {
   const a = e.affichage || {};
   if (deNuit(e)) return vueNuit(e, a);
   const liste = pagesAffichees(e);
@@ -737,13 +547,19 @@ function rendreAffichage(e, tete) {
     ? pageRoutines(e)
     : liste[page] === "detente"
     ? pageDetente()
-    : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-       ${bandeTableau(e, true, avecRoutines(bandeEcran(e), e))}
-       ${barreFavoris("ecran")}
-       <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
+    : "");
+  if (liste[page] === "tour") return pageTour(e, page, nb, ton);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux", "routines", "detente"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux", "routines", "detente"].includes(liste[page]) ? "" : entete(e, aRegarder(e))}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+}
+
+/** L'accueil de l'écran : tout tient sans défiler (disposition.js range, et dit ce qui n'entre pas). Le minuteur et le mode sont dans « Maintenant » ;
+    si cette tuile est masquée, leurs pastilles reviennent en bas. */
+function pageTour(e, page, nb, ton) {
+  const l = aRegarder(e), ligne = tuileRegarder(l, true), m = mosaique(e, Boolean(ligne)), dedans = m.montrees.includes("maintenant"), inv = pastilleInvites(e);
+  return `${ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}${e.tour.etat === "crit" ? alerteGrande(e) : ""}
+    ${entete(e, l)}${ligne}${m.html}${signature(e, page, nb, true)}${dedans ? (inv ? `<div class="mode-ecran">${inv}</div>` : "") : `${pastilleMinuteur(e)}${coinEcran(e, "tour")}`}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -810,36 +626,15 @@ export async function alimentation(nom, action) {
 export default {
   rendu() {
     const e = S.etat;
-    const [titre, sous, ton] = phrase(e);
-    const tete = `
-    <header class="accueil-tete">
-      <div class="salut ${ton}">
-        <span class="voyant grand ${ton}"></span>
-        <div><h1>${titre}</h1><p>${esc(sous)}</p></div>
-      </div>
-      ${appareils(e.reseau_maison)}
-      ${S.affichage ? agendaProchain(e.agenda) : ""}
-      ${S.affichage ? meteoMini(e.affichage?.meteo) : ""}
-      ${etatCommun()}
-      <time class="horloge" aria-label="Heure">${heure()}</time>
-    </header>`;
-    if (S.affichage) return rendreAffichage(e, tete);
-    return `${session.auth?.local ? ciel(e) : ""}${tete}
-    ${bandeauRetardSauvegarde(e)}
-    ${bandeHorloge(e)}
-    ${bandeRappels(e)}
-    ${bandeJournee(e)}
-    ${bandeRoutines(e)}
-    ${bandeScene(e)}
-    ${bandeTableau(e)}
-    ${bandeModes(e)}
-    ${bandeParler()}
-    ${bandeSuivi(e)}
-    <section class="noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-    <section class="tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}</section>`;
+    if (S.affichage) return rendreAffichage(e);
+    const l = aRegarder(e);
+    // ce qui presse passe devant : à regarder, puis les cartes de rappel ; aucune disposition ne les masque
+    return `${session.auth?.local ? ciel(e) : ""}${entete(e, l)}${tuileRegarder(l, false)}${bandeRappels(e)}${mosaique(e).html}
+    <p class="mq-fin">${btn("accueil-arranger", "Arranger l'accueil", { icone: "layout-dashboard", classe: "discret" })}</p>`;
   },
   actions: {
     noeud({ nom }) { ouvrirNoeud(nom); },
     processeur({ nom }) { if (noeud(nom)) ouvrirProcesseur(nom); },     // 1.0.62
+    ...actionsTuiles,
   },
 };

@@ -134,7 +134,7 @@ export function reduireDemo(e) {
     minecraft: null, reseau_maison: null, pihole: null, sauvegarde: null, acces: null, visiteur: null, agenda: null, rappels: null, iphone: null, quotidien: null, maj_ydz: null, donnees: null, rapport: null, rapport_semaine: null,
     affichage: { ...e.affichage, page_fixe: "", matin: { actif: false, en_cours: false }, photo_jour: { actif: false, en_cours: false, id: null, annees: null }, services: [], pc: null, conso: null, meteo_ville: "" },
     horloge: { ...e.horloge, reveils: [], repetition: null }, agents: { equipe: (e.agents?.equipe || []).map(({ id, nom, couleur, perso, bureau }) => ({ id, nom, couleur, perso, bureau })), distants: [], mission: null, bureaux: e.agents?.bureaux },
-    tableau: { ...e.tableau, notes: [], comptes: [] }, scene: sceneDemo(true), ecran_vivant: { ...e.ecran_vivant, file: [] }, labo: { nom: "", noms: {} } };
+    tableau: { ...e.tableau, notes: [], comptes: [] }, accueil: null, a_voir: null, favoris: null, scene: sceneDemo(true), ecran_vivant: { ...e.ecran_vivant, file: [] }, labo: { nom: "", noms: {} } };
 }
 
 // --- carte Wi-Fi invités ---------------------------------------------------------------------------------------------

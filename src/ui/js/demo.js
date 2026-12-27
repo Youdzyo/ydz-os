@@ -11,7 +11,7 @@ import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesA
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
 import { sceneDemo, sceneLire, sceneAgir, sceneRappels, bulletinDemo, anneeDemo } from "./demo-scene.js";      // 1.0.72
-import { apparenceDemo, favorisRev, favorisRoutes, nomEpingle, playlistChoisir, playlistsEtat } from "./demo-favoris.js";      // 1.0.74
+import { accueilDemo, aVoirDemo, apparenceDemo, favorisRev, favorisRoutes, nomEpingle, playlistChoisir, playlistsEtat } from "./demo-favoris.js";      // 1.0.74
 import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, pcAutoLire, pcAutoAgir } from "./demo-routines.js";   // 1.0.71
 import { laboDemo73, bonDemo, typesLabDemo, pageDemo } from "./demo-lab.js";                             // 1.0.73
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
@@ -292,6 +292,7 @@ function etatComplet() {
     routines: routinesDemo(),   // 1.0.71
     scene: sceneDemo(),         // 1.0.72
     favoris: favorisRev(), apparence: apparenceDemo(),      // 1.0.74
+    accueil: accueilDemo(), a_voir: aVoirDemo(),            // 1.0.75
     labo: laboDemo(),
     appairage: DEMANDES,
     maj_ydz: majYdzDemo(),

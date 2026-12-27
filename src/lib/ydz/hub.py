@@ -48,6 +48,7 @@ from .routines import Routines
 from .automatismes import Automatismes
 from .presence import Presence
 from .scene import Scene
+from .accueil import Accueil, a_voir
 from .favoris import Apparence, Favoris
 from .playlists import Playlists
 from .pc_auto import PcAuto
@@ -426,6 +427,7 @@ class Hub:
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
         self.favoris, self.apparence = Favoris(self), Apparence(self)      # 1.0.74 : favoris épinglés, thème par défaut
+        self.accueil = Accueil(self)                  # 1.0.75 : disposition de l'accueil, une par genre d'appareil
         self.wol.maison_pc = lambda: self.maison.pc
         self.voisins.suivi_tel = lambda: self.presence.reglages()["mac"] if self.presence.suit() else None
         self.scene = Scene(self)                      # 1.0.72 : chat, décors, records, échéances, niveau, bulletin, récap
@@ -987,7 +989,8 @@ class Hub:
                 "jeux": self._bloc(lambda: self.jeux.etat(nodes)),              # 1.0.70 : révision et identifiants, jamais de liste
                 "routines": self._bloc(self.routines.resume),            # 1.0.71 : une révision ; None tant qu'aucune routine n'est marquée « écran »
                 "scene": self._bloc(self.scene.resume),                   # 1.0.72 : moins de 300 octets
-                "favoris": self._bloc(self.favoris.resume), "apparence": self._bloc(self.apparence.status)}   # 1.0.74 : une révision, deux mots
+                "favoris": self._bloc(self.favoris.resume), "apparence": self._bloc(self.apparence.status),   # 1.0.74 : une révision, deux mots
+                "accueil": self._bloc(self.accueil.resume), "a_voir": self._bloc(lambda: a_voir(self, nodes))}   # 1.0.75 : None tant que rien n'est arrangé, ou à voir
 
     def pour_ecran(self, etat, ctx):
         """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages
@@ -998,6 +1001,8 @@ class Hub:
         etat = self.photos.pour_ecran(etat)
         if isinstance(etat.get("ecran_vivant"), dict):
             etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[], non_montres=[]))
+        if etat.get("accueil"):                              # 1.0.75 : sa disposition, pas celle des autres appareils
+            etat = dict(etat, accueil=self._bloc(lambda: self.accueil.resume(ecran=True)))
         return self.invites.reduire_etat(etat) if self.invites.concerne(ctx) else etat
 
     def publier(self):

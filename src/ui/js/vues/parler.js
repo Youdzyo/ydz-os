@@ -64,13 +64,6 @@ export function ouvrirParler(texte) {
   return d;
 }
 
-/** Petite bande de l'accueil (pas sur l'écran de la tour en mode affichage). */
-export function bandeParler() {
-  if (S.affichage) return "";
-  return `<button type="button" class="bande-parler" data-action="parler-ouvrir" data-cle="bande-parler">
-    <span class="bp-ic">${ic("message-circle")}</span><span class="bp-txt"><b>Parler à la tour</b><small>« ${esc(EXEMPLES_PARLER[0])} »</small></span>${ic("chevron-right", "pale")}</button>`;
-}
-
 export const actionsParler = {
   "parler-ouvrir"() { ouvrirParler(); },
 };

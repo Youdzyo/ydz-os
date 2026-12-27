@@ -89,19 +89,19 @@ export function pastilleMode(e = S.etat, o = {}) {
     : `<span class="pastille-mode pm-${esc(m.actif)}" data-cle="pastille-mode">${corps}</span>`;
 }
 
-/** Les quatre gros boutons de mode (accueil). */
+/** Les gros boutons de mode (tuile « Modes », tuiles.js). */
 export function bandeModes(e = S.etat) {
   const m = etatMode(e);
   if (!m) return "";
   const actif = m.actif;
   const change = actif !== "normal" ? changeDe(actif, e) : [];
-  return `<section class="bande-modes${actif !== "normal" ? " avec-mode" : ""}" data-cle="modes" aria-label="Modes">
-    <div class="bm-tete"><h2 class="intertitre">Modes</h2>${actif !== "normal" ? pastilleMode(e, { bouton: true }) : `<span class="bm-aide">Un bouton change plusieurs réglages ; « Normal » remet tout.</span>`}</div>
+  return `<div class="bande-modes${actif !== "normal" ? " avec-mode" : ""}" data-cle="modes">
+    ${actif !== "normal" ? `<div class="bm-tete">${pastilleMode(e, { bouton: true })}</div>` : ""}
     <div class="bm-grille">${MODES_UI.map(([id, nom, icone, court]) => `<button type="button" class="bm-btn bm-${id}${actif === id ? " actif" : ""}" data-action="mode-ouvrir" data-mode="${id}" data-cle="mb-${id}" aria-pressed="${actif === id}">
       <span class="bm-ic">${ic(icone)}</span><span class="bm-txt"><b>${nom}</b><small>${esc(court)}</small></span></button>`).join("")}</div>
     ${change.length ? `<ul class="mode-change" data-cle="mode-change">${change.map((t) => `<li>${ic("check")}<span>${esc(t)}</span></li>`).join("")}</ul>` : ""}
     ${m.ventilo_rendu ? `<p class="note-fine">${ic("thermometer")}La tour a chauffé : le ventilateur a repris son mode habituel.</p>` : ""}
-  </section>`;
+  </div>`;
 }
 
 async function changerMode(mode, duree, plus = {}) {
@@ -205,13 +205,11 @@ export function bandeauEco(e = S.etat) {
   return `<a class="bandeau-eco" href="#/reglages/donnees" data-cle="bandeau-eco">${ic("leaf")}<span><b>Économie de données</b><span class="large-seul"> : relevés espacés, mises à jour à la main</span>${esc(par)}</span>${ic("chevron-right")}</a>`;
 }
 
-/** Puce de la bande de suivi de l'accueil quand le forfait passe 80 %. */
-export function puceForfait(e = S.etat) {
-  const p = e?.donnees?.periode;
-  const go = e?.donnees?.forfait?.go;
-  if (!go || !Number.isFinite(p?.pourcent) || p.pourcent < 80) return "";
-  const ton = p.pourcent >= 100 ? "crit" : "warn";
-  return `<a class="puce-suivi ${ton}" href="#/reglages/donnees" data-cle="bs-forfait">${ic("signal")}<span>Forfait 4G : ${nf(Math.floor(p.pourcent))} % (${esc(volume(p.octets))} sur ${nf(go)} Go)</span></a>`;
+/** Le forfait à 80 % ou plus, pour « À regarder » : { ton, texte }, ou null. */
+export function forfaitBas(e = S.etat) {
+  const p = e?.donnees?.periode, go = e?.donnees?.forfait?.go;
+  if (!go || !Number.isFinite(p?.pourcent) || p.pourcent < 80) return null;
+  return { ton: p.pourcent >= 100 ? "crit" : "warn", texte: `Forfait 4G : ${nf(Math.floor(p.pourcent))} % (${volume(p.octets)} sur ${nf(go)} Go)` };
 }
 
 // ------------------------------------------------------------------------------------------------ panneau

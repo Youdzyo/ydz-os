@@ -81,17 +81,19 @@ export function saisonDuRecap(d = new Date()) {
   const md = (d.getMonth() + 1) * 100 + d.getDate();
   return md >= 1220 ? d.getFullYear() : md <= 106 ? d.getFullYear() - 1 : null;
 }
-export function bandeScene(e = S.etat) {
+/** Tuile « Niveau » (tuiles.js) ; "" : démon plus ancien. */
+export function niveau(e = S.etat) {
   const s = laScene(e);
   if (!s || s.reduite) return "";
-  const a = astuce(e), an = saisonDuRecap();
-  return `<section class="sc-bande" data-cle="sc-bande" aria-label="Scène et fun">
-    <a class="sc-niveau" href="#/scene/niveau" data-cle="sc-niveau"><b class="sc-rond" style="--p:${s.pct}%"><span>${s.niveau}</span></b><span><b>Niveau ${s.niveau}</b><small>${s.calme ? `${pluriel(s.calme, "jour")} sans alerte critique` : "Les séries reprennent demain"}</small></span></a>
-    <nav class="sc-liens"><a href="#/scene/chat" data-cle="sc-l-chat">${ic("heart")}<span>Le chat</span>${s.gamelle ? `<i class="sc-point" title="Sa gamelle est vide"></i>` : ""}</a><a href="#/scene/jeux" data-cle="sc-l-jeux">${ic("joystick")}<span>Jeux</span></a>
-      <a href="#/scene/missions" data-cle="sc-l-missions">${ic("clipboard-list")}<span>Missions</span>${s.ouvertes ? `<em>${s.ouvertes}</em>` : ""}</a><a href="#/scene/bulletin" data-cle="sc-l-bulletin">${ic("newspaper")}<span>Bulletin</span></a></nav>
-    ${an ? `<a class="sc-recap" href="#/scene/annee/${an}" data-cle="sc-recap">${ic("sparkles")}<span><b>Ton année ${an} avec la tour</b><small>Le bilan est prêt.</small></span>${ic("chevron-right")}</a>` : ""}
-    ${a ? `<p class="sc-astuce" data-cle="sc-astuce">${ic(a.icone)}<span><b>Le saviez-vous ?</b> ${esc(a.texte)}</span></p>` : ""}
-  </section>`;
+  return `<b class="sc-rond" style="--p:${s.pct}%"><span>${s.niveau}</span></b><span class="mq-niv"><b>Niveau ${s.niveau}</b><small>${s.calme ? `${pluriel(s.calme, "jour")} sans alerte critique` : "Les séries reprennent demain"}</small></span>`;
+}
+/** Tuile « À savoir » : le récap de l'année en saison, puis l'astuce ; "" : ni l'un ni l'autre. `liens` : faux sur l'écran d'affichage. */
+export function aSavoir(e = S.etat, liens = true) {
+  const s = laScene(e);
+  if (!s || s.reduite) return "";
+  const a = astuce(e), an = liens ? saisonDuRecap() : null;
+  return `${an ? `<a class="sc-recap" href="#/scene/annee/${an}" data-cle="sc-recap">${ic("sparkles")}<span><b>Ton année ${an} avec la tour</b><small>Le bilan est prêt.</small></span>${ic("chevron-right")}</a>` : ""}
+    ${a ? `<p class="sc-astuce" data-cle="sc-astuce">${ic(a.icone)}<span><b>Le saviez-vous ?</b> ${esc(a.texte)}</span></p>` : ""}`.trim();
 }
 
 // ------------------------------------------------------------------------------------------------ écran de la tour : les mini-jeux

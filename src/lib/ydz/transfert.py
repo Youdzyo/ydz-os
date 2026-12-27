@@ -260,6 +260,7 @@ class Ombre:
     """Le hub vu par les modules rejoués : l'état est une copie ; ce qui n'est pas refait ici n'existe pas (voir VRAI_LU)."""
 
     def __init__(self, hub):
+        from .accueil import Accueil
         from .automatismes import Automatismes
         from .ciel import Ciel
         from .courses import Courses
@@ -294,7 +295,7 @@ class Ombre:
         self.nodes, self.aff = hub.nodes, hub.aff            # deux lectures : la liste des Pi (refaite à chaque appel), leur nom affiché
         for nom, cls in (("notifs", Notifications), ("maison", Maison), ("ecran_vivant", EcranVivant), ("horloge", Horloge), ("musique", MusiqueTour), ("donnees", Donnees),
                          ("quotidien", Quotidien), ("tableau", Tableau), ("courses", Courses), ("pomodoro", Pomodoro), ("resume_soir", ResumeSoir), ("routines", Routines),
-                         ("pieces", Pieces), ("sondes", Sondes), ("playlists", Playlists), ("favoris", Favoris), ("apparence", Apparence)):
+                         ("pieces", Pieces), ("sondes", Sondes), ("playlists", Playlists), ("favoris", Favoris), ("apparence", Apparence), ("accueil", Accueil)):
             if nom == "maison":
                 self.wol = Wol(self.sys, self.node.conf, etat)
                 self.screen = Screen(self.sys, self.node.conf, etat)
@@ -559,6 +560,15 @@ def _i_apparence(h, d, r):
             r.essayer(nom, lambda k=k: h.apparence.agir({k: d[k]}))
 
 
+def _i_accueil(h, d, r):
+    """1.0.75 : par la fonction de POST /api/accueil. Un appareil absent du fichier garde sa disposition ; « null » : d'origine."""
+    from .accueil import APPAREILS
+    for a, nom in APPAREILS.items():
+        if a in _objet(d.get("dispositions")):
+            l = d["dispositions"][a]
+            r.essayer("Accueil : " + nom, lambda a=a, l=l: h.accueil.agir({"appareil": a, "origine": True} if l is None else {"appareil": a, "tuiles": l}))
+
+
 # ===================================================================================================== les fiches de l'aperçu
 CHAMPS = {"texte": "texte", "couleur": "couleur", "date": "date", "icone": "icône", "annuel": "chaque année", "duree_s": "durée", "heure": "heure", "jours": "jours", "frequence": "fréquence",
           "jour_mois": "jour du mois", "depart": "départ", "annonce": "annonce", "notifier": "notification", "actif": "allumé", "genre": "genre", "jour": "jour", "mois": "mois", "annee": "année",
@@ -651,6 +661,12 @@ def _f_apparence(h):
     return [("Réglage", nom, k, {"": (v, NOMS_APPARENCE[v])}) for (k, v), nom in zip(sorted(h.apparence.status().items(), reverse=True), ("Thème par défaut", "Teinte par défaut"))]
 
 
+def _f_accueil(h):
+    from .accueil import APPAREILS, TAILLES, TUILES
+    d = h.accueil._lire()
+    return [("Accueil", "Accueil, " + nom, a, {"": (d.get(a), ", ".join("%s (%s)" % (TUILES[t], TAILLES[k]) for t, k in d[a]) if a in d else "disposition d'origine")}) for a, nom in APPAREILS.items()]
+
+
 def _f_pieces(h):
     noms = {k: v["nom"] for k, v in h.pieces.appareils().items()}
     return _fiches("Pièce", h.pieces.liste(), refs=lambda v: ", ".join(noms.get(x, x) for x in v) or "aucun")
@@ -708,6 +724,8 @@ SECTIONS = (
     ("favoris", "Favoris épinglés", ("favoris",), lambda h: {"favoris": [dict(_prendre(x, "type", "ref"), nom=_titre_favori(h, x)) for x in h.favoris._lire()]}, _i_favoris, _f_favoris,
      "Un favori vers une routine, un minuteur, une playlist ou une app que cette tour n'a pas est laissé de côté."),
     ("apparence", "Thème et teinte par défaut", ("apparence",), lambda h: h.apparence.status(), _i_apparence, _f_apparence, "Le choix fait sur un appareil reste sur cet appareil."),
+    ("accueil", "Accueil", ("accueil",), lambda h: {"dispositions": {a: h.accueil._lire().get(a) for a in ("tel", "pc", "ecran")}}, _i_accueil, _f_accueil,
+     "Les tuiles, leur ordre et leur taille : téléphone, PC, écran de la tour."),
 )
 IDS = tuple(s[0] for s in SECTIONS)
 
