@@ -4,6 +4,26 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.73] — 2026-12-27 — Home lab et sécurité
+
+### Ajouté
+- `lab.py` (Pi côte à côte, carte de la maison), `bilan.py` (bilan de sécurité), `sondes.py`, `bons.py` (double confirmation côté serveur), `codes_invites.py`, `connexions.py` (journal des connexions), `transfert.py` (export et import chiffrés), page d'état des visiteurs, `vues/labo.js`, `invite.js`, `verrou.js`.
+- Routes `/api/labo*`, `/api/pieces*`, `/api/sondes*`, `/api/bilan*`, `/api/connexions*`, `/api/confirmations*`, `/api/codes-invites*`, `/api/invite*`, `/api/configuration*` : niveaux relevés route par route ; les visiteurs, le mode Invités, les jetons et les pairs n'y obtiennent rien de nouveau.
+
+### Corrigé
+- `GET /api/events` répondait 401 à une session valide : l'interface lit le flux avec `fetch` et son jeton. Le flux n'envoie plus que ce qui change.
+- L'écran de verrouillage ne revenait plus après un premier déverrouillage ; la session se ferme maintenant sur la tour.
+
+### Sécurité et fiabilité (audit indépendant, constats A73, puis contre-vérification)
+- A73-16 : verrouillage tenu côté serveur (délai sans action, délai « app cachée », 12 h au plus). A73-12, A73-14, A73-15 : aperçu d'import lié à la différence montrée, essai à blanc sans écriture, deux imports refusés.
+- A73-01 à A73-05 : journal des connexions borné par catégorie, limiteur à part pour les codes d'invité, budgets des messages d'invités, codes retirés au changement de code PIN.
+- A73-07, A73-08 : 14 actions toujours confirmées en deux gestes. A73-09 à A73-11, A73-20 : cibles de sondes refusées ou cachées selon l'appelant.
+- A73-06 : le simulateur et les essais ne sortent plus de la machine. A73-13, A73-17 à A73-19 : phrase d'export, mise en page, textes, contrôles.
+- Limites connues : non essayé sur un vrai Pi ni dans Safari sur iPhone.
+
+### Tests
+- Nouveaux : `1.0.73-lab.py`, `1.0.73-lab.cjs`. Six essais existants prouvent le refus en un geste puis la réussite en deux.
+
 ## [1.0.72] — 2026-12-24 — Scène et fun
 
 ### Ajouté

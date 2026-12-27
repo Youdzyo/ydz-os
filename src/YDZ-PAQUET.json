@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.72 — Scène et fun",
-  "version": "1.0.72",
-  "description": "La scène des Bureaux s'anime : chat qui évolue et réagit, décors de saison et événements datés, agents à ton goût, joueurs Minecraft en visite, ambiances sonores, trois mini-jeux (2048, Paires, Morpion), niveau de la tour et séries, missions avec date limite, bulletin des agents, bilan de l'année, une astuce par jour. Aucun son ni notification au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.73 — Home lab et sécurité",
+  "version": "1.0.73",
+  "description": "Une nouvelle page Labo : tous les Pi côte à côte, carte de la maison, sondes de disponibilité, bilan de sécurité noté, journal des connexions, codes d'invité temporaires, export et import chiffrés des réglages, page d'état pour les visiteurs. Un second geste est demandé avant ce qui efface. Le verrouillage automatique marche vraiment, et les téléphones reçoivent enfin les changements en direct pour beaucoup moins de données. Aucune alerte ni sonde au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
