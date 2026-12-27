@@ -4,6 +4,28 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.75] — 2026-12-27 — Nouvel accueil
+
+### Ajouté
+- Accueil en mosaïque : `js/vues/accueil.js` refait, `js/tuiles.js`, `js/disposition.js` (disposition d'origine par appareil, mode « Arranger »), `css/accueil.css`.
+- `accueil.py` : disposition gardée par genre d'appareil (téléphone, PC, écran), rien que des mots de listes fermées, écrite seulement au changement.
+- Routes `GET /api/accueil` (lecture) et `POST /api/accueil` (action ; hors disposition de l'écran : session à code) ; refusées aux visiteurs, au mode Invités, à l'invité temporaire, aux jetons et aux pairs.
+- Blocs « accueil » et « a_voir » de l'état périodique (None tant qu'il n'y a rien) ; section « Accueil » de `transfert.py`, par la fonction de la route.
+
+### Changé
+- L'en-tête ne quitte « Tout va bien » que pour une alerte en cours ; rappels et informations vont dans « À regarder ».
+- Trois animations continues retirées de l'accueil ; la barre de favoris ne s'affiche plus sur l'accueil.
+
+### Corrigé
+- Écran 1024 × 600 : favoris et minuteurs tiennent ensemble. Page Apps : la barre de favoris lance de nouveau.
+
+### Sécurité et fiabilité (relecture indépendante, constats A75)
+- A75-01 : l'écran d'affichage sans code n'ouvre plus le dialogue des favoris. A75-02 : le focus suit la tuile déplacée au clavier. A75-04, A75-07 : état du PC écrit, avertissement quand « Maintenant » est masquée.
+- Limites connues : non essayé sur un vrai Pi ni un iPhone.
+
+### Tests
+- Nouveaux : `1.0.75-accueil.py`, `1.0.75-accueil.cjs`. Onze essais anciens adaptés aux nouveaux sélecteurs ; `1.0.71-routines.cjs` Q18 exige le lien des routines dans sa tuile et dans « Outils ».
+
 ## [1.0.74] — 2026-12-27 — Tableau de bord et thèmes
 
 ### Ajouté
