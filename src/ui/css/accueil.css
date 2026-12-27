@@ -237,28 +237,27 @@ html:not(.affichage) .mosaique:not(.c2) .tb-notes { grid-template-columns: repea
 .affichage .mq-favoris .favori:has(> small) { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; gap: 0 10px; } .affichage .mq-favoris .favori:has(> small) > .ic { grid-row: 1 / span 2; }
 .affichage .mq .tb-notes { display: flex; gap: 10px; } .affichage .mq .tb-note { flex: 1 1 0; } .affichage .mq .tb-plus { min-width: 40px; }
 .affichage .mq .tb-favoris:has(.tb-favori:nth-child(5)) .tb-favori { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 5px; } .affichage .mq .tb-favoris:has(.tb-favori:nth-child(5)) .tb-favori > .ic { display: none; } .affichage .mq .tb-favoris:has(.tb-favori:nth-child(5)) .tb-favori span { max-width: 100%; }
-.affichage .mq-puce[data-cle="mq-pc"] > em { display: none; }
 .affichage .mq .tb-note { flex-direction: row; align-items: center; min-height: 0; padding: 5px 3px 5px 15px; }
-.affichage .mq .tb-note p { font-size: 17px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding: 0; }
+.affichage .mq .tb-note p { overflow-wrap: normal; text-overflow: ellipsis; font-size: 17px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding: 0; }
 .affichage .mq .tb-fait { align-self: center; flex: none; } .affichage .mq .tb-comptes { flex: 0 1 auto; max-width: 48%; flex-wrap: nowrap; }
 .affichage footer.signature { flex: none; min-height: 36px; margin-top: 0; }
-.sig-arranger { display: grid; place-items: center; width: 46px; height: 46px; margin: -8px 0; border-radius: 50%; color: var(--texte-2); pointer-events: auto; } .sig-arranger .ic { width: 20px; height: 20px; }
+.sig-arranger { display: grid; place-items: center; flex: none; width: 46px; height: 46px; margin: -8px 0; border-radius: 50%; color: var(--texte-2); pointer-events: auto; } .sig-arranger .ic { width: 20px; height: 20px; }
 .affichage .mosaique ~ .signature { padding: 0; }
 /* rien de flottant sur les tuiles : le morceau est dans la barre du bas ; les pastilles du coin (« Maintenant » masquée) tiennent dans la hauteur de cette barre */
 body:has(.sig-morceau) .morceau-ecran { display: none; }
 .affichage .signature .sig-morceau { display: inline-flex; align-items: center; gap: 4px; min-width: 0; letter-spacing: normal; text-transform: none; }
 .affichage .sig-morceau b { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px var(--corps); letter-spacing: 0; color: var(--texte); }
-.affichage .sig-morceau .me-pause { width: 44px; min-height: 44px; height: 44px; margin: -8px 0; pointer-events: auto; }
+.affichage .sig-morceau .me-pause { flex: none; width: 44px; min-height: 44px; height: 44px; margin: -8px 0; pointer-events: auto; }
 @media (max-width: 1300px) { .affichage .signature:has(.sig-morceau) > :is(img, span:first-of-type, span:first-of-type + i) { display: none; } }
-.affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > .sig-morceau { display: inline-flex; }
+.affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > span.sig-morceau { display: inline-flex; }
 @media (max-width: 1300px) { .affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) .sig-morceau b { display: none; } }
 /* ce qui s'en va quand la tuile est basse ou étroite */
 @container (max-height: 104px) {
-  .affichage .mq-corps { gap: 5px; justify-content: center; padding-block: 5px; } .mq-debits b { font-size: 18px; } .mq-valeur .chiffre { font-size: 22px; } .mq-corps .mq-pied, .mq-corps .mq-icones, .mq-corps .courbe.double { display: none; }
+  .affichage .mq .mq-corps { justify-content: center; min-height: 0; padding-block: 5px; } .affichage .mq-corps { gap: 5px; } .mq-debits b { font-size: 18px; } .mq-valeur .chiffre { font-size: 22px; } .mq-corps .mq-pied, .mq-corps .mq-icones, .mq-corps .courbe.double { display: none; }
 }
 @container (max-height: 104px) and (max-width: 230px) { .mq-niv small { display: none; } }
 @container (max-height: 84px) {
-  .mq-corps > header > small { display: none; } .mq-niv b { white-space: nowrap; font-size: 15px; } .mq-niveau .mq-corps { gap: 9px; } .affichage .mq-corps { gap: 3px; }
+  .mq-corps > header > small { display: none; } .mq-niv b { white-space: nowrap; font-size: 15px; } .mq-niveau .mq-corps { gap: 9px; } .affichage .mq-corps { gap: 2px; }
 }
 @container (max-height: 175px) { .mq-corps .courbe.double, .mq-corps .mq-icones { display: none; } }
 @media (max-height: 860px) {
@@ -292,6 +291,10 @@ body:has(.sig-morceau) .morceau-ecran { display: none; }
   .affichage .mq .tb-note p { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .mq { animation: none; } }
+/* « La tour » en petite, « Routines » sur un seul rang : la courbe cède avant les mesures, le titre avant les boutons */
+.affichage .mq-temp { min-height: 0; } .affichage .mq-temp .courbe { min-height: 0; max-height: min(100%, 210px); }
+@media (max-height: 860px) { .affichage .mq-temp .courbe { min-height: 0; max-height: min(100%, 84px); } }
+@container (max-height: 120px) { .affichage .mq-routines > header { display: none; } .affichage .mq-routines .rt-puces { flex: 1; flex-wrap: nowrap; align-items: center; } .affichage .mq-routines .rt-puce { min-height: 44px; } }
 .affichage .mosaique ~ .mode-ecran { bottom: 5px; }
 .affichage .mosaique ~ .minuteur-pastille { bottom: 4px; min-height: 44px; padding-block: 3px; }
 .affichage .mosaique ~ .minuteur-pastille .mp-anneau { width: 36px; height: 36px; } .affichage .mosaique ~ .minuteur-pastille .mp-anneau .ic { width: 19px; height: 19px; }

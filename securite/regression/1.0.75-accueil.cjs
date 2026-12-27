@@ -120,7 +120,11 @@ const DEFAUTS = () => {
   if (!ecran) { const y = scene.scrollTop; scene.scrollTop = 1e6; for (const f of fixes) sur(f, menu(f) ? document.querySelectorAll('.mq-fin .btn') : document.querySelectorAll(cible)); scene.scrollTop = y; }
   // PC : aucune bande vide de plus de 90 px dans une tuile, « Niveau » et « Données » jamais étirées
   const trous = ecran || innerWidth <= 760 ? [] : [...document.querySelectorAll('.mq')].flatMap((t) => { const q = R(t), l = [...t.querySelectorAll('*')].filter((e) => vis(e) && (e.matches('.courbe') || !e.closest('svg') && [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()))).map((e) => { const x = R(e); return e.matches('.courbe') ? [x.top + x.height * 0.2, x.bottom] : [x.top, x.bottom]; }).sort((a, b) => a[0] - b[0]); let bas = q.top, pire = 0; for (const [a, b] of l) { pire = Math.max(pire, a - bas); bas = Math.max(bas, b); } pire = Math.max(pire, q.bottom - bas); return pire > 90 || /mq-(niveau|donnees)/.test(t.className) && q.height > 182 ? [`${t.dataset.cle} : ${Math.round(pire)} px vides sur ${Math.round(q.height)}`] : []; });
-  const o = { recouvre, trous, largeur: largeur > 0 ? [largeur] : [], hors, sort, coupe, petits, mele, vides, bas, sansFin };
+  // écran : un mot de post-it n'est jamais coupé en deux ; une jauge garde sa marge ; l'état du PC se lit
+  const mots = !ecran ? [] : [...document.querySelectorAll('.tb-note p')].filter(vis).flatMap((p) => { const t = p.firstChild, re = /[^\s-]+/g, out = []; let m; if (!t || t.nodeType !== 3) return []; while ((m = re.exec(t.nodeValue))) { const r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0]); } if (p.scrollWidth > p.clientWidth + 1 && !/[^\s-]{13}/.test(t.nodeValue)) out.push('… ' + t.nodeValue); return out; });
+  const jauges = !ecran ? [] : [...document.querySelectorAll('.mq .jauge')].filter((j) => vis(j) && R(j.closest('.mq')).bottom - R(j).bottom < 6).map(nom);
+  const pc = document.querySelector('.mq-puce[data-cle="mq-pc"]'), sansEtat = ecran && pc && !(innerWidth >= 1200 ? /allumé|éteint|inconnu/.test(pc.querySelector('em')?.textContent) && vis(pc.querySelector('em')) : pc.querySelector('.voyant')) ? ['PC'] : [];
+  const o = { mots, jauges, sansEtat, recouvre, trous, largeur: largeur > 0 ? [largeur] : [], hors, sort, coupe, petits, mele, vides, bas, sansFin };
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v.length).map(([k, v]) => [k, [...new Set(v)].slice(0, 6)]));
 };
 
@@ -240,13 +244,15 @@ const DEFAUTS = () => {
       const x = await ouvrir(EC(w, h), `flottant ${w}×${h}`), vus = {};
       for (const [cas, q] of [['musique', 'morceau=1'], ['silence', 'morceau=0']]) {
         await x.p.goto('about:blank'); await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=1&mode=cinema&matin=0&majydz=0&${q}#/accueil`); await pret(x.p, 900);
-        const lire = () => x.p.evaluate(() => ({ barre: document.querySelector('.signature .sig-morceau')?.textContent.trim() || '', pause: !!document.querySelector('.signature .sig-morceau [data-action="musique-lecture"]'), pastilles: document.querySelectorAll('.scene > .minuteur-pastille, .scene > .mode-ecran').length }));
+        const lire = () => x.p.evaluate(() => ({ barre: document.querySelector('.signature .sig-morceau')?.textContent.trim() || '', pause: !!document.querySelector('.signature .sig-morceau [data-action="musique-lecture"]')?.getBoundingClientRect().width, pastilles: document.querySelectorAll('.scene > .minuteur-pastille, .scene > .mode-ecran').length }));
         vus[cas] = [await x.p.evaluate(DEFAUTS), await lire()];
         await x.p.evaluate(async () => { const { S, rendre } = await import('/js/noyau.js'); const d = await import('/js/disposition.js'); S.etat.accueil = { ecran: d.origine('ecran').map(([i, t]) => `${i}:${i === 'maintenant' ? 'non' : t}`).join(' ') }; rendre(); }); await pause(500);
         vus[cas + ', « Maintenant » masquée'] = [await x.p.evaluate(DEFAUTS), await lire()];
       }
+      await x.p.goto('about:blank'); await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=1&mode=cinema&matin=0&majydz=0&morceau=1&accueil=perso#/accueil`); await pret(x.p, 900);
+      vus.perso = [Object.assign(await x.p.evaluate(DEFAUTS), await x.p.evaluate(() => { const c = document.querySelector('.mq-tour .courbe').getBoundingClientRect(), t = document.querySelector('.mq-tour .temp-grande').getBoundingClientRect(), m = document.querySelector('.mq-tour .mesures').getBoundingClientRect(); return Math.max(c.bottom, t.bottom) > m.top + 1 || c.height < 12 ? { courbe: [c.top, c.bottom, t.bottom, m.top].map(Math.round) } : {}; }))];
       const v = Object.values(vus);
-      verifier(`F${w}${h === 720 ? 'b' : ''}`, v.every(([d]) => !Object.keys(d).length) && v[0][1].barre === 'Dimanche lent' && v[0][1].pause && v[2][1].barre === '' && v[1][1].pastilles === 2 && v[0][1].pastilles === 0, `écran ${w} × ${h}, musique en cours et arrêtée, « Maintenant » montrée et masquée : rien de flottant ne recouvre une tuile`, vus);
+      verifier(`F${w}${h === 720 ? 'b' : ''}`, v.every(([d]) => !Object.keys(d).length) && v[0][1].barre === 'Dimanche lent' && v[0][1].pause && v[2][1].barre === '' && v[1][1].pastilles === 2 && v[1][1].pause && v[0][1].pastilles === 0, `écran ${w} × ${h}, musique en cours et arrêtée, « Maintenant » montrée et masquée, tuiles arrangées : rien de flottant ne recouvre une tuile, rien n'est coupé`, vus);
       await x.ctx.close();
     }
 
@@ -287,8 +293,7 @@ const DEFAUTS = () => {
     verifier('P2', (await dire()).notes === avant - 1, 'un post-it « Fait » disparaît sur la tour');
     await t.click('.mq-minuteurs .tb-favori'); await attendre(async () => (await dire()).minuteurs.length === 1);
     const mn = await attendre(() => t.evaluate(() => { const b = document.querySelector('.mq-maintenant.vif [data-decompte]'); return b && [b.textContent, document.querySelectorAll('.minuteur-pastille').length]; }));
-    await pause(1300);
-    const mn2 = await t.evaluate(() => document.querySelector('.mq-maintenant.vif [data-decompte]')?.textContent);
+    const mn2 = await attendre(async () => { const x = await t.evaluate(() => document.querySelector('.mq-maintenant.vif [data-decompte]')?.textContent); return x !== mn?.[0] && x; }, 4000);
     verifier('P3', mn && mn2 && mn[0] !== mn2, 'un minuteur favori lancé : « Maintenant » le montre et le compte à rebours avance', [mn, mn2]);
     const boites = [];
     for (const [sel, dlg] of [['.mq-temp', '.dialogue .fiche'], ['[data-cle="n-forge"] [data-action="processeur"]', '.dialogue'], ['[data-cle="bh-rappels"]', '.dialogue'], ['[data-cle="bh-horloge"]', '.dlg-horloge'], ['[data-cle="bande-parler"]', '.dlg-parler'], ['[data-cle="bh-matin"]', '.dialogue'], ['.mq-maintenant .mq-premier', '.dlg-horloge'], ['.mq-raccourcis .mq-lien', '.dlg-favoris'], ['.mq-postit [data-action="tb-ouvrir"]', '.dlg-tableau'], ['.bm-btn[data-mode="cinema"]', '.dlg-mode'], ['.mq-fin .btn', '.dlg-arranger']]) {
@@ -300,7 +305,7 @@ const DEFAUTS = () => {
     verifier('P5', await t.evaluate(() => !document.querySelector('.fb-app') && !!document.querySelector('.mq-raccourcis .favori')) && await (async () => { await t.evaluate(() => { location.hash = '#/apps'; }); const r = await attendre(() => t.evaluate(() => !!document.querySelector('.fb-app .favori'))); await t.evaluate(() => { location.hash = '#/accueil'; }); await t.waitForSelector('.mosaique'); return r; })(), 'favoris : dans la tuile sur l\'accueil, dans la barre sur les autres pages');
 
     // ============================================================================== M : « Arranger »
-    const arr = async (p) => { if (!await p.$('.dlg-arranger')) await p.click('[data-action="accueil-arranger"]'); await p.waitForSelector('.dlg-arranger'); await pause(150); };
+    const arr = async (p) => { await pause(500); if (!await p.$('.dlg-arranger')) await p.click('[data-action="accueil-arranger"]'); await p.waitForSelector('.dlg-arranger'); await pause(150); };
     const depart = await ids(t);
     await arr(t); T.lues.length = 0;
     const cibles = await t.evaluate(() => [...document.querySelectorAll('.dlg-arranger button')].filter((b) => b.offsetParent && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map((b) => b.textContent.trim() || b.getAttribute('aria-label')).concat([...document.querySelectorAll('.dlg-arranger *')].filter((x) => x.getBoundingClientRect().right > innerWidth + 1).map((x) => 'dépasse ' + x.className)));
@@ -332,6 +337,43 @@ const DEFAUTS = () => {
     const clavier = await Q.p.evaluate(async () => { document.querySelector('[data-action="accueil-arranger"]').click(); await new Promise((r) => setTimeout(r, 300)); const b = [...document.querySelectorAll('.arr-liste button')]; return b.every((x) => x.tabIndex >= 0 && (x.textContent.trim() || x.getAttribute('aria-label'))) && b.length; });
     verifier('M5', clavier >= 5 * 17, 'chaque commande est un vrai bouton nommé (clavier, lecteur d\'écran)', clavier);
     await Q.p.keyboard.press('Escape');
+
+    // --- A75-02 : au clavier ; A75-07, A75-08 : l'envoi, l'échec, l'oubli
+    const kb = Q.p, focus = () => kb.evaluate(() => { const a = document.activeElement; return [a?.dataset.action, a?.dataset.id, a?.dataset.d || a?.dataset.t || ''].join(' '); }), rang = (i) => kb.evaluate(async (x) => (await import('/js/disposition.js')).disposition('pc').findIndex(([y]) => y === x), i);
+    await arr(kb); await kb.click('.arr-appareils [data-g="pc"]'); await pause(200);
+    const r0 = await rang('postit'), foc = [];
+    await kb.focus('[data-cle="arr-postit"] [data-d="-1"]');
+    for (let k = 0; k < 3; k++) { await kb.keyboard.press('Enter'); await pause(150); foc.push(await focus()); }
+    const r1 = await rang('postit'); await kb.focus('[data-cle="arr-postit"] [data-d="1"]');
+    for (let k = 0; k < 3; k++) { await kb.keyboard.press('Enter'); await pause(150); foc.push(await focus()); }
+    const r2 = await rang('postit'); await kb.focus('[data-cle="arr-postit"] [data-t="p"]'); await kb.keyboard.press('Enter'); await pause(150); foc.push(await focus());
+    await kb.focus('[data-cle="arr-postit"] .arr-voir'); await kb.keyboard.press('Enter'); await pause(150); foc.push(await focus());
+    verifier('K1', r1 === r0 - 3 && r2 === r0 && JSON.stringify(foc) === JSON.stringify([...Array(3).fill('arr-bouger postit -1'), ...Array(3).fill('arr-bouger postit 1'), 'arr-taille postit p', 'arr-voir postit ']), 'clavier : trois « Entrée » sur Monter, trois rangs ; le focus reste sur le bouton (Monter, Descendre, taille, masquer)', { r0, r1, r2, foc });
+    await kb.click('[data-cle="arr-maintenant"] .arr-voir'); await pause(200);
+    const dit = await kb.evaluate(() => document.querySelector('[data-cle="arr-maintenant"] small').textContent);
+    await kb.click('.dlg-arranger [data-action="fermer"].plein');       // tout de suite : moins d'une demi-seconde après
+    const n1 = await attendre(async () => /maintenant:non/.test((await dire()).accueil?.pc || ''), 4000);
+    verifier('N1', n1 && /minuteur en cours n'y sera plus/.test(dit) && /sonnerie passe toujours/.test(dit), '« Maintenant » masquée : le dialogue dit ce qu\'on perd ; « Terminé » aussitôt après un appui : gardé', { n1, dit });
+    let libre = null; const tenu = new Promise((r) => { libre = r; }); let vu = 0;
+    await kb.route('**/api/accueil', async (ro) => { if (ro.request().method() === 'POST' && !vu++) await tenu; await ro.continue(); });
+    await arr(kb); await kb.click('.arr-appareils [data-g="pc"]'); await kb.click('[data-cle="arr-stockage"] .arr-voir'); await attendre(async () => vu === 1); await kb.click('[data-cle="arr-reseau"] .arr-voir'); await pause(100); libre();
+    const n2 = await attendre(async () => { const a = (await dire()).accueil?.pc || ''; return /stockage:non/.test(a) && /reseau:non/.test(a); }, 5000);
+    verifier('N2', n2, 'un changement fait pendant l\'envoi du précédent part aussi', (await dire()).accueil);
+    await pause(900); await kb.unroute('**/api/accueil'); await kb.route('**/api/accueil', (ro) => ro.fulfill({ status: 500, contentType: 'application/json', body: '{"erreur":"Panne d\'essai","code":"essai"}' }));
+    await kb.click('[data-cle="arr-apps"] .arr-voir');
+    const n3 = await attendre(() => kb.evaluate(() => /Panne d'essai|pas été gardée/.test(document.body.innerText) && !/apps:non/.test(document.querySelector('.mosaique').innerHTML)), 5000);
+    verifier('N3', n3 && !/apps:non/.test((await dire()).accueil?.pc || ''), 'un envoi refusé se dit', await kb.evaluate(() => document.querySelector('.toasts, .toast')?.textContent));
+    await kb.unroute('**/api/accueil');
+    const neuve = await kb.evaluate(async () => { const d = await import('/js/disposition.js'), l = d.disposition('pc', { accueil: { pc: 'postit:p tour:g' } }); return [l.length, Object.keys(d.TUILES).length, l[0][0], l[1][0], d.disposition('pc', { accueil: { pc: 'postit:p tour:g' } }).some(([i, t]) => i === 'apps' && t !== 'non')]; });
+    verifier('N4', neuve[0] === neuve[1] && neuve[2] === 'postit' && neuve[3] === 'tour' && neuve[4], 'une tuile que la disposition gardée ne nomme pas (version plus récente) apparaît quand même', neuve);
+    await kb.evaluate(async () => { const { dialogues } = await import('/js/noyau.js'); while (dialogues.length) dialogues[dialogues.length - 1].fermer(); });
+    await req('POST', '/api/accueil', { appareil: 'pc', origine: true }, { ...J, Authorization: `Bearer ${await entrer()}` });
+    const O = await ouvrir(EC(1024, 600), 'oubli'); await O.p.clock.install(); await O.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=1&matin=0&majydz=0`);
+    await attendre(async () => { await O.p.clock.runFor(300); return O.p.evaluate(() => !!document.querySelector('.sig-arranger')); }, 20000);
+    await O.p.evaluate(async () => (await import('/js/disposition.js')).ouvrirArranger()); await O.p.clock.runFor(1000);
+    const oub = [await O.p.evaluate(() => document.querySelectorAll('.dlg-arranger').length)]; await O.p.clock.runFor(90000); oub.push(await O.p.evaluate(() => document.querySelectorAll('.dlg-arranger').length)); await O.p.clock.runFor(45000); oub.push(await O.p.evaluate(() => document.querySelectorAll('.dlg-arranger').length));
+    verifier('N5', oub.join() === '1,1,0', 'écran de la tour : « Arranger » oublié se referme après deux minutes, pas avant', oub);
+    await O.ctx.close();
 
     // ============================================================================== D : ce qui passe devant, même tout masqué
     const TOUT = await t.evaluate(async () => Object.keys((await import('/js/disposition.js')).TUILES));
@@ -371,6 +413,16 @@ const DEFAUTS = () => {
     const pages = [];
     for (const [sel, page] of [['[data-cle="jn-p-courses"]', '.jn-e-courses'], ['[data-cle="jn-p-pomodoro"]', '.jn-e-pomodoro'], ['[data-cle="jn-p-jouer"]', '.sc-ecran']]) { await X.p.waitForSelector(sel); await X.p.tap(sel); pages.push(!!await X.p.waitForSelector(page, { timeout: 4000 }).catch(() => null)); await X.p.tap('.jn-ecran header .btn'); await X.p.waitForSelector('.mosaique'); }
     verifier('E3', pages.every(Boolean), 'écran : Courses, Pomodoro et Jouer ouvrent leur page, et on en revient', pages);
+    // A75-01 : sans code, aucun chemin au doigt vers le dialogue « Favoris » (il vaut pour tous les appareils)
+    const favs = (await dire()).favoris.length, chemins = [];
+    for (const page of ['tour', 'courses', 'pomodoro']) {
+      if (page !== 'tour') await X.p.tap(`[data-cle="jn-p-${page}"]`).catch(() => {}); await pause(400);
+      const n = await X.p.evaluate(() => [...document.querySelectorAll('[data-action]')].filter((b) => /favoris-ouvrir|fav-retirer|fav-bouger|favori-basculer/.test(b.dataset.action)).length); if (n) chemins.push([page, n]);
+      if (page !== 'tour') { await X.p.tap('.jn-ecran header .btn').catch(() => {}); await X.p.waitForSelector('.mosaique'); }
+    }
+    for (const b of await X.p.$$('.mq-raccourcis button')) { await b.tap().catch(() => {}); await pause(250); if (await X.p.$('.dlg-favoris')) chemins.push('appui'); }
+    await X.p.evaluate(async () => (await import('/js/favoris.js')).ouvrirFavoris()); await pause(200);
+    verifier('E5', !chemins.length && !await X.p.$('.dlg-favoris') && favs >= 1 && (await dire()).favoris.length === favs, 'écran d\'affichage sans code : rien ne mène au dialogue « Favoris », les favoris de tous restent', chemins);
     await X.p.evaluate(async () => { const { dialogues, S } = await import('/js/noyau.js'); while (dialogues.length) dialogues[dialogues.length - 1].fermer(); });
     const S0 = await ouvrir(EC(1024, 600), 'écran sans favori'); await S0.p.goto(`${B}/?demo=1&affichage=1&page=0&matin=0&majydz=0`); await pret(S0.p);
     const prets = await S0.p.evaluate(() => [...document.querySelectorAll('.mq-raccourcis .favori')].map((b) => b.textContent.trim())); await S0.p.tap('[data-a="veilleuse"]');

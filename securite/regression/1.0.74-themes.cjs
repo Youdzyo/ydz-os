@@ -479,6 +479,8 @@ const CONTRASTES = () => {
     const meteo = {}, bas = {};
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) for (const t of ['sombre', 'clair']) {
       const Y = await ouvrir({ viewport: { width: w, height: h } }, `écran ${w}`, { ydz_theme: t });
+      // 1.0.75 : toujours vu à 12 h 30. Le soir, la démonstration n'a plus que trois rendez-vous et l'essai échouait selon l'heure du lancement.
+      const midi = new Date(); midi.setHours(12, 30, 0, 0); await Y.p.clock.setFixedTime(midi);
       await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=1`); await pret(Y.p); await pause(400);
       const d = await Y.p.evaluate(() => { const s = document.querySelector('.carte.services'), r = s?.getBoundingClientRect(), noms = [...document.querySelectorAll('.services-nom')].filter((x) => x.offsetHeight), tete = document.querySelector('.accueil-tete').getBoundingClientRect(); return { jour: !!document.querySelector('.carte.jour'), rdv: [...document.querySelectorAll('.agenda-liste li')].filter((x) => x.getBoundingClientRect().bottom <= document.querySelector('.agenda-liste').getBoundingClientRect().bottom + 1).length, l: r?.width, dedans: r && r.right <= innerWidth && r.bottom <= innerHeight, noms: noms.length, courts: noms.filter((x) => x.clientWidth < 70).length, tete: tete.top >= -1, cartes: [...document.querySelectorAll('.maison .carte')].every((c) => { const x = c.getBoundingClientRect(); return x.width > 100 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1; }) }; });
       if (!d.jour || d.rdv < 4 || !(d.l > 180) || !d.dedans || d.noms < 5 || d.courts || !d.tete || !d.cartes) meteo[`${w} ${t}`] = d;

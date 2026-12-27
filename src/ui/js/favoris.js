@@ -133,6 +133,7 @@ export function barre() {
 
 /** Ranger : glisser la poignée, au doigt ou à la souris ; les flèches font pareil au clavier. */
 export function ouvrirFavoris() {
+  if (S.affichage) return;                   // A75-01 : l'écran de la tour, sans code, ne touche pas aux favoris de tous les appareils
   if (dialogues.some((d) => d.favoris)) return;
   let glisse = null;
   const ordre = () => (glisse ? glisse.ids : F.l.map((f) => f.id));
@@ -171,7 +172,7 @@ export function ouvrirFavoris() {
           <button type="button" class="btn rond discret" data-action="fav-bouger" data-id="${i}" data-d="1" aria-label="Descendre ${esc(f.nom)}"${k < ids.length - 1 ? "" : " disabled"}>${ic("arrow-down")}</button>
           <button type="button" class="btn rond discret" data-action="fav-retirer" data-id="${i}" aria-label="Retirer ${esc(f.nom)}">${ic("x")}</button></li>`; }).join("")}</ul>`
         : `<div class="vide">${ic("star")}<h3>Aucun favori</h3><p>Ouvre la recherche et touche l'étoile d'une page, d'une app, d'une routine, d'un minuteur ou d'une action.</p></div>`}</div>
-      <footer class="dlg-pied">${S.affichage ? "" : btn("fav-chercher", "Ajouter depuis la recherche", { icone: "search", classe: "discret" })}${btn("fermer", "Terminé", { classe: "plein" })}</footer>`;
+      <footer class="dlg-pied">${btn("fav-chercher", "Ajouter depuis la recherche", { icone: "search", classe: "discret" })}${btn("fermer", "Terminé", { classe: "plein" })}</footer>`;
     },
     actions: {
       "fav-bouger"({ id, d }) { const ids = ordre().slice(), k = ids.indexOf(id), v = k + Number(d); if (k < 0 || v < 0 || v >= ids.length) return undefined; ids.splice(k, 1); ids.splice(v, 0, id); return ordonner(ids); },

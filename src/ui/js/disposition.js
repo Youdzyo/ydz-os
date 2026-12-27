@@ -150,6 +150,11 @@ export function ouvrirArranger() {
   const ecoutes = [["pointerdown", prendre], ["pointermove", bouger], ["pointerup", lacher], ["pointercancel", lacher]];
   ecoutes.forEach(([t, f]) => document.addEventListener(t, f, { capture: true, passive: false }));
   const garde = setInterval(() => { if (S.affichage && Date.now() - touche > OUBLI_MS) dlg.fermer(); }, 5000);
+  /** A75-02 : une ligne déplacée perd le focus ; on le rend au même bouton (à l'autre sens si celui-ci vient de se griser). */
+  const garderFocus = (action, id, plus = "") => requestAnimationFrame(() => setTimeout(() => {
+    const b = (p) => document.querySelector(`.dlg-arranger [data-action="${action}"][data-id="${id}"]${p}`), x = b(plus);
+    (x && !x.disabled ? x : b(":not(:disabled)"))?.focus({ preventScroll: false });
+  }, 0));
   const dlg = ouvrir({
     arranger: true, classe: "dlg-arranger haut",
     surFermer: () => { clearInterval(garde); ecoutes.forEach(([t, f]) => document.removeEventListener(t, f, { capture: true })); if (aEnvoyer.size) envoyer(); },
@@ -160,7 +165,7 @@ export function ouvrirArranger() {
       <div class="dlg-corps">
         ${choix ? `<div class="segments arr-appareils" role="radiogroup" aria-label="Appareil">${APPAREILS.map(([a, n, i]) => `<button type="button" role="radio" aria-checked="${a === d.g}" class="${a === d.g ? "actif" : ""}" data-action="arr-appareil" data-g="${a}">${ic(i)}<span>${n}</span></button>`).join("")}</div>` : ""}
         <ul class="arr-liste${glisse ? " en-main" : ""}">${l.map(([id, t], k) => { const [n, i, quoi] = TUILES[id], non = t === "non"; return `<li class="${glisse?.id === id ? "pris" : ""}${non ? " masquee" : ""}" data-cle="arr-${id}">
-          <span class="arr-poignee" data-id="${id}" aria-hidden="true">${ic("poignee")}</span>${ic(i)}<span class="arr-txt"><b>${esc(n)}</b><small>${non || !hors.includes(id) ? esc(quoi) : SANS_ECRAN.includes(id) ? "Seulement dans l'interface complète." : "Ne tient pas ici : monte-la, ou masque une autre tuile."}</small></span>
+          <span class="arr-poignee" data-id="${id}" aria-hidden="true">${ic("poignee")}</span>${ic(i)}<span class="arr-txt"><b>${esc(n)}</b><small>${non && id === "maintenant" && d.g !== "ecran" ? "Un minuteur en cours n'y sera plus affiché ; sa sonnerie passe toujours." : non || !hors.includes(id) ? esc(quoi) : SANS_ECRAN.includes(id) ? "Seulement dans l'interface complète." : "Ne tient pas ici : monte-la, ou masque une autre tuile."}</small></span>
           <span class="arr-boutons"><span class="arr-taille" role="group" aria-label="Taille de ${esc(n)}">${[["p", "Petite"], ["g", "Large"]].map(([v, x]) => `<button type="button" class="${t === v ? "actif" : ""}" aria-pressed="${t === v}" data-action="arr-taille" data-id="${id}" data-t="${v}"${non ? " disabled" : ""}>${x}</button>`).join("")}</span>
           <button type="button" class="btn rond discret" data-action="arr-bouger" data-id="${id}" data-d="-1" aria-label="Monter ${esc(n)}"${k ? "" : " disabled"}>${ic("arrow-up")}</button>
           <button type="button" class="btn rond discret" data-action="arr-bouger" data-id="${id}" data-d="1" aria-label="Descendre ${esc(n)}"${k < l.length - 1 ? "" : " disabled"}>${ic("arrow-down")}</button>
@@ -171,9 +176,9 @@ export function ouvrirArranger() {
     },
     actions: {
       "arr-appareil"({ g }) { if (ORIGINE[g]) d.g = g; },
-      "arr-bouger"({ id, d: sens }) { const l = disposition(d.g).slice(), k = l.findIndex(([i]) => i === id), v = k + Number(sens); if (k < 0 || v < 0 || v >= l.length) return; const [x] = l.splice(k, 1); l.splice(v, 0, x); changer(d.g, l); },
-      "arr-taille"({ id, t }) { if (t === "p" || t === "g") changer(d.g, disposition(d.g).map((x) => (x[0] === id && x[1] !== "non" ? [id, t] : x))); },
-      "arr-voir"({ id }) { changer(d.g, disposition(d.g).map((x) => (x[0] !== id ? x : [id, x[1] !== "non" ? "non" : (origine(d.g).find(([i]) => i === id)[1].replace("non", "g"))]))); },
+      "arr-bouger"({ id, d: sens }) { const l = disposition(d.g).slice(), k = l.findIndex(([i]) => i === id), v = k + Number(sens); if (k < 0 || v < 0 || v >= l.length) return; const [x] = l.splice(k, 1); l.splice(v, 0, x); changer(d.g, l); garderFocus("arr-bouger", id, `[data-d="${Number(sens)}"]`); },
+      "arr-taille"({ id, t }) { if (t === "p" || t === "g") changer(d.g, disposition(d.g).map((x) => (x[0] === id && x[1] !== "non" ? [id, t] : x))); garderFocus("arr-taille", id, `[data-t="${t}"]`); },
+      "arr-voir"({ id }) { changer(d.g, disposition(d.g).map((x) => (x[0] !== id ? x : [id, x[1] !== "non" ? "non" : (origine(d.g).find(([i]) => i === id)[1].replace("non", "g"))]))); garderFocus("arr-voir", id); },
       async "arr-origine"() {
         if (await confirmer({ titre: "Remettre d'origine ?", texte: "Les tuiles reprennent leur place, leur taille et leur ordre du départ. Tes favoris, post-it et minuteurs ne changent pas.", libelle: "Remettre", icone: "rotate-ccw" })) changer(d.g, origine(d.g));
       },

@@ -171,6 +171,10 @@ hostiles = [{"dispositions": {"tel": [["<img src=x>", "p"]], "pc": "x", "ecran":
 res = [next((x for x in lire(b, {"t": 1, "sections": {"accueil": x}})["sections"] if x["id"] == "accueil"), {"nb": 0, "nb_refuses": 0}) for x in hostiles]
 verifier("X5", [x["nb"] for x in res] == [0] * 6 and [x["nb_refuses"] for x in res] == [3, 1, 0, 0, 0, 1], "fichier hostile : refusé tuile par tuile, par la fonction de la route", [(x["nb"], x["nb_refuses"]) for x in res])
 
+c = {"t": 1, "sections": {"accueil": {"dispositions": {"tel": [], "pc": 0, "ecran": None}}}}
+z = next(x for x in lire(b, c)["sections"] if x["id"] == "accueil")
+verifier("X6", z["nb"] == 0 and z["nb_refuses"] == 2, "fichier : une liste vide ou « 0 » est refusée ; seul « null » veut dire « d'origine »", z)
+
 # =============================================================================================== J, U
 e = neuf(); e.tel("POST", R, {"appareil": "tel", "tuiles": TOUT}); e.tel("POST", R, {"appareil": "tel", "origine": True})
 j = json.dumps(e.tel("GET", "/api/activite")[1], ensure_ascii=False)

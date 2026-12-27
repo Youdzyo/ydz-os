@@ -99,8 +99,8 @@ function pucePi(n) {
 }
 function pucePC(p) {
   if (!p) return "";
-  const la = p.en_ligne, depuis = p.depuis ? ` depuis ${duree(Math.max(60, maintenantTour() - p.depuis))}` : "";
-  return `<span class="mq-puce${la ? "" : " pale"}" data-cle="mq-pc" title="${esc(`${p.nom || "PC"} : ${la ? "allumé" : la === false ? "éteint" : "adresse IP à régler"}${la == null ? "" : depuis}`)}">${ic(la ? "monitor" : "monitor-off")}<span>${S.affichage && window.innerWidth < 1200 ? "PC" : esc(texte(p.nom, 40) || "PC")}</span><em>${la ? "allumé" : la === false ? "éteint" : "inconnu"}</em></span>`;
+  const etroit = S.affichage && window.innerWidth < 1200, la = p.en_ligne, depuis = p.depuis ? ` depuis ${duree(Math.max(60, maintenantTour() - p.depuis))}` : "";
+  return `<span class="mq-puce${la ? "" : " pale"}" data-cle="mq-pc" title="${esc(`${p.nom || "PC"} : ${la ? "allumé" : la === false ? "éteint" : "adresse IP à régler"}${la == null ? "" : depuis}`)}">${ic(la ? "monitor" : "monitor-off")}<span>${etroit ? "PC" : esc(texte(p.nom, 40) || "PC")}</span>${etroit ? `<i class="voyant ${la ? "ok" : "off"}"></i>` : `<em>${la ? "allumé" : la === false ? "éteint" : "inconnu"}</em>`}</span>`;
 }
 function tour(e) {
   const n = laTour(e);
@@ -222,13 +222,15 @@ function aujourdhui(e, o) {
 const TOUT_PRETS = ["veilleuse", "musique-lecture", "musique-suivant", "flash"];       // écran de la tour sans favori : des actions qui existent déjà
 function raccourcis() {
   const l = lireFavoris();
-  return `<header><h2 class="mq-nom">Raccourcis</h2>${l.length ? `<button type="button" class="mq-lien" data-action="favoris-ouvrir">${ic("pencil")}Arranger</button>` : ""}</header>
+  return `<header><h2 class="mq-nom">Raccourcis</h2>${l.length && !S.affichage ? `<button type="button" class="mq-lien" data-action="favoris-ouvrir">${ic("pencil")}Arranger</button>` : ""}</header>
     ${l.length ? `<div class="mq-favoris n${l.length}">${l.map((f) => boutonFavori(f)).join("")}${S.affichage || l.length >= 12 ? "" : `<button type="button" class="favori ajouter" data-action="palette" aria-label="Ajouter un raccourci">${ic("plus")}</button>`}</div>`
     : S.affichage ? `<div class="mq-favoris n4">${TOUT_PRETS.map((x) => `<button type="button" class="favori" data-action="accueil-pret" data-a="${x}" data-cle="rp-${x}">${ic(ACTIONS[x][1])}<span>${ACTIONS[x][0]}</span></button>`).join("")}</div>`
       : `<div class="mq-repos"><p><b>Aucun raccourci.</b><span>Dans la recherche, touche l'étoile d'une page, d'une app, d'une routine ou d'un minuteur.</span></p>${btn("palette", "Choisir", { icone: "star" })}</div>`}`;
 }
 function tuilePostit(e, o) {
-  const n = S.affichage ? (o.w >= 7 ? 3 : 2) + (window.innerWidth >= 1600 ? 1 : 0) : toutPostit ? 10 : 4, corps = postit(e, S.affichage, n), reste = S.affichage ? 0 : caches(e, 4);
+  // écran : autant de mots que la largeur en porte sans les couper ; très étroite, un seul, sans compte à rebours
+  const px = (o.w * Math.min(window.innerWidth, 1760)) / 12, un = window.innerWidth >= 1600 ? 250 : 190, tiennent = px < 380 ? 1 : Math.max(2, Math.floor((px - (tableau(e).notes.length >= Math.floor(px / un) ? 48 : 0)) / un));
+  const n = S.affichage ? Math.min(4, tiennent) : toutPostit ? 10 : 4, corps = postit(e, S.affichage, n), reste = S.affichage ? 0 : caches(e, 4);
   if (S.affichage) return corps || `<p class="mq-calme">${ic("sticky-note")}Aucun post-it : ajoute-en un depuis ton téléphone.</p>`;
   return `<div class="bande-tableau"><header><h2 class="mq-nom">Post-it</h2>${btn("tb-ouvrir", "Ajouter", { icone: "plus", classe: "discret", d: { o: "notes", n: 1 } })}${btn("tb-ouvrir", "", { icone: "pencil", classe: "rond discret", d: { o: "notes" }, titre: "Modifier le tableau" })}</header>
     ${corps || `<p class="mq-calme">Un mot pour la maison, une date à attendre : ils s'affichent ici et sur l'écran de la tour.</p>`}${reste ? suiteHtml("postit", toutPostit, reste) : ""}</div>`;
