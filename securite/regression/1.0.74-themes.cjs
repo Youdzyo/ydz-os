@@ -319,7 +319,7 @@ const CONTRASTES = () => {
     await e.keyboard.press('Control+k'); await e.evaluate(() => import('/js/palette.js').then((m) => m.ouvrirPalette())); await pause(400);
     verifier('R10', !(await e.$('.palette')), 'mode Invités : la recherche ne s\'ouvre pas');
     await req('POST', '/api/invites', { quitter: true }, { Authorization: `Bearer ${jeton}`, ...J });
-    const V = await ouvrir({}, 'verrouillé'); await V.p.goto(`${B}/`); await pause(1500); await V.p.keyboard.press('Control+k'); await pause(400);
+    const V = await ouvrir({}, 'verrouillé'); await V.p.goto(`${B}/`); await pause(1500); await V.p.keyboard.press('Control+k'); await V.p.evaluate(() => import('/js/palette.js').then((m) => { m.ouvrirPalette(); })); await pause(400);
     verifier('R11', !(await V.p.$('.palette')), 'appareil verrouillé : pas de recherche'); await V.ctx.close();
     // vitesse, en démonstration : 135 apps au catalogue, plus de 250 possibilités, puis 500
     const P = await ouvrir({}, 'vitesse'); await P.p.goto(`${B}/?demo=1`); await pret(P.p); await pause(2500);
@@ -401,6 +401,12 @@ const CONTRASTES = () => {
     const api = await (async () => { const X = await ouvrir({}, 'api'); await X.p.goto(`${B}/?demo=1&favoris=1`); await pret(X.p); await pause(600); const r = await X.p.evaluate(async () => { const m = await import('/js/favoris.js'), b = await import('/js/briques.js'), l = m.lire(), id = m.estEpingle('app', 'minecraft'), h = m.bouton({ ...l[0], nom: '<b>x' }); await m.basculer('app', 'minecraft'); const sans = m.estEpingle('app', 'minecraft'); await m.basculer('app', 'minecraft');
       return [l.length, !!id, sans === null, !!m.estEpingle('app', 'minecraft'), h.includes('&lt;b&gt;x') && !h.includes('<b>x'), b.tuile({ titre: '<i>', valeur: 3, lien: 'javascript:x' }).startsWith('<article') && b.tuile({ titre: '<i>' }).includes('&lt;i&gt;'), b.anneau(250).includes('--p:100.0'), b.courbe([1, NaN, 3]).includes('<path') && b.barres([1, null, 2]).split('<rect').length === 4 && b.courbe([1]) === '']; }); await X.ctx.close(); return r; })();
     verifier('F9', api[0] === 6 && api.slice(1).every(Boolean), 'l\'API de favoris.js et les briques', api);
+
+    {   // chaque garde seule : la barre et la recherche, dans l'instant où l'état dit « invités », avant que quoi que ce soit d'autre ne réagisse
+      const X = await ouvrir({}, 'gardes'); await X.p.goto(`${B}/?demo=1&favoris=1`); await pret(X.p); await pause(600);
+      const r = await X.p.evaluate(async () => { const n = await import('/js/noyau.js'), f = await import('/js/favoris.js'), p = await import('/js/palette.js'), avant = f.barre('app') !== ''; n.S.etat = { ...n.S.etat, invites: { actif: true, restreint: true } }; return [avant, f.barre('app'), f.barre('ecran'), p.ouvrirPalette() === undefined]; });
+      verifier('F11', r[0] && r[1] === '' && r[2] === '' && r[3], 'mode Invités : la barre et la recherche se taisent d\'elles-mêmes, sans compter sur le reste de la page', r); await X.ctx.close();
+    }
 
     // ============================================================================== L : playlists et flash info
     const X = await ouvrir(TEL, 'musique'), m = X.p;
