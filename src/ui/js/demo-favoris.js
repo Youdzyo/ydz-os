@@ -12,7 +12,7 @@ let n = 0x70;
 const id = () => (0xfa740000 + n++).toString(16);
 
 const dans = (l, v, d) => (l.includes(v) ? v : d);
-const THEMES = ["sombre", "clair", "appareil", "soleil"], TEINTES = ["terracotta", "ambre", "sauge", "lagon", "azur", "lilas", "rose", "ardoise"];
+const THEMES = ["sombre", "clair", "appareil", "soleil"], TEINTES = ["terracotta", "mousse", "lagon", "azur", "indigo", "lilas", "rose", "ardoise"];
 const AP = { theme: dans(THEMES, Q.get("apparence"), "sombre"), accent: dans(TEINTES, Q.get("teinte"), "terracotta") };
 export const apparenceDemo = () => ({ ...AP });
 

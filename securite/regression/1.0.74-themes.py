@@ -349,6 +349,11 @@ pair = [n.dispatch(m, c, {}, b if m == "POST" else None, {"sig": True, "client":
 verifier("N2", sans == [401] * 6 and pair == [403] * 6, "sans session : 401 ; un autre Pi du labo : 403", (sans, pair))
 S = {"local": False, "token": session(n)}
 verifier("N3", all(appel(n, "GET", c, **S)[0] == 200 and appel(n, "POST", c, b, **S)[0] == 200 for c, b in MES.items()), "avec une session : tout marche")
+vu_ = lambda: h.auth.sessions[S["token"]]["vu"]                    # le dernier GESTE de cette session (auth.py)
+v0 = vu_(); n.s.m += 60
+lectures = [appel(n, "GET", c, **S)[0] for c in ("/api/favoris", "/api/playlists", "/api/apparence", "/api/infos", "/api/routines", "/api/quotidien", "/api/courses", "/api/scene", "/api/appareils", "/api/sondes")]
+v1 = vu_(); post_ = appel(n, "POST", "/api/apparence", {"theme": "sombre"}, **S)[0]
+verifier("N10", lectures == [200] * 10 and v1 == v0 and post_ == 200 and vu_() == v0 + 60, "ce que lisent la recherche et les favoris n'entretient pas une session ; un geste, si", (lectures, v0, v1, vu_()))
 h.invites.regler({"duree": "6h"}, False, None)
 inv = [appel(n, m, c, b if m == "POST" else None)[0] for c, b in MES.items() for m in ("GET", "POST")]
 e = h.pour_ecran(h.snapshot(n.status()), dict(LOCAL))

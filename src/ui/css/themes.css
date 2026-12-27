@@ -13,13 +13,9 @@
   --as: #d9713f; --as-rvb: 217, 113, 63; --as-clair: #f08d5c; --as-sur: #1b0c04; --as-texte: #f6c1a4;
   --ac: #bd5423; --ac-rvb: 189, 84, 35; --ac-clair: #983d0b; --ac-sur: #ffffff; --ac-texte: #7a330d;
 }
-[data-accent="ambre"] {   /* Ambre */
-  --as: #e0a33d; --as-rvb: 224, 163, 61; --as-clair: #f3bd5f; --as-sur: #241a06; --as-texte: #f5d9a4;
-  --ac: #966000; --ac-rvb: 150, 96, 0; --ac-clair: #7c4e00; --ac-sur: #ffffff; --ac-texte: #664000;
-}
-[data-accent="sauge"] {   /* Forêt */
-  --as: #6aa877; --as-rvb: 106, 168, 119; --as-clair: #8cc79a; --as-sur: #0a1810; --as-texte: #bfe3c8;
-  --ac: #2f7a47; --ac-rvb: 47, 122, 71; --ac-clair: #226238; --ac-sur: #ffffff; --ac-texte: #1d5530;
+[data-accent="mousse"] {   /* Mousse : entre l'ambre d'alerte et le vert « tout va bien », loin des deux (A74-09 : ΔE 29 au moins) */
+  --as: #b0bf5a; --as-rvb: 176, 191, 90; --as-clair: #c9d67e; --as-sur: #15180a; --as-texte: #e2eab8;
+  --ac: #5f6a12; --ac-rvb: 95, 106, 18; --ac-clair: #4c5508; --ac-sur: #ffffff; --ac-texte: #3f4706;
 }
 [data-accent="lagon"] {   /* Lagon */
   --as: #3fa9a3; --as-rvb: 63, 169, 163; --as-clair: #6fcbc5; --as-sur: #04191a; --as-texte: #b3e6e2;
@@ -28,6 +24,10 @@
 [data-accent="azur"] {   /* Océan */
   --as: #4f90d0; --as-rvb: 79, 144, 208; --as-clair: #74b0e8; --as-sur: #06131f; --as-texte: #b9d8f5;
   --ac: #2a6db0; --ac-rvb: 42, 109, 176; --ac-clair: #1f5e9d; --ac-sur: #ffffff; --ac-texte: #184b7d;
+}
+[data-accent="indigo"] {   /* Indigo */
+  --as: #6d6ff0; --as-rvb: 109, 111, 240; --as-clair: #a3a6fa; --as-sur: #0a0b1f; --as-texte: #cfd1fc;
+  --ac: #4338c0; --ac-rvb: 67, 56, 192; --ac-clair: #3630a0; --ac-sur: #ffffff; --ac-texte: #2b2782;
 }
 [data-accent="lilas"] {   /* Lilas */
   --as: #a87fd0; --as-rvb: 168, 127, 208; --as-clair: #c4a0e8; --as-sur: #140a1f; --as-texte: #ddc9f3;

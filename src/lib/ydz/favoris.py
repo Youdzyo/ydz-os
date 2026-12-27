@@ -44,10 +44,10 @@ ACTIONS_ROUTE = {"epingler": {"type", "ref"}, "retirer": {"id"}, "ordonner": {"i
 
 CLE_APPARENCE = "apparence"
 THEMES = ("sombre", "clair", "appareil", "soleil")
-ACCENTS = ("terracotta", "ambre", "sauge", "lagon", "azur", "lilas", "rose", "ardoise")
+ACCENTS = ("terracotta", "mousse", "lagon", "azur", "indigo", "lilas", "rose", "ardoise")
 # Les noms que montre la page (js/apparence.js), pour l'aperçu d'un import (transfert.py)
-NOMS_APPARENCE = {"sombre": "toujours sombre", "clair": "toujours clair", "appareil": "comme l'appareil", "soleil": "selon le soleil", "terracotta": "Braise", "ambre": "Ambre",
-                  "sauge": "Forêt", "lagon": "Lagon", "azur": "Océan", "lilas": "Lilas", "rose": "Rose", "ardoise": "Ardoise"}
+NOMS_APPARENCE = {"sombre": "toujours sombre", "clair": "toujours clair", "appareil": "comme l'appareil", "soleil": "selon le soleil", "terracotta": "Braise", "mousse": "Mousse",
+                  "indigo": "Indigo", "lagon": "Lagon", "azur": "Océan", "lilas": "Lilas", "rose": "Rose", "ardoise": "Ardoise"}
 
 
 class Favoris:

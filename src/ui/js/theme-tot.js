@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var MODES = ["sombre", "clair", "appareil", "soleil"];
-  var ACCENTS = ["terracotta", "ambre", "sauge", "lagon", "azur", "lilas", "rose", "ardoise"];
+  var ACCENTS = ["terracotta", "mousse", "lagon", "azur", "indigo", "lilas", "rose", "ardoise"];
   var LEVER = 450, COUCHER = 1170;                    // 7 h 30 et 19 h 30 : sans météo réglée, la tour ne connaît pas le soleil
   var FONDS = { sombre: "#000000", clair: "#f4f0ea" };  // --fond de css/themes.css : la barre du navigateur
 

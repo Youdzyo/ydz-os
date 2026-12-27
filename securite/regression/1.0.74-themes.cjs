@@ -19,7 +19,7 @@ const verifier = (id, ok, texte, detail = '') => {
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const attendre = async (f, ms = 9000, pas = 80) => { const t = Date.now(); for (;;) { let r = null; try { r = await f(); } catch { r = null; } if (r) return r; if (Date.now() - t > ms) return null; await pause(pas); } };
 const PIN = '482915', MECHANT = '<img src=x onerror=window.__xss=1>';
-const ACCENTS = ['terracotta', 'ambre', 'sauge', 'lagon', 'azur', 'lilas', 'rose', 'ardoise'];
+const ACCENTS = ['terracotta', 'mousse', 'lagon', 'azur', 'indigo', 'lilas', 'rose', 'ardoise'];
 
 const SERVICE = String.raw`
 import json, os, socket, subprocess, sys, threading, time
@@ -51,7 +51,7 @@ n.state.set("routines", {"liste": [{"id": "abcdef01", "nom": "Soirée discrète"
   {"id": "abcdef02", "nom": "Café", "icone": "sun", "actions": [{"type": "musique", "commande": "pause"}], "ecran": True, "jeton": False, "horaire": None}], "autos": [], "suspendu": False})
 n.local.open = False
 h = n.hub
-h.voisins.liste = lambda: [{"mac": "02:00:00:aa:bb:01", "ip": "192.168.1.50", "nom": M, "connu": True, "moi": False, "en_ligne": True}]
+h.voisins.liste = lambda seul=False: [{"mac": "02:00:00:aa:bb:01", "ip": "192.168.1.50", "nom": M, "connu": True, "moi": False, "en_ligne": True}]
 h.courses.agir({"action": "ajouter", "nom": "Fromage de chèvre"})
 n.collector.refresh_docker(); n._raw = n.collector.collect()
 srv = serve(n, port, os.path.join(sys.argv[1], "ui"), host="127.0.0.1", tries=1)
@@ -67,9 +67,13 @@ print(json.dumps({"port": port, "ecran": s.files[auth.LocalToken.KIOSK_FILE].str
 for l in sys.stdin:
     o = json.loads(l)
     for d in (h.favoris.debit, h.apparence.debit, h.playlists.debit, h.invites.debit): d.vus.clear()
+    if "eco" in o:
+        h.economie = lambda v=o["eco"]: v
+        h.infos.agir({"action": "regler", "actif": o["eco"], "entre": False})
+    if "plage" in o: n.state.set("affichage", dict(n.state.get("affichage"), nuit_actif=o["plage"], nuit_plage="heures", nuit_debut="19:00", nuit_fin="09:00"))
     if "nuit" in o: h.modes.agir({"mode": "nuit" if o["nuit"] else "normal"}); h.publier()
     print(json.dumps({"favoris": h.favoris.status()["favoris"], "seq": h.musique.seq, "cmd": h.musique.commande, "minuteurs": [x["duree_s"] for x in h.horloge.status()["minuteurs"]],
-                      "allumee": h.musique.reglages()["allumee"], "journal": [x["nom"] for x in h.routines.journal]}), flush=True)
+                      "allumee": h.musique.reglages()["allumee"], "journal": [x["nom"] for x in h.routines.journal], "fils": h.infos.fils}), flush=True)
 srv.shutdown()
 `;
 
@@ -124,6 +128,13 @@ const CONTRASTES = () => {
     // ============================================================================== C : contrastes des jetons, chaque teinte, clair et sombre
     const A = await ouvrir({}, 'thèmes'), p = A.p;
     await p.goto(`${B}/?demo=1#/reglages/apparence`); await pret(p);
+    const proches = await p.evaluate(([accents, r]) => {
+      const lab = (v) => { const d = document.createElement('i'); d.style.color = v; document.body.append(d); const m = /(\d+), (\d+), (\d+)/.exec(getComputedStyle(d).color).slice(1).map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); d.remove();
+        const f = (t) => (t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), [x, y, z] = [(.4124 * m[0] + .3576 * m[1] + .1805 * m[2]) / .95047, .2126 * m[0] + .7152 * m[1] + .0722 * m[2], (.0193 * m[0] + .1192 * m[1] + .9505 * m[2]) / 1.08883].map(f); return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; };
+      const e = document.documentElement, avant = [e.dataset.theme, e.dataset.accent], out = [];
+      for (const t of ['sombre', 'clair']) for (const a of accents) { e.dataset.theme = t; e.dataset.accent = a; for (const s of ['ok', 'warn', 'crit']) { const d = Math.hypot(...lab('var(--accent)').map((v, i) => v - lab(`var(--${s})`)[i])); if (d < (a === 'terracotta' ? 18 : r)) out.push([t, a, s, d.toFixed(1)]); } }
+      [e.dataset.theme, e.dataset.accent] = avant; return out; }, [ACCENTS, 24]);
+    verifier('C0', !proches.length, 'A74-09 : aucune teinte ne se confond avec « tout va bien », « à surveiller » ou « critique » (ΔE 24 au moins ; Braise, celle de toujours : 18)', proches);
     const mesures = await p.evaluate((accents) => {
       const rgb = (v) => { const d = document.createElement('i'); d.style.color = v; document.body.append(d); const m = /(\d+), (\d+), (\d+)/.exec(getComputedStyle(d).color); d.remove(); return m.slice(1).map(Number); };
       const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
@@ -231,10 +242,21 @@ const CONTRASTES = () => {
       await X.ctx.close();
     }
 
+    {   // A74-04 : la tour est en clair, l'écran dans sa nuit : au rechargement, jamais un instant de clair, même si l'état tarde
+      await req('POST', '/api/apparence', { theme: 'clair' }); await dire({ nuit: true });
+      const X = await ouvrir({ viewport: { width: 1024, height: 600 }, extraHTTPHeaders: { 'X-YDZ-Local': info.ecran } }, 'nuit', { ydz_theme_vu: JSON.stringify({ theme: 'clair', accent: 'terracotta', lever: '08:16', coucher: '17:17', nuit: true }) });
+      await X.ctx.addInitScript(() => { window.__themes = []; new MutationObserver(() => { const t = document.documentElement?.dataset.theme; if (t && window.__themes.at(-1) !== t) window.__themes.push(t); }).observe(document, { subtree: true, attributes: true, childList: true, attributeFilter: ['data-theme'] }); });
+      await X.ctx.route('**/api/{etat,events}*', async (r) => { await pause(1200); await r.continue().catch(() => {}); });
+      await X.p.goto(`${B}/?affichage=1`); await pret(X.p); await pause(800);
+      const vus = await X.p.evaluate(() => window.__themes);
+      verifier('M7', vus.join() === 'sombre', 'écran dans sa nuit, tour en clair : aucun éclair clair au rechargement, même quand l\'état tarde', vus);
+      await dire({ nuit: false }); await req('POST', '/api/apparence', { theme: 'sombre' }); await X.ctx.close();
+    }
+
     // ============================================================================== R : la recherche (vrai démon)
     const T = await ouvrir(TEL, 'téléphone', {}, { ydz_jeton: jeton }), q = T.p;
     await q.goto(`${B}/`); await pret(q); await pause(1200);
-    const neufs = T.lues.filter((x) => /favoris|playlists|apparence|infos|scene|sondes|courses/.test(x));
+    const neufs = T.lues.filter((x) => /favoris|playlists|apparence|infos|scene|sondes/.test(x));      // (/api/courses : la 1.0.73 lit au départ une liste qui existe)
     verifier('R0', !neufs.length, 'à l\'installation : la page ne demande rien de plus (ni favoris, ni playlists, ni titres)', neufs);
     const L0 = T.lues.length;
     await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ');
@@ -261,20 +283,38 @@ const CONTRASTES = () => {
     verifier('R7', k0 === 0 && k2 === 2 && k1 === 1 && kf === nb - 1 && !(await q.$('.palette')), 'flèches (en boucle) et Échap', [k0, k2, k1, kf, nb]);
     await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await taper(q, 'sondes'); await q.keyboard.press('Enter'); await pause(600);
     const h1 = await q.evaluate(() => location.hash); await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await pause(300);
-    const rec = await q.evaluate(() => [document.querySelector('.palette-liste h3').textContent, document.querySelector('.palette-nom').textContent, localStorage.getItem('ydz_recherche_recents')]);
-    verifier('R8', h1 === '#/labo/sondes' && rec[0] === 'Récents' && /Sondes/.test(rec[1]) && !/sondes"|minuteur 3/.test(rec[2].replace(/p:labo\/sondes:[^"]*"/g, '')), 'récents : les choix, sur l\'appareil seulement, jamais les mots tapés', [h1, rec]);
+    const rec = await q.evaluate(() => [document.querySelector('.palette-liste h3').textContent, document.querySelector('.palette-nom').textContent, sessionStorage.getItem('ydz_recherche_recents'), localStorage.getItem('ydz_recherche_recents')]);
+    verifier('R8', h1 === '#/labo/sondes' && rec[0] === 'Récents' && /Sondes/.test(rec[1]) && rec[3] === null && JSON.stringify(JSON.parse(rec[2])[0]) === '["Pages","Sondes de disponibilité (box, NAS, site)","Labo"]' && !/minuteur 3/.test(rec[2]), 'récents : le nom et la destination, dans l\'onglet seulement, jamais les mots tapés', [h1, rec]);
     await q.keyboard.press('Escape');
     await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await taper(q, 'stockage');
     await q.evaluate(() => { const c = document.querySelector('.palette-champ'); c.value = 'terminal'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     verifier('R8b', !!(await attendre(() => q.evaluate(() => location.hash === '#/terminal'))), 'Entrée tapée très vite : le résultat du texte écrit, pas celui d\'avant');
+    {   // A74-03, A74-06, verrou tenu par la tour (1.0.73) : un second téléphone, avec sa session
+      const j2 = (await req('POST', '/api/auth/connexion', { pin: PIN }, J)).j.jeton, W = await ouvrir(TEL, 'second téléphone', {}, { ydz_jeton: j2 }), w = W.p;
+      await w.goto(`${B}/`); await pret(w); await w.tap('[data-action="palette"]'); await w.waitForSelector('.palette-champ'); await pause(1200);
+      await taper(w, '192.168.1.50'); await w.keyboard.press('Enter'); await pause(500);
+      const garde = await w.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage).filter(([k]) => k !== 'ydz_jeton')]));
+      verifier('R13', garde.includes('[[\\"Appareils\\",') && !/02:00:00|aa:bb|192\.168\.1\.50/i.test(garde), 'un appareil choisi : son nom et « Réseau », ni son adresse matérielle, ni son adresse IP', garde);
+      await w.tap('[data-action="palette"]'); await w.waitForSelector('.palette-champ'); await pause(300); await taper(w, 'fromage');
+      const avant = await w.evaluate(() => /Fromage de chèvre/.test(document.querySelector('.palette').innerText));
+      await req('POST', '/api/auth/deconnexion', {}, { Authorization: `Bearer ${j2}`, ...J });          // la tour ferme la session : la page n'a rien fait
+      const ferme = await attendre(() => w.evaluate(() => document.documentElement.classList.contains('verrouille') && !document.querySelector('.palette')), 20000);
+      const reste = await w.evaluate(async () => { const m = await import('/js/palette.js'); return [m.chercher('fromage').some((g) => g.l.some((c) => /Fromage/.test(c.nom))), m.chercher('')[0].titre === 'Récents', sessionStorage.getItem('ydz_recherche_recents'), document.body.innerText.includes('Fromage')]; });
+      verifier('R14', avant && ferme && !reste[0] && !reste[1] && reste[2] === null && !reste[3], 'session fermée par la tour, recherche ouverte : elle se ferme et ne garde ni liste, ni récents', [avant, ferme, reste]);
+      await W.ctx.close();
+    }
     // l'écran sans code : seulement ce qu'il voit déjà ; jamais le code demandé
     const E = await ouvrir({ viewport: { width: 1280, height: 800 }, hasTouch: true, extraHTTPHeaders: { 'X-YDZ-Local': info.ecran } }, 'écran'), e = E.p;
     await e.goto(`${B}/`); await pret(e);
     await e.keyboard.press('Control+k'); await e.waitForSelector('.palette-champ'); await pause(1500);
     const e1 = await taper(e, 'soiree discrete'), e2 = await taper(e, 'cafe');
     verifier('R9', !a(e1, 'Soirée discrète') && a(e2, 'Café') && !(await e.$('.dialogue.pin')), 'écran sans code : la routine non marquée n\'y est pas, celle qui l\'est oui ; aucun code demandé', [e1, e2]);
-    await e.keyboard.press('Escape');
+    await taper(e, 'pomodoro'); await e.keyboard.press('Enter'); await pause(400);
+    await e.keyboard.press('Control+k'); await e.waitForSelector('.palette-champ'); await pause(300);
+    const plein = await e.evaluate(async () => { const m = await import('/js/palette.js'); return [m.chercher('fromage').length > 0, m.chercher('')[0].titre]; });
     await req('POST', '/api/invites', { duree: '2h' });
+    const vide = await attendre(() => e.evaluate(async () => { if (document.querySelector('.palette')) return null; const m = await import('/js/palette.js'); return !m.chercher('fromage').some((g) => g.l.some((c) => /Fromage/.test(c.nom))) && m.chercher('')[0].titre !== 'Récents' && sessionStorage.getItem('ydz_recherche_recents') === null; }));
+    verifier('R15', plein[0] && plein[1] === 'Récents' && vide, 'entrée en mode Invités, recherche ouverte : elle se ferme, sa liste et ses récents sont vidés', [plein, vide]);
     await attendre(() => e.evaluate(() => document.documentElement.classList.contains('affichage')));
     await e.keyboard.press('Control+k'); await e.evaluate(() => import('/js/palette.js').then((m) => m.ouvrirPalette())); await pause(400);
     verifier('R10', !(await e.$('.palette')), 'mode Invités : la recherche ne s\'ouvre pas');
@@ -294,6 +334,19 @@ const CONTRASTES = () => {
     });
     verifier('R12', vit.ouvre < 150 && vit.cherche < 16 && vit.frappe < 150, `ouverte en ${Math.round(vit.ouvre)} ms ; 500 possibilités filtrées en ${vit.cherche.toFixed(1)} ms ; pire frappe affichée en ${Math.round(vit.frappe)} ms`, vit);
     await P.ctx.close();
+
+    {   // A74-07 : économie de données ; A74-02 : la nuit dite à côté des heures (vrais réglages de la tour)
+      await dire({ eco: true, plage: true });
+      await q.evaluate(() => { location.hash = '#/reglages/musique'; }); await q.waitForSelector('.flash-fixe', { timeout: 9000 });
+      const nuits = await q.evaluate(() => [...document.querySelectorAll('.flash-nuit')].map((x) => x.innerText.trim()));
+      verifier('L6', nuits.length === 2 && nuits.every((x) => x === 'À cette heure l\'écran est en nuit (19:00 → 09:00) : le flash ne sera pas lu.'), 'flash à 8 h et 19 h 30, écran en nuit de 19 h à 9 h : la page le dit à côté de chaque heure', nuits);
+      await q.evaluate(() => { import('/js/musique.js').then((m) => m.lireLesTitres()); });
+      const mot = await attendre(() => q.evaluate(() => /Économie de données : la tour n'a encore aucun titre/.test(document.querySelector('.messages')?.innerText || '')));
+      const f0 = (await dire()).fils; await q.evaluate(() => document.querySelector('[data-action="flash-actualiser"]').click());
+      const f1 = await attendre(async () => (await dire()).fils === 1);
+      verifier('L7', mot && f0 === 0 && f1, 'économie de données : « Lire les titres » ne va rien chercher et le dit ; « Actualiser » le peut encore', [mot, f0, f1]);
+      await dire({ eco: false, plage: false });
+    }
 
     // ============================================================================== F : favoris (vrai démon)
     await q.evaluate(() => { location.hash = '#/accueil'; }); await pause(600);      // (la page Terminal n'a pas de barre : toute la place est pour elle)
@@ -330,7 +383,19 @@ const CONTRASTES = () => {
     await G.p.goto(`${B}/?affichage=1`); await pret(G.p);
     const ra = await attendre(() => G.p.evaluate(() => { const l = [...document.querySelectorAll('.fb-ecran .favori')]; return l.length === 4 && { bas: Math.max(...l.map((x) => x.getBoundingClientRect().bottom)) <= innerHeight, t: l.map((x) => x.innerText.replace(/\n/g, ' ')), vise: l.every((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }) }; }));
     verifier('F7', ra && ra.bas && ra.vise && ra.t[0] === 'Routine Code demandé', 'écran d\'affichage 1024 × 600 : une rangée, touchable, entière', ra);
-    await req('POST', '/api/invites', { duree: '2h' }); await pause(1500);
+    // A74-05 : la playlist de l'écran, avant et pendant le mode Invités (l'état ne la dit plus)
+    const AV = { Authorization: `Bearer ${jeton}`, ...J }, pl = (await req('POST', '/api/playlists', { action: 'playlist', nom: 'Repas', morceaux: [7, 8] }, AV)).j.playlists?.[0]?.id;
+    await req('POST', '/api/musique', { action: 'playlist', id: pl }, AV);
+    const joue = () => G.p.evaluate(() => import('/js/musique.js').then((m) => m._banc.etat().numero));
+    const avantInv = await attendre(async () => [7, 8].includes(await joue()));
+    // un favori posé par un autre appareil arrive tout seul sur le téléphone (flux par écarts)
+    await req('POST', '/api/favoris', { action: 'epingler', type: 'page', ref: 'stockage' });
+    verifier('F10', !!(await attendre(() => q.evaluate(() => [...document.querySelectorAll('.fb-app .favori')].some((x) => /Stockage/.test(x.innerText))), 12000)), 'un favori épinglé ailleurs arrive sur le téléphone sans rien toucher');
+    await req('POST', '/api/invites', { duree: '2h' }); await pause(2500);
+    const suivants = [];
+    for (let i = 0; i < 4; i++) { await req('POST', '/api/musique', { action: 'suivant' }, AV); await pause(1300); suivants.push(await joue()); }
+    verifier('L8', avantInv && new Set(suivants).size === 2 && suivants.every((n) => n === 7 || n === 8), 'mode Invités : l\'écran garde la playlist qu\'il connaissait, sans que l\'état la redise', [avantInv, suivants]);
+    await req('POST', '/api/musique', { action: 'regler', allumee: false }, AV);
     verifier('F8', !(await G.p.$('.favoris-barre')), 'mode Invités : plus de favoris');
     await req('POST', '/api/invites', { quitter: true }, { Authorization: `Bearer ${jeton}`, ...J }); await G.ctx.close(); await T.ctx.close();
     const api = await (async () => { const X = await ouvrir({}, 'api'); await X.p.goto(`${B}/?demo=1&favoris=1`); await pret(X.p); await pause(600); const r = await X.p.evaluate(async () => { const m = await import('/js/favoris.js'), b = await import('/js/briques.js'), l = m.lire(), id = m.estEpingle('app', 'minecraft'), h = m.bouton({ ...l[0], nom: '<b>x' }); await m.basculer('app', 'minecraft'); const sans = m.estEpingle('app', 'minecraft'); await m.basculer('app', 'minecraft');
@@ -411,6 +476,30 @@ const CONTRASTES = () => {
     }
     verifier('D2', !Object.keys(meteo).length, 'page météo, un jour où « Aujourd\'hui » s\'affiche : « Services » est là, avec ses noms, et tout tient (1024 à 1920)', meteo);
     verifier('D3', !Object.keys(bas).length, 'bas de l\'écran : ni la pastille du minuteur ni celle du mode ne touchent le bandeau', bas);
+    // A74-11 : page Réseau de l'écran ; A74-10 : les noms des favoris sur PC
+    const net = {}, noms = {};
+    for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
+      const Y = await ouvrir({ viewport: { width: w, height: h } }, `réseau ${w}`); await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=2`); await pret(Y.p); await pause(400);
+      const pb = await Y.p.evaluate(() => {
+        const c = document.querySelector('.ecran-debit'), cr = c.getBoundingClientRect(), vus = (s) => [...c.querySelectorAll(s)].filter((x) => x.getBoundingClientRect().height > 0), pb = [];
+        const texte = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+        const l = [...vus('.legende > *'), ...vus('.ecran-controle .tuile-nom'), ...vus('.debit-chiffres span'), ...vus('.debit-chiffres .chiffre')].map((el) => [el.textContent, texte(el)]);
+        l.push(...vus('svg.graphe-debits, svg.graphe-controle').map((el) => [el.getAttribute('class'), el.getBoundingClientRect()]));
+        for (let i = 0; i < l.length; i++) { const a = l[i][1]; if (a.bottom > cr.bottom || a.right > cr.right) pb.push(`${l[i][0]} sort de la carte`); for (let k = i + 1; k < l.length; k++) { const b = l[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) pb.push(`${l[i][0]} × ${l[k][0]}`); } }
+        const ul = document.querySelector('.ecran-appareils ul'), ar = document.querySelector('.ecran-appareils').getBoundingClientRect();
+        for (const li of ul.children) { const r = li.getBoundingClientRect(); if (r.height && (r.bottom > ar.bottom || [...li.children].some((x) => x.getBoundingClientRect().right > ar.right))) pb.push(`${li.innerText} sort de la carte`); }
+        return pb; });
+      if (pb.length) net[w] = pb;
+      await Y.ctx.close();
+    }
+    verifier('D5', !Object.keys(net).length, 'page Réseau de l\'écran, 1024 × 600 à 1920 × 1080 : ni légende, ni chiffres, ni courbes l\'un sur l\'autre', net);
+    for (const [w, h] of [[1280, 720], [1280, 800], [1440, 900], [1920, 1080]]) {
+      const Y = await ouvrir({ viewport: { width: w, height: h } }, `favoris ${w}`); await Y.p.goto(`${B}/?demo=1&favoris=12`); await pret(Y.p); await pause(500);
+      const c = await Y.p.evaluate(() => [...document.querySelectorAll('.fb-app .favori > :is(span, small)')].map((x) => [x.textContent, x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1]));
+      if (c.length < 12 || c.some((x) => x[1])) noms[`${w}x${h}`] = c.filter((x) => x[1]);
+      await Y.ctx.close();
+    }
+    verifier('D6', !Object.keys(noms).length, 'PC : les noms des douze favoris sont entiers', noms);
     const dg = await req('GET', '/api/diagnostic', undefined, { Authorization: `Bearer ${jeton}`, ...J });
     verifier('D4', dg.s === 200 && Array.isArray(dg.j.controles) && dg.j.controles.length > 5, 'l\'ancien diagnostic répond toujours (masquage : voir 1.0.74-themes.py, G1)', dg.s);
     verifier('Z1', !errs.length, 'aucune erreur de script, de CSP, ni action sans gestionnaire ; aucune requête hors de la tour', [...new Set(errs)]);

@@ -8,8 +8,8 @@ const T = () => window.YDZ_THEME;
 
 /** Les teintes (mêmes identifiants que css/themes.css et ydz/apparence.py). `pastille` : la couleur montrée dans le choix. */
 export const ACCENTS = [
-  { id: "terracotta", nom: "Braise" }, { id: "ambre", nom: "Ambre" }, { id: "sauge", nom: "Forêt" }, { id: "lagon", nom: "Lagon" },
-  { id: "azur", nom: "Océan" }, { id: "lilas", nom: "Lilas" }, { id: "rose", nom: "Rose" }, { id: "ardoise", nom: "Ardoise" },
+  { id: "terracotta", nom: "Braise" }, { id: "mousse", nom: "Mousse" }, { id: "lagon", nom: "Lagon" },
+  { id: "azur", nom: "Océan" }, { id: "indigo", nom: "Indigo" }, { id: "lilas", nom: "Lilas" }, { id: "rose", nom: "Rose" }, { id: "ardoise", nom: "Ardoise" },
 ];
 export const THEMES = [
   { id: "sombre", nom: "Toujours sombre", icone: "moon", aide: "Comme depuis le début." },
