@@ -27,7 +27,7 @@ export const TUILES = {
 export const SANS_ECRAN = ["outils"];        // l'écran d'affichage n'ouvre pas les pages de l'interface : cette tuile n'y est pas dessinée
 const ORIGINE = {
   tel: "maintenant:g tour:g aujourdhui:g raccourcis:g niveau:p donnees:p postit:g minuteurs:g outils:g modes:g routines:g stockage:p reseau:p apps:p ventilo:p astuce:g pi:non",
-  pc: "tour:g maintenant:g aujourdhui:p raccourcis:g niveau:p donnees:p postit:g minuteurs:g routines:g outils:g modes:g stockage:p reseau:p apps:p ventilo:p astuce:g pi:non",
+  pc: "tour:g maintenant:g aujourdhui:p raccourcis:g niveau:g donnees:g postit:g minuteurs:g routines:g outils:g modes:g stockage:p reseau:p apps:p ventilo:p astuce:g pi:non",
   ecran: "tour:g maintenant:g aujourdhui:p raccourcis:g niveau:p donnees:p postit:g minuteurs:g stockage:p reseau:p apps:p ventilo:p outils:g modes:g routines:g astuce:g pi:non",
 };
 /** tuile -> [largeur, hauteur] en petite, puis en large, sur douze colonnes. */
@@ -62,9 +62,10 @@ const texteDe = (l) => l.map((x) => x.join(":")).join(" ");
 const pareilles = (a, b) => texteDe(a) === texteDe(b);
 
 // ------------------------------------------------------------------------------------------------ la grille
-export function mesure(id, taille, cols, bas = false) {
+export function mesure(id, taille, cols, bas = false, defile = false) {
   if (cols === 2) return [taille === "p" && ETROITES.includes(id) ? 1 : 2, 1];
   const [w, h0] = MESURES[id][taille === "p" ? 0 : 1], h = bas && taille === "p" && BASSES.includes(id) ? 1 : h0;
+  if (defile && cols === 12 && id === "postit" && taille === "g") return [12, h];      // PC : sa hauteur varie trop pour des voisines
   return cols === 12 ? [w, h] : [w <= 2 ? 2 : w <= 4 ? 3 : cols, h];
 }
 /** Chaque tuile à la première place libre, dans l'ordre ; puis les trous sont comblés : une tuile s'élargit, ou descend. `rangs` : la hauteur
@@ -76,7 +77,7 @@ export function placer(liste, cols, rangs = 999) {
   const occuper = (c, r, w, h) => { for (let y = r; y < r + h; y++) { pris[y] ||= []; for (let x = c; x < c + w; x++) pris[y][x] = true; } };
   for (const [id, t] of liste) {
     if (t === "non") continue;
-    const [w, h] = mesure(id, t, cols, bas);
+    const [w, h] = mesure(id, t, cols, bas, rangs === 999);
     let ou = null;
     for (let r = 0; r + h <= rangs && r < 200 && !ou; r++) for (let c = 0; c + w <= cols && !ou; c++) if (libre(c, r, w, h)) ou = [c, r];
     if (!ou) { hors.push(id); continue; }

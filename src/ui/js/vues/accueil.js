@@ -11,7 +11,7 @@ import { boutonMusique, volumeMusique } from "../musique.js";   // 1.0.42 : bout
 import { sons } from "../bureaux-sons.js";                          // 1.0.55 : les bruitages des Bureaux
 import { creerTrophees, TROPHEES } from "../bureaux-trophees.js";   // 1.0.55 : le tableau d'honneur
 import { pastilleMinuteur } from "../horloge.js";       // 1.0.57 : minuteur et réveil
-import { bandeRappels } from "../quotidien.js";                        // 1.0.63 : cartes de rappel
+import { bandeRappels, puceMorceau } from "../quotidien.js";                        // 1.0.63 : cartes de rappel
 import { pageMatin } from "./matin.js";     // 1.0.57 : rapport du matin
 import { pastilleMode, resteMode } from "./donnees.js";   // 1.0.59 : modes, forfait 4G
 import { ciel } from "../ciel.js";                                               // 1.0.65 : fond animé
@@ -27,17 +27,18 @@ import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
 const ROLE_ICONE = { forge: "gamepad-2", vault: "database", pulse: "radio-tower" };
-/** L'état de la maison en une phrase : [titre, dessous, ton, lien]. Ce qui cloche d'abord, avec l'endroit où ça se règle. */
+/** L'état de la maison en une phrase : [titre, dessous, ton, lien, combien à regarder]. Seule une ALERTE (« warn » ou « crit », voir aRegarder) prend le
+    titre, avec l'endroit où ça se règle ; un simple rappel laisse « Tout va bien · 2 à regarder ». */
 function phrase(e, l) {
   if (e.tour.arret_en_cours) return ["La tour s'arrête", "Attends que les badges s'éteignent avant de couper le courant.", "warn", ""];
   if (invites(e).restreint) return e.tour.etat === "crit" ? ["Attention requise", e.tour.alertes[0]?.texte || "", "crit", ""] : ["Tout va bien", jour(), "ok", ""];      // 1.0.68 : aucun nœud dans l'état
   const pire = l.find((x) => x.ton !== "info"), actifs = e.noeuds.filter((n) => n.en_ligne).length, connus = e.noeuds.filter((n) => n.connu).length, a = e.reseau_maison?.appareils;
   const dessous = `${actifs < connus ? `${actifs} Pi sur ${connus}` : `${actifs} Pi`} en ligne${a && window.innerWidth > 1100 ? ` · ${a} appareils` : ""} · ${jour()}`;
-  return pire ? [pire.texte, dessous, pire.ton, pire.lien] : ["Tout va bien", dessous, "ok", ""];
+  return pire ? [pire.texte, dessous, pire.ton, pire.lien] : ["Tout va bien", dessous, "ok", "", l.length];
 }
 function entete(e, l) {
-  const [titre, sous, ton, lien] = phrase(e, l), n = [...titre].length, m = e.affichage?.meteo;
-  const corps = `<span class="voyant grand ${ton}"></span><div><h1 class="${n > 44 ? "long" : n > 20 ? "moyen" : ""}">${esc(titre)}</h1><p>${esc(sous)}</p></div>`;
+  const [titre, sous, ton, lien, reste] = phrase(e, l), n = [...titre].length, m = e.affichage?.meteo;
+  const corps = `<span class="voyant grand ${ton}"></span><div><h1 class="${n > 44 ? "long" : n > 20 ? "moyen" : ""}">${esc(titre)}${reste ? ` <small>· ${reste} à regarder</small>` : ""}</h1><p>${esc(sous)}</p></div>`;
   return `<header class="accueil-tete">
     ${lien && !S.affichage ? `<a class="salut ${ton}" href="${esc(lien)}">${corps}</a>` : `<div class="salut ${ton}">${corps}</div>`}
     <div class="tete-heure">${m && m.temp != null ? `<div class="meteo-mini" title="${esc(m.ville)} · ${esc(m.texte)}">${ic(m.icone)}<b>${val(m.temp)}°</b></div>` : ""}<time class="horloge" aria-label="Heure">${heure()}</time></div>
@@ -260,7 +261,7 @@ function ligneMaj(e) {
 // Signature (1.0.13) : « Home Pi Lab · YDZ OS 1.0.x ». La pilule active glisse d'un point à l'autre (transform).
 function signature(e, page, nb, arranger = false) {
   return `<footer class="signature"><img src="img/icone-32.png" alt=""><span>${esc(e.labo?.nom || "Home Pi Lab")}</span><i></i><span>YDZ OS</span><b>${esc(e.version || "–")}</b>${ligneMaj(e)}
-    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}${boutonMusique("signature")}${arranger ? `<button type="button" class="sig-arranger" data-action="accueil-arranger" aria-label="Arranger l'accueil">${ic("layout-dashboard")}</button>` : ""}</footer>`;
+    ${nb > 1 ? `<span class="pages">${pagesAffichees(e).map((_, i) => `<em class="${i === page ? "actif" : ""}"></em>`).join("")}<i class="pages-pilule" style="transform:translateX(${page * 14}px)"></i></span>` : ""}${boutonMusique("signature")}${arranger ? puceMorceau(e) : ""}${arranger ? `<button type="button" class="sig-arranger" data-action="accueil-arranger" aria-label="Arranger l'accueil">${ic("layout-dashboard")}</button>` : ""}</footer>`;
 }
 
 // 1.0.14 : horloge douce avec les secondes. Un minuteur calé sur chaque seconde ne touche que les deux

@@ -111,7 +111,16 @@ const DEFAUTS = () => {
   const vides = [...document.querySelectorAll('.mq')].filter((e) => !e.innerText.trim()).map((e) => e.dataset.cle);
   const bas = ecran ? [scene.scrollHeight - scene.clientHeight, Math.round(R(document.querySelector('footer.signature')).bottom) - innerHeight].filter((x) => x > 1) : [];
   const sansFin = document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity && a.effect.target?.closest?.('.accueil-tete, .mosaique, .mq-regarder')).map((a) => a.animationName);
-  const o = { largeur: largeur > 0 ? [largeur] : [], hors, sort, coupe, petits, mele, vides, bas, sansFin };
+  // rien de flottant sur une tuile : partout sur l'écran ; ailleurs le menu du bas passe devant ce qui défile, mais laisse voir la fin de la page
+  const opaque = (e) => { const c = getComputedStyle(e); return c.position === 'fixed' && vis(e) && +c.opacity > 0 && !e.querySelector('.mosaique') && !(R(e).width >= innerWidth - 2 && R(e).height >= innerHeight - 2); };
+  const fixes = [...document.querySelectorAll('#ydz *')].filter(opaque), touche = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const menu = (e) => !ecran && (e.matches('nav') || !!e.querySelector('nav')), recouvre = [];
+  const cible = '.mq, .mq-fin .btn, .mq-regarder', sur = (f, l) => { for (const x of l) if (touche(R(f), R(x))) recouvre.push(`${f.className} sur ${x.dataset.cle || x.className}`); };
+  for (const f of fixes.filter((x) => !menu(x))) sur(f, document.querySelectorAll(cible));
+  if (!ecran) { const y = scene.scrollTop; scene.scrollTop = 1e6; for (const f of fixes) sur(f, menu(f) ? document.querySelectorAll('.mq-fin .btn') : document.querySelectorAll(cible)); scene.scrollTop = y; }
+  // PC : aucune bande vide de plus de 90 px dans une tuile, « Niveau » et « Données » jamais étirées
+  const trous = ecran || innerWidth <= 760 ? [] : [...document.querySelectorAll('.mq')].flatMap((t) => { const q = R(t), l = [...t.querySelectorAll('*')].filter((e) => vis(e) && (e.matches('.courbe') || !e.closest('svg') && [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()))).map((e) => { const x = R(e); return e.matches('.courbe') ? [x.top + x.height * 0.2, x.bottom] : [x.top, x.bottom]; }).sort((a, b) => a[0] - b[0]); let bas = q.top, pire = 0; for (const [a, b] of l) { pire = Math.max(pire, a - bas); bas = Math.max(bas, b); } pire = Math.max(pire, q.bottom - bas); return pire > 90 || /mq-(niveau|donnees)/.test(t.className) && q.height > 182 ? [`${t.dataset.cle} : ${Math.round(pire)} px vides sur ${Math.round(q.height)}`] : []; });
+  const o = { recouvre, trous, largeur: largeur > 0 ? [largeur] : [], hors, sort, coupe, petits, mele, vides, bas, sansFin };
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v.length).map(([k, v]) => [k, [...new Set(v)].slice(0, 6)]));
 };
 
@@ -194,7 +203,7 @@ const DEFAUTS = () => {
       await taille('pc-1440', PC, '', theme);
       for (const [w, h] of COURT ? ECRANS.slice(0, 1) : ECRANS) await taille(`ecran-${w}`, EC(w, h), 'affichage=1&page=0&', theme);
     }
-    for (const [w, h] of COURT ? [] : [[360, 740], [768, 1024], [1100, 700], [1280, 720]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
+    for (const [w, h] of COURT ? [] : [[360, 740], [768, 1024], [1100, 700], [1280, 720], [1280, 900]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
     if (!COURT) await taille('ecran-1366', EC(1366, 768), 'affichage=1&page=0&', 'sombre');
     if (!COURT) await taille('ecran-1280-720', EC(1280, 720), 'affichage=1&page=0&', 'sombre');
     for (const n of COURT ? [] : [1, 3, 5, 7, 8, 10]) {      // chaque nombre de favoris, au plus petit écran
@@ -203,6 +212,41 @@ const DEFAUTS = () => {
       await x.p.evaluate(async (k) => { const f = await import('/js/favoris.js'); for (const y of f.lire().slice(k)) await f.retirer(y.id); }, n); await pause(500);
       const d = await x.p.evaluate(DEFAUTS), c = await x.p.evaluate(() => document.querySelectorAll('.mq-favoris .favori').length);
       verifier(`TF${n}`, !Object.keys(d).length && c === n, `écran 1024 × 600, ${n} favori${n > 1 ? 's' : ''} : tous là, entiers`, { d, c });
+      await x.ctx.close();
+    }
+
+    // ============================================================================== R : le titre (alerte, ou simple rappel), les liens, ce qui flotte
+    const Rg = await ouvrir(PC, 'titre'), rp = Rg.p, tetes = {};
+    for (const [cas, base] of [['rappels', ''], ['rappels', 'affichage=1&page=0&'], ['alerte', ''], ['alerte', 'affichage=1&page=0&'], ['crit', '']]) {
+      await rp.goto('about:blank'); await rp.goto(`${B}/?demo=1&${base}favoris=1&majydz=0&matin=0&accueil=${cas}#/accueil`); await pret(rp, 600);
+      tetes[cas + (base ? ' écran' : '')] = await rp.evaluate(() => ({ t: document.querySelector('.accueil-tete h1').textContent, ton: ['ok', 'warn', 'crit'].filter((x) => document.querySelector('.salut').classList.contains(x)).join(), l: [...document.querySelectorAll('.mq-regarder li')].map((x) => x.textContent.trim()), petit: parseFloat(getComputedStyle(document.querySelector('.accueil-tete h1 small') || document.body).fontSize) < parseFloat(getComputedStyle(document.querySelector('.accueil-tete h1')).fontSize) }));
+    }
+    const rap = [tetes.rappels, tetes['rappels écran']], ale = [tetes.alerte, tetes['alerte écran']];
+    verifier('R1', rap.every((x) => x.ton === 'ok' && x.t === `Tout va bien · ${x.l.length} à regarder` && x.l.length === 3 && x.petit && x.l.some((y) => /clé Tailscale/.test(y)) && x.l.some((y) => /Blog du club/.test(y))), 'de simples rappels (clé dans 9 jours, sonde sans alerte, mises à jour) : « Tout va bien · 3 à regarder », vert, PC et écran', rap);
+    verifier('R2', ale.every((x) => x.ton === 'warn' && /91 %/.test(x.t) && !/à regarder/.test(x.t)) && tetes.crit.ton === 'crit' && /86 °C/.test(tetes.crit.t) && /91 %/.test(ale[0].l[0]) && !ale[1].l.some((y) => /91 %/.test(y)), 'une alerte prend le titre : ambre, rouge si elle est critique ; l\'écran ne la dit pas deux fois', tetes);
+    const regles = await rp.evaluate(async () => {
+      const { aRegarder } = await import('/js/tuiles.js'), { S } = await import('/js/noyau.js'), J = 86400;
+      const nu = { ...S.etat, tour: { etat: 'ok', alertes: [] }, reseau_maison: {}, acces: {}, sauvegarde: {}, a_voir: null, maj_ydz: null, maj_apps: [], donnees: null }, t = Date.now() / 1000;
+      const ton = (x) => aRegarder({ ...nu, ...x }).map((y) => y.ton).join(), cle = (j) => ({ acces: { cle: { expire: t + j * J, jours: j } } }), sonde = (al) => ({ a_voir: { sondes: 1, sonde: 'x', pis: [], alertes: al } });
+      const [a, b] = nu.noeuds, ns = [a, { ...b, nom_affiche: 'Disque' }], lien = (al, l = ns) => aRegarder({ ...nu, noeuds: l, tour: { alertes: [al] } })[0].lien;
+      return { rien: ton({}), cle: [9, 4, 3, 1, 0].map((j) => ton(cle(j))), inconnu: ['jamais', 'une_fois', 'chaque_jour'].map((m) => ton({ reseau_maison: { inconnus_presents: 1, alerte_inconnus: m } })), sonde: [ton(sonde([])), ton(sonde(['sonde'])), ton(sonde(['wifi_noeud']))],
+        pi: [ton({ a_voir: { sondes: 0, pis: [b.nom], alertes: [] } }), ton({ a_voir: { sondes: 0, pis: [b.nom], alertes: ['wifi_noeud'] } })], sauv: [ton({ sauvegarde: { derniere: { t: t - 3600, ok: false } } }), ton({ sauvegarde: { derniere: { t: t - 3600, ok: false }, retard: { jours: 8 } } })],
+        liens: [lien({ noeud: b.nom, texte: 'Disque ne répond plus' }, [a, { ...b, nom_affiche: 'Disque', en_ligne: false }]), lien({ noeud: b.nom, texte: "L'horloge de Disque est décalée de 90 s" }), lien({ noeud: a.nom, texte: 'Disque « / » plein à 96 %' }), lien({ noeud: a.nom, texte: 'Ventilateur non piloté (il tourne à 100 % par sécurité)' }), lien({ noeud: a.nom, texte: 'Mémoire presque pleine' }), lien({ noeud: '../x', texte: 'Autre chose' })], pi2: b.nom };
+    });
+    verifier('R3', regles.rien === '' && JSON.stringify([regles.cle, regles.inconnu, regles.sonde, regles.pi, regles.sauv]) === JSON.stringify([['info', 'info', 'warn', 'warn', 'crit'], ['info', 'warn', 'warn'], ['info', 'warn', 'info'], ['info', 'warn'], ['info', 'warn']]), 'ce qui est une alerte : clé à 3 jours ou moins, inconnu, sonde et Pi si leur alerte est allumée, sauvegarde au-delà du seuil ; le reste, un rappel', regles);
+    verifier('R4', JSON.stringify(regles.liens) === JSON.stringify(['#/labo/pi', `#/sante/pi/${regles.pi2}`, '#/stockage', '#/reglages/ventilateur', '#/sante', '#/sante']), 'lien d\'une alerte : le nœud d\'abord, puis les mots sans le nom du Pi ; sinon « Santé »', regles.liens);
+    await Rg.ctx.close();
+    for (const [w, h] of [[1024, 600], [1280, 720], [1280, 800], [1920, 1080]]) {
+      const x = await ouvrir(EC(w, h), `flottant ${w}×${h}`), vus = {};
+      for (const [cas, q] of [['musique', 'morceau=1'], ['silence', 'morceau=0']]) {
+        await x.p.goto('about:blank'); await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=1&mode=cinema&matin=0&majydz=0&${q}#/accueil`); await pret(x.p, 900);
+        const lire = () => x.p.evaluate(() => ({ barre: document.querySelector('.signature .sig-morceau')?.textContent.trim() || '', pause: !!document.querySelector('.signature .sig-morceau [data-action="musique-lecture"]'), pastilles: document.querySelectorAll('.scene > .minuteur-pastille, .scene > .mode-ecran').length }));
+        vus[cas] = [await x.p.evaluate(DEFAUTS), await lire()];
+        await x.p.evaluate(async () => { const { S, rendre } = await import('/js/noyau.js'); const d = await import('/js/disposition.js'); S.etat.accueil = { ecran: d.origine('ecran').map(([i, t]) => `${i}:${i === 'maintenant' ? 'non' : t}`).join(' ') }; rendre(); }); await pause(500);
+        vus[cas + ', « Maintenant » masquée'] = [await x.p.evaluate(DEFAUTS), await lire()];
+      }
+      const v = Object.values(vus);
+      verifier(`F${w}${h === 720 ? 'b' : ''}`, v.every(([d]) => !Object.keys(d).length) && v[0][1].barre === 'Dimanche lent' && v[0][1].pause && v[2][1].barre === '' && v[1][1].pastilles === 2 && v[0][1].pastilles === 0, `écran ${w} × ${h}, musique en cours et arrêtée, « Maintenant » montrée et masquée : rien de flottant ne recouvre une tuile`, vus);
       await x.ctx.close();
     }
 

@@ -28,14 +28,19 @@ const laTour = (e) => e.noeuds.find((n) => n.nom === e.hub) || e.noeuds[0] || nu
 const autres = (e) => e.noeuds.filter((n) => n !== laTour(e));
 
 // ================================================================================================ à regarder
-/** Où se règle une alerte de la tour, d'après son texte (écrit par le démon). */
+/** Où se règle une alerte de la tour. Elle ne porte que { noeud, niveau, texte } : le nœud d'abord (hors ligne : la page des Pi), puis, faute de
+    type, les mots du démon, sans le nom du Pi (il peut s'appeler « Disque »). Tout le reste : Santé. */
 function lienAlerte(e, a) {
-  const t = texte(a.texte, 200);
-  if (/ventilateur/i.test(t)) return "#/reglages/ventilateur";
-  if (/disque|stockage|place/i.test(t)) return "#/stockage";
-  if (/ne répond plus|appairer/i.test(t)) return "#/labo/pi";
-  return !a.noeud || a.noeud === e.hub ? "#/sante" : /^[a-z0-9-]{1,40}$/i.test(a.noeud) ? `#/sante/pi/${a.noeud}` : "#/labo/pi";
+  const n = e.noeuds.find((x) => x.nom === a.noeud), nom = n?.nom_affiche || n?.nom;
+  if (n && !n.en_ligne) return "#/labo/pi";
+  const t = nom ? texte(a.texte, 200).replaceAll(nom, "") : texte(a.texte, 200);
+  if (/^ventilateur/i.test(t)) return "#/reglages/ventilateur";
+  if (/^disque/i.test(t)) return "#/stockage";
+  if (/ydz appairer/i.test(t)) return "#/labo/pi";
+  return n && n.nom !== e.hub && /^[a-z0-9-]{1,40}$/i.test(n.nom) ? `#/sante/pi/${n.nom}` : "#/sante";
 }
+/* Le ton dit la règle : « crit » et « warn » pour ce que la tour traite comme une ALERTE (l'en-tête quitte alors « Tout va bien »), « info » pour
+   un rappel ou une nouvelle, qui reste ici. */
 export function aRegarder(e) {
   const l = [], plus = (ton, icone, t, lien, cle, sous = "") => l.push({ ton, icone, texte: t, sous, lien, cle });
   for (const [i, a] of (e.tour.alertes || []).entries()) if (a?.texte) plus(a.niveau === "crit" ? "crit" : "warn", a.niveau === "crit" ? "octagon-alert" : "triangle-alert", texte(a.texte, 200), lienAlerte(e, a), `rg-a${i}`);
@@ -44,16 +49,16 @@ export function aRegarder(e) {
   if (r && Number.isInteger(r.jours) && r.jours >= 1) {
     plus("warn", "hard-drive-upload", `Aucune sauvegarde réussie depuis ${pluriel(r.jours, "jour")}`, "#/reglages/sauvegarde", "bandeau-retard-sauvegarde",
       r.pc_plein ? "Le disque du PC est plein : libère de la place sur le PC pour que la sauvegarde reparte." : "Allume ton PC pour que la sauvegarde parte (elle part toute seule dans les minutes qui suivent).");
-  } else if (sv && ["warn", "crit"].includes(sv.ton)) plus(sv.ton, sv.icone, sv.texte, "#/reglages/sauvegarde", "bs-sauvegarde");
+  } else if (sv && ["warn", "crit"].includes(sv.ton)) plus("info", sv.icone, sv.texte, "#/reglages/sauvegarde", "bs-sauvegarde");
   const n = e.reseau_maison?.inconnus_presents;
-  if (Number.isInteger(n) && n > 0) plus("warn", "shield-alert", `${n === 1 ? "Un appareil inconnu" : `${n} appareils inconnus`} sur le réseau`, "#/reseau", "bs-inconnus");
+  if (Number.isInteger(n) && n > 0) plus(e.reseau_maison.alerte_inconnus === "jamais" ? "info" : "warn", "shield-alert", `${n === 1 ? "Un appareil inconnu" : `${n} appareils inconnus`} sur le réseau`, "#/reseau", "bs-inconnus");
   const cle = etatCle(e.acces?.cle);
-  if (cle && cle.jours !== null && cle.jours < 14) plus(cle.ton, "key-round", cle.texte, "#/reglages/acces", "bs-cle");
+  if (cle && cle.jours !== null && cle.jours < 14) plus(cle.jours <= 3 ? cle.ton : "info", "key-round", cle.texte, "#/reglages/acces", "bs-cle");
   const f = forfaitBas(e);
   if (f) plus(f.ton, "signal", f.texte, "#/reglages/donnees", "bs-forfait");
-  const v = e.a_voir && typeof e.a_voir === "object" ? e.a_voir : {};
-  if (Number.isInteger(v.sondes) && v.sondes > 0) plus("warn", "radio-tower", v.sondes === 1 ? `« ${texte(v.sonde, 40)} » ne répond plus` : `${v.sondes} sondes en panne`, "#/labo/sondes", "rg-sondes");
-  for (const x of Array.isArray(v.pis) ? v.pis.slice(0, 4) : []) { const p = e.noeuds.find((y) => y.nom === x); if (p) plus("warn", "router", `${p.nom_affiche || p.nom} perd souvent le contact`, "#/labo/pi", `rg-d-${p.nom}`); }
+  const v = e.a_voir && typeof e.a_voir === "object" ? e.a_voir : {}, prevenu = (type) => (Array.isArray(v.alertes) && v.alertes.includes(type) ? "warn" : "info");
+  if (Number.isInteger(v.sondes) && v.sondes > 0) plus(prevenu("sonde"), "radio-tower", v.sondes === 1 ? `« ${texte(v.sonde, 40)} » ne répond plus` : `${v.sondes} sondes en panne`, "#/labo/sondes", "rg-sondes");
+  for (const x of Array.isArray(v.pis) ? v.pis.slice(0, 4) : []) { const p = e.noeuds.find((y) => y.nom === x); if (p) plus(prevenu("wifi_noeud"), "router", `${p.nom_affiche || p.nom} perd souvent le contact`, "#/labo/pi", `rg-d-${p.nom}`); }
   const m = e.maj_ydz, prete = m && !m.en_cours ? (m.disponibles || []).filter((d) => d.prete).pop() : null;
   if (prete) plus("info", "download", `YDZ OS ${texte(prete.version, 12)} est prêt à installer`, "#/reglages/mises-a-jour", "rg-maj");
   const ma = e.maj_apps || [];
@@ -73,11 +78,11 @@ export function tuileRegarder(l, ecran) {
 }
 
 // ================================================================================================ la tour
-/** Température des dernières minutes : échelle d'au moins 12 °C pour ne pas grossir le bruit du capteur. */
+/** Température des dernières minutes : échelle d'au moins 12 °C pour ne pas grossir le bruit du capteur ; la ligne reste en haut, l'aire dessous. */
 function courbeTemp(nom) {
   const t = S.hist[nom]?.temp || [];
   if (t.length < 2) return '<svg class="courbe" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true"></svg>';
-  const lo = Math.min(...t), hi = Math.max(...t), marge = Math.max(0, 12 - (hi - lo)) / 2 + 1, d = trace(t, 200, 72, lo - marge, hi + marge);
+  const lo = Math.min(...t), hi = Math.max(...t), marge = Math.max(0, 12 - (hi - lo)) / 2 + 1, d = trace(t, 200, 72, lo - marge * 1.6, hi + marge * 0.4);
   return `<svg class="courbe" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true"><path class="aire" d="${d} L200 76 L0 76 Z" transform="translate(0 4)"/><path d="${d}" transform="translate(0 4)"/></svg>`;
 }
 function mesureHtml(icone, nom, p, noeud = null) {

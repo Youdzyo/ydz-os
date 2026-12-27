@@ -85,8 +85,11 @@ class Accueil:
 
 def a_voir(hub, noeuds):
     """/api/etat, pour « À regarder » : les sondes en panne et les Pi qui décrochent, tirés de ce que la tour sait déjà ; None s'il n'y a rien.
-    Jamais l'adresse d'une cible."""
+    Jamais l'adresse d'une cible. « alertes » : les types que l'on a demandé à recevoir ; sans eux, l'interface en fait un simple rappel."""
     ko = [c["nom"] for c in hub.sondes.cibles() if c["actif"] and (hub.sondes.vus.get(c["id"]) or {}).get("ok") is False] if hub.sondes.vus else []
     from .lab import PERTES
     pis = [n["nom"] for n in noeuds if n.get("en_ligne") and hub.decroche.pertes(n["nom"]) >= PERTES]
-    return {"sondes": len(ko), "sonde": ko[0], "pis": pis} if ko else {"sondes": 0, "sonde": "", "pis": pis} if pis else None
+    if not ko and not pis:
+        return None
+    types = hub.notifs.reglages()["types"]
+    return {"sondes": len(ko), "sonde": ko[0] if ko else "", "pis": pis, "alertes": [t for t in ("sonde", "wifi_noeud") if types.get(t) is True]}

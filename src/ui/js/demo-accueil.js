@@ -1,6 +1,7 @@
 // Démonstration 1.0.75 : l'accueil dans ses cas extrêmes, pour l'essai 1.0.75-accueil.cjs et les captures. Noms et textes inventés.
 //   ?accueil=vide     une tour qui vient de naître : un seul Pi, rien de réglé (à combiner avec quotidien_vide, rappels_vide, scene, routines, tableau)
 //   ?accueil=dense    tout à la fois : noms très longs, trois minuteurs, huit minuteurs favoris, dix post-it, un Pi hors ligne, alertes
+//   ?accueil=rappels  aucune alerte : la clé qui expire dans 9 jours, une sonde dont l'alerte est éteinte, des mises à jour
 //   ?accueil=alerte   plusieurs avertissements ;  ?accueil=crit   une alerte critique ;  ?accueil=hostile   du balisage dans chaque texte
 const Q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 const CAS = Q.get("accueil"), T0 = Math.floor(Date.now() / 1000), H = 3600;
@@ -27,7 +28,7 @@ function chargee(e, nom, long) {
       favoris: Array.from({ length: 8 }, (_, k) => ({ id: id(70 + k), nom: k ? ["Thé", "Lessive", "Pause", "Four à pain", "Sieste", "Étude", "Gâteau"][k - 1] : long.slice(0, 30), duree_s: 300 * (k + 1), icone: "autre" })) },
     minecraft: { ...(e.minecraft || {}), en_ligne: true, joueurs: 9, max: 20, noeud: "forge", noms: ["Alex_mine", "Pixel_31", "Renard_des_bois", "Cactus_volant", nom.slice(0, 20)] },
     affichage: { ...e.affichage, pc: { ...(e.affichage.pc || {}), nom: long.slice(0, 40), en_ligne: true, depuis: T0 - 8000 } },
-    a_voir: { sondes: 1, sonde: nom.slice(0, 40), pis: ["vault"] }, reseau_maison: { ...e.reseau_maison, inconnus_presents: 3 } };
+    a_voir: { sondes: 1, sonde: nom.slice(0, 40), pis: ["vault"], alertes: ["sonde", "wifi_noeud"] }, reseau_maison: { ...e.reseau_maison, inconnus_presents: 3 } };
 }
 /** L'état de la démonstration, habillé selon ?accueil= ; inchangé sans lui. */
 export function habiller(e) {
@@ -36,6 +37,7 @@ export function habiller(e) {
   if (CAS === "dense") return chargee(e, LONG, LONG);
   if (CAS === "hostile") return chargee(e, BALISE, `${BALISE} ${LONG}`);
   if (CAS === "alerte") return { ...e, tour: { ...e.tour, etat: "warn", alertes: [{ noeud: "forge", niveau: "warn", texte: "Disque système plein à 91 %" }] }, a_voir: { sondes: 2, sonde: "Blog du club", pis: [] } };
+  if (CAS === "rappels") return { ...e, tour: { ...e.tour, etat: "ok", alertes: [] }, reseau_maison: { ...e.reseau_maison, inconnus_presents: 0 }, a_voir: { sondes: 1, sonde: "Blog du club", pis: [], alertes: [] } };
   if (CAS === "crit") return { ...e, tour: { ...e.tour, etat: "crit", alertes: [{ noeud: "forge", niveau: "crit", texte: "Pi One surchauffe : 86 °C" }, { noeud: "forge", niveau: "warn", texte: "Disque système plein à 94 %" }] } };
   return e;
 }

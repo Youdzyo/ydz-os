@@ -8,6 +8,7 @@
 .accueil-tete .salut h1 { font: 600 34px/1.08 var(--titre); letter-spacing: -0.015em; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .accueil-tete .salut h1.moyen { font-size: 25px; line-height: 1.15; }
 .accueil-tete .salut h1.long { font-size: 19px; line-height: 1.22; letter-spacing: 0; }
+.accueil-tete .salut h1 small { font: 500 0.56em/1 var(--corps); letter-spacing: 0; color: var(--texte-2); white-space: nowrap; }
 .accueil-tete .salut p { margin-top: 6px; font-size: 16px; white-space: normal; overflow: visible; }
 .accueil-tete .etat-commun { grid-column: 2; grid-row: 1; }
 .tete-heure { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 16px; }
@@ -88,6 +89,14 @@ a.mq-corps:active { background: var(--surface-2); }
 .mq .mesure { width: auto; margin: 0; padding: 0; text-align: left; align-content: center; min-height: 58px; }
 .mq .mesure-nom { font-size: 14px; } .mq .mesure-nom > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mq .mesure-btn { position: relative; }
+/* PC : la tuile est haute, la courbe prend toute la place sous la température */
+html:not(.affichage) .mosaique:not(.c2) .mq-temp { flex-direction: column; gap: 12px; }
+html:not(.affichage) .mosaique:not(.c2) .mq-temp .temp-grande { align-self: flex-start; }
+html:not(.affichage) .mosaique:not(.c2) .mq-temp .courbe { flex: 1 1 90px; width: 100%; max-height: none; align-self: stretch; }
+html:not(.affichage) .mosaique :is(.mq-niveau, .mq-donnees) { max-height: 180px; }      /* rangées par quelqu'un à côté d'une grande : elles ne s'étirent pas */
+html:not(.affichage) .mosaique:not(.c2) .mq-corps > .mq-calme { flex: 1; }
+html:not(.affichage) .mosaique:not(.c2) .mq-corps > .mq-valeur:has(~ .mq-pied) { margin-top: auto; }      /* le blanc se partage, au lieu d'un trou */
+html:not(.affichage) .mosaique:not(.c2) .tb-notes { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 @container (max-width: 330px) { .mesure-nom > .ic { display: none; } .mq-temp .temp-grande { font-size: 56px; } .mq-temp { gap: 14px; } }
 
 /* ------------------------------------------------------------------------------------------------ maintenant */
@@ -235,6 +244,14 @@ a.mq-corps:active { background: var(--surface-2); }
 .affichage footer.signature { flex: none; min-height: 36px; margin-top: 0; }
 .sig-arranger { display: grid; place-items: center; width: 46px; height: 46px; margin: -8px 0; border-radius: 50%; color: var(--texte-2); pointer-events: auto; } .sig-arranger .ic { width: 20px; height: 20px; }
 .affichage .mosaique ~ .signature { padding: 0; }
+/* rien de flottant sur les tuiles : le morceau est dans la barre du bas ; les pastilles du coin (« Maintenant » masquée) tiennent dans la hauteur de cette barre */
+body:has(.sig-morceau) .morceau-ecran { display: none; }
+.affichage .signature .sig-morceau { display: inline-flex; align-items: center; gap: 4px; min-width: 0; letter-spacing: normal; text-transform: none; }
+.affichage .sig-morceau b { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px var(--corps); letter-spacing: 0; color: var(--texte); }
+.affichage .sig-morceau .me-pause { width: 44px; min-height: 44px; height: 44px; margin: -8px 0; pointer-events: auto; }
+@media (max-width: 1300px) { .affichage .signature:has(.sig-morceau) > :is(img, span:first-of-type, span:first-of-type + i) { display: none; } }
+.affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) footer.signature > .sig-morceau { display: inline-flex; }
+@media (max-width: 1300px) { .affichage .scene:has(> :is(.minuteur-pastille, .mode-ecran)) .sig-morceau b { display: none; } }
 /* ce qui s'en va quand la tuile est basse ou étroite */
 @container (max-height: 104px) {
   .affichage .mq-corps { gap: 5px; justify-content: center; padding-block: 5px; } .mq-debits b { font-size: 18px; } .mq-valeur .chiffre { font-size: 22px; } .mq-corps .mq-pied, .mq-corps .mq-icones, .mq-corps .courbe.double { display: none; }
@@ -275,3 +292,7 @@ a.mq-corps:active { background: var(--surface-2); }
   .affichage .mq .tb-note p { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .mq { animation: none; } }
+.affichage .mosaique ~ .mode-ecran { bottom: 5px; }
+.affichage .mosaique ~ .minuteur-pastille { bottom: 4px; min-height: 44px; padding-block: 3px; }
+.affichage .mosaique ~ .minuteur-pastille .mp-anneau { width: 36px; height: 36px; } .affichage .mosaique ~ .minuteur-pastille .mp-anneau .ic { width: 19px; height: 19px; }
+.affichage .mosaique ~ .minuteur-pastille b { font-size: 25px; } .affichage .mosaique ~ .minuteur-pastille .mp-nom { font-size: 16px; }

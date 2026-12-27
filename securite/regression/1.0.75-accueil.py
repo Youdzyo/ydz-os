@@ -129,12 +129,20 @@ h.sondes.vus = {"abcd0001": {"ok": True}, "abcd0002": {"ok": False}, "abcd0003":
 bien = e.tel("GET", "/api/etat")[1]["a_voir"]
 h.sondes.vus["abcd0001"] = {"ok": False, "raison": "x"}
 t = e.ecran("GET", "/api/etat")[1]
-verifier("R1", bien is None and t["a_voir"] == {"sondes": 1, "sonde": "Blog du club", "pis": []} and "203.0.113.9" not in json.dumps(t), "une sonde en panne se voit, avec son nom ; jamais son adresse ; une cible éteinte ou pas encore sondée ne compte pas", (bien, t["a_voir"]))
+verifier("R1", bien is None and t["a_voir"] == {"sondes": 1, "sonde": "Blog du club", "pis": [], "alertes": []} and "203.0.113.9" not in json.dumps(t), "une sonde en panne se voit, avec son nom ; jamais son adresse ; une cible éteinte ou pas encore sondée ne compte pas", (bien, t["a_voir"]))
 h.sondes.vus = {}
 h.decroche.pertes = lambda nom: 4 if nom == "vault" else 3
 noeuds = [{"nom": "forge", "en_ligne": True}, {"nom": "vault", "en_ligne": True}, {"nom": "pulse", "en_ligne": True}]
 a = AC.a_voir(h, noeuds); noeuds[1]["en_ligne"] = False
-verifier("R2", a == {"sondes": 0, "sonde": "", "pis": ["vault"]} and AC.a_voir(h, noeuds) is None, "un Pi qui a perdu le contact quatre fois en une heure ; hors ligne, il est déjà dit autrement", a)
+verifier("R2", a == {"sondes": 0, "sonde": "", "pis": ["vault"], "alertes": []} and AC.a_voir(h, noeuds) is None, "un Pi qui a perdu le contact quatre fois en une heure ; hors ligne, il est déjà dit autrement", a)
+
+noeuds[1]["en_ligne"] = True
+vrai = h.notifs.reglages
+h.notifs.reglages = lambda: dict(vrai(), types=dict(vrai()["types"], sonde=True, wifi_noeud=False))
+b = AC.a_voir(h, noeuds)["alertes"]
+h.notifs.reglages = lambda: dict(vrai(), types=dict(vrai()["types"], sonde=False, wifi_noeud=True))
+verifier("R3", b == ["sonde"] and AC.a_voir(h, noeuds)["alertes"] == ["wifi_noeud"], "« À regarder » sait si l'alerte de ce type est allumée : sans elle, ce n'est qu'un rappel", b)
+h.notifs.reglages = vrai
 
 # =============================================================================================== X : export et import des réglages
 TR.dechiffrer = lambda sys_, f, p_: json.loads(json.dumps(f))         # le chiffrement a ses essais (1.0.73-lab) : ici, le contenu
