@@ -240,7 +240,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const G = await ouvrir(TEL, 'invité'), g = G.p, lus = [];
     g.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) lus.push(u.pathname); });
     await g.goto(`${B}/`); await g.waitForSelector('[data-action="invite-ouvrir"]', { timeout: 20000 }); await pause(400); await capture(g, 'tel-verrou.png');
-    await g.tap('[data-action="invite-ouvrir"]'); await g.waitForSelector('[data-action="iv-retour"]'); await capture(g, 'tel-invite-code.png');
+    await g.tap('[data-action="invite-ouvrir"]'); await g.waitForSelector('[data-action="iv-retour"]'); await pause(500); await capture(g, 'tel-invite-code.png');
     await taper(g, '87651234'); const faux = await attendre(async () => /incorrect/i.test(await texte(g, 'body')));
     lus.length = 0;
     await taper(g, code); await g.waitForSelector('.iv-page'); await pause(400);
