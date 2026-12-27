@@ -537,6 +537,14 @@
    "taille": 4508077,
    "sha256": "73f834af91348fdc8ce3fb24dad2e529367378e4dc5c0bd67b034119bd5b3f05",
    "notes": "notes/1.0.72.md"
+  },
+  {
+   "version": "1.0.73",
+   "titre": "YDZ OS 1.0.73 — Home lab et sécurité",
+   "fichier": "ydz-1.0.73.zip",
+   "taille": 4613557,
+   "sha256": "7939e9d04e41faf1910f5910ca2af805c55b59b9dc8a5493555c86951b2c17b9",
+   "notes": "notes/1.0.73.md"
   }
  ]
 }
