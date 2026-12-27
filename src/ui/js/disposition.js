@@ -36,6 +36,7 @@ const MESURES = {
   minuteurs: [[6, 1], [12, 1]], modes: [[6, 2], [12, 2]], routines: [[4, 1], [12, 1]], outils: [[6, 2], [12, 2]], stockage: [[3, 2], [4, 2]], reseau: [[3, 2], [4, 2]], apps: [[3, 2], [4, 2]], ventilo: [[3, 2], [4, 2]],
   pi: [[6, 2], [12, 2]], astuce: [[6, 1], [12, 1]],
 };
+const BASSES = ["stockage", "reseau", "apps", "ventilo"];      // écran de hauteur moyenne (1280 × 800) : petites, elles tiennent sur un rang
 const ETROITES = ["niveau", "donnees", "stockage", "reseau", "apps", "ventilo"];      // au téléphone, deux petites tiennent côte à côte
 
 export const genre = () => (S.affichage || session.auth?.ecran === true ? "ecran" : window.innerWidth <= 760 ? "tel" : "pc");
@@ -61,20 +62,21 @@ const texteDe = (l) => l.map((x) => x.join(":")).join(" ");
 const pareilles = (a, b) => texteDe(a) === texteDe(b);
 
 // ------------------------------------------------------------------------------------------------ la grille
-export function mesure(id, taille, cols) {
+export function mesure(id, taille, cols, bas = false) {
   if (cols === 2) return [taille === "p" && ETROITES.includes(id) ? 1 : 2, 1];
-  const [w, h] = MESURES[id][taille === "p" ? 0 : 1];
+  const [w, h0] = MESURES[id][taille === "p" ? 0 : 1], h = bas && taille === "p" && BASSES.includes(id) ? 1 : h0;
   return cols === 12 ? [w, h] : [w <= 2 ? 2 : w <= 4 ? 3 : cols, h];
 }
 /** Chaque tuile à la première place libre, dans l'ordre ; puis les trous sont comblés : une tuile s'élargit, ou descend. `rangs` : la hauteur
     à ne pas dépasser (écran de la tour) ; ce qui n'y tient pas est rendu dans `hors`. */
 export function placer(liste, cols, rangs = 999) {
+  const bas = rangs === 7;
   const pris = [], places = [], hors = [];
   const libre = (c, r, w, h) => { for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (pris[y]?.[x]) return false; return true; };
   const occuper = (c, r, w, h) => { for (let y = r; y < r + h; y++) { pris[y] ||= []; for (let x = c; x < c + w; x++) pris[y][x] = true; } };
   for (const [id, t] of liste) {
     if (t === "non") continue;
-    const [w, h] = mesure(id, t, cols);
+    const [w, h] = mesure(id, t, cols, bas);
     let ou = null;
     for (let r = 0; r + h <= rangs && r < 200 && !ou; r++) for (let c = 0; c + w <= cols && !ou; c++) if (libre(c, r, w, h)) ou = [c, r];
     if (!ou) { hors.push(id); continue; }
@@ -87,7 +89,7 @@ export function placer(liste, cols, rangs = 999) {
   for (const p of places) while (p.r + p.h < fin && libre(p.c, p.r + p.h, p.w, 1)) { occuper(p.c, p.r + p.h, p.w, 1); p.h += 1; }
   return { places, hors, rangs: fin };
 }
-export const rangsEcran = (haut = window.innerHeight) => (haut <= 640 ? 6 : 8);
+export const rangsEcran = (haut = window.innerHeight) => (haut <= 640 ? 6 : haut <= 860 ? 7 : 8);
 
 // ------------------------------------------------------------------------------------------------ garder
 let minuterie = null;

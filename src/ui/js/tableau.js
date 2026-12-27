@@ -49,14 +49,17 @@ export function favorisHtml(e = S.etat, plus = "") {      // 1.0.69 : `plus` : b
     ${plein && S.affichage ? "" : plein ? `<p class="note-fine">${ic("info")}Trois minuteurs tournent déjà : c'est le maximum.</p>` : ""}` : "";
 }
 
-/** Post-it et comptes à rebours : la tuile « Post-it » (tuiles.js). `ecran` : en une rangée, `place` éléments au plus. */
+/** Post-it et comptes à rebours : la tuile « Post-it » (tuiles.js). `ecran` : en une rangée, `place` éléments au plus ; sinon `place` de chaque. */
 export function postit(e = S.etat, ecran = false, place = 4) {
   const t = tableau(e), notes = t.notes.filter((n) => !faites.has(n.id));
   if (!notes.length && !t.comptes.length) return "";
-  if (!ecran) return `${notes.length ? `<ul class="tb-notes">${notes.map(noteHtml).join("")}</ul>` : ""}${comptesHtml(e, 10)}`;
+  if (!ecran) return `${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}</ul>` : ""}${comptesHtml(e, place)}`;
   const c = Math.min(t.comptes.length, notes.length ? Math.max(1, place - Math.min(notes.length, place - 1)) : place), n = place - c, reste = notes.length - n;
   return `<div class="tbe-haut">${notes.length ? `<ul class="tb-notes">${notes.slice(0, n).map(noteHtml).join("")}${reste > 0 ? `<li class="tb-plus">+ ${reste}</li>` : ""}</ul>` : ""}${comptesHtml(e, c)}</div>`;
 }
+
+/** Combien de post-it et de comptes ne sont pas montrés quand on en montre `place` de chaque. */
+export const caches = (e, place) => { const t = tableau(e); return Math.max(0, t.notes.filter((n) => !faites.has(n.id)).length - place) + Math.max(0, t.comptes.length - place); };
 
 // ------------------------------------------------------------------------------------------------ actions
 async function envoyer(corps) {

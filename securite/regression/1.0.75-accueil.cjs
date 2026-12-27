@@ -67,7 +67,7 @@ print(json.dumps({"port": port, "ecran": s.files[auth.LocalToken.KIOSK_FILE].str
 for l in sys.stdin:
     o = json.loads(l)
     for d in (h.favoris.debit, h.accueil.debit, h.invites.debit, h.tableau.debit): d.vus.clear()
-    if "alerte" in o: vraies = n.status; n.status = (lambda: dict(vraies(), etat=o_["n"], alertes=[o_["t"]])) if (o_ := o["alerte"]) else type(n).status.__get__(n)
+    if "alerte" in o: a_ = o["alerte"]; n.status = (lambda a=a_: dict(type(n).status(n), etat=a["n"], alertes=[a["t"]])) if a_ else type(n).status.__get__(n)
     h.publier()
     print(json.dumps({"accueil": h.accueil.resume(), "favoris": h.favoris.status()["favoris"], "minuteurs": [x["duree_s"] for x in h.horloge.status()["minuteurs"]], "notes": len(h.tableau.status()["notes"])}), flush=True)
 srv.shutdown()
@@ -156,17 +156,17 @@ const DEFAUTS = () => {
       let n = 0, x = 7; const alea = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
       for (let k = 0; k < 600; k++) {
         const l = noms.slice().sort(() => alea() - 0.5).map((i) => [i, ['p', 'g', 'non'][Math.floor(alea() * 3)]]);
-        for (const [cols, rangs] of [[12, 999], [6, 999], [2, 999], [12, 6], [12, 8]]) {
+        for (const [cols, rangs] of [[12, 999], [6, 999], [2, 999], [12, 6], [12, 7], [12, 8]]) {
           const p = d.placer(l, cols, rangs), pris = new Set(); n++;
-          for (const t of p.places) { if (t.c < 0 || t.c + t.w > cols || t.r + t.h > Math.min(rangs, p.rangs)) pb.push(['hors grille', t, cols, rangs]); for (let r = t.r; r < t.r + t.h; r++) for (let c = t.c; c < t.c + t.w; c++) { const q = `${r},${c}`; if (pris.has(q)) pb.push(['superposées', t]); pris.add(q); } const [w, h] = d.mesure(t.id, t.t, cols); if (t.w < w || t.h < h) pb.push(['rétrécie', t]); }
+          for (const t of p.places) { if (t.c < 0 || t.c + t.w > cols || t.r + t.h > Math.min(rangs, p.rangs)) pb.push(['hors grille', t, cols, rangs]); for (let r = t.r; r < t.r + t.h; r++) for (let c = t.c; c < t.c + t.w; c++) { const q = `${r},${c}`; if (pris.has(q)) pb.push(['superposées', t]); pris.add(q); } const [w, h] = d.mesure(t.id, t.t, cols, rangs === 7); if (t.w < w || t.h < h) pb.push(['rétrécie', t]); }
           const voulues = l.filter((y) => y[1] !== 'non').map((y) => y[0]).sort().join(), rendues = [...p.places.map((y) => y.id), ...p.hors].sort().join();
           if (voulues !== rendues) pb.push(['perdue', voulues, rendues]); if (rangs === 999 && p.hors.length) pb.push(['hors sans raison', p.hors]);
         }
       }
-      const e1024 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 6), e1280 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 8), plein = (p, n2) => p.places.reduce((s, t) => s + t.w * t.h, 0) === 12 * n2;
-      return { n, pb: pb.slice(0, 3), a: e1024.places.map((t) => t.id), b: e1280.places.map((t) => t.id), pleins: [plein(e1024, 6), plein(e1280, 8), plein(d.placer(d.origine('pc'), 12), d.placer(d.origine('pc'), 12).rangs), d.placer(d.origine('tel'), 2).places.reduce((s, t) => s + t.w * t.h, 0) === 2 * d.placer(d.origine('tel'), 2).rangs] };
+      const e1024 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 6), e1280 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 7), e1920 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 8), plein = (p, n2) => p.places.reduce((s, t) => s + t.w * t.h, 0) === 12 * n2;
+      return { n, pb: pb.slice(0, 3), a: e1024.places.map((t) => t.id), b: e1280.places.map((t) => t.id), pleins: [plein(e1024, 6), plein(e1280, 7), plein(e1920, 8), plein(d.placer(d.origine('pc'), 12), d.placer(d.origine('pc'), 12).rangs), d.placer(d.origine('tel'), 2).places.reduce((s, t) => s + t.w * t.h, 0) === 2 * d.placer(d.origine('tel'), 2).rangs] };
     });
-    verifier('G1', g.n === 3000 && !g.pb.length, '3 000 dispositions au hasard : aucune tuile perdue, superposée, rétrécie ni hors de la grille', g.pb);
+    verifier('G1', g.n === 3600 && !g.pb.length, '3 600 rangements au hasard : aucune tuile perdue, superposée, rétrécie ni hors de la grille', g.pb);
     const NEUF = ['tour', 'maintenant', 'aujourdhui', 'raccourcis', 'niveau', 'donnees', 'postit', 'minuteurs'];
     verifier('G2', JSON.stringify(g.a) === JSON.stringify(NEUF) && ['stockage', 'reseau', 'apps', 'ventilo'].every((x) => g.b.includes(x)) && NEUF.every((x) => g.b.includes(x)) && g.pleins.every(Boolean), 'dispositions d\'origine : pas une case vide ; à 1024 × 600, favoris ET minuteurs tiennent', g);
 
@@ -188,13 +188,13 @@ const DEFAUTS = () => {
     for (const theme of ['sombre', 'clair']) {
       await taille('tel-390', TEL, '', theme);
       await taille('pc-1440', PC, '', theme);
-      for (const [w, h] of ECRANS) await taille(`ecran-${w}`, EC(w, h), 'affichage=1&', theme);
+      for (const [w, h] of ECRANS) await taille(`ecran-${w}`, EC(w, h), 'affichage=1&page=0&', theme);
     }
     for (const [w, h] of [[360, 740], [768, 1024], [1100, 700], [1280, 720]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
-    await taille('ecran-1366', EC(1366, 768), 'affichage=1&', 'sombre');
+    await taille('ecran-1366', EC(1366, 768), 'affichage=1&page=0&', 'sombre');
     for (const n of [1, 3, 5, 7, 8, 10]) {      // chaque nombre de favoris, au plus petit écran
       const x = await ouvrir(EC(1024, 600), `ecran ${n} favoris`);
-      await x.p.goto(`${B}/?demo=1&affichage=1&favoris=12&matin=0&majydz=0#/accueil`); await pret(x.p);
+      await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=12&matin=0&majydz=0#/accueil`); await pret(x.p);
       await x.p.evaluate(async (k) => { const f = await import('/js/favoris.js'); for (const y of f.lire().slice(k)) await f.retirer(y.id); }, n); await pause(500);
       const d = await x.p.evaluate(DEFAUTS), c = await x.p.evaluate(() => document.querySelectorAll('.mq-favoris .favori').length);
       verifier(`TF${n}`, !Object.keys(d).length && c === n, `écran 1024 × 600, ${n} favori${n > 1 ? 's' : ''} : tous là, entiers`, { d, c });
@@ -204,7 +204,7 @@ const DEFAUTS = () => {
     // ============================================================================== C : contrastes, huit teintes, clair et sombre
     const K = await ouvrir(PC, 'contrastes'), mauvais = [];
     let lus = 0;
-    for (const [w, h, base] of [[1440, 2600, ''], [1280, 800, 'affichage=1&']]) for (const theme of ['sombre', 'clair']) {
+    for (const [w, h, base] of [[1440, 2600, ''], [1280, 800, 'affichage=1&page=0&']]) for (const theme of ['sombre', 'clair']) {
       await K.p.setViewportSize({ width: w, height: h });
       await K.p.goto('about:blank'); await K.p.goto(`${B}/?demo=1&${base}${DENSE}&apparence=${theme}#/accueil`); await pret(K.p, 900);
       for (const a of ACCENTS) {
@@ -216,7 +216,7 @@ const DEFAUTS = () => {
     await K.ctx.close();
 
     // ============================================================================== H : textes hostiles
-    for (const [nom, o, base] of [['téléphone', TEL, ''], ['écran', EC(1280, 800), 'affichage=1&']]) {
+    for (const [nom, o, base] of [['téléphone', TEL, ''], ['écran', EC(1280, 800), 'affichage=1&page=0&']]) {
       const x = await ouvrir(o, `hostile ${nom}`);
       await x.p.goto(`${B}/?demo=1&${base}${DENSE.replace('accueil=dense', 'accueil=hostile')}#/accueil`); await pret(x.p, 1500);
       const r = await x.p.evaluate(() => ({ xss: window.__xss, img: document.querySelectorAll('.scene img[src="x"], .mosaique b b').length, vu: document.querySelector('.scene').textContent.includes('<img src=x') }));
@@ -293,7 +293,7 @@ const DEFAUTS = () => {
     verifier('D1', d1, 'toutes les tuiles masquées : l\'alerte est dans l\'en-tête et dans « À regarder », cliquable ; « Arranger » reste là', await t.evaluate(() => document.querySelector('.scene').innerText.slice(0, 300)));
     const X = await ouvrir(EC(1024, 600), 'écran réel'); await X.ctx.setExtraHTTPHeaders({ 'X-YDZ-Local': info.ecran });
     await X.p.goto(`${B}/?affichage=1`); await X.p.waitForSelector('.mosaique'); await pause(600);
-    const d2 = await X.p.evaluate(() => [/91 %/.test(document.querySelector('.mq-regarder')?.textContent), !!document.querySelector('.minuteur-pastille'), !!document.querySelector('.sig-arranger')]);
+    const d2 = await X.p.evaluate(() => [/91 %/.test(document.querySelector('.accueil-tete h1')?.textContent), !!document.querySelector('.minuteur-pastille'), !!document.querySelector('.sig-arranger')]);
     verifier('D2', d2.every(Boolean), 'écran, tout masqué : l\'alerte reste, le minuteur en cours revient en pastille, « Arranger » aussi', d2);
     await req('POST', '/api/ecran-vivant', { action: 'message', texte: 'À table' }); const msg = await attendre(() => X.p.evaluate(() => document.querySelector('.ev-message')?.textContent.includes('À table')));
     await req('POST', '/api/horloge', { action: 'minuteur', duree_s: 1, nom: 'Riz' }); const son = await attendre(() => X.p.evaluate(() => !!document.querySelector('.sonnerie')));
@@ -323,7 +323,7 @@ const DEFAUTS = () => {
     for (const [sel, page] of [['[data-cle="jn-p-courses"]', '.jn-e-courses'], ['[data-cle="jn-p-pomodoro"]', '.jn-e-pomodoro'], ['[data-cle="jn-p-jouer"]', '.sc-ecran']]) { await X.p.waitForSelector(sel); await X.p.tap(sel); pages.push(!!await X.p.waitForSelector(page, { timeout: 4000 }).catch(() => null)); await X.p.tap('.jn-ecran header .btn'); await X.p.waitForSelector('.mosaique'); }
     verifier('E3', pages.every(Boolean), 'écran : Courses, Pomodoro et Jouer ouvrent leur page, et on en revient', pages);
     await X.p.evaluate(async () => { const { dialogues, S } = await import('/js/noyau.js'); while (dialogues.length) dialogues[dialogues.length - 1].fermer(); });
-    const S0 = await ouvrir(EC(1024, 600), 'écran sans favori'); await S0.p.goto(`${B}/?demo=1&affichage=1&matin=0&majydz=0`); await pret(S0.p);
+    const S0 = await ouvrir(EC(1024, 600), 'écran sans favori'); await S0.p.goto(`${B}/?demo=1&affichage=1&page=0&matin=0&majydz=0`); await pret(S0.p);
     const prets = await S0.p.evaluate(() => [...document.querySelectorAll('.mq-raccourcis .favori')].map((b) => b.textContent.trim())); await S0.p.tap('[data-a="veilleuse"]');
     verifier('E4', prets.length === 4 && await S0.p.waitForSelector('.ev-veilleuse', { timeout: 4000 }).catch(() => null), 'écran sans favori : quatre raccourcis tout prêts, qui marchent', prets);
     await S0.ctx.close();

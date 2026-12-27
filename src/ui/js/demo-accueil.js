@@ -12,7 +12,7 @@ const rdv = (dans, titre, lieu) => ({ debut: T0 + dans, heure: hm(T0 + dans), ti
 
 function vide(e) {
   return { ...e, noeuds: e.noeuds.slice(0, 1).map((n) => ({ ...n, disques: n.disques.slice(0, 1), apps: [] })), tour: { ...e.tour, etat: "ok", alertes: [] }, agenda: { actif: false, prochain: null, aujourdhui: [], jours_suivants_n: 0 }, rappels: { rappels: [] },
-    horloge: { ...e.horloge, minuteurs: [], reveils: [], sonnerie: null }, minecraft: null, maj_apps: [], maj_ydz: { ...e.maj_ydz, disponibles: [], en_cours: false }, sauvegarde: { ...e.sauvegarde, derniere: null, retard: null },
+    horloge: { ...e.horloge, minuteurs: [], reveils: [], sonnerie: null }, mode: { ...e.mode, actif: "normal", fin: null, change: [] }, minecraft: null, maj_apps: [], maj_ydz: { ...e.maj_ydz, disponibles: [], en_cours: false }, sauvegarde: { ...e.sauvegarde, derniere: null, retard: null },
     reseau_maison: { ...e.reseau_maison, inconnus_presents: 0, tailscale: 0 }, acces: { ...e.acces, cle: null }, affichage: { ...e.affichage, meteo: null, pc: null }, donnees: { ...e.donnees, forfait: { go: null, jour: 1 }, periode: { ...e.donnees.periode, pourcent: null } } };
 }
 function chargee(e, nom, long) {

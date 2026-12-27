@@ -10,7 +10,7 @@ import { debitCourt, duree, esc, ic, ilYA, octets, pct, trace, val } from "./out
 import { S, NOM, appCatalogue, btn, jauge } from "./noyau.js";
 import { decompte, horloge, maintenantTour, prochainReveil, quandProchain, reste } from "./horloge.js";
 import { quotidien } from "./quotidien.js";
-import { favorisHtml, postit, tableau, dureeCourte } from "./tableau.js";
+import { caches, favorisHtml, postit, tableau, dureeCourte } from "./tableau.js";
 import { PHASES, ans, anniversaires, boutonsEcran, courses, fetesDuJour, iconeDate, joursMeteo, pomodoro } from "./journee.js";
 import { bandeRoutines, boutonEcran, boutons as routinesMarquees } from "./routines.js";
 import { aSavoir, boutonJeux, laScene, niveau } from "./scene-tour.js";
@@ -53,7 +53,7 @@ export function aRegarder(e) {
   if (f) plus(f.ton, "signal", f.texte, "#/reglages/donnees", "bs-forfait");
   const v = e.a_voir && typeof e.a_voir === "object" ? e.a_voir : {};
   if (Number.isInteger(v.sondes) && v.sondes > 0) plus("warn", "radio-tower", v.sondes === 1 ? `« ${texte(v.sonde, 40)} » ne répond plus` : `${v.sondes} sondes en panne`, "#/labo/sondes", "rg-sondes");
-  for (const x of Array.isArray(v.pis) ? v.pis.slice(0, 4) : []) { const p = e.noeuds.find((y) => y.nom === x); if (p) plus("warn", "wifi-low", `${p.nom_affiche || p.nom} perd souvent le contact`, "#/labo/pi", `rg-d-${p.nom}`); }
+  for (const x of Array.isArray(v.pis) ? v.pis.slice(0, 4) : []) { const p = e.noeuds.find((y) => y.nom === x); if (p) plus("warn", "router", `${p.nom_affiche || p.nom} perd souvent le contact`, "#/labo/pi", `rg-d-${p.nom}`); }
   const m = e.maj_ydz, prete = m && !m.en_cours ? (m.disponibles || []).filter((d) => d.prete).pop() : null;
   if (prete) plus("info", "download", `YDZ OS ${texte(prete.version, 12)} est prêt à installer`, "#/reglages/mises-a-jour", "rg-maj");
   const ma = e.maj_apps || [];
@@ -62,10 +62,12 @@ export function aRegarder(e) {
   return l.map((x, i) => [x, i]).sort((a, b) => rang[a[0].ton] - rang[b[0].ton] || a[1] - b[1]).map(([x]) => x);
 }
 export function tuileRegarder(l, ecran) {
-  if (!l.length) return "";
-  if (ecran) {                                 // une ligne : les trois premières, et le nombre des autres
+  if (ecran) {                                 // une ligne, sans celle que le titre dit déjà : les trois premières, et le nombre des autres
+    if (l[0]?.ton !== "info") l = l.slice(1);
+    if (!l.length) return "";
     return `<section class="mq-regarder ligne" data-cle="mq-regarder" aria-label="À regarder"><ul>${l.slice(0, 3).map((x) => `<li class="${x.ton}" data-cle="${esc(x.cle)}">${ic(x.icone)}<span>${esc(x.texte)}</span></li>`).join("")}</ul>${l.length > 3 ? `<b>+ ${l.length - 3}</b>` : ""}</section>`;
   }
+  if (!l.length) return "";
   return `<section class="carte mq-regarder ${l[0].ton}" data-cle="mq-regarder" aria-label="À regarder"><h2 class="mq-nom">À regarder</h2>
     <ul>${l.map((x) => `<li><a class="${x.ton}" href="${esc(x.lien)}" data-cle="${esc(x.cle)}">${ic(x.icone)}<span><b>${esc(x.texte)}</b>${x.sous ? `<small>${esc(x.sous)}</small>` : ""}</span>${ic("chevron-right", "pale")}</a></li>`).join("")}</ul></section>`;
 }
@@ -93,21 +95,21 @@ function pucePi(n) {
 function pucePC(p) {
   if (!p) return "";
   const la = p.en_ligne, depuis = p.depuis ? ` depuis ${duree(Math.max(60, maintenantTour() - p.depuis))}` : "";
-  return `<span class="mq-puce${la ? "" : " pale"}" data-cle="mq-pc" title="${esc(`${p.nom || "PC"} : ${la ? "allumé" : la === false ? "éteint" : "adresse IP à régler"}${la == null ? "" : depuis}`)}">${ic(la ? "monitor" : "monitor-off")}<span>${esc(texte(p.nom, 40) || "PC")}</span><em>${la ? "allumé" : la === false ? "éteint" : "inconnu"}</em></span>`;
+  return `<span class="mq-puce${la ? "" : " pale"}" data-cle="mq-pc" title="${esc(`${p.nom || "PC"} : ${la ? "allumé" : la === false ? "éteint" : "adresse IP à régler"}${la == null ? "" : depuis}`)}">${ic(la ? "monitor" : "monitor-off")}<span>${S.affichage && window.innerWidth < 1200 ? "PC" : esc(texte(p.nom, 40) || "PC")}</span><em>${la ? "allumé" : la === false ? "éteint" : "inconnu"}</em></span>`;
 }
 function tour(e) {
   const n = laTour(e);
   if (!n) return `<h2 class="mq-nom">La tour</h2><p class="mq-calme">Ses mesures arrivent.</p>`;
   const connus = e.noeuds.filter((x) => x.connu), la = connus.filter((x) => x.en_ligne).length, tete = `<i class="voyant ${la < connus.length ? "warn" : "ok"}"></i>${la} sur ${connus.length}`;
-  return `<header><h2 class="mq-nom">${NOM(n.nom)}</h2>${S.affichage ? `<span class="mq-puce">${tete}</span>` : `<a class="mq-puce" href="#/labo/pi" aria-label="${la} Pi en ligne sur ${connus.length}">${tete}</a>`}</header>
-    <div class="mq-tour" data-cle="n-${esc(n.nom)}">
+  return `<header><h2 class="mq-nom">La tour · ${NOM(n.nom)}</h2>${S.affichage ? `<span class="mq-puce">${tete}</span>` : `<a class="mq-puce" href="#/labo/pi" aria-label="${la} Pi en ligne sur ${connus.length}">${tete}</a>`}</header>
+    <div class="mq-releve" data-cle="n-${esc(n.nom)}">
       <button type="button" class="mq-temp ${chaud(n.temp)}" data-action="noeud" data-nom="${esc(n.nom)}" aria-label="${NOM(n.nom)} : ${n.temp == null ? "température inconnue" : `${Math.round(n.temp)} degrés`}, ouvrir sa fiche"><span class="temp-grande">${n.temp == null ? "–" : Math.round(n.temp)}<sup>°C</sup></span>${courbeTemp(n.nom)}</button>
       <div class="mesures">${mesureHtml("cpu", "Processeur", n.cpu, n.nom)}${mesureHtml("memory-stick", "Mémoire", n.ram?.pct)}${mesureHtml("hard-drive", "Disque", n.disk)}</div>
     </div>
     <div class="mq-puces">${autres(e).map(pucePi).join("")}${pucePC(e.affichage?.pc)}</div>`;
 }
 function lesPi(e) {
-  return `<h2 class="mq-nom">Les Pi</h2><ul class="mq-pi">${e.noeuds.map((n) => {
+  return `<h2 class="mq-nom">Les Pi</h2><ul class="mq-liste-pi">${e.noeuds.map((n) => {
     const actives = (n.apps || []).filter((a) => a.etat === "actif").length;
     return !n.connu ? `<li class="pale" data-cle="lp-${esc(n.nom)}"><b>${NOM(n.nom)}</b><small>N'a pas encore rejoint le labo.</small></li>`
       : `<li data-cle="lp-${esc(n.nom)}"><button type="button" data-action="noeud" data-nom="${esc(n.nom)}"><span class="mq-pi-nom"><b>${NOM(n.nom)}</b><small>${esc(n.role_nom || n.role || "")}${n.en_ligne ? ` · ${esc(n.ip || n.adresse || "–")} · ${pluriel(actives, "app")}` : ` · vu ${ilYA(Date.now() / 1000 - (n.vu_il_y_a || 0))}`}</small></span>
@@ -165,7 +167,7 @@ function maintenant(e, o) {
       : a.cle === "mn-mus" ? `<button type="button" class="mq-premier" data-action="musique-panneau" data-musique data-cle="${cle}">${corps}</button>`
         : a.cle === "mn-pomo" ? (S.affichage ? `<button type="button" class="mq-premier" data-action="jn-ecran" data-p="pomodoro" data-cle="${cle}">${corps}</button>` : `<a class="mq-premier" href="#/quotidien/pomodoro" data-cle="${cle}">${corps}</a>`)
           : `<div class="mq-premier" data-cle="${cle}">${corps}</div>`;
-  const n = S.affichage ? Math.max(1, (o.w >= 4 ? 2 : 1) * Math.max(1, o.h - 1)) : suite.length, cachees = suite.length - n;      // l'écran ne défile pas : le reste se compte
+  const n = S.affichage ? Math.max(1, Math.floor((o.w * Math.min(window.innerWidth, 1760)) / 12 / 262)) : suite.length, cachees = suite.length - n;      // l'écran ne défile pas : le reste se compte
   return `${nom}${gros}${suite.length ? `<div class="mq-puces">${suite.slice(0, n).map((x) => x.puce).join("")}${cachees > 0 ? `<em class="mq-plus">+ ${cachees}</em>` : ""}</div>` : ""}`;
 }
 
@@ -199,7 +201,8 @@ export function lignesJour(e) {
   if (j) l.push({ icone: j.icone || "cloud", titre: "Météo de demain", sous: `${val(j.min)}° / ${val(j.max)}°${j.pluie ? ` · pluie ${j.pluie} %` : ""}`, html: true, lien: "#/quotidien/meteo", cle: "aj-meteo" });
   return l;
 }
-let deplie = false;                         // « Encore 3 » touché : toute la journée, le temps de la page
+let deplie = false, toutPostit = false;     // « Encore 3 » touché : tout montrer, le temps de la page
+const suiteHtml = (quoi, tout, n) => `<button type="button" class="mq-lien mq-suite" data-action="accueil-suite" data-q="${quoi}" data-cle="suite-${quoi}" aria-expanded="${tout}">${tout ? "Voir moins" : `Encore ${n}`}${ic(tout ? "minus" : "plus")}</button>`;
 function aujourdhui(e, o) {
   const l = lignesJour(e), haut = o.lignes, tout = !S.affichage && deplie && l.length > haut, montre = l.length > haut && !tout ? l.slice(0, Math.max(1, haut - (S.affichage ? 0 : 1))) : l, suite = l.length - montre.length;
   const corps = (x) => `${ic(x.icone)}<span><b>${esc(x.titre)}</b><small>${x.html ? x.sous : esc(x.sous)}</small></span>`;
@@ -207,7 +210,7 @@ function aujourdhui(e, o) {
   return `<header><h2 class="mq-nom">Aujourd'hui</h2>${suite && S.affichage ? `<em class="mq-plus">+ ${suite}</em>` : ""}</header>
     ${vide ? `<p class="mq-calme">Rien de prévu aujourd'hui.</p>` : ""}
     <ul class="mq-lignes">${montre.slice(0, vide && S.affichage ? Math.max(0, haut - 1) : undefined).map((x) => `<li class="${x.vif ? "jour-j" : ""}" data-cle="${esc(x.cle)}">${S.affichage ? `<div>${corps(x)}</div>` : x.action ? `<button type="button" data-action="${x.action}">${corps(x)}</button>` : `<a href="${x.lien}">${corps(x)}</a>`}</li>`).join("")}</ul>
-    ${!S.affichage && (suite || tout) ? `<button type="button" class="mq-lien mq-suite" data-action="accueil-suite" data-cle="aj-suite" aria-expanded="${tout}">${tout ? "Voir moins" : `Encore ${suite}`}${ic(tout ? "minus" : "plus")}</button>` : ""}`;
+    ${!S.affichage && (suite || tout) ? suiteHtml("jour", tout, suite) : ""}`;
 }
 
 // ================================================================================================ raccourcis, tableau, outils
@@ -220,10 +223,10 @@ function raccourcis() {
       : `<div class="mq-repos"><p><b>Aucun raccourci.</b><span>Dans la recherche, touche l'étoile d'une page, d'une app, d'une routine ou d'un minuteur.</span></p>${btn("palette", "Choisir", { icone: "star" })}</div>`}`;
 }
 function tuilePostit(e, o) {
-  const corps = postit(e, S.affichage, (o.w >= 7 ? 3 : 2) + (window.innerWidth >= 1200 ? 1 : 0));
+  const n = S.affichage ? (o.w >= 7 ? 3 : 2) + (window.innerWidth >= 1600 ? 1 : 0) : toutPostit ? 10 : 4, corps = postit(e, S.affichage, n), reste = S.affichage ? 0 : caches(e, 4);
   if (S.affichage) return corps || `<p class="mq-calme">${ic("sticky-note")}Aucun post-it : ajoute-en un depuis ton téléphone.</p>`;
   return `<div class="bande-tableau"><header><h2 class="mq-nom">Post-it</h2>${btn("tb-ouvrir", "Ajouter", { icone: "plus", classe: "discret", d: { o: "notes", n: 1 } })}${btn("tb-ouvrir", "", { icone: "pencil", classe: "rond discret", d: { o: "notes" }, titre: "Modifier le tableau" })}</header>
-    ${corps || `<p class="mq-calme">Un mot pour la maison, une date à attendre : ils s'affichent ici et sur l'écran de la tour.</p>`}</div>`;
+    ${corps || `<p class="mq-calme">Un mot pour la maison, une date à attendre : ils s'affichent ici et sur l'écran de la tour.</p>`}${reste ? suiteHtml("postit", toutPostit, reste) : ""}</div>`;
 }
 function minuteurs(e) {
   if (S.affichage) return favorisHtml(e, boutonsEcran(e) + boutonEcran(e) + boutonJeux(e));
@@ -232,7 +235,7 @@ function minuteurs(e) {
 function outils(e) {
   const s = laScene(e), p = pomodoro(e);
   const b = (icone, nom, o) => (o.lien ? `<a href="${o.lien}" data-cle="${o.cle}">${ic(icone)}<span>${nom}</span>${o.plus || ""}</a>` : `<button type="button" data-action="${o.action}" data-cle="${o.cle}">${ic(icone)}<span>${nom}</span></button>`);
-  return `<h2 class="mq-nom">Outils</h2><nav class="mq-outils" aria-label="Outils">
+  return `<h2 class="mq-nom">Outils</h2><nav class="mq-acces" aria-label="Outils">
     ${b("timer", "Minuteur et réveil", { action: "horloge-ouvrir", cle: "bh-horloge" })}${b("list-todo", "Rappels", { action: "rappels-ouvrir", cle: "bh-rappels" })}${b("message-circle", "Parler à la tour", { action: "parler-ouvrir", cle: "bande-parler" })}
     ${b("tv", "Écran de la tour", { lien: "#/ecran", cle: "bh-ecran" })}${b("shopping-basket", "Courses", { lien: "#/quotidien/courses", cle: "bh-courses" })}${b("coffee", "Pomodoro", { lien: "#/quotidien/pomodoro", cle: "bh-pomodoro", plus: p.jour.n ? `<em title="Phases de travail aujourd'hui">${p.jour.n}</em>` : "" })}
     ${b("cake", "Dates", { lien: "#/quotidien/dates", cle: "bh-dates" })}${b("cloud-sun", "Météo", { lien: "#/quotidien/meteo", cle: "bh-meteo" })}${b("sunrise", "Rapport du matin", { action: "matin-ouvrir", cle: "bh-matin" })}
@@ -248,7 +251,7 @@ function donnees(e) {
   if (!d || d.disponible === false || !p || !fini(p.octets)) return entiere("#/reglages/donnees", `<h2 class="mq-nom">Données 4G</h2><p class="mq-calme">Pas encore mesurées.</p>`);
   const [v, u] = volume(p.octets).split(" "), reste = fini(p.jours_restants) ? `reste ${pluriel(p.jours_restants, "jour")}` : "";
   return entiere("#/reglages/donnees", `<header><h2 class="mq-nom">Données 4G</h2><small>${esc(reste)}</small></header>
-    <p class="mq-valeur"><b class="chiffre">${esc(v)}</b><span>${esc(u || "")}${go ? ` sur ${esc(go)} Go` : " ce mois-ci"}</span></p>${go ? jauge(p.pourcent, p.pourcent >= 100 ? "crit" : p.pourcent >= 80 ? "warn" : "accent") : ""}`);
+    <p class="mq-valeur"><b class="chiffre">${esc(v.replace(/,0$/, ""))}</b><span>${esc(u || "")}${go ? ` sur ${esc(go)} Go` : " ce mois-ci"}</span></p>${go ? jauge(p.pourcent, p.pourcent >= 100 ? "crit" : p.pourcent >= 80 ? "warn" : "accent") : ""}`);
 }
 function stockage(e) {
   const l = e.noeuds.filter((n) => n.en_ligne).flatMap((n) => (n.disques || []).filter((d) => d.point !== "/")), total = l.reduce((s, d) => s + d.total, 0), utilise = l.reduce((s, d) => s + d.utilise, 0);
@@ -272,7 +275,7 @@ function apps(e) {
   const toutes = e.noeuds.flatMap((n) => (n.apps || []).map((a) => ({ ...a, la: n.en_ligne }))), actives = toutes.filter((a) => a.la && a.etat === "actif"), arret = toutes.filter((a) => a.etat !== "actif" && a.etat !== "suspendue").length, susp = toutes.filter((a) => a.etat === "suspendue").length;
   const nom = (a) => appCatalogue(a.id)?.nom || a.id;
   return entiere("#/apps", `<h2 class="mq-nom">Apps</h2><p class="mq-valeur"><b class="chiffre">${actives.length}</b><span>en marche${arret ? ` · ${arret} à l'arrêt` : ""}${susp ? ` · ${pluriel(susp, "suspendue")}` : ""}</span></p>
-    ${actives.length ? `<p class="mq-icones">${actives.slice(0, 5).map((a) => `<span class="app-icone mini" title="${esc(nom(a))}">${ic(appCatalogue(a.id)?.icone || "container")}</span>`).join("")}${actives.length > 5 ? `<span class="app-icone mini plus">+${actives.length - 5}</span>` : ""}</p>` : ""}
+    ${actives.length ? `<p class="mq-icones">${actives.slice(0, 4).map((a) => `<span class="app-icone mini" title="${esc(nom(a))}">${ic(appCatalogue(a.id)?.icone || "container")}</span>`).join("")}${actives.length > 4 ? `<span class="app-icone mini plus">+${actives.length - 4}</span>` : ""}</p>` : ""}
     <p class="mq-pied">${e.minecraft ? `${ic("pickaxe")}<span>${esc(texteMinecraft(e.minecraft))}</span>` : `<span>${actives.length ? esc(actives.slice(0, 3).map(nom).join(" · ")) : "Installe ta première app."}</span>`}</p>`);
 }
 function ventilo(e) {
@@ -297,13 +300,13 @@ export function plan(e) {
   return { ...placer(l, cols, S.affichage ? rangsEcran() : 999), cols };
 }
 export function mosaique(e, ligne = false) {
-  const p = plan(e), px = S.affichage ? (window.innerHeight - (window.innerHeight <= 640 ? 130 : 190) - (ligne ? 54 : 0)) / Math.max(1, p.rangs) : 0;
+  const p = plan(e), px = S.affichage ? (window.innerHeight - (window.innerHeight <= 640 ? 130 : window.innerHeight <= 860 ? 160 : 190) - (ligne ? 54 : 0)) / Math.max(1, p.rangs) : 0;
   const html = p.places.map((x, i) => {
-    const o = { ...x, lignes: S.affichage ? Math.max(1, Math.floor((x.h * px - 46) / (window.innerHeight <= 640 ? 35 : 43))) : x.t === "g" ? 7 : 4 };
+    const o = { ...x, lignes: S.affichage ? Math.max(1, Math.floor((x.h * px - 46) / (window.innerHeight <= 860 ? 36 : 56))) : x.t === "g" ? 7 : 4 };
     const nue = S.affichage && SANS_CADRE.includes(x.id);
     return `<article class="${nue ? "mq nue" : "carte mq"} mq-${x.id}${x.id === "maintenant" && enCours(e).length ? " vif" : ""} t-${x.t}" data-cle="mq-${x.id}" aria-label="${esc(TUILES[x.id][0])}" style="--i:${i};grid-area:${x.r + 1}/${x.c + 1}/span ${x.h}/span ${x.w}">${DESSINS[x.id](e, o)}</article>`;
   }).join("");
   return { html: `<section class="mosaique c${p.cols}" data-cle="mosaique" style="--rangs:${p.rangs}">${html || `<p class="mq-calme">Toutes les tuiles sont masquées. Touche « Arranger » pour en remettre.</p>`}</section>`, montrees: p.places.map((x) => x.id) };
 }
 export const montree = (id, e = S.etat) => Boolean(e) && plan(e).places.some((x) => x.id === id);
-export const actionsTuiles = { "accueil-suite"() { deplie = !deplie; }, "accueil-pret"({ a }) { return TOUT_PRETS.includes(a) ? ACTIONS[a][2]() : undefined; } };
+export const actionsTuiles = { "accueil-suite"({ q }) { if (q === "postit") toutPostit = !toutPostit; else deplie = !deplie; }, "accueil-pret"({ a }) { return TOUT_PRETS.includes(a) ? ACTIONS[a][2]() : undefined; } };
