@@ -98,7 +98,8 @@ const FAUX_AC = () => {
       const tap = async (x, y) => { let [cx, cy] = await versEcran(p, x, y);
         // 1.0.56 : la page Agents est plus longue (missions programmées) : le point visé doit être dans la fenêtre
         const h = p.viewportSize().height;
-        if (cy < 0 || cy > h - 4) { await p.evaluate((dy) => { (document.scrollingElement || document.documentElement).scrollBy(0, dy); document.querySelectorAll('main, .contenu, .page').forEach((e) => e.scrollBy && e.scrollBy(0, dy)); }, cy - h / 2); await pause(300); [cx, cy] = await versEcran(p, x, y); } if (nom === 'telephone') await p.touchscreen.tap(cx, cy); else await p.mouse.click(cx, cy); };
+        // 1.0.74 : le bas de la fenêtre du téléphone est pris par le menu (et la rangée de favoris) : on ne vise jamais dessous
+        if (cy < 0 || cy > h * 0.7) { await p.evaluate((dy) => { (document.scrollingElement || document.documentElement).scrollBy(0, dy); document.querySelectorAll('main, .contenu, .page').forEach((e) => e.scrollBy && e.scrollBy(0, dy)); }, cy - h / 2); await pause(300); [cx, cy] = await versEcran(p, x, y); } if (nom === 'telephone') await p.touchscreen.tap(cx, cy); else await p.mouse.click(cx, cy); };
       if (nom === 'pc') {
         let b = await p.evaluate(() => { const e = document.querySelector('[data-action="ag-sons"]'); return { la: !!e, presse: e?.getAttribute('aria-pressed'), cle: localStorage.getItem('ydz_bureaux_sons'), ctx: window.__contextes,
           voisin: !!e && !!document.querySelector('[data-action="ag-plein"]') && Math.abs(e.getBoundingClientRect().top - document.querySelector('[data-action="ag-plein"]').getBoundingClientRect().top) < 2,
