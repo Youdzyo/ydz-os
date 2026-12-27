@@ -4,6 +4,29 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.74] — 2026-12-27 — Tableau de bord et thèmes
+
+### Ajouté
+- `css/themes.css` (toutes les couleurs : huit teintes, thèmes clair et sombre), `js/theme-tot.js` (thème posé avant le premier affichage, sans script en ligne), `js/apparence.js` (quatre modes par appareil, défaut de la tour).
+- `js/palette.js` (recherche globale), `favoris.py` et `js/favoris.js` (douze favoris, type et référence seulement), `playlists.py` et `js/playlists.js` (huit playlists, plages matin et soir, action « playlist » des routines), flash info complété dans `infos.py`.
+- `css/briques.css`, `js/briques.js` : briques réutilisables de l'interface.
+- Sections « playlists », « favoris » et « apparence » dans `transfert.py`, par les fonctions de validation des routes.
+- Routes `/api/favoris*`, `/api/playlists*`, `/api/apparence*` : lecture au niveau « lecture », changements au niveau « action », refusées aux visiteurs, au mode Invités, à l'invité temporaire, aux jetons et aux pairs.
+
+### Changé
+- Teintes : « ambre » et « sauge » retirées (trop proches des couleurs d'état) ; un appareil qui les avait choisies passe à « mousse » et « lagon ». Nouvelles : mousse, lagon, indigo, ardoise.
+- Menu de gauche, titres de page à 390 px, page météo et rapport du matin de l'écran, pied de page : cinq défauts d'affichage corrigés.
+
+### Sécurité et fiabilité (relecture indépendante, constats A74)
+- A74-01 : la révision des favoris ne laisse plus rien deviner d'une routine non marquée. A74-03, A74-06 : récents et cache de la recherche vidés au verrouillage, à la déconnexion et à l'entrée en mode Invités.
+- A74-02 : un flash à heure fixe pendant la nuit de l'écran est annoncé d'avance et laisse une trace. A74-07 : « Lire les titres » respecte l'économie de données.
+- A74-05 : l'état du mode Invités ne porte plus la playlist en cours. A74-08 : le sujet d'une adresse de notification est masqué dans `/api/diagnostic` et `/api/notifications` pour l'écran sans code.
+- A74-04, A74-09 à A74-11 : thème pendant la nuit de l'écran, teintes, favoris sur PC, page Réseau à 1024 × 600.
+- Limites connues : non essayé sur un vrai Pi ni un iPhone ; voix simulée.
+
+### Tests
+- Nouveaux : `1.0.74-themes.py`, `1.0.74-themes.cjs`. `1.0.66-sante.cjs` S1 rendu déterministe.
+
 ## [1.0.73] — 2026-12-27 — Home lab et sécurité
 
 ### Ajouté
