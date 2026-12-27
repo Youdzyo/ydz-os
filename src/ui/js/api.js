@@ -369,8 +369,9 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       const d = JSON.parse(donnees);
       if (type === "etat" || type === "ecart") { etat = type === "etat" ? d : appliquer(etat, d); finSonde(); lien(true); surEtat(structuredClone(etat)); /* la page écrit parfois dans l'état : jamais dans celui-ci */ } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
     };
-    // la tour bat au moins toutes les 15 s : 40 s de silence, c'est une connexion morte (téléphone qui change de réseau)
-    const garde = setInterval(() => { if (Date.now() - entendu > 40000) ctl.abort(); }, 10000);
+    // la tour bat au moins toutes les 15 s : 25 s de silence, c'est une connexion morte (téléphone qui change de réseau).
+    // B73-01 : regardé toutes les 5 s, pour qu'une sonnerie ou une alerte ne reste pas plus de 30 s sans arriver.
+    const garde = setInterval(() => { if (Date.now() - entendu > 25000) ctl.abort(); }, 5000);
     (async () => {
       const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}`, "X-YDZ-Flux": "ecarts" }, signal: ctl.signal, cache: "no-store" });
       if (!rep.ok || !rep.body) throw new Error(String(rep.status));
@@ -386,6 +387,7 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       }
     })().catch(() => {}).finally(() => {
       clearInterval(garde);
+      ctl.abort();                                            // B73-02 : sorti sur une erreur de lecture ou de rendu : la place est rendue à la tour
       if (source !== moi) return;                             // fermé par nous
       // coupé : session finie (la relecture le dira et reverrouillera), tour qui redémarre, trop de pages ouvertes
       source = null;

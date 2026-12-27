@@ -886,6 +886,19 @@ def section_verrou():
     e.s.m += 13 * 3600
     e.h.auth.sessions[e.sess]["signe"] = e.s.m
     verifier("V9", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "et une session de plus de 12 heures, même page ouverte et « Jamais »")
+    # B73-03 : une lecture, même de niveau « action » ou sous preuve forte, ne repousse jamais le verrou ; une action, si
+    e = Essai()
+    j, codes = e.sess, []
+    for _ in range(19):
+        e.s.m += 50
+        codes.append([e.req("GET", ch, None, token=j)[0] for ch in ("/api/activite", "/api/diagnostic", "/api/wol/cle", "/api/apps/minecraft/journal")])
+    morte = not e.h.auth.valid(j)
+    e = Essai()
+    j = e.sess
+    for _ in range(19):
+        e.s.m += 50
+        e.req("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60}, token=j)
+    verifier("V12", morte and 200 in codes[0] and 401 not in codes[0] + codes[16] and codes[-1] == [401] * 4 and e.h.auth.valid(j), "quatre lectures de niveau « action » relues toutes les 50 s : la session se ferme quand même après 15 minutes ; une vraie action la garde", (morte, codes[0], codes[16], codes[-1]))
     # le verrouillage ne coupe ni une routine en cours (1.0.71), ni la scène de l'écran (1.0.72)
     e = Essai()
     e.tel("POST", "/api/routines", {"action": "routine", "nom": "Longue", "icone": "moon", "actions": [{"type": "attendre", "minutes": 10}, {"type": "message", "texte": "Fin de la routine", "minutes": 5}]})

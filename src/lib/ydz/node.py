@@ -55,7 +55,7 @@ def preuve_forte(node, ctx, activite=True):
         return True
     if not node.hub:
         return bool(ctx.get("sig"))
-    return node.hub.auth.valid(ctx.get("token"), activite=activite)
+    return node.hub.auth.valid(ctx.get("token"), activite=activite and not ctx.get("sans_geste"))   # B73-03 : une lecture ne repousse rien
 
 
 def refus_preuve_forte(node, quoi):
@@ -269,7 +269,8 @@ class Node:
                                     "pour consulter la tour depuis le réseau.", "pin_non_defini")
             raise ApiError(401, "Code PIN demandé.", "pin_requis")
         if acces == "action" and self.hub:
-            if self.hub.auth.valid(ctx.get("token"), activite=True):   # une action repousse le verrou d'inactivité
+            # une action repousse le verrou d'inactivité ; une lecture (GET), même de niveau « action », jamais (B73-03)
+            if self.hub.auth.valid(ctx.get("token"), activite=not ctx.get("sans_geste")):
                 return
             if not self.hub.auth.pin_set:
                 raise ApiError(403, "Aucun code PIN n'est défini. Choisis-en un sur l'écran de la tour "
@@ -291,6 +292,10 @@ class Node:
         return code, data
 
     def _dispatch(self, method, path, query, body, ctx):
+        if method == "GET":
+            # B73-03 : aucune lecture ne compte comme un geste, sinon une page qui relit en boucle (« Suivre le journal »)
+            # garderait la session ouverte à la place de la personne. Copie : la marque ne suit pas le contexte de l'appelant.
+            ctx = dict(ctx, sans_geste=True)
         found = False
         for m, rx, acces, hub_only, fn in ROUTES:
             mt = rx.match(path)
