@@ -161,13 +161,15 @@ const DEFAUTS = () => {
           const p = d.placer(l, cols, rangs), pris = new Set(); n++;
           for (const t of p.places) { if (t.c < 0 || t.c + t.w > cols || t.r + t.h > Math.min(rangs, p.rangs)) pb.push(['hors grille', t, cols, rangs]); for (let r = t.r; r < t.r + t.h; r++) for (let c = t.c; c < t.c + t.w; c++) { const q = `${r},${c}`; if (pris.has(q)) pb.push(['superposées', t]); pris.add(q); } const [w, h] = d.mesure(t.id, t.t, cols, rangs === 7); if (t.w < w || t.h < h) pb.push(['rétrécie', t]); }
           const voulues = l.filter((y) => y[1] !== 'non').map((y) => y[0]).sort().join(), rendues = [...p.places.map((y) => y.id), ...p.hors].sort().join();
+          const vide = (c, r, w, h) => { for (let y = r; y < r + h; y++) for (let z = c; z < c + w; z++) if (pris.has(`${y},${z}`)) return false; return true; };
+          for (const t of p.places) if (t.c + t.w < cols && vide(t.c + t.w, t.r, 1, t.h) || t.c > 0 && vide(t.c - 1, t.r, 1, t.h) || t.r + t.h < p.rangs && vide(t.c, t.r + t.h, t.w, 1)) pb.push(['trou à côté de', t, cols]);
           if (voulues !== rendues) pb.push(['perdue', voulues, rendues]); if (rangs === 999 && p.hors.length) pb.push(['hors sans raison', p.hors]);
         }
       }
       const e1024 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 6), e1280 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 7), e1920 = d.placer(d.origine('ecran').filter(([i]) => i !== 'outils'), 12, 8), plein = (p, n2) => p.places.reduce((s, t) => s + t.w * t.h, 0) === 12 * n2;
       return { n, pb: pb.slice(0, 3), a: e1024.places.map((t) => t.id), b: e1280.places.map((t) => t.id), pleins: [plein(e1024, 6), plein(e1280, 7), plein(e1920, 8), plein(d.placer(d.origine('pc'), 12), d.placer(d.origine('pc'), 12).rangs), d.placer(d.origine('tel'), 2).places.reduce((s, t) => s + t.w * t.h, 0) === 2 * d.placer(d.origine('tel'), 2).rangs] };
     });
-    verifier('G1', g.n === 3600 && !g.pb.length, '3 600 rangements au hasard : aucune tuile perdue, superposée, rétrécie ni hors de la grille', g.pb);
+    verifier('G1', g.n === 3600 && !g.pb.length, '3 600 rangements au hasard : aucune tuile perdue, superposée, rétrécie ni hors de la grille ; aucun trou qu\'une voisine aurait pu combler', g.pb);
     const NEUF = ['tour', 'maintenant', 'aujourdhui', 'raccourcis', 'niveau', 'donnees', 'postit', 'minuteurs'];
     verifier('G2', JSON.stringify(g.a) === JSON.stringify(NEUF) && ['stockage', 'reseau', 'apps', 'ventilo'].every((x) => g.b.includes(x)) && NEUF.every((x) => g.b.includes(x)) && g.pleins.every(Boolean), 'dispositions d\'origine : pas une case vide ; à 1024 × 600, favoris ET minuteurs tiennent', g);
 

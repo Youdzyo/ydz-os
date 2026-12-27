@@ -69,7 +69,7 @@ verifier("L4", codes == [400] * len(corps), "appareil inconnu, champ en trop ou 
 c, r = e.tel("POST", R, {"appareil": "pc", "tuiles": TOUT})
 verifier("L5", c == 200 and set(r["accueil"]) == {"tel", "pc"} and len(json.dumps(r["accueil"]["pc"])) < 260, "une disposition par appareil ; toutes les tuiles : moins de 260 octets", len(r["accueil"]["pc"]))
 c, r = e.tel("POST", R, {"appareil": "tel", "origine": True})
-verifier("L6", c == 200 and set(r["accueil"]) == {"pc"} and e.tel("POST", R, {"appareil": "pc", "origine": True})[1]["accueil"] is None, "« Remettre d'origine » n'efface que cet appareil")
+verifier("L6", c == 200 and set(r["accueil"] or {}) == {"pc"} and e.tel("POST", R, {"appareil": "pc", "origine": True})[1]["accueil"] is None, "« Remettre d'origine » n'efface que cet appareil")
 abimes = ["x", 5, [], {"tel": "x"}, {"tel": [["tour", "p"], ["tour", "p"]]}, {"tel": [["<img src=x>", "p"]]}, {"autre": TOUT}]
 rendus = []
 for x in abimes:
