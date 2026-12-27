@@ -363,7 +363,7 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     await p.waitForFunction(() => /Cet album est vide/.test(document.querySelector('.cp-vide')?.innerText || '') && !document.querySelector('.cp-calque'), null, { timeout: 8000 }).catch(() => {});
     await p.mouse.click(640, 200);
     await pause(1500);
-    r = await p.evaluate(() => ({ t: document.querySelector('.cp-vide')?.innerText, heure: !!document.querySelector('.cp-heure'), calques: document.querySelectorAll('.cp-calque').length, galerie: !!document.querySelector('.galerie'), autres: !!document.querySelector('.noeuds') }));
+    r = await p.evaluate(() => ({ t: document.querySelector('.cp-vide')?.innerText, heure: !!document.querySelector('.cp-heure'), calques: document.querySelectorAll('.cp-calque').length, galerie: !!document.querySelector('.galerie'), autres: !!document.querySelector('.mosaique') }));
     verifier('A65b', r.t === 'Cet album est vide.' && r.heure && !r.calques && !r.galerie && !r.autres, 'A65-03b : album vidé pendant que le cadre le joue : plus aucune photo, l\'horloge et « Cet album est vide »', JSON.stringify(r));
     await capture(p, 'cadre-album-vide-tour.png');
     await p.context().close();
@@ -506,7 +506,7 @@ const VUE = () => ({ ouverte: !!document.querySelector('.galerie > *'), courante
     await p.goto(demo('matin=1&photo_jour=1&page=1&photos=0'));
     await pret(p);
     await pause(600);
-    verifier('J3', await p.evaluate(() => !document.querySelector('.photo-jour') && !!document.querySelector('.noeuds, .matin')), 'aucune photo dans le cadre : pas de page vide');
+    verifier('J3', await p.evaluate(() => !document.querySelector('.photo-jour') && !!document.querySelector('.mosaique, .matin')), 'aucune photo dans le cadre : pas de page vide');
     // sans défilement : le rapport du matin et la photo du jour alternent
     r = await p.evaluate(async () => {
       const m = await import('/js/vues/accueil.js'), { S } = await import('/js/noyau.js');

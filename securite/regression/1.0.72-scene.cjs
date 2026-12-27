@@ -160,9 +160,9 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     q.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) lectures.push(r.method() + ' ' + u.pathname); });
     await T.ctx.addInitScript((j) => sessionStorage.setItem('ydz_jeton', j), jeton);
     await q.goto(`${B}/#/accueil`); await pret(q);
-    await q.waitForSelector('.sc-bande .sc-niveau'); await q.waitForSelector('.sc-astuce', { timeout: 8000 });
+    await q.waitForSelector('.mq-niveau .sc-rond'); await q.waitForSelector('.sc-astuce', { timeout: 8000 });
     let e = await dire();
-    verifier('F1', /Niveau \d/.test(await texte(q, '.sc-bande')) && /Le saviez-vous/.test(await texte(q, '.sc-bande')) && e.octets <= 300 && !lectures.some((l) => l.startsWith('GET /api/scene')), `accueil : niveau, série, astuce, sans lecture de plus ; bloc « scene » : ${e.octets} octets`, [await texte(q, '.sc-bande'), lectures]);
+    verifier('F1', /Niveau \d/.test(await texte(q, '.mq-niveau')) && /Le saviez-vous/.test(await texte(q, '.mq-astuce')) && e.octets <= 300 && !lectures.some((l) => l.startsWith('GET /api/scene')), `accueil : niveau, série, astuce, sans lecture de plus ; bloc « scene » : ${e.octets} octets`, [await texte(q, '.mq-niveau'), lectures]);
 
     // --- le chat
     await q.tap('.sc-liens a[href="#/scene/chat"]'); await q.waitForSelector('[data-action="sc-remplir"]:not([disabled])');
@@ -362,8 +362,8 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       await d.evaluate(() => import('/js/noyau.js').then((m) => m.rendre())); await pause(250);
       pages[`jeu ${g}`] = await d.evaluate(DEFAUTS, '.scene'); await capture(d, `tel-jeu-${g}.png`); await d.tap('[data-action="mj-fermer"]');
     }
-    await d.evaluate(() => { location.hash = '#/accueil'; }); await d.waitForSelector('.sc-bande'); await pause(500); pages.accueil = await d.evaluate(DEFAUTS, '.sc-bande');
-    await d.evaluate(() => document.querySelector('.sc-bande').scrollIntoView({ block: 'center' })); await pause(200); await capture(d, 'tel-accueil-niveau.png');
+    await d.evaluate(() => { location.hash = '#/accueil'; }); await d.waitForSelector('.mq-astuce'); await pause(500); pages.accueil = await d.evaluate(DEFAUTS, '.mosaique');
+    await d.evaluate(() => document.querySelector('.mq-niveau').scrollIntoView({ block: 'center' })); await pause(200); await capture(d, 'tel-accueil-niveau.png');
     await d.evaluate(() => { location.hash = '#/agents'; }); await d.waitForSelector('[data-action="ag-perso"]'); await pause(900); await d.tap('[data-action="ag-perso"]'); await d.waitForSelector(D + '.sc-bureaux'); await pause(400);
     await d.evaluate(() => document.querySelector('.sc-bureaux').scrollIntoView({ block: 'center' })); pages.editeur = await d.evaluate(DEFAUTS, D.trim() + ' .sc-bureaux'); await capture(d, 'tel-agent-apparence.png');
     await D1.ctx.close();
@@ -386,7 +386,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
       const X = await ouvrir({ viewport: { width: w, height: h }, hasTouch: true }, `écran ${w}`), x = X.p;
       await x.goto(`${B}/?demo=1&affichage=1&rotation=0`); await pret(x); await x.waitForSelector('[data-action="sc-ecran-jeux"]', { timeout: 15000 }); await pause(500);
-      const accueil = await x.evaluate(DEFAUTS, '.tableau-ecran'); await capture(x, `ecran-${w}-accueil.png`);
+      const accueil = await x.evaluate(DEFAUTS, '.mosaique'); await capture(x, `ecran-${w}-accueil.png`);
       await x.tap('[data-action="sc-ecran-jeux"]'); await x.waitForSelector('.sc-ecran [data-action="mj-ouvrir"]'); await pause(300); await capture(x, `ecran-${w}-jeux.png`);
       ecrans[w] = [accueil, await x.evaluate(DEFAUTS, '.sc-ecran')];
       for (const g of ['2048', 'paires', 'morpion']) {

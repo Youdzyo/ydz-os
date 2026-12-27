@@ -352,7 +352,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       const X = await ouvrir({ viewport: { width: w, height: h }, hasTouch: true }, `écran ${w}`), x = X.p;
       await x.goto(`${B}/?demo=1&affichage=1&rotation=0`); await pret(x); await x.waitForSelector('[data-action="rt-ouvrir-ecran"]', { timeout: 15000 });
       await pause(500);
-      const accueil = await x.evaluate(DEFAUTS, '.tableau-ecran'); await capture(x, `ecran-${w}-accueil.png`);
+      const accueil = await x.evaluate(DEFAUTS, '.mosaique'); await capture(x, `ecran-${w}-accueil.png`);
       await x.tap('[data-action="rt-ouvrir-ecran"]'); await x.waitForSelector('.rt-ecran .rt-bouton'); await pause(500);
       const bas = await x.evaluate(() => Math.max(...[...document.querySelectorAll('.rt-ecran .rt-bouton')].map((b) => b.getBoundingClientRect().bottom)) <= innerHeight);
       ecrans[w] = [accueil, await x.evaluate(DEFAUTS, '.rt-ecran'), bas]; await capture(x, `ecran-${w}-routines.png`);

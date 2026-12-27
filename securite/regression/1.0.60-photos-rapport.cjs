@@ -168,7 +168,7 @@ const DEBORDE = (largeur) => ({
       const ph = document.querySelector('.cp-calque.visible .cp-photo');
       const z = (s) => Number(getComputedStyle(document.querySelector(s) || document.body).zIndex) || 0;
       return { photo: document.querySelector('.cp-calque.visible')?.dataset.photo, w: ph?.naturalWidth, src: (ph?.getAttribute('src') || '').replace(location.origin + '/', '').slice(0, 11), fit: ph ? getComputedStyle(ph).objectFit : '',
-        heure: !!document.querySelector('.cp-heure.bas-droite'), autres: !!document.querySelector('.noeuds, .accueil-tete'), z: z('.cadre-photo') };
+        heure: !!document.querySelector('.cp-heure.bas-droite'), autres: !!document.querySelector('.mosaique, .accueil-tete'), z: z('.cadre-photo') };
     });
     verifier('E1', r.photo === id && r.w === 48 && r.src === 'api/photos/' && r.fit === 'contain' && r.heure && !r.autres && r.z < 4,
       'écran de la tour : seulement le cadre, photo entière (contain) chargée par son cookie, horloge, photo illisible sautée', JSON.stringify(r));
