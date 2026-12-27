@@ -179,9 +179,9 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await pause(2300);
     const apres = await q.evaluate(() => document.querySelector('.jn-cadran b').textContent);
     const mode1 = (await req('GET', '/api/mode')).j.actif;
-    const past = await attendre(() => p.evaluate(() => { const l = [...document.querySelectorAll('.mode-ecran .pastille-mode')]; return l.length === 1 && /Travail/.test(l[0].textContent); }), 5000);
+    const past = await attendre(() => p.evaluate(() => { const m = document.querySelector('.mq-maintenant'); return !document.querySelector('.mode-ecran .pastille-mode, .mq-maintenant .pastille-mode') && (m?.textContent.match(/travail/gi) || []).length === 1 && /29:|30:/.test(m.textContent);      /* 1.0.75 : dans « Maintenant » */ }), 5000);
     verifier('Q6', /^(30:0[01]|29:5\d)$/.test(r.r || '') && /^29:5\d$/.test(apres) && mode1 === 'travail' && past.r, "démarrer : le temps descend, mode Normal remplacé par Travail, une seule pastille sur l'écran", { a: r.r, apres, mode1 });
-    await p.click('.jn-pastille');
+    await p.click('.mq-maintenant [data-action="jn-ecran"]');
     const page = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-pomodoro .jn-cadran.travail'))), 3000);
     await dire({ phase: 0 });
     const ph = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-pomodoro .jn-cadran.pause'))), 6000);

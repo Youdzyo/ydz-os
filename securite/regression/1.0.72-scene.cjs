@@ -165,7 +165,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('F1', /Niveau \d/.test(await texte(q, '.mq-niveau')) && /Le saviez-vous/.test(await texte(q, '.mq-astuce')) && e.octets <= 300 && !lectures.some((l) => l.startsWith('GET /api/scene')), `accueil : niveau, série, astuce, sans lecture de plus ; bloc « scene » : ${e.octets} octets`, [await texte(q, '.mq-niveau'), lectures]);
 
     // --- le chat
-    await q.tap('.sc-liens a[href="#/scene/chat"]'); await q.waitForSelector('[data-action="sc-remplir"]:not([disabled])');
+    await q.tap('[data-cle="sc-l-chat"]'); await q.waitForSelector('[data-action="sc-remplir"]:not([disabled])');
     await q.tap('[data-action="sc-remplir"]'); await q.waitForSelector('[data-action="sc-remplir"][disabled]');
     e = await dire();
     const verrouille = await q.evaluate(() => document.querySelector('[data-action="sc-habiller"][data-v="couronne"]').disabled);

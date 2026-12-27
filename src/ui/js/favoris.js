@@ -118,7 +118,7 @@ export async function lancer(id) {
 }
 
 // ------------------------------------------------------------------------------------------------ dessin
-export const bouton = (f, { classe = "" } = {}) => `<button type="button" class="favori ${classe}${f.permis ? "" : " non"}" data-action="favori" data-id="${f.id}" data-cle="fav-${f.id}" title="${esc(f.permis ? f.nom : f.raison)}"${f.permis ? "" : ` aria-label="${esc(`${f.nom} : ${f.raison}`)}"`}>
+export const bouton = (f, { classe = "" } = {}) => `<button type="button" class="favori ${classe}${f.permis ? "" : " non"}" data-action="favori-lancer" data-id="${f.id}" data-cle="fav-${f.id}" title="${esc(f.permis ? f.nom : f.raison)}"${f.permis ? "" : ` aria-label="${esc(`${f.nom} : ${f.raison}`)}"`}>
   ${ic(f.icone)}<span>${esc(f.nom)}</span>${f.court ? `<small>${esc(f.court)}</small>` : ""}</button>`;
 export function etoile(type, ref, nom) {
   const oui = Boolean(estEpingle(type, ref));
@@ -181,7 +181,7 @@ export function ouvrirFavoris() {
   });
 }
 export const actionsFavoris = {
-  favori({ id }) { return lancer(id); },
+  "favori-lancer"({ id }) { return lancer(id); },      // 1.0.75 : « favori » était aussi l'étoile du catalogue : sur la page Apps, la barre ne lançait rien
   "favori-basculer"({ t, r }) { return NOMS_TYPES[t] && RE_REF.test(r || "") ? basculer(t, r) : undefined; },
   "favoris-ouvrir"() { ouvrirFavoris(); },
 };
