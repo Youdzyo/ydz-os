@@ -97,6 +97,14 @@ def _entier(v, maxi=1000000):
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maxi else 0
 
 
+def compte_lisible(statut):
+    """1.0.70 : le statut dit-il vraiment combien de joueurs sont là ? `resume` affiche 0 quand il ne le dit pas ; arrêter le serveur
+    demande une certitude."""
+    j = statut.get("players") if isinstance(statut, dict) else None
+    v = j.get("online") if isinstance(j, dict) else None
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000000
+
+
 def resume(statut):
     """JSON de statut du serveur -> ce que YDZ affiche. 1.0.49 (G3-07) : chaque champ est vérifié (type, borne)."""
     statut = statut if isinstance(statut, dict) else {}
@@ -161,6 +169,7 @@ class Minecraft:
         self.stop = threading.Event()
         self.etat = None                  # None tant que l'app n'est pas installée
         self._noms = None                 # joueurs vus au tour précédent (None = premier tour)
+        self.lisible = False              # 1.0.70 : le dernier relevé donnait un vrai compte de joueurs
         self.suite = None                 # 1.0.70 : jeux.py suit chaque relevé (temps de jeu, serveur vide)
 
     def start(self):
@@ -179,11 +188,12 @@ class Minecraft:
     def installation(self):
         """(nœud, ip, état de l'app) du premier serveur Minecraft installé, ou None."""
         own = self.hub.node.name
-        for n in self.hub.nodes(self.hub.node.status()):
+        # 1.0.70 : la tour d'abord, et une liste d'apps mal formée (autre Pi) est ignorée
+        for n in sorted(self.hub.nodes(self.hub.node.status()), key=lambda n: n.get("nom") != own):
             if not n.get("en_ligne"):
                 continue
-            for a in n.get("apps", []):
-                if a.get("id") == "minecraft":
+            for a in n["apps"] if isinstance(n.get("apps"), list) else []:
+                if isinstance(a, dict) and a.get("id") == "minecraft":
                     ip = "127.0.0.1" if n["nom"] == own else (n.get("ip") or n.get("adresse"))
                     return n["nom"], ip, a.get("etat")
         return None
@@ -191,19 +201,22 @@ class Minecraft:
     def mesurer(self, pinger=ping):
         inst = self.installation()
         if not inst:
-            self.etat, self._noms = None, None
+            self.etat, self._noms, self.lisible = None, None, False
             self._suivre(None)
             return None
         noeud, ip, etat_app = inst
         res = {"en_ligne": False, "joueurs": 0, "max": 0, "noms": [], "version": None, "motd": None}
+        lisible = False
         if ip and etat_app in ("actif", "partiel"):
             try:
-                res = resume(pinger(ip, PORT))
+                brut = pinger(ip, PORT)
+                res = resume(brut)
+                lisible = compte_lisible(brut)
             except Exception:                 # serveur qui démarre, arrêté, ou réponse absurde : « hors ligne »
                 pass                          # (1.0.49 : toute exception, l'état est quand même mis à jour)
         res.update(noeud=noeud, maj=int(self.sys.now()))
         self._annoncer(res)
-        self.etat = res
+        self.etat, self.lisible = res, lisible
         self._suivre(res)
         return res
 

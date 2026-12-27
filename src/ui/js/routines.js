@@ -2,7 +2,7 @@
 // automatismes.py. Tout ce qui vient du démon (noms, textes) passe par esc(). Le démon revérifie tout ce qu'il reçoit.
 import { esc, ic } from "./outils.js";
 import { S, btn, toast, rendre } from "./noyau.js";
-import { agir } from "./api.js";
+import { agir, lire } from "./api.js";
 import { NOMS as MORCEAUX } from "./musique-partitions.js";
 import { visiter } from "./ecran.js";
 
@@ -64,21 +64,32 @@ export function phraseSi(d, o = {}) {
 }
 
 // ------------------------------------------------------------------------------------------------ écran de la tour
-/** Les routines marquées pour l'écran (bloc « routines » de l'état), revérifiées. */
-export const boutons = (e = S.etat) => liste(e?.routines?.ecran).filter((r) => r && /^[0-9a-f]{8}$/.test(r.id || "")).slice(0, 20)
+let lu = null, lecture = false, apres = 0;                  // dernière réponse ; lecture en cours ; pas de relecture avant
+/** Les routines marquées pour l'écran, revérifiées. L'état ne porte qu'une révision : la liste est relue seulement quand elle change. */
+export function boutons(e = S.etat) {
+  const r = e?.routines?.r;
+  if (typeof r !== "string") { lu = null; return []; }
+  if (lu?.revision !== r && !lecture && Date.now() >= apres) {
+    lecture = true;
+    apres = Date.now() + 2000;
+    lire("/api/routines?boutons=1").then((x) => { if (S.etat?.routines) lu = x; }, () => { apres = Date.now() + 10000; }).finally(() => { lecture = false; rendre(); });
+  }
+  return propres(lu?.ecran);
+}
+const propres = (l) => liste(l).filter((r) => r && /^[0-9a-f]{8}$/.test(r.id || "")).slice(0, 20)
   .map((r) => ({ id: r.id, nom: String(r.nom || "").slice(0, 30), icone: icone(r.icone), en_cours: r.en_cours === true }));
 export const bouton = (r) => `<button type="button" class="rt-bouton${r.en_cours ? " cours" : ""}" data-action="rt-ecran" data-id="${r.id}" data-c="${r.en_cours ? 1 : 0}" data-cle="rt-b-${r.id}">${ic(r.icone)}<span>${esc(r.nom)}</span>${r.en_cours ? `<small>En cours, toucher pour arrêter</small>` : ""}</button>`;
 export function pageRoutines(e) {
   const l = boutons(e);
   return `<section class="jn-ecran rt-ecran" data-cle="p-routines"><header>${btn("rt-retour", "Accueil", { icone: "chevron-left", classe: "discret" })}<h1>Routines</h1></header>
-    ${l.length ? `<div class="rt-boutons n${Math.min(l.length, 12)}">${l.slice(0, 12).map(bouton).join("")}</div>` : `<div class="jn-vide">${ic("workflow")}<p><b>Aucune routine pour cet écran.</b><br>Dans une routine, allume « Sur l'écran de la tour, sans code ».</p></div>`}</section>`;
+    ${l.length ? `<div class="rt-boutons n${l.length > 12 ? "20" : l.length}">${l.map(bouton).join("")}</div>` : `<div class="jn-vide">${ic("workflow")}<p><b>Aucune routine pour cet écran.</b><br>Dans une routine, allume « Sur l'écran de la tour, sans code ».</p></div>`}</section>`;
 }
 /** Le bouton de l'accueil de l'écran : seulement s'il y a quelque chose à montrer. */
 export const boutonEcran = (e = S.etat) => (boutons(e).length ? `<button type="button" class="jn-bouton rt-ouvre" aria-label="Routines" data-action="rt-ouvrir-ecran" data-cle="jn-p-routines">${ic("workflow")}<span>Routines</span></button>` : "");
 /** La bande de l'accueil du téléphone et du PC : les mêmes boutons, ou un simple lien tant qu'aucune routine n'est marquée. */
 export function bandeRoutines(e = S.etat) {
   const l = boutons(e);
-  return l.length ? `<section class="rt-bande" data-cle="rt-bande" aria-label="Routines"><header><h2 class="intertitre">Routines</h2><a href="#/routines">Tout voir</a></header><div class="rt-puces">${l.slice(0, 8).map((r) => `<button type="button" class="rt-puce${r.en_cours ? " cours" : ""}" data-action="rt-ecran" data-id="${r.id}" data-c="${r.en_cours ? 1 : 0}" data-cle="rt-p-${r.id}">${ic(r.en_cours ? "square" : r.icone)}<span>${esc(r.nom)}</span></button>`).join("")}</div></section>` : `<a class="ju-lien" href="#/routines" data-cle="rt-lien">${ic("workflow")}<span><b>Routines</b><small>Plusieurs actions d'un appui, « si… alors… », mode Absent, PC la nuit</small></span>${ic("chevron-right")}</a>`;
+  return l.length ? `<section class="rt-bande" data-cle="rt-bande" aria-label="Routines"><header><h2 class="intertitre">Routines</h2><a href="#/routines">Tout voir</a></header><div class="rt-puces">${l.slice(0, 8).map((r) => `<button type="button" class="rt-puce${r.en_cours ? " cours" : ""}" data-action="rt-ecran" data-id="${r.id}" data-c="${r.en_cours ? 1 : 0}" data-cle="rt-p-${r.id}">${ic(r.en_cours ? "square" : r.icone)}<span>${esc(r.nom)}</span></button>`).join("")}</div></section>` : `<a class="ju-lien" href="#/routines" data-cle="rt-lien">${ic("workflow")}<span><b>Routines et automatisations</b><small>Plusieurs actions d'un appui, « si… alors… », mode Absent, PC la nuit</small></span>${ic("chevron-right")}</a>`;
 }
 export const actionsRoutines = {
   async "rt-ecran"({ id, c }) {

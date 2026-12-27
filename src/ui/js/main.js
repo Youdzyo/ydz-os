@@ -325,9 +325,12 @@ const veilleVersion = creerVeilleVersion({
 });
 const suivreVersion = (e) => { if (session.auth.local && !session.demo) veilleVersion.etat(e); };
 
-let premierEtat = true;
+let premierEtat = true, devantInvites = false;
+/** 1.0.74 (A74-06) : la maison passe en mode Invités : la recherche se ferme et oublie ce qu'elle a lu. */
+function suivreInvites(e) { const r = e?.invites?.restreint === true; if (r && !devantInvites) oublierRecherche(); devantInvites = r; }
 function etatRecu(e) {
   S.etat = e;
+  suivreInvites(e);
   suivreVersion(e);
   apparence.suivreEtat(e, ecranTour());               // 1.0.74 : défaut de la tour, soleil, nuit de l'écran
   if (e.labo?.nom && document.title !== e.labo.nom) document.title = e.labo.nom;   // 1.0.13 : « Home Pi Lab »
@@ -356,14 +359,16 @@ const canal = api.flux({
   surTache: tacheRecue,
   surNotification: (n) => toast(n.texte, n.niveau === "info" ? "info" : "erreur"),
   surLien: (ok) => { if (S.lien !== ok) { S.lien = ok; rendre(); if (ok) api.rafraichirAuth().then(rendre).catch(() => {}); } },
-  surVerrou: () => { session.auth.connecte = false; canal.suspendre(); verrou.verrouiller("session"); },
+  surVerrou: sessionFinie,
 });
+function sessionFinie() { session.auth.connecte = false; canal.suspendre(); verrou.verrouiller("session"); }
 
 // Déverrouillage réussi : on recharge l'état et on relance le flux en direct.
 verrou.definirSurVerrouillage(() => { canal.suspendre(); oublierRecherche(); });      // 1.0.73
 verrou.definirSurDeverrouillage(async () => {
   session.verrouille = false;
   try { S.etat = await api.lire("/api/etat"); premierEtat = true; historiser(S.etat); } catch { /* reparti */ }
+  if (session.verrouille) return;             // la session a fini entre-temps : l'écran de verrouillage est revenu
   await api.rafraichirAuth().catch(() => {});
   canal.demarrer();
   charger();
@@ -492,8 +497,10 @@ async function lancer() {
   document.documentElement.classList.toggle("affichage", S.affichage);
   const [premier] = await Promise.all([api.demarrer(), icones()]);
   api.definirDemandePin(demanderPin);
+  api.definirSessionFinie(sessionFinie);
   api.definirConfirmation(demanderConfirmation);
   if (session.verrouille) {
+    oublierRecherche();
     // Appareil du réseau non déverrouillé : on montre l'écran de verrouillage, rien d'autre n'est chargé.
     document.documentElement.classList.add("pret");
     verrou.verrouiller("demarrage");
@@ -504,6 +511,8 @@ async function lancer() {
   S.etat = premier;
   apparence.suivreEtat(premier, ecranTour());
   suivreFavoris(premier);
+  suivreInvites(premier);
+  etatJournee(premier);
   suivreVersion(premier);     // la version annoncée au chargement : c'est celle de cette page
   document.documentElement.classList.toggle("affichage-curseur", Boolean(S.affichage && premier.affichage?.curseur));
   historiser(premier);

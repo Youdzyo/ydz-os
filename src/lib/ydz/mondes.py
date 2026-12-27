@@ -21,16 +21,18 @@ import time
 from .core import ApiError
 
 DOSSIER = "/var/lib/ydz/mondes"
-RAISONS = {"auto": "programmée", "main": "à la demande", "maj": "avant une mise à jour"}
-RE_ARCHIVE = re.compile(r"monde-(\d{8}-\d{6})-(auto|main|maj)\.tar\.gz")
-RE_PARTIEL = re.compile(r"monde-\d{8}-\d{6}-(?:auto|main|maj)\.tar\.gz\.partiel")
+RAISONS = {"auto": "programmée", "main": "à la demande", "maj": "avant une mise à jour", "version": "avant un changement de version",
+           "demar": "avant un démarrage automatique"}
+RE_ARCHIVE = re.compile(r"monde-(\d{8}-\d{6})-(auto|main|maj|version|demar)\.tar\.gz")
+RE_PARTIEL = re.compile(r"monde-\d{8}-\d{6}-(?:auto|main|maj|version|demar)\.tar\.gz\.partiel")
 RE_MONDE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9 _.-]{0,63}")
 SUITES = ("", "_nether", "_the_end")       # Paper range le Nether et l'End dans deux dossiers voisins
-FICHIERS_MAX = 200_000
+FICHIERS_MAX = 200_000                     # tout compte : fichiers, dossiers, liens
 PROFONDEUR_MAX = 24
 OCTETS_MAX = 20 * 10 ** 9                  # au-delà, l'archive n'est pas faite (dit clairement)
 DUREE_MAX_S = 30 * 60
 ESTIMATION_MAX_S = 60
+TROP_GROS = "Le monde est trop gros pour une archive ici (20 Go ou 200 000 fichiers et dossiers au plus)."
 BLOC = 1024 * 1024
 CONTROLE_PLACE = 128 * 1024 * 1024         # place revérifiée tous les 128 Mo écrits
 O_DOSSIER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -50,7 +52,7 @@ class Parcours:
     def __init__(self, data, noms, duree_max, mono=time.monotonic):
         self.data, self.noms, self.mono = data, noms, mono
         self.fin = mono() + duree_max
-        self.n = self.octets = self.ignores = self.recent = 0
+        self.n = self.octets = self.ignores = self.recent = self.entrees = 0
         self.niveau = False                   # level.dat vu dans le dossier principal
 
     def verifier_temps(self):
@@ -82,41 +84,47 @@ class Parcours:
                 raise ApiError(409, "Le dossier du monde a trop de sous-dossiers imbriqués : pas d'archive.", "monde_bizarre")
             if dossier:
                 dossier(chemin, os.fstat(fd))
-            with os.scandir(fd) as l:
-                entrees = [(e.name, e.is_dir(follow_symlinks=False), e.is_file(follow_symlinks=False)) for e in l]
-            for nom, est_dossier, est_fichier in sorted(entrees):
-                self.verifier_temps()
-                if nom == "session.lock":     # verrou du serveur en marche, sans intérêt dans une archive
-                    continue
-                if not (est_dossier or est_fichier):
-                    self.ignores += 1         # lien symbolique, tube, prise…
-                    continue
-                try:
-                    f = os.open(nom, O_DOSSIER if est_dossier else O_FICHIER, dir_fd=fd)
-                except OSError:               # disparu, ou devenu un lien entre-temps
-                    self.ignores += 1
-                    continue
-                if est_dossier:
-                    self._dossier(f, "%s/%s" % (chemin, nom), prof + 1, fichier, dossier)
-                    continue
-                try:
-                    st = os.fstat(f)
-                    if not stat.S_ISREG(st.st_mode):
-                        self.ignores += 1
-                        continue
-                    self.n += 1
-                    self.octets += st.st_size
-                    self.recent = max(self.recent, int(st.st_mtime))
-                    if self.n > FICHIERS_MAX or self.octets > OCTETS_MAX:
-                        raise ApiError(409, "Le monde est trop gros pour une archive ici (20 Go ou 200 000 fichiers au plus).", "monde_gros")
-                    if prof == 0 and nom == "level.dat" and chemin == self.noms[0]:
-                        self.niveau = True
-                    if fichier:
-                        fichier("%s/%s" % (chemin, nom), f, st)
-                finally:
-                    os.close(f)
+            with os.scandir(fd) as l:         # lu au fil de l'eau : un dossier géant n'est jamais tenu en mémoire
+                self._entrees(l, fd, chemin, prof, fichier, dossier)
         finally:
             os.close(fd)
+
+    def _entrees(self, l, fd, chemin, prof, fichier, dossier):
+        for e in l:
+            nom, est_dossier, est_fichier = e.name, e.is_dir(follow_symlinks=False), e.is_file(follow_symlinks=False)
+            self.verifier_temps()
+            self.entrees += 1
+            if self.entrees > FICHIERS_MAX:
+                raise ApiError(409, TROP_GROS, "monde_gros")
+            if nom == "session.lock":     # verrou du serveur en marche, sans intérêt dans une archive
+                continue
+            if not (est_dossier or est_fichier):
+                self.ignores += 1         # lien symbolique, tube, prise…
+                continue
+            try:
+                f = os.open(nom, O_DOSSIER if est_dossier else O_FICHIER, dir_fd=fd)
+            except OSError:               # disparu, ou devenu un lien entre-temps
+                self.ignores += 1
+                continue
+            if est_dossier:
+                self._dossier(f, "%s/%s" % (chemin, nom), prof + 1, fichier, dossier)
+                continue
+            try:
+                st = os.fstat(f)
+                if not stat.S_ISREG(st.st_mode):
+                    self.ignores += 1
+                    continue
+                self.n += 1
+                self.octets += st.st_size
+                self.recent = max(self.recent, int(st.st_mtime))
+                if self.octets > OCTETS_MAX:
+                    raise ApiError(409, TROP_GROS, "monde_gros")
+                if prof == 0 and nom == "level.dat" and chemin == self.noms[0]:
+                    self.niveau = True
+                if fichier:
+                    fichier("%s/%s" % (chemin, nom), f, st)
+            finally:
+                os.close(f)
 
 
 def noms_dossiers(monde):
@@ -167,6 +175,7 @@ def archiver(data, monde, dest, raison, horo, place, duree_max=DUREE_MAX_S):
     reste si quoi que ce soit échoue."""
     if raison not in RAISONS:
         raise ValueError(raison)
+    os.makedirs(DOSSIER, mode=0o700, exist_ok=True)      # makedirs ne donne ce mode qu'au dernier dossier créé
     os.makedirs(dest, mode=0o700, exist_ok=True)
     nom = "monde-%s-%s.tar.gz" % (horo, raison)
     final, partiel = "%s/%s" % (dest, nom), "%s/%s.partiel" % (dest, nom)
@@ -196,7 +205,12 @@ def archiver(data, monde, dest, raison, horo, place, duree_max=DUREE_MAX_S):
                     ti = info(chemin, st, tarfile.REGTYPE)
                     ti.size = st.st_size
                     tar.addfile(ti, _Plein(_Exact(f, st.st_size, controle)))
-                p.parcourir(fichier, lambda chemin, st: tar.addfile(info(chemin, st, tarfile.DIRTYPE)))
+                    tar.members.clear()       # tarfile garderait une fiche par fichier en mémoire
+
+                def dossier(chemin, st):
+                    tar.addfile(info(chemin, st, tarfile.DIRTYPE))
+                    tar.members.clear()
+                p.parcourir(fichier, dossier)
             brut.flush()
             os.fsync(brut.fileno())
             taille = brut.tell()
@@ -240,9 +254,13 @@ def lister(dest):
 
 
 def tourner(dest, garder, neuve):
-    """Garde les `garder` archives les plus récentes. Celle qui vient d'être faite n'est jamais effacée, même si l'horloge a reculé."""
+    """Garde les `garder` archives les plus récentes. Celle qui vient d'être faite n'est jamais effacée, même si l'horloge a reculé.
+    Les archives « avant un démarrage automatique » tournent à part : une série de réveils n'efface pas les archives choisies par Justin."""
     effacees = []
-    autres = [a["nom"] for a in lister(dest) if a["nom"] != neuve]
+
+    def demar(n):
+        return n.endswith("-demar.tar.gz")
+    autres = [a["nom"] for a in lister(dest) if a["nom"] != neuve and demar(a["nom"]) == demar(neuve)]
     for nom in autres[max(0, garder - 1):]:
         try:
             os.unlink("%s/%s" % (dest, nom))

@@ -509,7 +509,7 @@ function valide(m) {
 /** Un nouvel état « musique » (flux, réponse de la route, ou relecture). */
 function recevoirTour(m) {
   if (!valide(m)) return;
-  tour = m;
+  tour = "liste" in m ? m : { ...m, liste: tour?.liste ?? null };      // 1.0.74 (A74-05) : en mode Invités la tour ne la dit plus : la dernière connue vaut toujours
   tourRecuA = Date.now();
   if (roleEcran()) appliquerEcran(m);
 }
@@ -844,6 +844,16 @@ const FLASH = { infos: null, lueA: 0, compte: 0, phase: null, titres: [], i: -1,
 const noter = (x) => { FLASH.journal.push(x); if (FLASH.journal.length > 60) FLASH.journal.shift(); };
 
 const FIXES = { matin: "08:00", soir: "19:30" };
+const RE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// 1.0.74 (A74-02) : la nuit de l'écran à cette heure-là (calculée par la tour), et le dernier flash qui n'a pas été lu
+const nuitValide = (n) => (n && RE_HM.test(n.de) && RE_HM.test(n.a) ? { de: n.de, a: n.a, soleil: n.soleil === true } : null);
+const pasLuValide = (p) => (p && Number.isFinite(p.t) && typeof p.raison === "string" ? { t: p.t, raison: p.raison.slice(0, 60) } : null);
+function direPasLu(p) {
+  const d = new Date(p.t * 1000), jour = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((jour(new Date()) - jour(d)) / 86400000);
+  return `${n === 0 ? "Aujourd'hui" : n === 1 ? "Hier" : `Le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, pas lu : ${p.raison}.`;
+}
+const notesFixe = (f) => `${f.nuit ? `<p class="flash-nuit">${ic("moon")}<span>À cette heure l'écran est en nuit (${f.nuit.de} → ${f.nuit.a}${f.nuit.soleil ? ", selon le soleil" : ""}) : le flash ne sera pas lu.</span></p>` : ""}${
+  f.actif && f.pasLu ? `<p class="flash-pas-lu">${esc(direPasLu(f.pasLu))}</p>` : ""}`;
 function infosValides(d) {
   if (!d || typeof d !== "object" || typeof d.actif !== "boolean") return null;
   const titres = Array.isArray(d.titres) ? d.titres.filter((t) => typeof t === "string" && t.trim()).slice(0, 20).map((t) => t.slice(0, 220)) : [];
@@ -854,7 +864,7 @@ function infosValides(d) {
     maj: Number.isFinite(d.maj) ? d.maj : null, etat: ["ok", "jamais", "echec"].includes(d.etat) ? d.etat : "jamais",
     erreur: typeof d.erreur === "string" ? d.erreur.slice(0, 120) : null, en_cours: d.en_cours === true,
     voix_ecran: typeof d.voix_ecran === "boolean" ? d.voix_ecran : null,
-    entre: d.entre !== false, fixe: Object.fromEntries(Object.entries(FIXES).map(([q, h]) => { const f = d.fixe?.[q]; return [q, { actif: f?.actif === true, heure: /^([01]\d|2[0-3]):[0-5]\d$/.test(f?.heure || "") ? f.heure : h }]; })),      // 1.0.74
+    entre: d.entre !== false, fixe: Object.fromEntries(Object.entries(FIXES).map(([q, h]) => { const f = d.fixe?.[q]; return [q, { actif: f?.actif === true, heure: RE_HM.test(f?.heure || "") ? f.heure : h, nuit: nuitValide(d.fixe_nuit?.[q]), pasLu: pasLuValide(d.pas_lu?.[q]) }]; })),      // 1.0.74
   };
 }
 function recevoirInfos(d) {
@@ -998,9 +1008,13 @@ export async function lireLesTitres() {
   let inf = FLASH.infos;
   if (!inf?.actif) { toast("Le flash info est éteint : allume-le dans Réglages › Musique.", "info", 6000); return; }
   if (!inf.titres.length || !inf.maj || Date.now() / 1000 - inf.maj > 1800) {
-    toast("La tour va chercher les titres…");
-    const r = await agir("/api/infos", { action: "actualiser" });
+    const r = await agir("/api/infos", { action: "actualiser", lecture: true });      // A74-07 : jamais de requête forcée en économie de données
+    if (r?.lance || r?.en_cours) toast("La tour va chercher les titres…");
     recevoirInfos(r);
+    if (r?.eco === true) {
+      if (!FLASH.infos.titres.length) { toast("Économie de données : la tour n'a encore aucun titre. « Actualiser », dans Réglages › Musique, va les chercher quand même.", "info", 7000); return; }
+      toast("Économie de données : ce sont les derniers titres déjà reçus.", "info", 5000);
+    }
     for (let k = 0; k < 14 && FLASH.infos.en_cours; k++) { await new Promise((f) => setTimeout(f, 1500)); await chargerInfos(); }
     inf = FLASH.infos;
   }
@@ -1225,7 +1239,7 @@ function blocFlash() {
       <small>Pendant que la musique joue, là où elle joue.</small></label>
     ${inf.entre ? pas("flash-tous", inf.tous_les, 2, 10, "Un flash tous les", "morceaux") : ""}
     <div class="flash-fixe">${[["matin", "Chaque matin", "sunrise"], ["soir", "Chaque soir", "sunset"]].map(([q, nom, i]) => `<div class="reglage en-ligne" data-cle="ff-${q}"><span class="reglage-nom">${ic(i)} ${nom}</span>
-      <span class="flash-fixe-choix"><input class="champ" type="time" value="${inf.fixe[q].heure}" data-fin="flash-fixe-heure" data-q="${q}" aria-label="${nom}, heure">${interrupteur("flash-fixe", inf.fixe[q].actif, { q }, nom)}</span></div>`).join("")}
+      <span class="flash-fixe-choix"><input class="champ" type="time" value="${inf.fixe[q].heure}" data-fin="flash-fixe-heure" data-q="${q}" aria-label="${nom}, heure">${interrupteur("flash-fixe", inf.fixe[q].actif, { q }, nom)}</span>${notesFixe(inf.fixe[q])}</div>`).join("")}
       <small>À cette heure, l'écran de la tour lit les titres, même sans musique (il ne la lance pas). Jamais pendant sa nuit, en mode Nuit, Absent, Cinéma, Vacances ou Invités. Un téléphone fermé ne lit rien.</small></div>
     ${pas("flash-nombre", inf.nombre, 1, 5, "Titres par flash", inf.nombre > 1 ? "titres" : "titre")}
     <div class="flash-ligne flash-recup">${etatRecuperation(inf)}

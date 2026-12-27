@@ -35,6 +35,7 @@ from ydz import bilan as BI              # noqa: E402
 from ydz import codes_invites as CI      # noqa: E402
 from ydz import config                   # noqa: E402
 from ydz import connexions as CO         # noqa: E402
+from ydz import ecarts as EC             # noqa: E402
 from ydz import lab as LA                # noqa: E402
 from ydz import majydz                   # noqa: E402
 from ydz import mondes                   # noqa: E402
@@ -114,6 +115,13 @@ class Essai:
             self.s.t += p
             self.s.m += p
             self.tick()
+
+    def regarder(self, sec):
+        """Le temps passe, la page de la session reste à l'écran : elle donne signe de vie toutes les minutes, sans geste."""
+        while sec > 0:
+            self.avance(min(60, sec))
+            sec -= 60
+            self.req("GET", "/api/auth", None, token=self.sess)
 
     def tick(self):
         h = self.h
@@ -330,6 +338,7 @@ def section_acces():
     return e, ports
 
 
+CLE_MODE_INVITES = __import__("ydz.invites", fromlist=["x"]).CLE
 LA_MIENNE = re.compile(r"/api/(labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite)(/|$)")
 
 
@@ -512,18 +521,18 @@ def section_sondes():
     verifier("S7", [k for k, v in r.items() if v] == ["192.168.1.1", "10.0.0.2", "93.184.216.34"], "adresse obtenue revérifiée : ni boucle locale, ni lien local, ni groupe, ni réservée", r)
     # le vrai déroulé, avec une sonde fabriquée
     faites, noms, rep = [], [], {}
-    ip = {"nas.local": "192.168.1.20", "exemple.fr": "93.184.216.34", "piege.exemple.fr": "127.0.0.1"}
+    ip = {"nas.local": "192.168.1.30", "exemple.fr": "93.184.216.34", "piege.exemple.fr": "127.0.0.1"}
     e.s.resolve = lambda x: (noms.append(x), ip.get(x))[1]
     e.s.sonde = lambda a, p, w, d: (faites.append((a, p, w and w["hote"], d, e.s.m)), rep.get(a, (0 if w is None else 200, 12)))[1]
     e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
     i = f(nom="NAS", type="tcp", adresse="NAS.local.", port=445)[1]["cibles"][0]["id"]
     e.avance(1800, 2)
-    verifier("S8", len(faites) in (6, 7) and all(b[4] - a[4] >= 300 for a, b in zip(faites, faites[1:])) and faites[0][:2] == ("192.168.1.20", 445) and faites[0][3] == 5.0, "toutes les 5 minutes, pas plus ; l'adresse contactée est celle qui a été vérifiée", faites[:3])
+    verifier("S8", len(faites) in (6, 7) and all(b[4] - a[4] >= 300 for a, b in zip(faites, faites[1:])) and faites[0][:2] == ("192.168.1.30", 445) and faites[0][3] == 5.0, "toutes les 5 minutes, pas plus ; l'adresse contactée est celle qui a été vérifiée", faites[:3])
     verifier("S9", len(noms) == len(faites), "un nom résolu une seule fois par sonde", (len(noms), len(faites)))
     n0 = len(faites)
     for k in range(12):                                       # couper, rallumer, retirer, remettre : pas une sonde de plus
         f(id=i, actif=False), e.avance(4, 2), f(id=i, actif=True), e.avance(4, 2)
-    e.tel("POST", "/api/sondes", {"action": "supprimer", "id": i})
+    e.deux("/api/sondes", {"action": "supprimer", "id": i})
     i = f(nom="NAS", type="tcp", adresse="nas.local", port=445)[1]["cibles"][0]["id"]
     e.avance(100, 2)
     verifier("S10", len(faites) - n0 <= 1, "couper et recréer une cible ne donne pas de sonde plus tôt", len(faites) - n0)
@@ -532,7 +541,7 @@ def section_sondes():
     e.avance(700, 2)
     d = next(x for x in e.tel("GET", "/api/sondes")[1]["cibles"] if x["nom"] == "Piège")
     verifier("S11", not n0 and not [x for x in faites if x[0].startswith("127.")] and d["etat"] == "ko" and "permise" in d["raison"], "un nom qui mène à la tour elle-même : jamais contacté", d)
-    e.tel("POST", "/api/sondes", {"action": "supprimer", "id": d["id"]})
+    e.deux("/api/sondes", {"action": "supprimer", "id": d["id"]})
     s = f(nom="Mon site", type="http", adresse="https://exemple.fr/", intervalle_min=5)[1]
     site = next(x for x in s["cibles"] if x["nom"] == "Mon site")
     inventaire = json.dumps(e.h.donnees.status() if hasattr(e.h.donnees, "status") else {}, ensure_ascii=False)
@@ -555,7 +564,7 @@ def section_sondes():
     # historique et alertes
     def alerte(coche):
         e = Essai()
-        e.s.resolve = lambda x: "192.168.1.20"
+        e.s.resolve = lambda x: "192.168.1.30"
         rep.clear()
         e.s.sonde = lambda a, p, w, d: rep.get(a, (200, 10))
         e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
@@ -602,8 +611,78 @@ def section_sondes():
     verifier("S23", all(len(x["heures"]) <= SO.HEURES for x in g.values()) and c["bilans"]["j30"]["pct"] is not None and len(c["heures"]) == 24 and set(g[c["id"]]) == {"cle", "heures"}, "30 jours gardés, pas plus ; rien que des comptes par heure", [len(x["heures"]) for x in g.values()])
     for x in e.h.sondes.cibles():
         e.h.sondes.debit.vus.clear()
-        e.tel("POST", "/api/sondes", {"action": "supprimer", "id": x["id"]})
+        e.deux("/api/sondes", {"action": "supprimer", "id": x["id"]})
     verifier("S24", json.loads(e.s.files[SO.FICHIER]) == {} and e.tel("GET", "/api/sondes")[1]["cibles"] == [], "plus de cible : plus d'historique")
+    # A73-09 : la tour, ses ponts Docker, ses conteneurs
+    trie = "Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 192.168.1.20\n        /32 host LOCAL\n     |-- 192.168.1.255\n        /32 link BROADCAST\nLocal:\n     |-- 127.0.0.1\n        /32 host LOCAL\n     |-- 172.17.0.1\n        /32 host LOCAL\n     |-- 100.70.1.2\n        /32 host LOCAL\n     |-- 192.168.1.44\n        /32 host LOCAL\n"
+    route = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n" \
+            "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\nbr-abc\t000014AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\nmaison\t00001E0A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+    e = Essai(fichiers={"/proc/net/fib_trie": trie, "/proc/net/route": route, "/sys/class/net/maison/bridge": ""})
+    x = {ip_: SO.chez_la_tour(e.s, ip_) for ip_ in ("192.168.1.20", "192.168.1.44", "172.17.0.1", "172.17.0.2", "172.20.3.4", "10.30.0.7", "100.70.1.2", "192.168.1.1", "192.168.1.21", "10.31.0.7", "93.184.216.34", "100.70.1.3")}
+    verifier("S26", [k for k, v in x.items() if not v] == ["192.168.1.1", "192.168.1.21", "10.31.0.7", "93.184.216.34", "100.70.1.3"], "A73-09 : ses adresses, le pont Docker, les conteneurs : reconnus ; la maison et Internet : permis", x)
+    f2 = lambda **b: (e.h.sondes.debit.vus.clear(), e.tel("POST", "/api/sondes", dict({"action": "cible", "nom": "A"}, **b)))[1]      # noqa: E731
+    y = [f2(type="tcp", adresse=a_, port=80) for a_ in ("192.168.1.20", "172.17.0.2")] + [f2(type="http", adresse="http://172.17.0.2:9000/relay/0/on"), f2(type="tcp", adresse="127.0.0.1", port=22)]
+    touches = []
+    e.s.resolve, e.s.sonde = (lambda n_: {"ma-tour.local": "192.168.1.20", "conteneur.local": "172.17.0.3"}.get(n_)), (lambda *a_: touches.append(a_) or (200, 5))
+    e.h.sondes.reel, e.h.sondes.fil = True, lambda g: g()
+    f2(type="tcp", adresse="ma-tour.local", port=80), f2(type="http", adresse="http://conteneur.local:9000/")
+    e.avance(700, 2)
+    c = e.tel("GET", "/api/sondes")[1]["cibles"]
+    verifier("S27", all(q[0] == 400 for q in y) and "Santé des apps" in y[0][1]["erreur"] and not touches and all(q["etat"] == "ko" and "Santé des apps" in q["raison"] for q in c), "en chiffres : refusée à la création ; par un nom : jamais contactée ; la raison renvoie à la Santé des apps", ([q[0] for q in y], touches, [q.get("raison") for q in c]))
+
+    # A73-10 : une cible qui tombe et revient sans cesse
+    e = alerte(True)
+    motif, n_ = [None, None, (200, 5)], [0]
+
+    def va_et_vient(a_, p_, w_, d_):
+        if a_ != "192.168.1.10":
+            return (200, 5)
+        n_[0] += 1
+        return motif[n_[0] % 3]
+    e.s.sonde = va_et_vient
+    e.avance(24 * 3600, 5)
+    t = [q["texte"] for q in e.dits]
+    verifier("S28", 4 <= len(t) <= 12 and sum("instable" in q for q in t) in (3, 4, 5) and "6 heures" in next(q for q in t if "instable" in q), "A73-10 : 24 h de va-et-vient : un message « instable », puis 6 heures de silence (%d messages au lieu de 192)" % len(t), t)
+    e = alerte(True)
+    e.s.sonde = lambda a_, p_, w_, d_: None if a_ == "192.168.1.10" and (e.s.m // 900 % 2 or fige[0]) else (200, 5)
+    fige = [False]
+    e.avance(4 * 3600, 5)
+    k = [q for q in e.dits if "instable" in q["texte"]]
+    fige[0] = True
+    e.dits.clear()
+    e.avance(7 * 3600, 5)
+    verifier("S29", len(k) == 1 and [q["texte"] for q in e.dits].count("« C0 » ne répond plus") == 1, "à la fin du silence, une cible restée à terre est annoncée, une fois", ([q["texte"] for q in k], [q["texte"] for q in e.dits]))
+
+    # A73-11 : ce que lit l'écran sans code ; une cible jointe par Tailscale
+    e = Essai()
+    s_ = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Webhook", "type": "http", "adresse": "https://nas.local:5001/webhook/JETONSECRET"})[1]
+    e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Chez Alex", "type": "tcp", "adresse": "100.101.7.8", "port": 445})
+    x = e.ecran("GET", "/api/sondes")[1]
+    d = json.dumps(x, ensure_ascii=False)
+    complet = e.n.dispatch("GET", "/api/sondes", {"complet": "1"}, None, {"local": True, "client": "x"})[0], e.n.dispatch("GET", "/api/sondes", {"complet": "1"}, None, {"local": True, "client": "x", "token": e.sess})[1]["cibles"][0]["adresse"]
+    verifier("S30", "Webhook" in d and "attente" in d and not any(q in d for q in ("JETONSECRET", "nas.local", "100.101")) and "JETONSECRET" in json.dumps(s_) and complet == (401, "https://nas.local:5001/webhook/JETONSECRET"), "A73-11 : l'écran sans code voit le nom et l'état, pas l'adresse ; l'adresse demande le code", (d[:300], complet))
+    c = e.tel("GET", "/api/sondes")[1]["cibles"][1]
+    e.h.economie = lambda: True
+    eco_ = e.tel("GET", "/api/sondes")[1]["cibles"][1]["intervalle_reel_min"]
+    verifier("S31", c["internet"] and c["cout_jour"] == 288 * SO.OCTETS["tcp"] and eco_ == 60, "une cible jointe par Tailscale compte dans les données 4G, et suit l'économie", c)
+    # A73-19 : un serveur au goutte-à-goutte
+    goutte = socket.socket()
+    goutte.bind(("127.0.0.1", 0))
+    goutte.listen(1)
+
+    def verser():
+        k_, _ = goutte.accept()
+        try:
+            for o in b"HTTP/1.1 200 " * 60:
+                k_.sendall(bytes([o]))
+                time.sleep(0.02)                             # plus court que le plus petit délai d'une lecture : seul le délai global arrête
+        except OSError:
+            pass
+    threading.Thread(target=verser, daemon=True).start()
+    t0 = time.monotonic()
+    x = sonde("127.0.0.1", goutte.getsockname()[1], h, 0.8)
+    verifier("S32", x is None and time.monotonic() - t0 < 1.6, "A73-19 : un octet de temps en temps : le délai vaut pour le tout", (x, time.monotonic() - t0))
+
     e = Essai(fichiers={SO.FICHIER: '{"' + "a" * 8 + '": {"cle": 3}, "x": [[[1]]]}'})
     e.n.state.set("sondes", {"cibles": [{"id": "aaaaaaaa", "nom": "A", "type": "http", "adresse": "file:///etc/shadow"}, {"id": "bbbbbbbb", "nom": "B", "type": "tcp", "adresse": "nas.local", "port": 80}, 5, {"id": 4}]})
     verifier("S25", [x["nom"] for x in e.tel("GET", "/api/sondes")[1]["cibles"]] == ["B"], "état ou historique abîmé sur le disque : l'entrée fausse saute, rien ne tombe")
@@ -629,6 +708,26 @@ def section_bilan():
     e.s.which = w
     l = BI.lire_ports('LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("python3",pid=1,fd=3))\nLISTEN 0 5 [::1]:631 [::]:*\nLISTEN 0 5 192.168.1.10%eth0:4444 0.0.0.0:* users:(("<b>x</b>",pid=2,fd=1))\nn\'importe quoi\nLISTEN 0 5 0.0.0.0:99999 x')
     verifier("B7", [(x["port"], x["portee"]) for x in l] == [(80, "partout"), (631, "tour"), (4444, "reseau")] and "<" not in l[2]["programme"], "lecture de ss : portées, lignes fausses et noms hostiles", l)
+    # A73-18 : ce que le bilan dit doit être vrai
+    def ports_(texte):
+        e.s._cmd_ss = lambda argv, input: texte
+        e.h.bilan._ports = None
+        q = e.tel("GET", "/api/bilan")[1]
+        return {x_["id"]: x_ for x_ in q["points"]}["ports"], {x_["port"]: x_ for x_ in q["ports"]}
+    L_ = 'LISTEN 0 128 0.0.0.0:%d 0.0.0.0:* users:(("%s",pid=1,fd=3))\n'
+    a, pa = ports_(L_ % (80, "python3") + L_ % (7681, "ttyd"))
+    b_, pb = ports_(L_ % (80, "python3") + L_ % (7681, "nc"))
+    c_, pc = ports_(L_ % (80, "python3") + "LISTEN 0 128 0.0.0.0:7681 0.0.0.0:*\n")
+    d_, pd = ports_(L_ % (80, "python3") + L_ % (22, "sshd"))
+    verifier("B11", a["etat"] == "revoir" and "toute la maison" in a["texte"] and pb[7681]["qui"] == pc[7681]["qui"] == "autre" and b_["etat"] == c_["etat"] == "revoir" and d_["etat"] == "ok" and "22" in " ".join(d_["details"]), "port 7681 : jamais « bon » d'office ; un autre programme à sa place se voit ; SSH est dit", (a, pb.get(7681), pc.get(7681), d_))
+    del e.s._cmd_ss
+    e.h.bilan._ports = None
+    e.n.sante.integrite.resume = lambda: {"etat": "modifie"}
+    e.n.state.set("visiteur_actif", True)
+    e.n.state.set("visiteur_page", {"actif": True})
+    x = {x["id"]: x for x in e.tel("GET", "/api/bilan")[1]["points"]}
+    verifier("B12", "image saine" in x["integrite"]["conseil"] and "ne suffit pas" in x["integrite"]["conseil"] and "page d'état" in x["visiteurs"]["texte"] and "effacer la mémoire des agents" in x["ecran"]["texte"] and "Installer, effacer" not in x["ecran"]["texte"]
+             and str(sum(a_[2] for a_ in ACTIONS)) in x["confirmation"]["texte"], "fichiers modifiés, espace visiteurs, écran, double confirmation : des phrases exactes", {k: (x[k]["texte"], x[k]["conseil"]) for k in ("integrite", "visiteurs", "ecran", "confirmation")})
     e.h.bilan._pin = lambda: 1 / 0
     x = {x["id"]: x for x in e.tel("GET", "/api/bilan")[1]["points"]}["pin"]
     verifier("B8", x["etat"] == "non_verifie", "un contrôle qui plante : « non vérifié »", x)
@@ -654,7 +753,7 @@ def section_journal():
     q = [x["quoi"] for x in l]
     verifier("J1", {"ouverture", "echec", "invite_cree", "invite_ouverture", "invite_echec", "jeton_cree"} <= set(q), "ouvertures, codes refusés, invités, jetons : notés", q)
     x = next(x for x in l if x["quoi"] == "echec")
-    verifier("J2", x["n"] == 3 and x["ip"] == "192.168.1.70" and x["appareil"] == "Windows" and x["ou"] == "local", "trois codes refusés : une ligne, « 3 fois », l'adresse et le genre d'appareil", x)
+    verifier("J2", x["n"] == 3 and x["depuis"] <= x["t"] and x["ip"] == "192.168.1.70" and x["appareil"] == "Windows" and x["ou"] == "local", "trois codes refusés : une ligne, « 3 fois », l'adresse et le genre d'appareil", x)
     tout = json.dumps(l) + e.s.files.get(CO.FICHIER, "")
     secrets_ = faux[:2] + [PIN, vrai_invite, "55556666", jeton, jeton[5:20], e.sess]
     verifier("J3", not [x for x in secrets_ if x in tout], "aucun code tapé, juste ou faux, ni aucun jeton : ni dans la page, ni dans le fichier", [x for x in secrets_ if x in tout])
@@ -664,16 +763,54 @@ def section_journal():
     e.ecrits.clear()
     for k in range(400):
         e.h.connexions.noter("echec", {"appareil": "Autre", "ou": "local", "ip": "10.0.%d.%d" % (k // 250, k % 250)})
-    verifier("J6", not e.ecrits and len(e.h.connexions.tranches) <= CO.CLES_MAX + 4, "400 adresses qui insistent : aucune écriture tout de suite, tranches bornées", (len(e.ecrits), len(e.h.connexions.tranches)))
-    e.avance(700, 10)
-    verifier("J7", len(e.ecrits) <= 3, "puis une écriture groupée", len(e.ecrits))
-    for k in range(1500):
-        e.h.connexions.noter("ouverture", {"appareil": "iPhone", "ou": "local", "ip": "192.168.1.2"})
-    n = e.s.files[CO.FICHIER].count("\n")
-    verifier("J8", len(e.h.connexions.journal()) == CO.GARDER and n <= CO.GARDER + CO.MARGE, "500 lignes lues, 700 au plus sur le disque", n)
+    l = [x for x in e.h.connexions.journal() if x["quoi"] == "echec"]
+    verifier("J6", len(e.ecrits) <= 16 and len(l) <= 16 and sum(x["n"] for x in l) == 403 and sum(x["plusieurs"] for x in l) == 1, "400 adresses qui insistent : 15 lignes, puis « plusieurs adresses », comptées ; 16 petites écritures", (len(e.ecrits), len(l)))
+    e.ecrits.clear()
+    e.avance(1300, 10)
+    verifier("J7", len(e.ecrits) == 1, "les compteurs partent ensuite en une écriture", len(e.ecrits))
+    # A73-01 : personne ne chasse les lignes de Justin
+    n = Essai()
+    c = n.inviter(duree="7j")["code"]
+    n.req("POST", "/api/auth/connexion", {"pin": "739215"}, client="192.168.1.70", appareil="Windows")
+    n.ouvrir(client="192.168.1.88", appareil="Mac")          # l'ouverture suspecte
+    n.ecrits.clear()
+    r = [n.entrer(c)[0] for _ in range(520)]
+    l = n.h.connexions.journal()
+    verifier("J15", r.count(200) == CI.ENTREES_H and sum(x["quoi"].startswith("invite_") for x in l) <= 5 and sum(p_ == CO.FICHIER for p_, _ in n.ecrits) <= 4 and any(x["quoi"] == "echec" for x in l) and any(x["ip"] == "192.168.1.88" for x in l),
+             "un invité qui entre 520 fois : 20 entrées par heure, une ligne avec un compteur, le reste du journal intact", (r.count(200), len(l), len(n.ecrits)))
+    vus = []
+    for h in range(29 * 24 * 3):                              # 29 jours : un faux code PIN et un faux code d'invité toutes les 20 minutes, d'une adresse nouvelle à chaque fois
+        n.s.t += 1200
+        n.s.m += 1200
+        ip = "192.168.%d.%d" % (h // 250 % 250, h % 250)
+        n.h.connexions.noter("echec", {"appareil": "Autre", "ou": "local", "ip": ip})
+        n.h.connexions.noter("invite_echec", {"appareil": "Autre", "ou": "local", "ip": ip})
+        n.h.connexions.noter("invite_ouverture", {"appareil": "iPhone", "ou": "local", "ip": ip}, nom="Sam")
+        n.h.connexions.tick()
+        if h == 7 * 24 * 3:
+            vus.append(any(x["quoi"] == "echec" and x["ip"] == "192.168.1.70" for x in n.h.connexions.journal()))
+    l = n.h.connexions.journal()
+    vus += [any(x["ip"] == "192.168.1.88" and x["quoi"] == "ouverture" for x in l), any(x["quoi"] == "invite_cree" for x in l)]
+    par = {c_: sum(CO.CATEGORIE[x["quoi"]] == c_ for x in l) for c_ in CO.PLACES}
+    verifier("J16", vus == [True, True, True] and all(par[c_] <= CO.PLACES[c_] for c_ in par) and len(l) <= CO.GARDER, "29 jours d'essais sans relâche, adresse changée à chaque fois : l'ouverture suspecte est toujours là, l'échec du premier jour encore là après 7 jours", (vus, par))
+    n2 = Essai(fichiers={CO.FICHIER: n.s.files[CO.FICHIER]})
+    a, b = [{k: x[k] for k in ("t", "quoi", "ip", "n")} for x in n2.h.connexions.journal() if x["t"] < n.s.t - 3600 and x["quoi"] != "ouverture"], [{k: x[k] for k in ("t", "quoi", "ip", "n")} for x in l if x["t"] < n.s.t - 3600 and x["quoi"] != "ouverture"]
+    n2.s.t = n.s.t
+    verifier("J17", len(n2.h.connexions.lignes) >= len(l) - 2 and n.s.files[CO.FICHIER].count("\n") <= CO.GARDER + CO.MARGE, "relu après un redémarrage : les mêmes lignes, un fichier borné", (len(a), len(b), n.s.files[CO.FICHIER].count("\n")))
+    pire = Essai()
+    pire.h.connexions.noter("echec", {"appareil": "Mac", "ou": "local", "ip": "192.168.1.7"})
+    pire.h.connexions.noter("jeton_cree", {"appareil": "Mac", "ou": "local", "ip": "192.168.1.7"}, nom="Suspect")
+    for j in range(7):
+        for k in range(60):
+            for q in CO.QUOI:
+                pire.h.connexions.noter(q, {"appareil": "Autre", "ou": "local", "ip": "10.%d.%d.1" % (j, k)}, nom="n%d" % k)
+        pire.s.t += J - 60
+        pire.s.m += J - 60
+    l = pire.h.connexions.journal()
+    verifier("J8", any(x["ip"] == "192.168.1.7" and x["quoi"] == "echec" for x in l) and any(x["nom"] == "Suspect" for x in l) and len(l) <= CO.GARDER, "le pire cas (60 lignes de chaque genre par jour, 7 jours) : rien n'est chassé avant 7 jours", len(l))
     e.avance(32 * J, 3600)
     e.sess = e.ouvrir()
-    verifier("J9", len(e.tel("GET", "/api/connexions")[1]["journal"]) <= 3 and e.s.files[CO.FICHIER].count("\n") <= 4, "après 30 jours : oublié, sur le disque aussi", e.s.files[CO.FICHIER][:300])
+    verifier("J9", len(e.tel("GET", "/api/connexions")[1]["journal"]) <= 3 and e.s.files[CO.FICHIER].count("\n") <= 6, "après 30 jours : oublié, sur le disque aussi", e.s.files[CO.FICHIER][:300])
     autre = e.ouvrir(client="192.168.1.90", appareil="Mac")
     s = e.tel("GET", "/api/connexions")[1]["sessions"]
     verifier("J10", sum(x["moi"] for x in s) == 1 and len(s) == 2 and "ydz" not in json.dumps(s) and autre not in json.dumps(s), "sessions ouvertes, la mienne marquée, jamais un jeton", s)
@@ -684,7 +821,7 @@ def section_journal():
     l = e.tel("GET", "/api/connexions")[1]["journal"]
     verifier("J12", r == 200 and [x["quoi"] for x in l] == ["efface"] and e.s.files[CO.FICHIER].count("\n") == 1, "effacer : tout part, il reste « effacé le… »", l)
     e2 = Essai(fichiers={CO.FICHIER: 'pas du json\n{"t": 1}\n{"t": 1765270000, "quoi": "ouverture", "appareil": "<img>", "ou": "x", "ip": "<script>", "nom": 5, "n": -3}\n' + "[" * 5000 + "\n"})
-    l = [x for x in e2.h.connexions.lignes if x["t"] == 1765270000]
+    l = [x for x in e2.h.connexions.lignes.values() if x["t"] == 1765270000]
     verifier("J13", len(l) == 1 and l[0]["appareil"] == "Autre" and l[0]["ip"] is None and l[0]["n"] == 1, "fichier abîmé : chaque ligne est refaite ou sautée", l)
     verifier("J14", [CO.appareil_de(x) for x in ("Mozilla/5.0 (iPhone; CPU", "<script>", None, "x" * 9999)] == ["iPhone", "Autre", "Autre", "Autre"], "genre d'appareil : une liste fermée")
 
@@ -694,15 +831,15 @@ def section_verrou():
     for m in (5, 15, 30, 60):
         e = Essai()
         r = e.tel("POST", "/api/auth/verrou", {"inactivite_min": m})
-        e.avance(m * 60 - 5)
+        e.regarder(m * 60 - 5)
         a = e.h.auth.valid(e.sess)
         e.avance(10)
         verifier("V%d" % m, r[0] == 200 and a and not e.h.auth.valid(e.sess), "verrou à %d minutes : ouvert juste avant, fermé juste après" % m, (r[0], a))
     e = Essai()
     r = e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
-    e.avance(11 * 3600, 600)
+    e.regarder(11 * 3600)
     a = e.h.auth.valid(e.sess)
-    e.avance(2 * 3600, 600)
+    e.regarder(2 * 3600)
     verifier("V1", r[0] == 200 and a and not e.h.auth.valid(e.sess), "« jamais » : pas de verrou d'inactivité ; la session finit quand même à 12 heures", (r, a))
     e = Essai()
     r = [e.ecran("POST", "/api/auth/verrou", {"inactivite_min": x})[0] for x in (5, 30, 0, 15)]
@@ -719,10 +856,50 @@ def section_verrou():
     r = e.ecran("GET", "/api/etat")[0], e.ecran("POST", "/api/horloge", {"action": "arreter", "id": sonne["id"]})[0] if sonne else None
     verifier("V4", not e.h.auth.valid(e.sess) and r == (200, 200), "session verrouillée : l'écran de la tour vit, et « Arrêter » la sonnerie marche sans code", (r, sonne))
     e = Essai()
-    e.avance(899)
+    e.regarder(899)
     e.h.auth.identite(e.sess), e.h.auth.liste(), e.tel("GET", "/api/connexions")
     e.avance(2)
     verifier("V5", not e.h.auth.valid(e.sess), "être listé ou regarder le journal ne prolonge pas une session")
+    # A73-16 : la page se tait (cachée, fermée, rechargée par le téléphone) : la tour ferme la session d'elle-même, « Jamais » compris
+    e = Essai()
+    e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
+    j = e.sess
+    e.s.t += 11 * 3600
+    e.s.m += 11 * 3600                                       # ni boucle du hub, ni purge : la première requête qui arrive est refusée
+    r = [e.req("GET", "/api/auth", None, token=j)[1]["connecte"], e.req("GET", "/api/etat", None, token=j)[0], e.req("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60}, token=j)[0], e.req("GET", "/api/bilan", None, token=j)[0], e.h.auth.valid(j)]
+    verifier("V6", r == [False, 401, 401, 401, False], "« Jamais », app cachée 11 heures, puis une requête directe avec le jeton : refusée par la tour", r)
+    r = []
+    for fond in (1, 5, 15, 30):
+        e = Essai()
+        e.tel("POST", "/api/auth/verrou", {"inactivite_min": 60, "fond_min": fond})
+        e.s.m += fond * 60 - 1
+        a = e.h.auth.valid(e.sess)
+        e.s.m += 1
+        r.append((a, e.h.auth.valid(e.sess)))
+    verifier("V7", r == [(True, False)] * 4, "le délai « app cachée » (1, 5, 15, 30 min) est tenu par la tour, à la seconde", r)
+    e = Essai()
+    e.s.m += 901                                             # A73-19 : valid() seule, sans purger() : une session finie est refusée ET retirée
+    e.h.auth.sessions[e.sess]["signe"] = e.s.m
+    verifier("V8", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "Auth.valid retire elle-même une session sans action, sans attendre le ménage")
+    e = Essai()
+    e.tel("POST", "/api/auth/verrou", {"inactivite_min": 0})
+    e.s.m += 13 * 3600
+    e.h.auth.sessions[e.sess]["signe"] = e.s.m
+    verifier("V9", not e.h.auth.valid(e.sess) and e.sess not in e.h.auth.sessions, "et une session de plus de 12 heures, même page ouverte et « Jamais »")
+    # le verrouillage ne coupe ni une routine en cours (1.0.71), ni la scène de l'écran (1.0.72)
+    e = Essai()
+    e.tel("POST", "/api/routines", {"action": "routine", "nom": "Longue", "icone": "moon", "actions": [{"type": "attendre", "minutes": 10}, {"type": "message", "texte": "Fin de la routine", "minutes": 5}]})
+    c = e.tel("POST", "/api/routines", {"action": "lancer", "id": e.h.routines.liste()[0]["id"]})[0]
+    e.h.routines.tick()
+    j, encours = e.sess, len(e.h.routines.courantes)
+    for _ in range(130):
+        e.avance(5)
+        e.h.routines.tick()
+    m = [x["texte"] for x in e.h.ecran_vivant.file]
+    verifier("V11", c == 200 and encours == 1 and not e.h.auth.valid(j) and m == ["Fin de la routine"] and e.ecran("GET", "/api/scene")[0] == 200, "session verrouillée pendant une routine de dix minutes : la routine va au bout, la scène de l'écran reste", (c, encours, m))
+    e = Essai()
+    r = [e.ecran("POST", "/api/auth/verrou", {"fond_min": x})[0] for x in (1, 5, 30, 1)]
+    verifier("V10", r == [200, 401, 401, 200], "« app cachée » : l'écran sans code peut raccourcir, pas allonger", r)
 
 
 # ===================================================================================================== C. la double confirmation
@@ -756,11 +933,40 @@ def section_bons():
     verifier("C8", len(vus) == 200 and max(sum(y["qui"] == q["qui"] for y in e.h.bons.bons) for q in e.h.bons.bons) == 8 and len(e.h.bons.bons) <= 64 and not any(v in json.dumps(e.h.bons.bons) for v in vus), "bons tirés au hasard, 8 au plus par session, gardés en empreinte seulement", len(e.h.bons.bons))
     verifier("C9", e.ecran("POST", R, b)[0] == 401, "le bon ne remplace pas le code : écran sans code refusé avant")
     # liste fermée, une par une
-    demandes = {"app_donnees": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": True}), "photos_tout": ("/api/photos/supprimer", {"tout": True}), "memoire_agents": ("/api/agents", {"action": "memoire_effacer", "tout": True}),
+    ag = e.h.agents
+    ids = [x["id"] for x in ag.roster()]
+    for q in ids[:2] + [None]:
+        ag.memoriser(q, "Question", "Réponse.", "termine")
+    e.tel("POST", "/api/presence", {"action": "regler", "historique": True})
+    cid = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "NAS", "type": "tcp", "adresse": "nas.local", "port": 445})[1]["cibles"][0]["id"]
+    neuve = e.tel("POST", "/api/sondes", {"action": "cible", "nom": "Neuve", "type": "tcp", "adresse": "nas2.local", "port": 445})[1]["cibles"][1]["id"]
+    e.h.sondes._noter(e.h.sondes.cibles()[0], True, 5)
+    e.h.jeux.regler({"action": "regler", "mondes": {"garder": 5}})
+    demandes = {"agent_memoire": ("/api/agents", {"action": "supprimer", "id": ids[0]}), "archives_mondes": ("/api/jeux", {"action": "regler", "mondes": {"garder": 3}}), "liberer": ("/api/stockage/liberer", {"postes": ["apt", "journaux"], "garder": 2}),
+                "sonde_historique": ("/api/sondes", {"action": "supprimer", "id": cid}), "iphone_notifs": ("/api/iphone", {"effacer": True}), "app_donnees": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": True}), "photos_tout": ("/api/photos/supprimer", {"tout": True}), "memoire_agents": ("/api/agents", {"action": "memoire_effacer", "tout": True}),
                 "journal_routines": ("/api/routines", {"action": "journal_effacer"}), "presence": ("/api/presence", {"action": "effacer"}), "records": ("/api/scene", {"action": "records_effacer"}), "journal_connexions": (R, b),
                 "config_importer": ("/api/configuration", {"action": "importer", "apercu": "x", "sections": ["courses"]}), "config_annuler": ("/api/configuration", {"action": "annuler"})}
     x = {i: e.tel("POST", *d) for i, d in demandes.items()}
     verifier("C10", set(demandes) == {a[0] for a in ACTIONS if a[2]} and all(v[0] == 428 for v in x.values()), "tout ce qui efface demande deux temps, sans aucun réglage", {k: v[0] for k, v in x.items()})
+    # A73-07 : les chemins détournés
+    detours = [("/api/agents", {"action": "memoire_effacer", "id": ids[0]}), ("/api/agents", {"action": "memoire_effacer", "equipe": True}), ("/api/stockage/liberer", {"postes": ["sauvegardes"]}), ("/api/agent/stockage/liberer", {"postes": ["sauvegardes"]}),
+               ("/api/presence", {"action": "regler", "historique": False}), ("/api/sondes", {"action": "cible", "id": cid, "adresse": "autre.local"}), ("/api/agent/apps/jellyfin/desinstaller", {"supprimer_donnees": True})]
+    x = [e.ecran("POST", *d)[0] if d[0].startswith(("/api/agent/st", "/api/agents", "/api/stock")) else e.tel("POST", *d)[0] for d in detours[:-1]] + [e.tel("POST", *detours[-1])[0]]
+    verifier("C16", x[:-1] == [428] * 6 and x[-1] in (401, 428) and len(ag.memoire_status(True)["agents"]) == 2 and ag.memoire_status(True)["equipe"], "A73-07 : agent par agent, l'équipe, la case de l'historique, l'adresse d'une cible, la route interne : deux gestes aussi, écran compris", x)
+    quand = ag.memoire_status(True)["agents"][ids[1]][0]["quand"]
+    x = [e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[1], "quand": quand})[0], e.ecran("POST", "/api/agents", {"action": "supprimer", "id": ids[2]})[0], e.ecran("POST", "/api/stockage/liberer", {"postes": ["apt"], "garder": 2})[0],
+         e.tel("POST", "/api/sondes", {"action": "supprimer", "id": neuve})[0], e.tel("POST", "/api/sondes", {"action": "cible", "id": cid, "nom": "Le NAS"})[0], e.tel("POST", "/api/jeux", {"action": "regler", "mondes": {"garder": 10}})[0]]
+    verifier("C17", 428 not in x and x[0] == x[1] == 200, "ce qui n'efface rien d'important reste en un geste : un souvenir, un agent sans mémoire, le cache, une cible neuve, renommer, garder plus", x)
+    r = [e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]})]
+    r.append(e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]}, bon=r[0][1].get("bon")))
+    r2 = e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "equipe": True}, bon=e.ecran("POST", "/api/agents", {"action": "memoire_effacer", "id": ids[0]})[1].get("bon"))
+    verifier("C18", [q[0] for q in r] == [428, 200] and ids[0] not in ag.memoire_status(True)["agents"] and r2[0] == 409 and ag.memoire_status(True)["equipe"], "l'écran efface toujours la mémoire d'un agent, sans code, en deux gestes ; le bon d'un agent ne vaut pas pour l'équipe (A73-19)", ([q[0] for q in r], r2))
+    connues = {fn.__name__ for *_, fn in ROUTES}
+    verifier("C19", all(f in connues for a in ACTIONS for f in a[4]), "A73-08 : chaque action de la liste désigne une vraie route", [f for a in ACTIONS for f in a[4] if f not in connues])
+    e.tel("POST", "/api/confirmations", {"id": "alimentation", "actif": True})
+    x = [e.tel("POST", "/api/noeuds/%s/%s" % ("p" * n_, v), {})[0] for n_ in (1, 32, 33, 40, 63) for v in ("eteindre", "redemarrer")] + [e.tel("POST", "/api/apps/%s/desinstaller" % ("a" * n_), {"supprimer_donnees": True})[0] for n_ in (2, 40, 41, 60)]
+    e.tel("POST", "/api/confirmations", {"id": "alimentation", "actif": False})
+    verifier("C20", set(x) == {428}, "A73-08 : un Pi ou une app au nom très long : le garde voit ce que la route accepte", x)
     regl = {"alimentation": ("/api/tour/redemarrer", {}), "app_retirer": ("/api/apps/jellyfin/desinstaller", {"supprimer_donnees": False}), "pc_eteindre": ("/api/wol/pc/eteindre", {}), "version_avant": ("/api/maj/annuler", {})}
     off = {i: e.h.bons.allume(i) for i in regl}
     for i in regl:
@@ -825,7 +1031,18 @@ def section_invite():
     c = f.inviter()["code"]
     r = [f.entrer("%08d" % (31415926 + k))[0] for k in range(12)]
     verifier("I13", r[:5] == [401] * 5 and r[-1] == 429, "essais de codes : bloqués après cinq ratés, comme le code PIN", r)
-    verifier("I14", f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.60")[0] == 429, "le blocage vaut aussi pour le code PIN de ce client : pas deux compteurs")
+    verifier("I14", f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.60")[0] == 200, "le code PIN de ce même appareil n'est pas bloqué : deux portes, deux compteurs")
+    f = Essai()
+    c = f.inviter()["code"]
+    f.dits.clear()
+    r = [f.entrer("%08d" % (31415926 + k), client="192.168.3.%d" % (k // 4))[0] for k in range(24)]      # 20 ratés : toute la porte des invités se ferme
+    a = f.entrer(c, client="192.168.1.63")[0], f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.40")[0]
+    verifier("I27", 429 in r and a == (429, 200) and len(f.dits) == 1 and "d'invité" in f.dits[0]["texte"] and "PIN n'est pas concerné" in f.dits[0]["texte"], "A73-02 : 20 faux codes d'invité ferment leur porte, jamais celle du code PIN ; l'alerte dit laquelle", (a, [x["texte"] for x in f.dits]))
+    f = Essai()
+    c = f.inviter()["code"]
+    [f.req("POST", "/api/auth/connexion", {"pin": "7392%02d" % k}, client="192.168.4.%d" % (k // 4)) for k in range(24)]
+    a = f.req("POST", "/api/auth/connexion", {"pin": PIN}, client="192.168.1.41")[0], f.entrer(c)[0]
+    verifier("I28", a == (429, 200), "et l'inverse : 20 faux codes PIN ne ferment pas la porte des invités", a)
     f = Essai()
     c = f.inviter()["code"]
     for _ in range(3):
@@ -853,6 +1070,47 @@ def section_invite():
     j = f.entrer(f.inviter(duree="1h")["code"])[1]["jeton"]
     f.s.m += 3700                                               # l'heure affichée n'a pas bougé, le temps a passé
     verifier("I19", x == 0 and f.inv(j)[0] == 401, "reculer ou figer l'horloge ne prolonge rien", x)
+    # A73-04 : coupure de courant : la tour redémarre à une heure d'avant la création du code
+    f = Essai()
+    c = f.inviter(duree="7j")
+    n = Essai(t=f.s.t - 1800)
+    n.n.state.set("codes_invites", copy.deepcopy(f.n.state.get("codes_invites")))
+    n.s.files.pop("/run/systemd/timesync/synchronized", None)
+    n.avance(1200, 30)
+    a = n.entrer(c["code"])[0]
+    n.s.t = f.s.t + 1300                                      # le réseau rend l'heure
+    n.s.files["/run/systemd/timesync/synchronized"] = ""
+    n.avance(60, 30)
+    b = n.entrer(c["code"])[0]
+    loin = Essai(t=f.s.t + 300 * J)                           # une heure folle, en avance, pas encore sûre : rien n'est effacé non plus
+    loin.n.state.set("codes_invites", copy.deepcopy(f.n.state.get("codes_invites")))
+    loin.s.files.pop("/run/systemd/timesync/synchronized", None)
+    loin.avance(120, 30)
+    garde_ = len(loin.n.state.get("codes_invites")["liste"])
+    verifier("I29", (a, b, garde_) == (401, 200, 1), "A73-04 : heure fausse au démarrage : le code est refusé pour l'instant, puis remarche ; jamais effacé", (a, b, garde_))
+    # A73-03 : la nuit, et la file de messages
+    f = Essai()
+    js = [f.entrer(f.inviter(nom="N%d" % q)["code"], client="192.168.1.%d" % (60 + q))[1]["jeton"] for q in range(3)]
+    f.h.screen.asleep = True if not isinstance(getattr(type(f.h.screen), "asleep", None), property) else f.h.screen.asleep
+    f.h.maison.nuit = lambda *a_, **k_: {"en_cours": True, "mode": "eteint"}
+    r = []
+    for q in range(6):
+        r.append(f.inv(js[q % 3], "POST", "action", {"action": "message", "texte": "Coucou %d" % q})[0])
+        f.avance(61)
+    m = [x["par"] for x in f.h.ecran_vivant.file]
+    just = f.ecran("POST", "/api/ecran-vivant", {"action": "message", "texte": "De Justin"})[0]
+    verifier("I30", r.count(200) == 2 and set(r) == {200, 409} and len(m) == 2 and just == 200, "A73-03 : la nuit, deux messages d'invités attendent au plus, tous codes confondus ; celui de Justin passe toujours", (r, m, just))
+    vieux = f.h.screen.last = -1.0
+    f.inv(js[0], "POST", "action", {"action": "minuteur", "minutes": 1})
+    f.avance(61)
+    f.h.horloge.tick()
+    a = f.h.horloge.sonnerie, f.h.horloge.ecran_a_rallumer() if hasattr(f.h.horloge, "ecran_a_rallumer") else f.h.horloge.sonne(), list(f.h.horloge._rallumages), f.h.screen.last
+    f.h.horloge._taire()
+    f.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Four"})
+    f.avance(61)
+    f.h.horloge.tick()
+    b = f.h.horloge.sonnerie, f.h.horloge.sonne(), len(f.h.horloge._rallumages)
+    verifier("I31", a[0] and a[0]["nom"] == "Invité" and not a[1] and a[2] == [] and a[3] == vieux and b[0]["nom"] == "Four" and b[1] and b[2] == 1, "A73-03 : la nuit, le minuteur d'un invité sonne sans rallumer l'écran et ne prend aucun rallumage ; celui de Justin rallume", (a, b))
     f = Essai()
     c = f.inviter(duree="7j")
     j = f.entrer(c["code"])[1]["jeton"]
@@ -861,9 +1119,24 @@ def section_invite():
     r = []
     for geste in ("/api/auth/deconnexion-partout", "/api/auth/pin"):
         f = Essai()
-        j = f.entrer(f.inviter()["code"])[1]["jeton"]
-        r.append((f.tel("POST", geste, {"ancien": PIN, "pin": "605938"} if geste.endswith("pin") else {})[0], f.inv(j)[0]))
-    verifier("I21", r == [(200, 401)] * 2, "« déconnecter partout » ou changer le code PIN ferme les invités", r)
+        c = f.inviter()["code"]
+        j = f.entrer(c)[1]["jeton"]
+        r.append((f.tel("POST", geste, {"ancien": PIN, "pin": "605938"} if geste.endswith("pin") else {})[0], f.inv(j)[0], f.entrer(c)[0]))
+    verifier("I21", r == [(200, 401, 200), (200, 401, 401)], "« déconnecter partout » ferme leurs pages ; changer le code PIN retire aussi les codes (A73-05)", r)
+    f = Essai()                                              # A73-19 : un invité pendant une sonnerie qui n'est pas la sienne
+    j = f.entrer(f.inviter()["code"])[1]["jeton"]
+    f.ecran("POST", "/api/horloge", {"action": "minuteur", "duree_s": 60, "nom": "Four"})
+    f.inv(j, "POST", "action", {"action": "minuteur", "minutes": 30})
+    f.avance(61)
+    f.h.horloge.tick()
+    a = f.h.horloge.sonnerie["nom"]
+    r = f.inv(j, "POST", "action", {"action": "minuteur_arreter"})[0]
+    r2 = f.inv(j, "POST", "action", {"action": "minuteur_arreter"})[0]
+    verifier("I32", a == "Four" and r == 200 and r2 == 409 and f.h.horloge.sonnerie and f.h.horloge.sonnerie["nom"] == "Four", "A73-19 : « Arrêter » d'un invité ne fait jamais taire une sonnerie de Justin", (a, r, r2, f.h.horloge.sonnerie))
+    f = Essai()                                              # A73-19 : l'heure murale seule finit un code (temps écoulé pas encore atteint)
+    j = f.entrer(f.inviter(duree="1h")["code"])[1]["jeton"]
+    f.s.t += 3700
+    verifier("I33", f.inv(j)[0] == 401, "A73-19 : l'heure de la tour suffit à finir un code")
     f = Essai()
     k = [f.inviter(nom="N%d" % q) for q in range(4)]
     x = [f.tel("POST", "/api/codes-invites", dict({"action": "creer", "nom": "A", "duree": "1h", "droits": ["accueil"]}, **b))[0] for b in ({"duree": "30j"}, {"duree": 5}, {"droits": []}, {"droits": ["reglages"]}, {"droits": ["jeu", "jeu"]}, {"droits": "jeu"}, {"nom": ""}, {"nom": "x" * 25}, {"code": "12345678"})]
@@ -901,7 +1174,7 @@ def section_transfert():
     c, r = e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": PHRASE})
     f = r["fichier"]
     clair = TR.dechiffrer(e.s, f, PHRASE)
-    verifier("X1", set(codes) == {200} and c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : douze sections, illisible sans la phrase", (c, codes))
+    verifier("X1", set(codes) == {200} and c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : toutes les sections, illisible sans la phrase", (c, codes))
     t = json.dumps(clair)
     interdits = re.findall(r"SECRET[A-Z]+", t) + [x for x in (e.n.state.get("pin"), e.n.state.get("cle_tour"), PHRASE) if x and x in t]
     verifier("X2", not interdits, "aucun secret dans le fichier, même déchiffré", interdits)
@@ -945,6 +1218,154 @@ def section_transfert():
     b.avance(601)
     verifier("X14", r == 409 and b.deux("/api/configuration", dict(x, apercu=a["apercu"]))[0] == 409, "aperçu d'une autre session, ou vieux de dix minutes : refusé", r)
 
+    def plein(*z, **k):
+        raise OSError(28, "plein")
+
+    # A73-13 : phrases faciles
+    r = {p: e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": p})[0] for p in ("azertyuiopqs", "motdepasse12", "m0tdepasse2026", "Justin2026!!", "passwordpassword", "aaaaaaaabcde", "abcabcabcabc", "wxcvbnwxcvbn", "Marseille-Paris-2026", "1234567890ab", "toulouse-toulouse-31")}
+    verifier("X24", set(r.values()) == {400}, "phrases faciles (mots courants, suites de clavier, répétitions, noms de la maison) : refusées", r)
+    e.h.transfert.debit.vus.clear()
+    r = {p: e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": p, "sections": ["courses"]})[0] for p in ("zigzag banane tortue", "vélo citron lampe", "correct horse battery staple")}
+    verifier("X25", set(r.values()) == {200}, "trois mots sans rapport : acceptées", r)
+
+    # A73-12 : l'aperçu est une vraie différence
+    b = Essai()
+    remplir(b)
+    b.tel("POST", "/api/wol", {"nom": "Portable", "mac": "02:00:00:00:00:11", "diffusion": "192.168.1.255", "ip": "192.168.1.50"})
+    b.tel("POST", "/api/routines", {"action": "auto", "nom": "Le soir", "actif": True, "declencheur": {"type": "soleil", "quand": "coucher", "decalage": 0, "jours": ["lun", "ven"]}, "quoi": {"action": {"type": "notification", "texte": "bonsoir"}}})
+    sien = TR.Ombre(b.h)
+    propre = {i: exp(sien) for i, _, _, exp, _, _, _ in TR.SECTIONS}
+    verifier("X26", len(propre["pcs"]["pcs"]) == 1 and len(propre["routines"]["automatisations"]) == 1, "la tour d'essai a un PC et une automatisation", propre["routines"])
+    c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": propre}, PHRASE))
+    dits = {s["id"]: s["changements"] for s in a["sections"]}
+    verifier("X27", all("« allumé »" in x or "allumé : non" in x for v in dits.values() for x in v) and all(not v for k, v in dits.items() if k != "sondes"), "son propre export : rien ne change, sauf les sondes, qui arrivent éteintes (et c'est dit)", dits)
+    # chaque valeur du fichier, modifiée une par une : si l'état change, c'était annoncé ; et la phrase parle du bon champ
+    routine = propre["routines"]["routines"][0]
+    cas = {"ip": ("pcs", lambda d: d["pcs"][0].update(ip="192.168.1.66"), "adresse IP"), "diffusion": ("pcs", lambda d: d["pcs"][0].update(diffusion="192.168.1.254"), "diffusion"), "mac": ("pcs", lambda d: d["pcs"][0].update(mac="02:00:00:00:00:12"), "MAC"),
+           "actions": ("routines", lambda d: d["routines"][0].update(actions=[{"type": "mode", "mode": "absent", "duree": None}]), "Changer de mode"),
+           "horaire": ("routines", lambda d: d["routines"][0].update(horaire={"actif": True, "heure": "22:00", "jours": ["lun", "ven"]}), "22:00"), "declencheur": ("routines", lambda d: d["automatisations"][0].update(declencheur={"type": "heure", "heure": "03:00", "jours": ["lun", "ven"]}), "03:00"),
+           "quoi": ("routines", lambda d: d["automatisations"][0].update(quoi={"action": {"type": "musique", "commande": "suivant"}}), "Musique"), "eco": ("donnees", lambda d: d.update(eco_auto80=True), "80"), "port": ("sondes", lambda d: d["cibles"][0].update(port=446), "446"),
+           "adresse": ("sondes", lambda d: d["cibles"][0].update(adresse="nas2.local"), "nas2.local"), "aube": ("reveils", lambda d: d["reveils"][0].update(aube=30), "aube"), "avance": ("rappels", lambda d: d["dates"][0].update(avance=1), "avance"),
+           "jours": ("rappels", lambda d: d["rappels"][0].update(jours=["mar"]), "mar"), "couleur": ("tableau", lambda d: d["notes"][0].update(couleur="bleu"), "bleu"), "icone": ("pieces", lambda d: d["pieces"][0].update(icone="moon"), "icône")}
+    faux = {}
+    for nom, (sec, faire, dit) in cas.items():
+        d = copy.deepcopy(propre)
+        faire(d[sec])
+        c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": {sec: d[sec]}}, PHRASE))
+        ch = [x for x in a["sections"][0]["changements"]] if c == 200 else [str(a)]
+        if not any(dit in x for x in ch):
+            faux[nom] = (ch, a["sections"][0]["refuses"] if c == 200 else "")
+    verifier("X28", not faux, "PC, routine, automatisation, forfait, sonde, réveil, rappel… : %d changements d'un seul champ, tous annoncés en clair" % len(cas), faux)
+
+    def feuilles(v, ch=()):
+        if isinstance(v, dict):
+            for k in v:
+                yield from feuilles(v[k], ch + (k,))
+        elif isinstance(v, list):
+            for k in range(len(v)):
+                yield from feuilles(v[k], ch + (k,))
+            yield ch + ("+",) if v else ch
+        else:
+            yield ch
+    essais_, muets = 0, []
+    brut = lambda h, sec: {k: h.notifs.reglages()["types"] if k == TR.CLE_NOTIFS else getattr(h, "node", h).state.get(k) for s in TR.SECTIONS if s[0] == sec for k in s[2]}      # noqa: E731
+
+    def sans_date(v):
+        return {k: sans_date(x) for k, x in v.items() if k not in ("modifie", "id")} if isinstance(v, dict) else [sans_date(x) for x in v] if isinstance(v, list) else v
+    base, origine = {}, {}
+    for sec in TR.IDS:
+        o, _ = b.h.transfert._rejouer(propre, [sec])
+        base[sec] = brut(o, sec)
+        origine[sec] = brut(b.h, sec)
+    for sec in TR.IDS:
+        for ch in list(feuilles(propre[sec])):
+            for neuf in (True, False, 0, 1, 7, 45, "", "x", "08:08", "bleu", "2027-01-01", "exemple.fr", "02:00:00:00:00:77", None, []):
+                d = copy.deepcopy(propre[sec])
+                p = d
+                for k in ch[:-1]:
+                    p = p[k]
+                if ch[-1] == "+":
+                    p.append(copy.deepcopy(p[0]))
+                    if isinstance(p[-1], dict) and "nom" in p[-1]:
+                        p[-1]["nom"] = "Copie"
+                else:
+                    p[ch[-1]] = neuf
+                o, _, diff = b.h.transfert._comparer({sec: d}, [sec])
+                essais_ += 1
+                # comparé à l'import de son propre export : tout écart de l'état brut doit avoir changé la différence montrée
+                # (une valeur refusée laisse la clé telle qu'elle était : rien n'a changé non plus)
+                if any(sans_date(v) not in (sans_date(base[sec][k]), sans_date(origine[sec][k])) for k, v in brut(o, sec).items()) and not [x for x, _ in diff[sec] if x not in dits[sec]]:
+                    muets.append((sec, ch, neuf))
+                if ch[-1] == "+":
+                    break
+    verifier("X29", essais_ > 700 and not muets, "%d fichiers, une valeur changée chacun : l'état ne change jamais sans une ligne d'aperçu" % essais_, muets[:12])
+    # ce qui a changé entre l'aperçu et la confirmation
+    c, a = apercu(b, f)
+    y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau"]}
+    bon = b.tel("POST", "/api/configuration", y)[1]["bon"]
+    b.tel("POST", "/api/tableau", {"action": "note", "texte": "Entre-temps", "couleur": "bleu"})
+    avant = copy.deepcopy(b.n.state.d)
+    c, r = b.tel("POST", "/api/configuration", y, bon=bon)
+    ok = c == 409 and r["code"] == "apercu_change" and any("Entre-temps" in x for x in r["apercu"]["sections"][0]["changements"]) and b.n.state.d == avant
+    r2 = b.deux("/api/configuration", {"action": "importer", "apercu": r.get("apercu", {}).get("apercu"), "sections": ["tableau"]})
+    verifier("X30", ok and r2[0] == 200, "un réglage a bougé depuis l'aperçu : rien n'est importé, l'aperçu est refait et peut être confirmé", (c, r, r2))
+    # deux imports confirmés ensemble
+    c, a = apercu(b, f)
+    y = [{"action": "importer", "apercu": a["apercu"], "sections": [x]} for x in ("tableau", "courses")]
+    bs = [b.tel("POST", "/api/configuration", x)[1]["bon"] for x in y]
+    porte, vrai, codes = threading.Barrier(2, timeout=10), b.h.transfert._comparer, []
+    b.h.transfert._comparer = lambda *z: (time.sleep(0.3), vrai(*z))[1]
+
+    def aller(k):
+        porte.wait()
+        codes.append(b.tel("POST", "/api/configuration", y[k], bon=bs[k])[0])
+    fils = [threading.Thread(target=aller, args=(k,)) for k in (0, 1)]
+    [x.start() for x in fils], [x.join() for x in fils]
+    b.h.transfert._comparer = vrai
+    verifier("X31", sorted(codes) == [200, 409], "deux imports confirmés en même temps : un seul passe", codes)
+    # A73-15 : l'import rate à chacune de ses trois écritures : rien ne change, et « annuler » garde l'import d'avant, ou n'est pas proposé
+    r = []
+    for panne in ("neuf", "etat", "renommer"):
+        for deja in (False, True):
+            b = Essai()
+            if deja:
+                a = apercu(b, f)[1]
+                b.deux("/api/configuration", {"action": "importer", "apercu": a["apercu"], "sections": ["courses"]})
+            a = apercu(b, f)[1]
+            y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau"]}
+            bon, avant, w, rn = b.tel("POST", "/api/configuration", y)[1]["bon"], copy.deepcopy(b.n.state.d), b.s.write, b.s.renommer
+            b.s.write = lambda p_, d_, mode=None: plein() if panne == "neuf" and str(p_).endswith(".neuf") or panne == "etat" and str(p_).endswith("etat.json") else w(p_, d_, mode)
+            b.s.renommer = (lambda *z: plein()) if panne == "renommer" else rn
+            c = b.tel("POST", "/api/configuration", y, bon=bon)[0]
+            b.s.write, b.s.renommer = w, rn
+            an = b.tel("GET", "/api/configuration")[1]["annulable"]
+            r.append((panne, deja, c == 507, b.n.state.d == avant, (an or {}).get("sections") == (["courses"] if deja else None), not [p_ for p_ in b.s.files if str(p_).endswith(".neuf")]))
+    verifier("X35", all(all(x[2:]) for x in r), "A73-15 : carte pleine à chaque étape : rien ne change, « annuler » n'est jamais proposé à tort, l'import d'avant reste annulable", [x for x in r if not all(x[2:])])
+    # A73-14 : l'essai à blanc ne touche pas au vrai hub
+    b = Essai()
+    remplir(b)
+    apps = b.n.apps
+    avant = (b.h.agenda._version, apps.avant_commande, copy.deepcopy(b.n.state.d), len(b.h.relais), b.h.routines.sur_action, copy.deepcopy(b.h.modes.etat()) if callable(getattr(b.h.modes, "etat", None)) else None)
+    b.ecrits.clear(), b.lances.clear(), b.dits.clear()
+    for _ in range(3):
+        apercu(b, f)
+    apres = (b.h.agenda._version, apps.avant_commande, copy.deepcopy(b.n.state.d), len(b.h.relais), b.h.routines.sur_action, copy.deepcopy(b.h.modes.etat()) if callable(getattr(b.h.modes, "etat", None)) else None)
+    verifier("X32", avant == apres and [x for x in b.lances if x[0] != "openssl"] == [] and not b.dits and not [p for p, _ in b.ecrits if "activite" not in p and "connexions" not in p], "trois aperçus : ni le vrai hub (agenda, crochet des apps, relais), ni un fichier, ni une commande", (avant[0], apres[0]))
+    o, r = TR.Ombre(b.h), []
+    for fn in (lambda: o.minecraft, lambda: o.agent, lambda: o.modes.changer, lambda: setattr(o.modes, "version", 3), lambda: o.node.apps.maitrise.regler):
+        try:
+            fn()
+            r.append("passé")
+        except TR.HorsOmbre:
+            r.append("arrêté")
+    verifier("X33", r == ["arrêté"] * 5, "un module qui voudrait autre chose du vrai hub est arrêté", r)
+    # la marque « Permettre quand même » n'arrive jamais
+    forte = {"nom": "Forte", "actif": True, "declencheur": {"type": "telephone", "sens": "arrivee"}, "quoi": {"action": {"type": "pc", "cible": "pc"}}, "delai_min": 5, "vacances": False, "absent": True, "tiers": ["pc:pc::"]}
+    c, a = apercu(b, TR.chiffrer(b.s, {"t": 1, "sections": {"routines": {"routines": [], "automatisations": [forte, dict(forte, tiers=True, nom="Forte 2")]}}}, PHRASE))
+    r = b.deux("/api/configuration", {"action": "importer", "apercu": a["apercu"], "sections": ["routines"]})
+    l = b.h.automatismes.liste()
+    verifier("X34", r[0] == 200 and len(l) == 2 and not any(x["actif"] or x["tiers"] for x in l) and any("Permettre quand même" in x for x in a["sections"][0]["refuses"]), "automatisation qui touche un PC : arrive éteinte, sans la marque, et l'aperçu le dit", (r, l, a["sections"][0]["refuses"]))
+
     # un fichier hostile, bien signé
     bonne = {"nom": "R1", "icone": "moon", "actions": liste[0]["actions"], "horaire": None}
     mal = {"tableau": {"notes": [{"texte": "x" * 5000}, {"texte": 5}, 7, {"texte": "ok", "couleur": "jaune", "id": "../../x"}] + [{"texte": "n%d" % k} for k in range(500)], "comptes": "x", "favoris": [{"nom": "F", "duree_s": 10 ** 12}]},
@@ -954,7 +1375,8 @@ def section_transfert():
            "routines": {"routines": [dict(bonne, ecran=True, jeton=True, id="abcdef01"), dict(bonne, nom="R2", actions=[{"type": "shell", "commande": "id"}])], "automatisations": [{"nom": "A", "quoi": {"type": "shell"}}]},
            "pieces": {"pieces": [{"nom": "Salon", "icone": "tv", "refs": ["mac:02:00:00:99:99:99", "../x", 5]}]},
            "sondes": {"cibles": [{"nom": "S", "type": "http", "adresse": "file:///etc/shadow"}, {"nom": "T", "type": "tcp", "adresse": "nas.local", "port": 22, "actif": True}]},
-           "alertes": {"types": {"pin": False, "inventee": True, "sonde": "oui"}}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
+           "alertes": {"types": {"pin": False, "inventee": True, "sonde": "oui"}},
+           "playlists": {"playlists": [{"nom": "P", "morceaux": [99]}]}, "favoris": {"favoris": [{"type": "page", "ref": "../x"}]}, "apparence": {"theme": "x"}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
     b = Essai()
     avant = copy.deepcopy(b.n.state.d)
     mauvais = TR.chiffrer(b.s, {"t": -5, "sections": mal}, PHRASE)
@@ -986,8 +1408,6 @@ def section_transfert():
     y = {"action": "importer", "apercu": a["apercu"], "sections": ["tableau", "courses"]}
     bon = b.tel("POST", "/api/configuration", y)[1]["bon"]
 
-    def plein(*z, **k):
-        raise OSError(28, "plein")
     b.s.write = plein
     c = b.tel("POST", "/api/configuration", y, bon=bon)[0]
     b.s.write = w
@@ -1025,6 +1445,9 @@ def section_page():
     verifier("E3", set(a) == {"maj", "tout_va_bien", "jeux", "message"} and a["jeux"] == [{"nom": "Minecraft", "en_ligne": True}] and b["jeux"][0]["adresse"] == "mc.exemple.fr" and "joueurs" not in b["jeux"][0], "rien que les cases cochées, champ par champ", (a, b))
     r = [e.tel("POST", "/api/visiteur", {"page": x})[0] for x in ({"temperature": True}, {"tour": 1}, {"message": 5}, {"message": "x" * 161}, {"message": "x" * 9999}, {}, [], "x")]
     verifier("E4", all(x == 400 for x in r), "champ inventé, mauvais type, message trop long : refusés", r)
+    x = [e.ecran("GET", "/api/visiteur"), e.ecran("POST", "/api/visiteur", {}), e.ecran("POST", "/api/visiteur/lien", {})]
+    v2 = e.n.dispatch("GET", "/api/visiteur", {"complet": "1"}, None, {"local": True, "client": "x"})[0], e.tel("GET", "/api/visiteur")[1]
+    verifier("E8", all("page" not in q[1] and q[1].get("lien_public") is None and q[1].get("lien_cache") for q in x) and v2[0] == 401 and "page" in v2[1], "A73-20 : l'écran sans code ne lit ni la composition de la page d'état, ni le lien secret ; un téléphone connecté, si", (x[0][1].keys(), v2[0]))
     # le vrai petit serveur des visiteurs
     port = port_libre()
     secret = json.load(open(visiteur.FICHIER_CONFIG))["secret"]
@@ -1089,6 +1512,112 @@ def section_flux(e, ports):
     verifier("K3", ferme and "secret-apres" not in recu, "session fermée : le flux s'arrête avant le message suivant", (ferme, recu[-200:]))
     r = {nom: ouvrir(ports["tour"], en)[1].split("\r\n")[0] for nom, en in (("rien", {}), ("fausse", {"Authorization": "Bearer x"}), ("dans l'adresse", {}))}
     verifier("K4", all(" 401" in x for x in r.values()), "sans session : toujours 401", r)
+    # le flux par écarts : fidèle, groupé, et muet quand rien ne bouge
+    import random
+    alea, faux = random.Random(73), []
+
+    def valeur(p_=0):
+        c_ = alea.randrange(9 if p_ < 3 else 6)
+        return (None, True, False, 1, 1.0, "é<b>")[c_] if c_ < 6 else [valeur(p_ + 1) for _ in range(alea.randrange(4))] if c_ == 6 else {alea.choice("abcdef"): valeur(p_ + 1) for _ in range(alea.randrange(5))}
+
+    def bouger(v_, p_=0):
+        if isinstance(v_, dict) and v_ and alea.random() < 0.8:
+            q_ = dict(v_)
+            k_ = alea.choice(list(q_))
+            if alea.random() < 0.2:
+                del q_[k_]
+            else:
+                q_[k_] = bouger(q_[k_], p_ + 1)
+            return q_
+        if isinstance(v_, list) and v_ and alea.random() < 0.7:
+            q_ = list(v_)
+            q_[alea.randrange(len(q_))] = valeur(p_ + 1)
+            return q_
+        return valeur(p_ + 1)
+    for _ in range(4000):
+        a = {k_: valeur() for k_ in "abcdef"}
+        b = {k_: v_ for k_, v_ in ((k_, bouger(v_) if alea.random() < 0.5 else v_) for k_, v_ in a.items()) if alea.random() > 0.05}
+        d = json.loads(json.dumps(EC.ecart(a, b)))
+        if json.dumps(EC.appliquer(a, d), sort_keys=True) != json.dumps(b, sort_keys=True) or bool(d) != (json.dumps(a, sort_keys=True) != json.dumps(b, sort_keys=True)):
+            faux.append((a, b, d))
+    verifier("K7", not faux, "4 000 états au hasard : l'écart appliqué redonne exactement l'état, et n'est vide que s'ils sont pareils", faux[:1])
+    e_ = {"heure": 1, "noeuds": [{"cpu": 3, "nom": "a"}], "horloge": {"minuteurs": []}}
+    sv, envois = EC.Suivi(e_, 0.0), []
+    for k_ in range(1, 61):                                  # une minute, un état par seconde, seules les mesures bougent
+        sv.nouveau({"heure": k_, "noeuds": [{"cpu": k_ % 7, "nom": "a"}], "horloge": {"minuteurs": []}})
+        d = sv.a_dire(float(k_))
+        if d:
+            envois.append((k_, d))
+    calme = EC.Suivi(e_, 0.0)
+    for k_ in range(1, 61):
+        calme.nouveau(copy.deepcopy(e_))
+        assert calme.a_dire(float(k_)) is None
+    act = EC.Suivi(e_, 0.0)
+    act.nouveau(dict(e_, heure=9))
+    a = act.a_dire(3.0)
+    act.nouveau(dict(e_, horloge={"minuteurs": [1]}))
+    b = act.a_dire(1.5), act.a_dire(4.0)
+    act.nouveau(dict(e_, horloge={"minuteurs": [2]}))
+    c = act.a_dire(5.0), act.a_dire(6.0)
+    verifier("K8", len(envois) == 10 and a is None and b[1] == {"horloge": [2, {"minuteurs": [1, [1]]}]} and c == (None, {"horloge": [2, {"minuteurs": [2, {"0": [1, 2]}]}]}), "au plus un envoi toutes les 2 s, les mesures toutes les 6 s, rien si rien ne bouge, rien de perdu", (len(envois), a, b, c))
+
+    def suivre(port_, plus, secondes, faire=None):
+        k_, t_ = ouvrir(port_, dict({"Authorization": "Bearer " + j2, "X-YDZ-Flux": "ecarts"}, **plus))
+        k_.settimeout(0.3)
+        fin_ = time.monotonic() + secondes
+        n_ = 0
+        while time.monotonic() < fin_:
+            if faire and n_ < 8:
+                faire(n_)
+                n_ += 1
+            try:
+                b_ = k_.recv(262144)
+                if not b_:
+                    break
+                t_ += b_.decode("utf-8", "replace")
+            except OSError:
+                pass
+        k_.close()
+        ev = [(x_.split("\n")[0][7:], json.loads(x_.split("data: ", 1)[1])) for x_ in t_.split("\r\n\r\n", 1)[1].split("\n\n") if x_.startswith("event: ")]
+        return ev
+    e.h.auth.limiter = authmod.RateLimiter(e.s)
+    j2 = e.sess = e.ouvrir()
+    ev = suivre(ports["tour"], {}, 7.0, lambda n_: (e.tel("POST", "/api/tableau", {"action": "note", "texte": "n%d" % n_, "couleur": "jaune"}), e.h.publier()))
+    etat = ev[0][1]
+    for q_, d in ev[1:]:
+        if q_ == "ecart":
+            etat = EC.appliquer(etat, d)
+    vrai = json.loads(json.dumps(e.tel("GET", "/api/etat")[1]))
+    diff = [k_ for k_ in vrai if k_ not in ("heure", "noeuds", "horloge", "quotidien", "affichage", "journee", "historique") and etat.get(k_) != vrai[k_]]
+    verifier("K9", [q_ for q_, _ in ev].count("etat") == 1 and 1 <= sum(q_ == "ecart" for q_, _ in ev) <= 4 and not diff and [x_["texte"] for x_ in etat["tableau"]["notes"]][-1] == "n7", "en vrai HTTP : un état, puis des écarts groupés ; appliqués, ils donnent l'état de la tour", ([q_ for q_, _ in ev], diff))
+    # A73-19 : mode Invités : l'écran garde son flux, sans aucune notification
+    cle_ = {"X-YDZ-Local": e.s.files[authmod.LocalToken.KIOSK_FILE].strip()}
+
+    def entendre(texte, avant=None):
+        k_, t_ = ouvrir(ports["tour"], cle_)
+        k_.settimeout(3)
+        if avant:
+            avant()
+        time.sleep(0.3)
+        e.n.events.publish("notification", {"niveau": "info", "texte": texte})
+        e.n.events.publish("etat", e.h.snapshot(e.n.status()))
+        try:
+            while "event: etat" not in t_.split("\r\n\r\n", 1)[-1] or texte not in t_ and len(t_) < 400000:
+                b_ = k_.recv(65536)
+                if not b_:
+                    break
+                t_ += b_.decode("utf-8", "replace")
+        except OSError:
+            pass
+        k_.close()
+        return texte in t_
+    a = entendre("colis-arrive")
+    e.h.auth.limiter = authmod.RateLimiter(e.s)
+    e.sess = e.ouvrir()
+    r = e.tel("POST", "/api/invites", {"duree": "2h"})[0]
+    b = entendre("colis-secret"), entendre("colis-secret-2")
+    e.n.state.delete(CLE_MODE_INVITES)
+    verifier("K6", a and r == 200 and b == (False, False), "A73-19 : en mode Invités, aucune notification dans le flux de l'écran", (a, r, b))
     j = e.ouvrir()
     gardes, codes = [], []
     for _ in range(e.n.events.MAX_CLIENTS + 2):
@@ -1101,18 +1630,34 @@ def section_flux(e, ports):
         x.close()
 
 
+# ===================================================================================================== G. le simulateur ne sort pas
+def section_garde():
+    """A73-06 : en dernier : rien de ce qui précède n'a tenté de sortir ; puis chaque porte de sortie, essayée exprès."""
+    from ydz import sim
+    avant = list(sim.SORTIES_REFUSEES)
+    verifier("G1", not avant, "tous ces essais : aucune connexion ni aucun nom hors de 127.0.0.1, même tentés", avant[:10])
+    e = Essai()
+    r = [e.s.tcp_ouvert("192.168.1.35", 22), e.s.tcp_ouvert("192.168.1.35", 445), e.s.http("GET", "http://192.168.1.35/"), e.s.http("GET", "https://exemple.fr/"), e.s.sonde("192.168.1.35", 80), e.h.wol._online("192.168.1.35") in (True, False, None)]
+    verifier("G2", r == [False, False, (0, None), (0, None), None, True] and not sim.SORTIES_REFUSEES, "le simulateur répond de lui-même pour une adresse d'exemple, sans rien ouvrir", (r, sim.SORTIES_REFUSEES))
+    refus_ = []
+    for fn in (lambda: socket.create_connection(("192.168.1.35", 22), 0.2), lambda: socket.create_connection(("exemple.fr", 80), 0.2), lambda: socket.getaddrinfo("nas.local", 80),
+               lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("192.168.1.255", 9)), lambda: sysapi.System.sonde(None, "192.168.1.35", 80, None, 0.2)):
+        try:
+            refus_.append(fn())
+        except OSError as ex:
+            refus_.append(type(ex).__name__)
+    verifier("G3", refus_ == ["OSError", "gaierror", "gaierror", "OSError", None] and len(sim.SORTIES_REFUSEES) == 5, "et la garde refuse au niveau des sockets : TCP, noms, UDP", (refus_, sim.SORTIES_REFUSEES))
+
+
 if __name__ == "__main__":
-    section_defaut()
-    tour, ports_ = section_acces()
-    section_labo()
-    section_sondes()
-    section_bilan()
-    section_journal()
-    section_verrou()
-    section_bons()
-    section_invite()
-    section_transfert()
-    section_page()
-    section_flux(tour, ports_)
+    voulues = next((a[10:].split(",") for a in sys.argv if a.startswith("--section=")), None)      # --section=verrou,invite : seulement celles-là
+    tour = []
+    for nom_, fn_ in (("defaut", section_defaut), ("acces", lambda: tour.extend(section_acces())), ("labo", section_labo), ("sondes", section_sondes), ("bilan", section_bilan), ("journal", section_journal), ("verrou", section_verrou),
+                      ("bons", section_bons), ("invite", section_invite), ("transfert", section_transfert), ("page", section_page), ("flux", lambda: section_flux(*(tour or section_acces()))), ("garde", section_garde)):
+        if voulues is None or nom_ in voulues:
+            t_ = time.time()
+            fn_()
+            if voulues:
+                print("      (%s : %.0f s)" % (nom_, time.time() - t_))
     print("\n%d contrôles bons, %d en échec%s" % (bons[0], len(echecs), " : " + ", ".join(echecs) if echecs else ". Tout est bon."), flush=True)
     os._exit(1 if echecs else 0)

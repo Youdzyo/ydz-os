@@ -39,6 +39,14 @@ def plier(ligne):
     return "\r\n".join(out)
 
 
+def _titre(r):
+    """« Anniversaire de Léa », « Anniversaire d'Alice » ; ni l'âge, ni l'année de naissance (A69-16) : le fichier se partage."""
+    nom = r["nom"]
+    if titre_fete(r, nom) == nom:
+        return nom
+    return "Anniversaire %s%s" % ("d'" if nom[:1].lower() in tuple("aeiouyàâäéèêëîïôöùûüœæ") else "de ", nom)
+
+
 def _quand(j, heure):
     return "%s%02d%02dT%s00" % (j.year, j.month, j.day, heure.replace(":", ""))
 
@@ -82,8 +90,7 @@ def composer(rappels, reveils, now):
                 "FREQ=YEARLY;BYMONTH=%d;BYMONTHDAY=%d" % (r["mois"], r["jour"])
             h, m = int(r["heure"][:2]), int(r["heure"][3:])
             alarmes = ["PT%dH%dM" % (h, m)] + (["-PT%dM" % (r["avance"] * 1440 - h * 60 - m)] if r["avance"] else [])
-            nom = titre_fete(r, r["nom"]) + (" (%d)" % r["annee"] if r["annee"] else "")
-            l += _evenement(r["id"], tampon, "DTSTART;VALUE=DATE:%s" % _quand(j, "00:00")[:8], nom, regle, "P1D", alarmes)
+            l += _evenement(r["id"], tampon, "DTSTART;VALUE=DATE:%s" % _quand(j, "00:00")[:8], _titre(r), regle, "P1D", alarmes)
             continue
         j = next((d for d in (auj + _dt.timedelta(days=k) for k in range(HORIZON_J)) if tombe_le(r, d)
                   and (d > auj or r["heure"] > hm)), None)

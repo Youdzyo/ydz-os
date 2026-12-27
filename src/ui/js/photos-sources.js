@@ -3,6 +3,7 @@
 // Sur l'écran de la tour, le navigateur du kiosque a son cookie : l'image se charge directement (même origine, la CSP
 // « img-src 'self' data: » ne change pas). Ailleurs (téléphone, PC), la session PIN est un en-tête : l'image est lue par
 // fetch puis montrée en « data: » (jamais de blob:, que la CSP refuse). En démonstration, les photos sont dessinées.
+import { S } from "./noyau.js";
 import { session, lirePhoto, envoyerVignette } from "./api.js";
 import { dessinerPhotoDemo, photosDemoAjoutees } from "./demo-photos.js";
 
@@ -34,11 +35,14 @@ function versData(blob) {
 /** L'écran de la tour sans code : une balise image suffit. Avec une session PIN (en-tête), l'image passe par fetch : sans
  *  l'en-tête, la tour ne donnerait que ce que l'écran seul peut voir (1.0.65, A65-03). */
 const parCookie = () => Boolean(session.auth?.local) && !session.jeton;
+/** B65-04 : la version de la sélection dans l'adresse (la tour l'ignore) : un réglage plus strict change l'adresse, le cache du
+ *  navigateur de la tour ne ressert donc pas ce qu'il a montré avant. */
+const versionVue = () => `?v=${encodeURIComponent(String(S.etat?.photos?.version ?? ""))}`;
 /** Adresse affichable d'une photo (Promise<string>). Identifiant revérifié : jamais un chemin venu d'ailleurs. */
 export async function srcPhoto(id, o = {}) {
   if (!RE_ID.test(String(id))) throw new Error("identifiant");
   if (session.demo) return photosDemoAjoutees.get(id) || dessinerPhotoDemo(id);
-  if (parCookie()) return `api/photos/${id}`;                    // l'écran de la tour : son cookie suffit
+  if (parCookie()) return `api/photos/${id}${versionVue()}`;                    // l'écran de la tour : son cookie suffit
   if (cache.has(id)) return garder(id, cache.get(id));
   const blob = await lirePhoto(id);
   if (!/^image\/(jpeg|png|webp)$/.test(blob.type)) throw new Error("type");
@@ -83,7 +87,7 @@ export async function fabriquerVignette(id, fichier = null) {
 /** Adresse affichable d'une vignette (Promise<string>). */
 export async function srcVignette(id) {
   if (!RE_ID.test(String(id))) throw new Error("identifiant");
-  if (!session.demo && parCookie()) return `api/photos/${id}/vignette`;
+  if (!session.demo && parCookie()) return `api/photos/${id}/vignette${versionVue()}`;
   if (vignettes.has(id)) return vignettes.get(id);
   const blob = session.demo ? await reduire(await srcPhoto(id)) : await lirePhoto(id, true);
   if (blob?.type !== "image/jpeg") throw new Error("type");

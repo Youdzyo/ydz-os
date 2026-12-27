@@ -203,8 +203,8 @@ function bandeauMaj(installees) {
 // Joueurs connectés au serveur Minecraft (1.0.11, « Server List Ping » toutes les minutes).
 /** 1.0.70 : le lien vers la page « Serveurs de jeu », s'il y en a un d'installé. */
 function lienJeux(id) {
-  const s = Array.isArray(S.etat?.jeux?.serveurs) ? S.etat.jeux.serveurs : [];
-  if (!s.length || (id && !s.some((x) => x.id === id))) return "";
+  const s = Array.isArray(S.etat?.jeux?.ids) ? S.etat.jeux.ids : [];
+  if (!s.length || (id && !s.includes(id))) return "";
   return `<a class="ju-lien" href="#/jeux" data-cle="ju-lien">${ic("gamepad-2")}<span><b>Serveurs de jeu</b><small>${id === "minecraft" ? "Adresse, commandes, liste blanche, temps de jeu, archives" : id ? "Adresse à donner et état" : "Adresse, joueurs, commandes, archives des mondes"}</small></span>${ic("chevron-right")}</a>`;
 }
 function blocJoueurs(m) {
@@ -377,7 +377,7 @@ function ouvrirJournal(a, nomNoeud) {
       <div class="dlg-corps sans-marge">${d.donnees.lignes
         ? d.donnees.lignes.length ? `<pre class="journal" id="journal-app">${d.donnees.lignes.map(esc).join("\n")}</pre>` : vide("scroll-text", "Journal vide", "L'application n'a encore rien écrit.")
         : d.donnees.erreur ? vide("circle-x", "Journal indisponible", esc(d.donnees.erreur)) : `<div class="attente">${ic("loader-circle", "tourne")}</div>`}</div>
-      <p class="am-journal-note">${ic("shield-check")}<span>Mots de passe, jetons et adresses publiques reconnus sont masqués.${d.donnees.coupe ? " Journal très long : seule la fin est montrée." : ""} Relis avant de partager.</span></p>
+      <p class="am-journal-note">${ic("info")}<span>Relis avant de partager : le masquage n'est pas complet.${d.donnees.coupe ? " Journal très long : seule la fin est montrée." : ""}</span></p>
       <footer class="dlg-pied">${btn("actualiser", "Actualiser", { icone: "refresh-cw", classe: "discret" })}${btn("copier-assistant", "Copier pour l'assistant", { icone: "copy", off: !d.donnees.lignes?.length })}${btn("fermer", "Fermer", { classe: "plein" })}</footer>`,
     actions: {
       actualiser: () => relire(),
@@ -527,7 +527,7 @@ const vue = {
     let r;
     try { r = await agir(`/api/apps/${a.id}/${action}`, { noeud: n, ...plus }); } catch (e) {
       if (e.code !== "permissions") throw e;
-      dialoguePermissions(a, e, (sig) => this.simple(action, n, { permissions: sig }));      // 1.0.67 : accès ajoutés par la nouvelle version
+      dialoguePermissions(a, e, (sig) => this.simple(action, n, { permissions: sig }), () => this.simple(action, n, { sans_nouvel_acces: true }));      // 1.0.67
       return;
     }
     if (r.tache && S.etat && !S.etat.taches.some((t) => t.id === r.tache.id)) S.etat.taches.unshift(r.tache);

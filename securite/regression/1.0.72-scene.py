@@ -101,9 +101,13 @@ def code(q, /, **b):
 
 
 def deux_temps(q, chemin, b):
-    """1.0.73 : ce qui efface tout se demande en deux requêtes (ydz/bons.py) : la première rend un bon, la seconde le présente."""
+    """1.0.73 : ce qui efface tout se demande en deux requêtes (ydz/bons.py). La première DOIT être refusée (428) sans rien effacer, la seconde
+    présente le bon : son code est rendu. Un effacement en un seul geste rend « un seul geste » : l'essai échoue."""
+    avant = json.dumps([q.hub.agents.memoire_status(True), lire(q)[1].get("records")], sort_keys=True, default=str)
     c, r = q.dispatch("POST", chemin, {}, b, dict(LOCAL))
-    return q.dispatch("POST", chemin, {}, b, dict(LOCAL, bon=r["bon"]))[0] if c == 428 else c
+    if c != 428 or json.dumps([q.hub.agents.memoire_status(True), lire(q)[1].get("records")], sort_keys=True, default=str) != avant:
+        return "un seul geste" if c == 200 else c
+    return q.dispatch("POST", chemin, {}, b, dict(LOCAL, bon=r["bon"]))[0]
 
 
 def lire(n, x="", **q):
@@ -429,6 +433,20 @@ def tout():
     verifier("B3", r[:3] == [404] * 3 and r[4] == 200, "jour hors de la semaine ou hostile : 404", r)
     crit(n, n.s.t - 3600)
     verifier("B4", any("critique" in p["texte"] and p["sujet"] == "alertes" for p in lire(n, "/bulletin")[1]["phrases"]), "une alerte critique dans la journée est dite, jamais « rien à signaler »", lire(n, "/bulletin")[1]["phrases"])
+    # fusion de la 1.0.71 : une ligne marquée (écrite par une allée ou venue du téléphone) ne ressort nulle part
+    def dit(q):
+        q.sc._crit = q.sc._cache = None
+        q.sc.progression(True)
+        return json.dumps([lire(q, "/bulletin")[1]["phrases"], q.sc.progression(True), lire(q, "/annee")[1], q.sc.resume()], sort_keys=True, ensure_ascii=False)
+    m = nouveau(heure(2026, 12, 21, 20))
+    sans = dit(m)
+    with m.hub.journal_alertes.lock:
+        for ty, niv in (("temperature", "crit"), ("app", "crit"), ("sauvegarde", "warn"), ("nouvel_appareil", "info"), ("routine", "info"), ("mode", "info")):
+            m.hub.journal_alertes.lignes.append({"t": int(m.s.t) - 7200, "type": ty, "niveau": niv, "texte": "Ton téléphone est parti", "m": 1})
+    m.state.set("presence_etat", {"present": False, "depuis": int(m.s.t) - 7200})
+    avec = dit(m)
+    crit(m, m.s.t - 7200)
+    verifier("B7", avec == sans and "léphone" not in avec and dit(m) != sans, "bulletin, niveau, séries, récap et état : identiques avec six lignes marquées « présence » ; une ligne ordinaire, elle, compte")
     bul = lambda q: [d for d in q.dits if d["type"] == "bulletin"]        # noqa: E731
     post(n, action="regler", bulletin_notifier=True)
     avance(n, 60)
@@ -465,7 +483,8 @@ def tout():
     pa(id=ids[0], origine=True)
     a0 = ag.roster()[0]
     verifier("G3", a0["nom"] == AG.NOMS_DEFAUT[0] and AG.places_bureaux(ag.roster()) == [0, 1, 2, 3] and a0["id"] == ids[0], "« Remettre d'origine » : nom, couleur et bureau de départ, le même agent", a0)
-    eff = lambda **b: deux_temps(n, "/api/agents", dict(b, action="memoire_effacer"))    # noqa: E731
+    # un seul souvenir (« quand ») : un geste ; toute une mémoire : deux
+    eff = lambda **b: (n.dispatch("POST", "/api/agents", {}, dict(b, action="memoire_effacer"), dict(LOCAL))[0] if "quand" in b else deux_temps(n, "/api/agents", dict(b, action="memoire_effacer")))    # noqa: E731
     for k in range(3):
         ag.memoriser(ids[0], "Question %d" % k, "Réponse numéro %d." % k, "termine")
         n.s.t += 60

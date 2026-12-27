@@ -217,7 +217,8 @@ class Infos:
         self.n_simule = 0
         self.garde = Garde(self.sys)     # 1.0.74 : flash à heure fixe
         self._faits = {q: int(self.sys.now()) for q in FIXES}      # en mémoire : une heure d'avant le démarrage ne se rattrape pas
-        self._fixe_vu = self._fixe = None
+        self._fixe_vu = self._fixe = self._quand = None
+        self._pas_lu = {}                # A74-02 : matin / soir -> {"t", "raison"} : la dernière heure passée sans lecture (en mémoire)
         # Couche « récupérer des octets » : Systeme.http_brut sur la tour ; flux factice en simulation. Les essais
         # la remplacent (faux serveur local) : même signature (méthode, url, en-têtes, timeout=, max_octets=).
         self.brut = self._brut_simule if getattr(self.sys, "sim", False) else self._brut_reel
@@ -272,6 +273,8 @@ class Infos:
                  "maj": self.maj if self.titres_source == r["source"] else None,
                  "etat": self.etat, "erreur": ERREURS.get(self.erreur) if self.etat == "echec" else None,
                  "en_cours": self.en_cours, "bornes": {"tous_les": list(TOUS_LES[:2]), "nombre": list(NOMBRE[:2])}}
+        d["fixe_nuit"] = {q: self._nuit_prevue(x["heure"]) for q, x in r["fixe"].items()}      # A74-02
+        d["pas_lu"] = dict(self._pas_lu)
         try:
             m = self.hub.musique
             d["voix_ecran"] = m.voix_ecran if m.rapport_t is not None else None
@@ -330,10 +333,28 @@ class Infos:
         return True, 0
 
     # --- heure fixe (1.0.74) --------------------------------------------------------------------------------
+    def _nuit_prevue(self, heure):
+        """La prochaine fois qu'il sera cette heure, l'écran sera-t-il dans sa nuit ? (réglages de nuit du jour : le soleil bouge avec la saison)"""
+        try:
+            return self.hub.maison.nuit_a(echeance(heure, JOURS, self.sys.now(), avenir=True))
+        except Exception:                             # noqa: BLE001
+            return None
+
     def _silence(self):
-        """Un flash à heure fixe ne parle pas la nuit, ni devant des invités, ni par-dessus une sonnerie, ni dans une maison vide."""
+        """Pourquoi un flash à heure fixe se tait (« » : il peut parler) : pas la nuit, ni devant des invités, ni par-dessus une sonnerie, ni
+        dans une maison vide."""
         h = self.hub
-        return h.modes.actif() in SILENCE or bool(h.maison.nuit()["en_cours"]) or h.invites.actif() or h.horloge.sonnerie is not None
+        mode = h.modes.actif()
+        if mode in SILENCE:
+            return "mode %s" % {"nuit": "Nuit", "absent": "Absent", "cinema": "Cinéma", "vacances": "Vacances"}[mode]
+        return "nuit de l'écran" if h.maison.nuit()["en_cours"] else "mode Invités" if h.invites.actif() else "une sonnerie" if h.horloge.sonnerie is not None else ""
+
+    def _noter_fixe(self, q, raison):
+        """A74-02 : un flash manqué laisse une trace, en mémoire ; un flash lu l'efface."""
+        if raison:
+            self._pas_lu[q] = {"t": int(self.sys.now()), "raison": raison}
+        else:
+            self._pas_lu.pop(q, None)
 
     def tick(self):
         """Boucle du hub. Ne lève jamais, n'écrit rien."""
@@ -349,16 +370,22 @@ class Infos:
                     c = echeance(x["heure"], JOURS, self.sys.now()) if r["actif"] and x["actif"] else None
                     if self.garde.due(c, self._faits[q]):
                         self._faits[q] = c
-                        if not self._silence():
-                            self._fixe = t
+                        raison = self._silence()
+                        if raison:
+                            self._noter_fixe(q, raison)
+                        else:
+                            self._fixe, self._quand = t, q
                             self.peut_etre_recuperer(fixe=True)
                 return
             if self.en_cours and t - self._fixe < FIXE_PATIENCE_S:
                 return
             self._fixe = None
-            if r["actif"] and self.status()["titres"] and not self._silence():
-                self.hub.musique.flash_seul()
-                self.hub.publier()
+            raison = self._silence() or ("" if self.status()["titres"] else "aucun titre, économie de données" if self._eco() else "aucun titre")
+            if r["actif"]:
+                self._noter_fixe(self._quand, raison)
+                if not raison:
+                    self.hub.musique.flash_seul()
+                    self.hub.publier()
         except Exception as ex:                       # noqa: BLE001
             self._fixe = None
             print("ydzd : flash info à heure fixe : %r" % ex, flush=True)
@@ -430,9 +457,12 @@ class Infos:
                     isinstance(v, str) and ("://" in v or "/" in v)):
                 raise ApiError(400, "Aucune adresse n'est acceptée : choisis une source de la liste.", "source")
         if action == "actualiser":
-            lance, attente = self.peut_etre_recuperer(force=True)
+            if "lecture" in b and not isinstance(b["lecture"], bool):
+                raise ApiError(400, "« lecture » doit valoir vrai ou faux.", "lecture")
+            eco = b.get("lecture") is True and self._eco()      # A74-07 : « Lire les titres » respecte l'économie de données ; « Actualiser » passe outre
+            lance, attente = (False, 0) if eco else self.peut_etre_recuperer(force=True)
             d = self.status()
-            d.update({"lance": lance, "attente_s": attente})
+            d.update({"lance": lance, "attente_s": attente, "eco": eco})
             return d
         champs = [k for k in ("actif", "source", "tous_les", "nombre", "entre", "fixe") if k in b]
         if not champs:
@@ -458,6 +488,7 @@ class Infos:
                 for q in f:
                     r["fixe"][q].update(f[q])
                     self._faits[q] = int(self.sys.now())
+                    self._pas_lu.pop(q, None)
             r.update({k: b[k] for k in champs if k != "fixe"})
             self._sauver(r)
             if not r["actif"]:                         # éteint : on oublie les titres (rien ne reste en mémoire)

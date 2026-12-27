@@ -95,7 +95,8 @@ function ecran(vue) {
   const lum = vue.donnees.lum ?? e.luminosite;
   return `
     ${e.present ? "" : `<p class="bandeau warn">${ic("triangle-alert")}Aucun écran tactile détecté sur ${esc(NOM(S.etat.hub))}. Ces réglages s'appliqueront quand il sera branché.</p>`}
-    <div class="carte bloc"><h2 class="bloc-titre">${ic("sun")}Luminosité</h2>${glissiere("lum", lum, 5, 100, "luminosite", "sun")}</div>
+    <div class="carte bloc"><h2 class="bloc-titre">${ic("sun")}Luminosité</h2>${glissiere("lum", lum, 5, 100, "luminosite", "sun")}
+      ${Number.isInteger(e.soleil) ? `<p class="note-fine">${ic("sunset")}Baissée à ${e.soleil} % depuis le coucher du soleil (<a href="#/quotidien/meteo">Quotidien › Météo</a>). Si tu la règles ici, ton réglage tient jusqu'au lever.</p>` : ""}</div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("moon")}Mise en veille</h2>
       <div class="segments">${VEILLES.map(([m, nom]) => `<button type="button" class="${e.veille_min === m ? "actif" : ""}" data-action="veille" data-min="${m}">${nom}</button>`).join("")}</div>
       <p class="note-fine">${e.veille_min ? `L'écran s'éteint après ${e.veille_min} min sans appui. Touche-le pour le rallumer.` : "L'écran reste toujours allumé."}</p></div>
@@ -536,11 +537,11 @@ function blocNotifications(vue) {
     <div class="notifs-grille">
     <div class="carte bloc" data-cle="nt-ntfy">
       <div class="nt-tete"><h2 class="bloc-titre">${ic("smartphone")}iPhone (ntfy)</h2>${interrupteur("nt-ntfy", nt.actif, {}, "Activer ntfy")}</div>
-      <div class="sujet-ntfy"><small>Sujet</small><code>${esc(nt.sujet)}</code>${btn("nt-copier-sujet", "", { icone: "copy", classe: "rond discret", titre: "Copier le sujet" })}</div>
+      <div class="sujet-ntfy"><small>Sujet</small>${nt.sujet_cache ? `<code>${ic("lock")}caché ici : ouvre cette page sur ton téléphone</code>` : `<code>${esc(nt.sujet)}</code>${btn("nt-copier-sujet", "", { icone: "copy", classe: "rond discret", titre: "Copier le sujet" })}`}</div>
       ${nt.erreur ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(nt.erreur)}</p>` : ""}
       <ol class="etapes">
         <li>Installe l'app <b>ntfy</b> depuis l'App Store.</li>
-        <li>Touche <b>+</b>, colle le sujet <b>${esc(nt.sujet)}</b>${ntfySh ? "" : `, coche « Use another server » et mets <b>${esc(nt.serveur)}</b>`}, puis <b>Subscribe</b>.</li>
+        <li>Touche <b>+</b>, colle le sujet${nt.sujet_cache ? "" : ` <b>${esc(nt.sujet)}</b>`}${ntfySh ? "" : `, coche « Use another server » et mets <b>${esc(nt.serveur)}</b>`}, puis <b>Subscribe</b>.</li>
         <li>Autorise les notifications, active le bouton ci-dessus et touche <b>Envoyer un test</b>.</li>
       </ol>
       <div class="ligne-champ"><span class="libelle-champ">Serveur</span><input class="champ" type="text" value="${esc(vue.donnees.ntServeur ?? nt.serveur)}" data-champ="ntServeur" data-entree="nt-serveur" aria-label="Serveur ntfy" maxlength="80">${btn("nt-serveur", "", { icone: "check", classe: "rond", titre: "Enregistrer le serveur" })}</div>
@@ -642,7 +643,7 @@ function blocVisiteurs(vue) {
   const actif = v.actif;
   const lien = v.lien_public;
   let tete;
-  if (actif && v.funnel_ok && lien) tete = ["warn", "globe", "Espace visiteurs ouvert", "Toute personne qui a le lien peut voir tes serveurs de jeu. Rien d'autre."];
+  if (actif && v.funnel_ok && (lien || v.lien_cache)) tete = ["warn", "globe", "Espace visiteurs ouvert", "Toute personne qui a le lien peut voir tes serveurs de jeu. Rien d'autre."];
   else if (actif) tete = ["crit", "triangle-alert", "Espace visiteurs activé, lien en panne", esc(v.erreur || v.raison_si_indispo || "Le lien public n'a pas pu être créé. Vérifie Tailscale.")];
   else tete = ["", "users", "Espace visiteurs", pret ? "Coupé. Active-le pour obtenir un lien secret à partager avec tes amis." : "Coupé. Active d'abord les adresses HTTPS (Accès à distance), puis reviens ici."];
   const jeux = S.etat.minecraft !== undefined && S.etat.minecraft !== null;
@@ -786,7 +787,7 @@ export function ouvrirChangementPin() {
     const etapes = [...(defini ? ["ancien"] : []), "nouveau", "encore"];
     const titres = { ancien: "Code actuel", nouveau: defini ? "Nouveau code" : "Choisis un code", encore: "Encore une fois" };
     const min6 = S.etat.auth?.pin_min || 6;
-    const sous = { ancien: "Saisis le code PIN actuel.", nouveau: `${min6} à 8 chiffres. Évite les suites (123456) et les chiffres identiques.`, encore: "Retape le même code pour vérifier." };
+    const sous = { ancien: "Saisis le code PIN actuel.", nouveau: `${min6} à 8 chiffres. Évite les suites (123456) et les chiffres identiques.${defini ? " Les codes d'invité en cours seront retirés aussi." : ""}`, encore: "Retape le même code pour vérifier." };
     const d = ouvrir({
       classe: "pin",
       donnees: { pin: "", erreur: "", secoue: 0, i: 0, saisies: {} },
@@ -1382,7 +1383,7 @@ const vue = {
     async "pin-verrouiller"() { await deconnexion(); toast("Appareil verrouillé."); },
     async "verrou-inactivite"() {
       const v = await choisir({ titre: "Verrouiller après une inactivité de", valeur: S.etat.auth?.verrou?.inactivite_min,
-        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }, { nom: "Jamais", aide: "12 heures au plus, comme toute session", valeur: 0 }] });
+        options: [{ nom: "5 minutes", valeur: 5 }, { nom: "15 minutes", valeur: 15 }, { nom: "30 minutes", valeur: 30 }, { nom: "1 heure", valeur: 60 }, { nom: "Jamais", aide: "Tant que l'app reste à l'écran, 12 heures au plus. Cachée, elle suit l'autre réglage", valeur: 0 }] });
       if (v !== undefined) { await agir("/api/auth/verrou", { inactivite_min: v }); await rafraichirAuth(); toast("Enregistré.", "ok"); }
     },
     async "verrou-fond"() {
@@ -1391,7 +1392,7 @@ const vue = {
       if (v !== undefined) { await agir("/api/auth/verrou", { fond_min: v }); await rafraichirAuth(); toast("Enregistré.", "ok"); }
     },
     async "deconnexion-partout"() {
-      if (!(await confirmer({ titre: "Déconnecter tous les appareils ?", texte: "Toutes les sessions ouvertes (téléphone, ordinateur) devront ressaisir le code.", libelle: "Déconnecter", icone: "lock" }))) return;
+      if (!(await confirmer({ titre: "Déconnecter tous les appareils ?", texte: "Toutes les sessions ouvertes (téléphone, ordinateur) devront ressaisir le code. Les invités retaperont le leur.", libelle: "Déconnecter", icone: "lock" }))) return;
       await agir("/api/auth/deconnexion-partout"); await deconnexion(); toast("Tous les appareils sont déconnectés.", "ok");
     },
     async "badge-luminosite"({ valeur }) {

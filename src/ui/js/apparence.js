@@ -19,7 +19,7 @@ export const THEMES = [
 ];
 const VU = "ydz_theme_vu";
 let surChangement = () => {};
-let nuitEcran = false, theme = null;
+let nuitEcran = null, theme = null;             // null : aucun état reçu encore (A74-04) : la nuit gardée par theme-tot.js vaut toujours
 
 const ecrire = (cle, v) => { try { if (v === null) localStorage.removeItem(cle); else localStorage.setItem(cle, v); } catch { essai[cle] = v; } };
 const essai = {};                              // stockage indisponible (navigation privée stricte) : le choix vaut pour cette page
@@ -35,7 +35,7 @@ export const accentActuel = () => accentChoisi() || defautTour().accent;
 export const themeAffiche = () => document.documentElement.getAttribute("data-theme") || "sombre";
 
 export function appliquer() {
-  const plus = { nuit: nuitEcran };
+  const plus = nuitEcran === null ? {} : { nuit: nuitEcran };
   if ("ydz_theme" in essai && essai.ydz_theme) plus.mode = essai.ydz_theme;
   if ("ydz_accent" in essai && essai.ydz_accent) plus.accent = essai.ydz_accent;
   const t = T().appliquer(plus);

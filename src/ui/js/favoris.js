@@ -52,7 +52,7 @@ const F = { l: [], rev: null, enCours: null };
 function recevoir(r) {
   if (!r || !Array.isArray(r.favoris)) return;
   const vus = new Set();
-  F.l = r.favoris.filter((f) => f && RE_ID.test(f.id) && !vus.has(f.id) && vus.add(f.id) && NOMS_TYPES[f.type] && RE_REF.test(f.ref || "") && (f.type !== "page" || Object.hasOwn(PAGES, f.ref)) && (f.type !== "action" || Object.hasOwn(ACTIONS, f.ref))).slice(0, MAX);
+  F.l = r.favoris.filter((f) => f && RE_ID.test(f.id) && !vus.has(f.id) && vus.add(f.id) && NOMS_TYPES[f.type] && (RE_REF.test(f.ref || "") || (f.ref === "" && f.type === "routine" && f.permis === false)) && (f.type !== "page" || Object.hasOwn(PAGES, f.ref)) && (f.type !== "action" || Object.hasOwn(ACTIONS, f.ref))).slice(0, MAX);
   F.rev = typeof r.rev === "string" ? r.rev : null;
 }
 const permisLire = () => !invites().restreint && (session.demo || session.auth?.connecte || session.auth?.local);

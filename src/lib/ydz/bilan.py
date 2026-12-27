@@ -65,8 +65,11 @@ class Bilan:
         h, n, conf = self.hub, p["port"], self.hub.node.conf
         ydz = {conf.int("port_web"): "Interface de la tour", conf.int("port"): "Échanges entre les Pi", PORT_RELAIS: "Accès à distance (relais)",
                PORT_VISITEUR: "Espace visiteurs", 7681: "Terminal"}
-        if n in ydz:
-            return {"qui": "ydz", "nom": ydz[n]}
+        prog = p["programme"] or ""
+        if n in ydz:                                         # A73-18 : le bon numéro ne suffit pas : c'est aussi le bon programme
+            if n == 7681 and prog.startswith("ttyd") or n != 7681 and (not prog or re.match(r"python|ydz", prog)):
+                return {"qui": "ydz", "nom": ydz[n]}
+            return {"qui": "autre", "nom": "%s, à la place de « %s »" % (prog, ydz[n]) if prog else "Programme non identifié, sur le port « %s »" % ydz[n]}
         if RELAIS_BASE <= n < RELAIS_BASE + 200 and p["portee"] == "tour":
             return {"qui": "ydz", "nom": "Accès à distance d'une app"}
         if p["portee"] == "tailscale" and (n in (PORT_YDZ, PORT_FUNNEL) or PLAGE_HTTPS[0] <= n <= PLAGE_HTTPS[1]):
@@ -132,8 +135,8 @@ class Bilan:
         return "ok", "Un appareil se reverrouille après %d minutes sans rien faire." % m, None, None, []
 
     def _ecran(self):
-        return ("info", "L'écran de la tour agit sans code : musique, minuteurs, modes, démarrer ou arrêter une app, éteindre la tour. Installer, effacer et régler la "
-                "sécurité y demandent le code.", "Quand il y a du monde, allume le mode Invités.", "ecran", [])
+        return ("info", "L'écran de la tour agit sans code : musique, minuteurs, modes, démarrer ou arrêter une app, éteindre la tour. En deux gestes, il peut aussi effacer la "
+                "mémoire des agents et libérer de la place. Installer une app et régler la sécurité y demandent le code.", "Quand il y a du monde, allume le mode Invités.", "ecran", [])
 
     def _https(self):
         a = self.hub.acces
@@ -167,10 +170,16 @@ class Bilan:
         ouverts = [p for p in l if p["portee"] in ("partout", "reseau")]
         autres = [p for p in ouverts if p["qui"] == "autre"]
         t = "%d port%s ouvert%s sur le réseau de la maison" % (len(ouverts), "s" * (len(ouverts) > 1), "s" * (len(ouverts) > 1))
+        # A73-18 : ce qui donne la main sur la tour depuis tout le Wi-Fi est dit, même quand c'est voulu
+        mains = [p for p in ouverts if p["port"] in (22, 7681) and p["qui"] != "autre"]
+        dits = ["Port %d : %s, ouvert à toute la maison : le mot de passe du système suffit pour entrer" % (p["port"], p["nom"]) for p in mains]
+        if any(p["port"] == 7681 for p in mains) and not autres:
+            return ("revoir", "%s. Le terminal est ouvert à toute la maison : le mot de passe du système y passe en clair sur le Wi-Fi." % t,
+                    "Garde un mot de passe solide. Si tu ne te sers pas du terminal, éteins-le : sudo systemctl disable --now ydz-terminal.", "terminal", dits)
         if autres:
             return ("revoir", "%s, dont %d que YDZ ne reconnaît pas." % (t, len(autres)), "Si un programme de la liste ne te dit rien, cherche qui l'a installé avant de le garder.", None,
-                    ["Port %d : %s" % (p["port"], p["nom"]) for p in autres])
-        return "ok", "%s, tous reconnus : YDZ, tes apps ou le système." % t, None, None, []
+                    ["Port %d : %s" % (p["port"], p["nom"]) for p in autres] + dits)
+        return "ok", "%s, tous reconnus : YDZ, tes apps ou le système." % t, None, None, dits
 
     def _box(self):
         return ("info", "La tour ne sait pas ce que ta box laisse entrer : ce point n'est pas noté. Les ports 80 (interface) et 7681 (terminal) ne doivent jamais être ouverts "
@@ -228,7 +237,8 @@ class Bilan:
         r = self.hub.node.sante.integrite.resume()
         e = (r or {}).get("etat")
         if e == "modifie":
-            return "mauvais", "Des fichiers de YDZ OS ont changé depuis l'installation.", "Regarde la liste. Si ce n'est pas toi, installe la prochaine version par-dessus.", "sante", []
+            return "mauvais", "Des fichiers de YDZ OS ont changé depuis l'installation.", ("Regarde d'abord la liste. Si ce n'est pas toi, une mise à jour par-dessus ne suffit pas : ce qui a changé ces fichiers est "
+                    "peut-être encore là. Débranche la tour du réseau, refais sa carte depuis une image saine, puis change le code PIN, les raccourcis Siri et les mots de passe."), "sante", []
         if e == "ok":
             return "ok", "Les fichiers de YDZ OS sont ceux de l'installation.", None, None, []
         if e == "unites":
@@ -264,9 +274,13 @@ class Bilan:
 
     def _visiteurs(self):
         if self.hub.visiteur.actif:
-            return "info", "L'espace visiteurs est ouvert sur Internet : qui a le lien voit tes serveurs de jeu, rien d'autre.", "Change de lien si tu l'as trop partagé.", "reglages/visiteurs", []
+            from .visiteur import page_reglages
+            plus = " et ta page d'état (ce que tu y as coché)" if page_reglages(self.hub.node.state)["actif"] else ""
+            return "info", "L'espace visiteurs est ouvert sur Internet : qui a le lien voit tes serveurs de jeu%s, rien d'autre." % plus, "Change de lien si tu l'as trop partagé.", "reglages/visiteurs", []
         return "info", "L'espace visiteurs est fermé.", None, None, []
 
     def _confirmation(self):
         l = [a["nom"] for a in self.hub.bons.status()["actions"] if a["reglable"] and not a["actif"]]
-        return "info", "Ce qui efface des données demande toujours deux gestes." + (" %d autres actions n'en demandent qu'un." % len(l) if l else " Le reste aussi."), None, "labo/securite", l
+        n = sum(a["efface"] for a in self.hub.bons.status()["actions"])
+        return ("info", "%d actions qui effacent un journal, un historique, une mémoire ou des données d'app demandent toujours deux gestes ; retirer un post-it ou un rappel, un seul." % n
+                + (" Éteindre, désinstaller ou revenir en arrière : %d n'en demandent qu'un." % len(l) if l else " Éteindre, désinstaller et revenir en arrière aussi en demandent deux."), None, "labo/securite", l)

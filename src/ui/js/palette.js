@@ -8,7 +8,8 @@
 // ordinaires avec la session de l'appelant (lireMuet : un refus laisse la rubrique vide, sans jamais demander le code), les garde 30 s en
 // mémoire et filtre ici. Choisir un résultat fait ce que ferait le bouton d'origine, par sa route ordinaire. Devant des invités, elle ne
 // s'ouvre pas ; un appareil verrouillé ou un invité temporaire n'a pas la palette (main.js).
-// Les derniers choix restent sur l'appareil (localStorage), jamais les mots tapés. Tout nom venu de la tour passe par esc().
+// Les derniers choix restent dans l'onglet (nom et destination seulement), jamais les mots tapés ; tout s'oublie au verrouillage, à la
+// déconnexion et en mode Invités. Tout nom venu de la tour passe par esc().
 
 import { ouvrirGalerie } from "./galerie.js";   // 1.0.65
 import { S, ouvrir, appCatalogue, dialogues, rendre, toast } from "./noyau.js";
@@ -159,19 +160,26 @@ export function surMesure(q) {
 
 // ------------------------------------------------------------------------------------------------ données lues, récents
 const CACHE_MS = 30000;
-const K = { a: 0, qui: "", lus: [], fixes: null, tout: null, enCours: null };
+const K = { a: 0, qui: "", lus: [], fixes: null, tout: null, enCours: null, tour: 0 };
 const quiSuisJe = () => `${session.demo}|${session.jeton || ""}|${session.auth?.local}|${session.auth?.connecte}|${session.auth?.session_pin}`;
-export function oublier() { K.a = 0; K.lus = []; K.tout = null; }
+function vider() { K.a = 0; K.lus = []; K.tout = null; }
+/** Verrouillage, déconnexion, mode Invités (main.js) : la fenêtre se ferme, et rien de ce qui a été lu ou choisi ne reste (A74-03, A74-06). */
+export function oublier() {
+  vider(); K.qui = ""; K.tour += 1;
+  dialogues.find((d) => d.palette)?.fermer();
+  try { sessionStorage.removeItem(CLE_RECENTS); } catch { /* sans mémoire */ }
+}
+window.addEventListener("ydz-deconnexion", oublier);
 function charger() {
   const qui = quiSuisJe();
-  if (qui !== K.qui) { oublier(); K.qui = qui; }
+  if (qui !== K.qui) { vider(); K.qui = qui; }
   if (Date.now() - K.a < CACHE_MS || K.enCours) return;
   K.a = Date.now();
   let reste = SOURCES.length;
-  const neufs = [];
+  const neufs = [], tour = K.tour;
   K.enCours = Promise.all(SOURCES.map(([route, lireQuand, faire], i) => (lireQuand() ? lireMuet(route).then((r) => { neufs[i] = faire(r || {}); }) : Promise.resolve()).catch(() => { neufs[i] = []; }).finally(() => {
     reste -= 1;
-    if (K.qui !== qui) return;
+    if (K.qui !== qui || K.tour !== tour) return;             // oubliée entre-temps : une réponse en retard ne remplit rien
     K.lus = neufs.flat().filter((c) => c && c.nom);
     K.tout = null;
     if (!reste || reste % 3 === 0) rendre();
@@ -182,8 +190,15 @@ function tout() {
   return K.tout;
 }
 const CLE_RECENTS = "ydz_recherche_recents";
-const recents = () => { try { const r = JSON.parse(localStorage.getItem(CLE_RECENTS) || "[]"); return Array.isArray(r) ? r.filter((x) => typeof x === "string").slice(0, 6) : []; } catch { return []; } };
-function retenir(c) { if (!c.cle) return; try { localStorage.setItem(CLE_RECENTS, JSON.stringify([c.cle, ...recents().filter((x) => x !== c.cle)].slice(0, 6))); } catch { /* sans mémoire */ } }
+try { localStorage.removeItem(CLE_RECENTS); } catch { /* une version d'essai de la 1.0.74 les gardait là, avec des identifiants */ }
+// Un récent : [rubrique, nom, destination]. Ni identifiant, ni adresse, ni ce qui a été tapé ; dans la mémoire de l'onglet seulement (A74-03).
+const empreinte = (c) => [c.groupe, c.nom, c.chemin.replace(/ ·.*$/, "")];
+const recents = () => { try { const r = JSON.parse(sessionStorage.getItem(CLE_RECENTS) || "[]"); return Array.isArray(r) ? r.filter((x) => Array.isArray(x) && x.length === 3 && x.every((y) => typeof y === "string")).slice(0, 6) : []; } catch { return []; } };
+function retenir(c) {
+  if (!c.cle) return;
+  const e = empreinte(c), k = e.join("|");
+  try { sessionStorage.setItem(CLE_RECENTS, JSON.stringify([e, ...recents().filter((x) => x.join("|") !== k)].slice(0, 6))); } catch { /* sans mémoire */ }
+}
 
 const GROUPES = ["Actions", "Pages", "Réglages", "Apps", "Routines", "Musique", "Rappels et dates", "Courses", "Missions", "Agents", "Serveurs de jeu", "Appareils", "Sondes", "Automatisations", "Catalogue"];
 const PAR_GROUPE = 5, EN_TOUT = 40;
@@ -191,7 +206,7 @@ const PAR_GROUPE = 5, EN_TOUT = 40;
 export function chercher(q, liste = tout()) {
   const phrase = simple(q).trim().replace(/\s+/g, " ");
   if (!phrase) {
-    const par = new Map(liste.map((c) => [c.cle, c])), r = recents().map((k) => par.get(k)).filter(Boolean);
+    const par = new Map(liste.filter((c) => c.cle).map((c) => [empreinte(c).join("|"), c])), r = recents().map((e) => par.get(e.join("|"))).filter(Boolean);
     return [...(r.length ? [{ titre: "Récents", l: r, plus: 0 }] : []), { titre: "Pages", l: liste.filter((c) => c.chemin === "Menu").slice(0, 8), plus: 0 },
       { titre: "Actions", l: liste.filter((c) => c.groupe === "Actions" && c.chemin === "Action").slice(0, 7), plus: 0 }];
   }

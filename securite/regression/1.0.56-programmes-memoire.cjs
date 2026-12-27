@@ -188,9 +188,12 @@ const SONDE = () => ({ actifs: document.querySelectorAll('[data-xss],[data-xssat
     const mem = await p.$$eval('.ag-memoire-liste li', (l) => l.map((x) => x.querySelector('.ag-memoire-tache')?.textContent.trim()));
     verifier('T14', mem.length === 2 && mem[0] === 'Vérifie la température.', 'dialogue de la mémoire : les 2 tâches, la plus récente d\'abord', mem.join(' | '));
     await p.locator('.dialogue').screenshot({ path: path.join(CAPTURES, 'tel-4-memoire-agent.png') });
-    await p.click('[data-action="ag-memoire-effacer"]'); await pause(700);
+    await p.click('[data-action="ag-memoire-effacer"]');
+    // 1.0.73 : deux gestes : la tour refuse le premier (rien n'est effacé), puis le bouton se tient 2 secondes
+    const tenir = await (await p.waitForSelector('[data-tenir]')).boundingBox(), garde = Object.keys((await etatAgents()).memoire.agents).length;
+    await p.mouse.move(tenir.x + tenir.width / 2, tenir.y + tenir.height / 2); await p.mouse.down(); await pause(2300); await p.mouse.up(); await pause(700);
     st = await etatAgents();
-    verifier('T15', Object.keys(st.memoire.agents).length === 0 && !(await p.$('.ag-carte [data-action="ag-memoire"]')), '« Effacer la mémoire » : vidée (service et carte)');
+    verifier('T15', garde === 1 && Object.keys(st.memoire.agents).length === 0 && !(await p.$('.ag-carte [data-action="ag-memoire"]')), '« Effacer la mémoire » : vidée (service et carte)');
     await p.screenshot({ path: path.join(CAPTURES, 'tel-5-page.png'), fullPage: true });
     await p.context().close();
 

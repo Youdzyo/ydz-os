@@ -6,7 +6,7 @@ import { PHOTOS_DEMO, ALBUMS_DEMO, photosDemoAjoutees, rapportDemo, rapportResum
 import { photosDe } from "./albums.js";                                                               // 1.0.65
 import { raccourcisDemo, raccourcisAgir, parlerDemo } from "./demo-raccourcis.js";                      // 1.0.61
 import { processusDemo, controlesDemo, sauvegardeFiabilite, CALME, calmeDemo } from "./demo-fiabilite.js";   // 1.0.62
-import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, sautee, suiviDemo as suiviAppsDemo, donneesAppsDemo, reglerDemo } from "./demo-apps.js";   // 1.0.67
+import { permissionsDemo, maitriseDemo, suspendreDemo, ajoutDemo, suiviDemo as suiviAppsDemo, donneesAppsDemo, reglerDemo } from "./demo-apps.js";   // 1.0.67
 import { vivantDemo, vivantAgir, tableauDemo, tableauAgir, invitesDemo, invitesAgir, reduireDemo, wifiDemo as wifiCarteDemo, wifiQrDemo, wifiAgir } from "./demo-ecran.js";   // 1.0.68
 import { quotidienDemo, quotidienAgir, rendezVousDuJour } from "./demo-quotidien.js";                     // 1.0.63
 import { jeuxDemo, jeuxLire, jeuxAgir } from "./demo-jeux.js";                                          // 1.0.70
@@ -16,7 +16,7 @@ import { routinesDemo, routinesLire, routinesAgir, presenceLire, presenceAgir, p
 import { laboDemo73, bonDemo, typesLabDemo, pageDemo } from "./demo-lab.js";                             // 1.0.73
 import { santeDemo } from "./demo-sante.js";                                                            // 1.0.66
 import { rapportSemaineDemo, rapportSemaineResumeDemo, alertesDemo } from "./demo-rapports.js";           // 1.0.64
-import { coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
+import { fetesDuJour, journeeDemo, coursesDemo, coursesAgir, pomodoroDemo, pomodoroAgir, datesDemo, datesAgir, icsDemo, cielDemo, cielAgir, jours7Demo, soirDemo, soirLireDemo, soirAgir } from "./demo-journee.js";   // 1.0.69
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const D = clone(DONNEES);
@@ -214,7 +214,9 @@ function infosDemo() {
   if (INF.actif) for (let k = 3 * (INF.n - 1) + 1; k < 3 * (INF.n - 1) + 7; k++) titres.push(`Titre d'essai n° ${k} (démo) : ceci n'est pas une vraie information`);
   return { actif: INF.actif, source: INF.source, sources: INF_SOURCES, tous_les: INF.tous_les, nombre: INF.nombre, titres,
     maj: INF.actif ? INF.maj : null, etat: INF.actif && INF.maj ? "ok" : "jamais", erreur: null, en_cours: false,
-    bornes: { tous_les: [2, 10], nombre: [1, 5] }, voix_ecran: false, entre: INF.entre, fixe: clone(INF.fixe) };
+    bornes: { tous_les: [2, 10], nombre: [1, 5] }, voix_ecran: false, entre: INF.entre, fixe: clone(INF.fixe),
+    fixe_nuit: Object.fromEntries(Object.entries(INF.fixe).map(([q, f]) => [q, f.heure >= "18:17" || f.heure < "08:16" ? { de: "18:17", a: "08:16", soleil: true } : null])),
+    pas_lu: INF.fixe.matin.actif && INF.fixe.matin.heure < "08:16" ? { matin: { t: Math.floor(new Date().setHours(Number(INF.fixe.matin.heure.slice(0, 2)), Number(INF.fixe.matin.heure.slice(3)), 0, 0) / 1000) - 86400, raison: "nuit de l'écran" } } : {} };
 }
 function infosAgir(b) {
   const ent = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -284,8 +286,8 @@ function etatComplet() {
     iphone: iphoneDemo(),
     musique: musiqueDemo(),
     horloge: horlogeDemo(),
-    quotidien: { ...quotidienDemo(), ...datesDemo() },   // 1.0.63 : rappels ; 1.0.69 : anniversaires
-    courses: coursesDemo(), pomodoro: pomodoroDemo(), ciel: cielDemo(), resume_soir: soirDemo(),   // 1.0.69
+    quotidien: quotidienDemo(),   // 1.0.63 : rappels
+    journee: journeeDemo(),   // 1.0.69 : compteurs et révisions
     jeux: jeuxDemo(inst, minecraftDemo(), app, horsLigne),   // 1.0.70
     routines: routinesDemo(),   // 1.0.71
     scene: sceneDemo(),         // 1.0.72
@@ -438,7 +440,7 @@ function affichageDemo(noeuds) {
     rotation_s: R.rotation_s, meteo_ville: R.meteo_ville, curseur: R.curseur,
     meteo: { ville: R.meteo_ville, temp: 14, ressenti: 12, texte: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][0] : "Partiellement nuageux",
       icone: AMBIANCE_DEMO.meteo ? METEO_DEMO[AMBIANCE_DEMO.meteo][1] : "cloud-sun", vent: AMBIANCE_DEMO.meteo === "orage" ? 42 : 18, humidite: 72,
-      heures, jours: jours7Demo(), maj: maintenant() },
+      heures, jours: jours7Demo().slice(0, 3), maj: maintenant() },
     pc: { nom: "PC du bureau", en_ligne: true, depuis: DEMO_DEBUT - 2 * 3600 - 840 },
     services: [
       { id: "homeassistant", nom: "Home Assistant", icone: "house-plug", noeud: "forge", etat: "ok" },
@@ -1115,7 +1117,7 @@ function agendaVue() {
   const locaux = rendezVousDuJour();          // 1.0.63 : les rendez-vous saisis sur la tour s'ajoutent à l'agenda
   if (!AGENDA_CALS.length) return { actif: locaux.length > 0, prochain: null, aujourdhui: locaux, jours_suivants_n: 0, erreur: null };
   const auj = [
-    { debut: minuit, heure: "", titre: "Anniversaire de Léa", lieu: null, journee_entiere: true },
+    ...fetesDuJour().map((titre) => ({ debut: minuit, heure: "", titre, lieu: null, journee_entiere: true, fete: true })),      // 1.0.69
     { debut: dans40, heure: hhmmDemo(dans40), titre: "Rendez-vous chez le kiné", lieu: "Cabinet, 2e étage", journee_entiere: false },
     { debut: soir, heure: hhmmDemo(soir), titre: "Cours de guitare", lieu: "Maison", journee_entiere: false },
     ...locaux,
@@ -1341,7 +1343,7 @@ function actionApp(id, action, corps) {
     });
   }
   if (!i) return err(409, "non_installee", `${a.nom} n'est pas installée sur ${noeud.toUpperCase()}.`);
-  if (action === "mettre-a-jour" || action === "reglages") { const refus = ajoutDemo(noeud, id, corps.permissions, a.nom); if (refus) return refus; }      // 1.0.67
+  if ((action === "mettre-a-jour" && corps.sans_nouvel_acces !== true) || action === "reglages") { const refus = ajoutDemo(noeud, id, corps.permissions, a.nom); if (refus) return refus; }      // 1.0.67
   switch (action) {
     case "limites": case "horaire": return reglerDemo(action, noeud, i, a, corps, (etapes, fin) => lance(`Limites de ${a.nom}`, etapes, fin));
     case "suspendre":
@@ -1369,7 +1371,7 @@ function journalApp(id, noeud) {
   const a = app(id);
   const h = (d) => new Date(Date.now() - d * 1000).toTimeString().slice(0, 8);
   const gabarits = {
-    minecraft: ["[Server thread/INFO]: Starting minecraft server version 1.21.1", "[Server thread/INFO]: Loading NeoForge 21.1.90", "[Server thread/INFO]: Preparing level \"world\"", "[Worker-Main-2/INFO]: Preparing spawn area: 84%", "[Server thread/INFO]: Done (18.412s)! For help, type \"help\"", "[Server thread/INFO]: Justin joined the game", "[Server thread/INFO]: Justin has made the advancement [Stone Age]", "[Server thread/INFO]: Saving the game (this may take a moment!)", "[Server thread/INFO]: Saved the game"],
+    minecraft: ["[Server thread/INFO]: Starting minecraft server version 1.21.1", "[Server thread/INFO]: Loading NeoForge 21.1.90", "[Server thread/INFO]: Preparing level \"world\"", "[Worker-Main-2/INFO]: Preparing spawn area: 84%", "[Server thread/INFO]: Done (18.412s)! For help, type \"help\"", "[Server thread/INFO]: Alex joined the game", "[Server thread/INFO]: Justin has made the advancement [Stone Age]", "[Server thread/INFO]: Saving the game (this may take a moment!)", "[Server thread/INFO]: Saved the game"],
     pihole: ["FTL started!", "Imported 142 387 domains from gravity", "query[A] ads.example.net from 192.168.1.35", "gravity blocked ads.example.net is 0.0.0.0", "query[AAAA] forge.local from 192.168.1.20", "forwarded forge.local to 9.9.9.9"],
   }[id] || ["Démarrage du service", "Configuration chargée", `Écoute sur le port ${a.ports[0]?.port || 80}`, "Prêt", "Requête traitée en 12 ms", "Sauvegarde automatique terminée"];
   const lignes = [];
@@ -2026,13 +2028,14 @@ function router(methode, chemin, corps, bon) {
   if (P && voie === "/api/notifications" && corps?.types) sceneRappels(corps.types);
   if (["/api/routines", "/api/presence", "/api/pc-auto"].includes(voie)) {      // 1.0.71 : routines (demo-routines.js)
     const [voir, faire] = { "/api/routines": [routinesLire, routinesAgir], "/api/presence": [presenceLire, presenceAgir], "/api/pc-auto": [pcAutoLire, pcAutoAgir] }[voie];
-    if (G) return lu(voir());
+    if (G) return lu(voir(q));
     setTimeout(() => diffuser("surEtat", etat()), 0);
     return faire(corps, noterAction);
   }
   // 1.0.69 : page « Quotidien » (demo-journee.js)
   if (P && voie === "/api/quotidien") { const r = datesAgir(corps, quotidienDemo, noterAction); if (r) { setTimeout(() => diffuser("surEtat", etat()), 0); return r; } }
   if (G && voie === "/api/quotidien/ics") return icsDemo();
+  if (G && ["/api/courses", "/api/pomodoro", "/api/ciel"].includes(voie)) return lu({ "/api/courses": coursesDemo, "/api/pomodoro": pomodoroDemo, "/api/ciel": cielDemo }[voie]());
   if (G && voie === "/api/resume-soir") return lu(soirLireDemo());
   if (P && ["/api/courses", "/api/pomodoro", "/api/ciel", "/api/resume-soir"].includes(voie)) {
     const r = { "/api/courses": coursesAgir, "/api/pomodoro": pomodoroAgir, "/api/ciel": cielAgir, "/api/resume-soir": soirAgir }[voie](corps, noterAction);
@@ -2167,7 +2170,7 @@ function router(methode, chemin, corps, bon) {
   if (G && voie === "/api/apps-donnees") return donneesAppsDemo(ORDRE, inst, app, horsLigne);
   if (P && (voie === "/api/apps/maj/tout" || voie === "/api/apps/maj/selection")) {
     const choix = voie.endsWith("selection") ? new Set((Array.isArray(corps.apps) ? corps.apps : []).map((x) => `${x?.noeud}:${x?.id}`)) : null;
-    const voulue = (n, id) => (choix ? choix.has(`${n}:${id}`) : MAJ_APPS[`${n}:${id}`]) && !sautee(n, id);
+    const voulue = (n, id) => (choix ? choix.has(`${n}:${id}`) : MAJ_APPS[`${n}:${id}`]);
     const cibles = ORDRE.filter((n) => Object.keys(inst[n]).some((id) => voulue(n, id)));
     if (!cibles.length) return err(409, "rien_a_faire", "Aucune app à mettre à jour.");
     noterAction(choix ? "Mise à jour d'une sélection d'apps" : "Mise à jour de toutes les apps");

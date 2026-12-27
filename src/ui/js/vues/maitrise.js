@@ -67,10 +67,10 @@ const suiviDe = (vue, id, noeud) => lignesSuivi(vue).find((a) => a.id === id && 
 
 // ------------------------------------------------------------------------------------------------ permissions
 const GENRES = { docker: "boxes", privilegie: "shield-alert", hote: "network", peripherique: "usb", dossier: "folder", capacite: "key-round", securite: "shield-ban",
-  noyau: "settings", option: "circle-help", illisible: "circle-help", port: "radio-tower", choisi: "folder" };
+  noyau: "settings", option: "circle-help", illisible: "circle-help", port: "radio-tower", choisi: "folder", protection: "shield-check" };
 const iconePerm = (g) => (typeof g === "string" && Object.hasOwn(GENRES, g) ? GENRES[g] : "circle-help");
 const permsDe = (l) => liste(l).filter((p) => p && typeof p.titre === "string").slice(0, 40);
-const sensible = (p) => p.genre !== "port" && p.genre !== "choisi";
+const sensible = (p) => !["port", "choisi", "protection"].includes(p.genre);
 
 const lignePerm = (p) => `<li class="am-perm ${p.niveau === "crit" ? "crit" : p.niveau === "warn" ? "warn" : ""}">${ic(iconePerm(p.genre))}<div><b>${esc(p.titre)}</b>${p.detail ? `<small>${esc(p.detail)}</small>` : ""}</div></li>`;
 
@@ -86,20 +86,23 @@ export function blocPermissions(vue, a, installee) {
     ${ouvert ? `<div class="am-corps">
       ${fortes.length ? `<ul class="am-perms-liste">${fortes.map(lignePerm).join("")}</ul>` : `<p class="texte">Elle ne voit que ses propres données : ni la prise Docker, ni le réseau de la tour, ni ses dossiers.</p>`}
       ${autres.length ? `<ul class="am-perms-liste fines">${autres.map(lignePerm).join("")}</ul>` : ""}
-      <p class="note-fine">${ic("info")}Lu dans le fichier d'installation livré avec YDZ. Si une nouvelle version demande un accès sensible de plus, la mise à jour attend ton accord et ton code.</p>
+      <p class="note-fine">${ic("info")}Lu dans le fichier d'installation livré avec YDZ. Si une nouvelle version demande un accès sensible de plus, la mise à jour te laisse choisir : sans lui, ou avec, sous code.</p>
     </div>` : ""}</section>`;
 }
 
-/** Une nouvelle version demande des accès de plus : les lire, puis accepter (le code est demandé par la tour). */
-export function dialoguePermissions(a, e, refaire) {
-  const l = permsDe(e?.donnees?.ajoutees), sig = String(e?.donnees?.sig || "");
+/** Une nouvelle version demande des accès de plus. Deux choix : mettre l'image à jour sans eux (`sans`, comme une mise à jour
+ *  ordinaire), ou les accepter (`refaire`, la tour demande le code). */
+export function dialoguePermissions(a, e, refaire, sans = null) {
+  const l = permsDe(e?.donnees?.ajoutees), sig = String(e?.donnees?.sig || ""), illisible = e?.donnees?.illisible === true;
   ouvrir({
     classe: "etroit am-dlg-perms",
     rendu: () => `${enteteDialogue(`${esc(a.nom)} demande plus`, { icone: "shield-alert", ton: "danger", sous: "La nouvelle version veut des accès qu'elle n'avait pas. Rien n'a encore changé." })}
       <div class="dlg-corps"><ul class="am-perms-liste">${l.map(lignePerm).join("")}</ul>
-        <p class="note-fine">${ic("info")}Si tu refuses, l'app continue de tourner avec sa version actuelle.</p></div>
-      <footer class="dlg-pied">${btn("fermer", "Refuser", { classe: "discret" })}${btn("am-accepter", "Accepter et continuer", { icone: "shield-check", classe: "danger" })}</footer>`,
+        ${sans ? `<p class="note-fine">${ic("info")}<b>Sans ce nouvel accès</b> : l'app reçoit sa nouvelle version et ses correctifs, mais garde ses accès d'aujourd'hui. Si la nouvelle version en a vraiment besoin, elle peut mal marcher : tu pourras accepter ensuite.</p>` : ""}
+        ${illisible ? "" : `<p class="note-fine">${ic("info")}<b>Accepter</b> remplace le fichier d'installation de l'app par celui de YDZ : si tu l'avais retouché à la main, tes changements sont perdus. Tes réglages et tes données restent.</p>`}</div>
+      <footer class="dlg-pied">${sans ? btn("am-sans", "Mettre à jour sans ce nouvel accès", { icone: "download", classe: "plein" }) : btn("fermer", "Annuler", { classe: "discret" })}${illisible ? "" : btn("am-accepter", "Accepter ce nouvel accès", { icone: "shield-alert", classe: "danger" })}</footer>`,
     actions: {
+      async "am-sans"() { await sans(); this.fermer(); },
       async "am-accepter"() {
         if (!/^[0-9a-f]{12}$/.test(sig)) return;
         await refaire(sig);
@@ -124,17 +127,26 @@ function corpsLimites(vue, a, i, m, off) {
   const change = br.cpu !== (m.cpu ?? null) || br.memoire !== (m.memoire ?? null);
   return `<div class="am-corps" data-cle="am-lim-corps">
     ${!s ? `<div class="attente">${ic("loader-circle", "tourne")}</div>` : `
+    ${sansEffet(m)}
     <p class="am-usage">${ic("activity")}<span>${usage ? `En ce moment : <b>${esc(usage)}</b>` : "L'app ne tourne pas, ou n'est pas encore mesurée."}</span></p>
     <div class="reglage"><span class="reglage-nom">Processeur</span><div class="segments">${segment("am-lim", i.noeud, "cpu", "", br.cpu == null, "Sans limite")}${cpus.map((c) => segment("am-lim", i.noeud, "cpu", c, br.cpu === c, coeurs(c))).join("")}</div>
       <small>Ce Pi a ${pl(fini(o.coeurs) ? o.coeurs : 4, "cœur", "cœurs")}.</small></div>
     <div class="reglage"><span class="reglage-nom">Mémoire</span>${o.noyau_memoire === false
-      ? `<p class="bandeau">${ic("info")}Le système de ce Pi ne sait pas limiter la mémoire d'une app : la limite serait ignorée. Pour l'activer : ajoute <code>cgroup_enable=memory</code> à la fin de l'unique ligne de <code>/boot/firmware/cmdline.txt</code>, puis redémarre le Pi.</p>`
+      ? `<p class="bandeau">${ic("info")}Le système de ce Pi ne sait pas limiter la mémoire d'une app : la limite serait ignorée. Pour l'activer : ajoute <code>cgroup_enable=memory</code> à la fin de l'unique ligne de <code>/boot/firmware/cmdline.txt</code>, puis redémarre le Pi.</p>
+        <div class="segments">${segment("am-lim", i.noeud, "memoire", "", br.memoire == null, "Sans limite")}${m.memoire ? segment("am-lim", i.noeud, "memoire", m.memoire, br.memoire === m.memoire, mo(m.memoire)) : ""}</div>`
       : `<div class="segments">${segment("am-lim", i.noeud, "memoire", "", br.memoire == null, "Sans limite")}${mems.map((c) => segment("am-lim", i.noeud, "memoire", c, br.memoire === c, mo(c))).join("")}</div>
       <small>${mems.length ? "Pas moins : " : "Aucune limite possible : "}${esc(o.raison || "")}.</small>`}</div>
     ${o.services > 1 ? `<p class="note-fine">${ic("boxes")}Cette app a ${nf(o.services)} conteneurs : la limite vaut pour chacun. Au total, elle peut prendre plus.</p>` : ""}
     <p class="note-fine">${ic("info")}L'app redémarre pour l'appliquer. Si elle ne tient pas, la tour retire la limite, la relance et te prévient.</p>
+    <p class="note-fine">${ic("shield")}Une limite protège la tour, elle ne retient pas l'app de force : si l'app manque de mémoire, sa limite est retirée. Ce n'est pas une barrière de sécurité.</p>
     <div class="actions">${btn("am-lim-ok", "Appliquer", { icone: "check", classe: "plein", d: { noeud: i.noeud }, off: off || !change })}</div>`}
   </div>`;
+}
+
+/** La limite est réglée, mais Docker ne l'applique pas : on le dit, avec la raison. */
+function sansEffet(m) {
+  if (m.sans_effet !== "noyau" && m.sans_effet !== "ecart") return "";
+  return `<p class="bandeau warn" data-cle="am-sans-effet">${ic("triangle-alert")}<b>Réglée mais sans effet</b> : ${m.sans_effet === "noyau" ? "le système de ce Pi ne sait pas limiter la mémoire d'une app." : "l'app tourne sans cette limite. Redémarre l'app avec « Arrêter » puis « Démarrer » pour l'appliquer."}</p>`;
 }
 
 function corpsHoraire(vue, i, h, off) {
@@ -157,7 +169,7 @@ export function sectionsMaitrise(vue, a, i) {
   const m = objet(i.maitrise), h = horaireValide(m.horaire) ? m.horaire : null, off = Boolean(tachePour(a.id, i.noeud));
   const ou = vue.donnees.pli === `lim|${i.noeud}` ? "lim" : vue.donnees.pli === `hor|${i.noeud}` ? "hor" : "";
   return `<div class="am-sections" data-cle="am-sections">
-    ${pli("am-pli", ou === "lim", "gauge", "Limites", limitesTxt(m), { quoi: "lim", noeud: i.noeud })}${ou === "lim" ? corpsLimites(vue, a, i, m, off) : ""}
+    ${pli("am-pli", ou === "lim", "gauge", "Limites", m.sans_effet ? `${limitesTxt(m)} : réglée mais sans effet` : limitesTxt(m), { quoi: "lim", noeud: i.noeud })}${ou === "lim" ? corpsLimites(vue, a, i, m, off) : ""}
     ${pli("am-pli", ou === "hor", "clock", "Heures d'ouverture", h?.fermee ? `Fermée jusqu'à ${h.demarrage}` : horaireTxt(h), { quoi: "hor", noeud: i.noeud })}${ou === "hor" ? corpsHoraire(vue, i, h, off) : ""}
   </div>`;
 }
@@ -167,7 +179,7 @@ export function bandeauxMaitrise(i) {
   const m = objet(i.maitrise), out = [];
   if (i.etat === "suspendue") out.push(`<p class="bandeau" data-cle="am-suspendue">${ic("pause")}Suspendue${fini(m.suspendue) ? ` depuis ${esc(duree(Math.max(60, Date.now() / 1000 - m.suspendue)))}` : ""} : elle ne travaille plus, mais garde sa mémoire. Reprends-la quand tu veux.</p>`);
   if (horaireValide(m.horaire) && m.horaire.fermee) out.push(`<p class="bandeau" data-cle="am-fermee">${ic("clock")}Fermée par son horaire : elle redémarre ${esc(fini(m.horaire.prochain_demarrage) ? quand(m.horaire.prochain_demarrage) : `à ${m.horaire.demarrage}`)}.</p>`);
-  if (m.permissions_ajoutees) out.push(`<p class="bandeau warn" data-cle="am-ajout">${ic("shield-alert")}La nouvelle version demande des accès de plus. « Mettre à jour » te les montrera avant de changer quoi que ce soit.</p>`);
+  if (m.permissions_ajoutees) out.push(`<p class="bandeau warn" data-cle="am-ajout">${ic("shield-alert")}La nouvelle version demande des accès de plus. « Mettre à jour » te les montre et te laisse choisir : sans eux, ou avec.</p>`);
   return out.join("");
 }
 
@@ -225,18 +237,18 @@ export const actionsMaitrise = {                    // `this` : la vue Apps
 // ------------------------------------------------------------------------------------------------ mise à jour groupée
 /** Les apps qui ont une nouvelle version, cochées : décoche celles qui attendront. */
 export function ouvrirSelection() {
-  const dispo = liste(S.apps?.catalogue).flatMap((a) => liste(a.installations).filter((i) => i.maj?.maj_disponible).map((i) => ({ a, i, cle: `${a.id}|${i.noeud}`, bloque: Boolean(i.maitrise?.permissions_ajoutees) })));
+  const dispo = liste(S.apps?.catalogue).flatMap((a) => liste(a.installations).filter((i) => i.maj?.maj_disponible).map((i) => ({ a, i, cle: `${a.id}|${i.noeud}`, plus: Boolean(i.maitrise?.permissions_ajoutees) })));
   if (!dispo.length) { toast("Aucune mise à jour en attente."); return; }
   const plusieurs = new Set(dispo.map((x) => x.i.noeud)).size > 1;
   const d = ouvrir({
     classe: "etroit am-dlg-maj",
-    donnees: { choix: dispo.filter((x) => !x.bloque).map((x) => x.cle) },
+    donnees: { choix: dispo.map((x) => x.cle) },
     rendu: () => {
       const c = d.donnees.choix, n = c.length;
       return `${enteteDialogue("Choisir les mises à jour", { icone: "download", sous: "Une par une. Si l'une échoue, les autres continuent." })}
-      <div class="dlg-corps"><ul class="am-choix">${dispo.map((x) => `<li><button type="button" role="checkbox" aria-checked="${c.includes(x.cle)}" data-action="am-cocher" data-k="${esc(x.cle)}" data-cle="mc-${esc(x.cle)}"${x.bloque ? " disabled" : ""}>
+      <div class="dlg-corps"><ul class="am-choix">${dispo.map((x) => `<li><button type="button" role="checkbox" aria-checked="${c.includes(x.cle)}" data-action="am-cocher" data-k="${esc(x.cle)}" data-cle="mc-${esc(x.cle)}">
           <span class="am-case">${c.includes(x.cle) ? ic("check") : ""}</span><span class="app-icone mini">${ic(x.a.icone)}</span>
-          <span class="am-choix-nom"><b>${esc(x.a.nom)}</b><small>${x.bloque ? "Demande des accès de plus : à lire dans sa fiche" : x.i.maitrise?.horaire?.fermee ? "Fermée : mise à jour sans la rallumer" : plusieurs ? NOM(x.i.noeud) : "Réglages et données gardés"}</small></span></button></li>`).join("")}</ul></div>
+          <span class="am-choix-nom"><b>${esc(x.a.nom)}</b><small>${x.plus ? "Sans son nouvel accès, à lire dans sa fiche" : x.i.maitrise?.horaire?.fermee ? "Fermée : mise à jour sans la rallumer" : plusieurs ? NOM(x.i.noeud) : "Réglages et données gardés"}</small></span></button></li>`).join("")}</ul></div>
       <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("am-maj-ok", n ? `Mettre à jour la sélection (${n})` : "Mettre à jour la sélection", { icone: "download", classe: "plein", off: !n })}</footer>`;
     },
     actions: {
@@ -279,8 +291,8 @@ function carteSante(a, plusieurs) {
     <header><span class="app-icone">${ic(a.icone || "container")}</span><div><h3><a href="#/apps/${esc(a.id)}">${esc(a.nom)}</a></h3><small>${plusieurs ? `${NOM(a.noeud)} · ` : ""}${marche && fini(a.depuis) ? `en marche depuis ${esc(duree(Math.max(60, Date.now() / 1000 - a.depuis)))}` : a.etat === "suspendue" ? "gelée, mémoire gardée" : h?.fermee ? `rouvre à ${esc(h.demarrage)}` : "à l'arrêt"}</small></div>${pastille(ton, nom)}</header>
     ${a.boucle ? `<p class="bandeau warn">${ic("triangle-alert")}Elle redémarre en boucle : regarde son journal, ou arrête-la.</p>` : ""}
     <dl class="am-mesures">
-      ${mesureApp("cpu", "Processeur", marche ? coeurs(a.cpu) : "–", fini(a.cpu_limite) ? `limite ${coeurs(a.cpu_limite)}` : "sans limite", "", marche && fini(a.cpu) ? jauge((a.cpu / maxCpu) * 100) : "")}
-      ${mesureApp("memory-stick", "Mémoire", fini(a.memoire) ? memoire(a.memoire) : "–", maxMem ? `limite ${mo(a.memoire_limite)}` : a.options?.noyau_memoire === false ? "non mesurable sur ce Pi" : "sans limite", "", fini(a.memoire) && maxMem ? jauge((a.memoire / maxMem) * 100) : "")}
+      ${mesureApp("cpu", "Processeur", marche ? coeurs(a.cpu) : "–", a.mesure === false ? "mesure indisponible sur ce système" : fini(a.cpu_limite) ? `limite ${coeurs(a.cpu_limite)}${a.sans_effet === "ecart" ? ", sans effet" : ""}` : "sans limite", a.sans_effet === "ecart" ? "warn" : "", marche && fini(a.cpu) ? jauge((a.cpu / maxCpu) * 100) : "")}
+      ${mesureApp("memory-stick", "Mémoire", fini(a.memoire) ? memoire(a.memoire) : "–", a.mesure === false ? "mesure indisponible sur ce système" : maxMem ? `limite ${mo(a.memoire_limite)}${a.sans_effet ? ", sans effet" : ""}` : a.options?.noyau_memoire === false ? "non mesurable sur ce Pi" : "sans limite", "", fini(a.memoire) && maxMem ? jauge((a.memoire / maxMem) * 100) : "")}
       ${mesureApp("globe", "Page web", rv, rs, rt)}
       ${mesureApp("rotate-cw", "Redémarrages", nf(r7), `en 7 jours${fini(a.redemarrages) ? ` (Docker\u00a0: ${nf(a.redemarrages)})` : ""}`, r7 >= 3 ? "warn" : "")}
       ${mesureApp("signal", "Données du jour", a.donnees ? volume((a.donnees.rx || 0) + (a.donnees.tx || 0)) : "–", a.donnees ? `↓ ${volume(a.donnees.rx)} · ↑ ${volume(a.donnees.tx)}` : "réseau de la tour : non mesurable")}
@@ -318,7 +330,7 @@ export function blocDonneesApps(vue) {
     ${!vue.dna ? `<div class="attente">${ic("loader-circle", "tourne")}</div>` : l.length ? `<ul class="am-donnees">${l.map((a) => `<li data-cle="da-${esc(a.noeud)}-${esc(a.id)}"><span class="app-icone mini">${ic(appCatalogue(a.id)?.icone || "container")}</span>
       <div><div class="am-donnees-l"><b>${esc(a.nom)}</b>${a.installee === false ? "<em>désinstallée</em>" : plusieurs ? `<em>${NOM(a.noeud)}</em>` : ""}<span>${volume(somme(a[per]))}</span></div>${jauge((somme(a[per]) / max) * 100, "accent")}<small>↓ ${volume(a[per][0])} reçus · ↑ ${volume(a[per][1])} envoyés</small></div></li>`).join("")}</ul>`
       : `<p class="note-fine">${ic("info")}Rien de compté sur cette période. La tour relève les apps chaque minute.</p>`}
-    <p class="note-fine">${ic("info")}C'est le trafic total de chaque app, <b>réseau de la maison compris</b> : un film regardé sur la télé compte, sans toucher à ta 4G.${hote.length ? ` Non mesurable, car branchée sur le réseau de la tour : ${esc(hote.join(", "))}.` : ""}</p>
+    <p class="note-fine">${ic("info")}C'est le trafic total de chaque app, <b>réseau de la maison compris</b> : un film regardé sur la télé compte, sans toucher à ta 4G. Quand une app a plusieurs conteneurs, ce qu'ils se disent entre eux est compté des deux côtés. Les téléchargements des installations et des mises à jour ne sont attribués à aucune app.${hote.length ? ` Non mesurable, car branchée sur le réseau de la tour : ${esc(hote.join(", "))}.` : ""}</p>
   </div>`;
 }
 export async function chargerDonneesApps(vue) { vue.dna = await lire("/api/apps-donnees").catch(() => vue.dna || { noeuds: [] }); }

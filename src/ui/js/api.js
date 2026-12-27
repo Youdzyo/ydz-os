@@ -18,15 +18,32 @@ export const session = {
   verrouille: false,          // 1.0.15 : un appareil du réseau non déverrouillé (écran de verrouillage)
   jeton: null,
   auth: { pin_defini: false, local: false, connecte: false, attente_s: 0 },
+  appelA: 0,                  // 1.0.73 : heure de la dernière réponse de la tour (verrou.js : la tour sait ainsi que la page est à l'écran)
 };
 
 let simulateur = null; // module demo.js, chargé seulement si besoin
 let surPinRequis = null; // posé par l'interface : () => Promise<bool>
+let surSessionFinie = null; // 1.0.73 : posé par l'interface : la tour ne connaît plus la session de cet appareil (écran de verrouillage)
 let surConfirmation = null; // 1.0.73 : posé par l'interface : (erreur 428) => Promise<bool> (le second geste)
 
 try { session.jeton = sessionStorage.getItem(CLE_JETON); } catch { /* stockage indisponible */ }
 
+// 1.0.73 (A73-16) : l'heure où la page s'est cachée survit à un rechargement (un téléphone jette les pages cachées, puis les recharge). Écrite par
+// verrou.js ; lue ici, AVANT le premier appel. La tour compte aussi de son côté (auth.py) : ceci évite seulement de montrer l'interface pour rien.
+const CLE_CACHEE = "ydz_cachee", CLE_FOND = "ydz_fond_min";
+export function noterCachee(oui) {
+  try { if (oui) { if (!sessionStorage.getItem(CLE_CACHEE)) sessionStorage.setItem(CLE_CACHEE, String(Date.now())); } else sessionStorage.removeItem(CLE_CACHEE); } catch { /* sans stockage, pas de jeton gardé non plus */ }
+}
+/** La page est-elle restée cachée plus longtemps que le réglage ? Une horloge reculée compte pour « oui ». */
+export function cacheeTropLongtemps() {
+  try {
+    const t = Number(sessionStorage.getItem(CLE_CACHEE)), min = Number(sessionStorage.getItem(CLE_FOND)) || 5;
+    return t > 0 && (Date.now() < t - 60000 || Date.now() - t >= min * 60000);
+  } catch { return false; }
+}
+
 export function definirDemandePin(fn) { surPinRequis = fn; }
+export function definirSessionFinie(fn) { surSessionFinie = fn; }
 export function definirConfirmation(fn) { surConfirmation = fn; }
 
 function memoriserJeton(j) {
@@ -66,6 +83,7 @@ async function brut(methode, chemin, corps, delai = 20000, bon = null) {
   } finally {
     clearTimeout(minuterie);
   }
+  session.appelA = Date.now();
   if (!rep.ok) throw new ErreurApi(json.erreur || `Erreur ${rep.status}.`, json.code || "erreur", rep.status, json);
   return json;
 }
@@ -91,9 +109,16 @@ async function appel(methode, chemin, corps, protege) {
     }
     if (surPinRequis && !(await surPinRequis())) throw new ErreurApi("Action annulée : code PIN non saisi.", "annule", 0);
   }
+  const jeton = session.jeton;
   try {
     return await avecBon(methode, chemin, corps);
   } catch (e) {
+    // 1.0.73 (A73-16) : la tour a fermé la session de ce téléphone. Un simple dialogue « Code PIN » laissait les données à l'écran derrière lui, et
+    // « Annuler » les gardait : l'appareil se reverrouille. (Une nouvelle session ouverte entre-temps n'est pas touchée.)
+    if (e.code === "pin_requis" && jeton && !session.auth.local && surSessionFinie) {
+      if (session.jeton === jeton) { memoriserJeton(null); session.auth.connecte = false; surSessionFinie(); }
+      throw new ErreurApi("La session de cet appareil est finie.", "annule", 0);
+    }
     if (e.code === "pin_requis" && surPinRequis) {
       memoriserJeton(null);
       // 1.0.45 : sur l'écran de la tour, « pin_requis » ne veut pas dire que l'écran est déconnecté, seulement que
@@ -211,6 +236,7 @@ export async function envoyerPhotos(fichiers, surProgres, apres) {
 
 export async function rafraichirAuth() {
   session.auth = await brut("GET", "/api/auth");
+  try { if (session.auth.verrou?.fond_min) sessionStorage.setItem(CLE_FOND, String(session.auth.verrou.fond_min)); } catch { /* sans stockage */ }
   return session.auth;
 }
 
@@ -222,6 +248,7 @@ export async function connexion(pin) {
 }
 
 export async function deconnexion() {
+  window.dispatchEvent(new Event("ydz-deconnexion"));      // 1.0.74 : la recherche oublie ses récents (palette.js)
   try { await brut("POST", "/api/auth/deconnexion", {}); } catch { /* la session tombera seule */ }
   memoriserJeton(null);
   await rafraichirAuth().catch(() => {});
@@ -239,6 +266,8 @@ export async function changerPin(pin, ancien) {
 export async function demarrer() {
   const p = new URLSearchParams(location.search);
   session.demoForcee = Boolean(window.YDZ_DEMO) || p.get("demo") === "1";
+  if (session.jeton && !session.demoForcee && cacheeTropLongtemps()) await deconnexion();      // le premier appel ferme la session ; l'écran de verrouillage suit
+  noterCachee(false);
   if (!session.demoForcee) {
     try {
       const e = await brut("GET", "/api/etat", undefined, 3500);
@@ -323,7 +352,15 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       }
     };
   }
+  // 1.0.73 : le flux n'envoie l'état qu'une fois, puis ce qui change (ydz/ecarts.py). [0] enlève, [1, valeur] remplace, [2, écart] descend. Rien n'est
+  // modifié sur place : la page garde ses anciens objets tant qu'elle les dessine.
+  function appliquer(a, d) {
+    const out = Array.isArray(a) ? [...a] : { ...a };
+    for (const [k, v] of Object.entries(d)) { if (v[0] === 0) delete out[k]; else out[k] = v[0] === 1 ? v[1] : appliquer(out[k], v[1]); }
+    return out;
+  }
   function ouvrirAvecSession() {
+    let etat = null, entendu = Date.now();
     const ctl = new AbortController(), jeton = session.jeton;
     const moi = { close: () => ctl.abort() };
     source = moi;
@@ -332,14 +369,17 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
       for (const l of bloc.split("\n")) { if (l.startsWith("event: ")) type = l.slice(7); else if (l.startsWith("data: ")) donnees += l.slice(6); }
       if (!donnees) return;                                   // « : ping »
       const d = JSON.parse(donnees);
-      if (type === "etat") { finSonde(); lien(true); surEtat(d); } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
+      if (type === "etat" || type === "ecart") { etat = type === "etat" ? d : appliquer(etat, d); finSonde(); lien(true); surEtat(structuredClone(etat)); /* la page écrit parfois dans l'état : jamais dans celui-ci */ } else if (type === "tache") surTache?.(d); else if (type === "notification") surNotification?.(d);
     };
+    // la tour bat au moins toutes les 15 s : 40 s de silence, c'est une connexion morte (téléphone qui change de réseau)
+    const garde = setInterval(() => { if (Date.now() - entendu > 40000) ctl.abort(); }, 10000);
     (async () => {
-      const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}` }, signal: ctl.signal, cache: "no-store" });
+      const rep = await fetch("api/events", { headers: { Authorization: `Bearer ${jeton}`, "X-YDZ-Flux": "ecarts" }, signal: ctl.signal, cache: "no-store" });
       if (!rep.ok || !rep.body) throw new Error(String(rep.status));
       const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let reste = ""; ;) {
         const { value, done } = await lecteur.read();
+        entendu = Date.now();
         if (done || source !== moi) return;
         reste += value;
         const blocs = reste.split("\n\n");
@@ -347,6 +387,7 @@ export function flux({ surEtat, surTache, surNotification, surLien, surVerrou })
         blocs.forEach(recevoir);
       }
     })().catch(() => {}).finally(() => {
+      clearInterval(garde);
       if (source !== moi) return;                             // fermé par nous
       // coupé : session finie (la relecture le dira et reverrouillera), tour qui redémarre, trop de pages ouvertes
       source = null;

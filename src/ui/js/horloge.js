@@ -46,10 +46,11 @@ export function horloge(e = S.etat) {
 
 // Heure de la tour : l'écart avec l'horloge de cet appareil est mesuré à chaque état reçu (`heure`), et n'est changé
 // que s'il bouge de plus de 2 s (sinon le décompte sautillerait d'une seconde d'un état à l'autre).
-let decalage = 0, etatVu = null;
+// 1.0.73 : une heure déjà vue ne se mesure pas deux fois : la page remplace parfois l'état par une copie, où l'heure a quelques secondes.
+let decalage = 0, heureVue = null;
 function suivreHeure() {
-  if (S.etat && S.etat !== etatVu) {
-    etatVu = S.etat;
+  if (S.etat && S.etat.heure !== heureVue) {
+    heureVue = S.etat.heure;
     if (entier(S.etat.heure)) {
       const d = S.etat.heure - Date.now() / 1000;
       if (Math.abs(d - decalage) > 2) decalage = d;

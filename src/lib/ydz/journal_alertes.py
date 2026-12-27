@@ -159,6 +159,8 @@ def entree_propre(e, types):
     out = {"t": t, "type": ty, "niveau": niv, "texte": tx}
     if mode in MODES:
         out["mode"] = mode
+    if e.get("m") == 1:                    # 1.0.71 : partira avec « Effacer » (core.avec_marque)
+        out["m"] = 1
     return out
 
 
@@ -234,6 +236,18 @@ class JournalAlertes:
         vues.sort(key=lambda x: x["t"])
         self.lignes.extend(vues[-GARDER:])
 
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : les alertes marquées, toutes ou celles d'avant l'instant `avant` ; le fichier est réécrit tout de suite."""
+        with self.lock:
+            garde = [e for e in self.lignes if not e.get("m") or avant is not None and e["t"] >= avant]
+            if len(garde) == len(self.lignes):
+                return
+            self.lignes.clear()
+            self.lignes.extend(garde)
+            self.attente = deque((e for e in self.attente if not e.get("m") or avant is not None and e["t"] >= avant), maxlen=GARDER)
+            self.refaire = True
+        self.tick(force=True)
+
     # --- écriture ---------------------------------------------------------------------------------
     def relayer(self, a):
         """Relais de Hub.alerte (après celui des notifications). Jamais le test, jamais le « texte_envoi ». Mémoire
@@ -247,6 +261,8 @@ class JournalAlertes:
         mode = self._retenue(a)
         if mode:
             e["mode"] = mode
+        if a.get("m"):
+            e["m"] = 1
         p = entree_propre(e, set(_types()))
         if p is None:
             return None
@@ -377,7 +393,7 @@ class JournalAlertes:
                 continue
             out.append(e)
         from .notifs import TYPES
-        return {"entrees": [dict(e) for e in out[decalage:decalage + limite]], "total": len(out),
+        return {"entrees": [{k: v for k, v in e.items() if k != "m"} for e in out[decalage:decalage + limite]], "total": len(out),
                 "limite": limite, "decalage": decalage,
                 "filtres": {"type": ty, "gravite": grav, "periode": per, "q": cherche},
                 "types": [{"id": t[0], "nom": t[1]} for t in TYPES],

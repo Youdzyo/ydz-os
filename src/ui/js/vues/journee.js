@@ -8,7 +8,7 @@ import { agir, lire } from "../api.js";
 import { telecharger } from "../graphes-rapport.js";
 import {
   courses, pomodoro, anniversaires, ciel, joursMeteo, ligneArticle, cadran, suitePomodoro, boutonsPomodoro, phraseDuJour, iconeDate, ans, MOIS, CHOIX,
-  envoyerCourses, envoyerPomodoro, envoyerCiel,
+  envoyerCourses, envoyerPomodoro, envoyerCiel, retenir, soir,
 } from "../journee.js";
 
 const ONGLETS = [["courses", "Courses", "shopping-basket"], ["pomodoro", "Pomodoro", "timer"], ["dates", "Dates", "cake"], ["meteo", "Météo", "cloud-sun"], ["soir", "Soir", "bell"]];
@@ -34,13 +34,13 @@ function ongletCourses(vue) {
 
 // ------------------------------------------------------------------------------------------------ Pomodoro
 function ongletPomodoro() {
-  const p = pomodoro(), r = p.reglages, m = S.etat?.mode, garde = ["nuit", "absent", "vacances"].includes(m?.actif);
+  const p = pomodoro(), r = p.reglages, m = S.etat?.mode, garde = Boolean(m?.actif) && m.actif !== "normal";
   const reglage = (k, nom, unite) => `<div class="jn-reglage"><p>${nom}${unite}</p>${segments("jn-pomo-regler", CHOIX[k].map((x) => [x, x]), r[k], nom, ` data-k="${k}"`)}</div>`;
   return `<div class="jn-deux">${bloc("pomodoro", "timer", "Pomodoro", `
     ${cadran(p)}<p class="jn-suite">${suitePomodoro(p)}</p><div class="actions jn-centre">${boutonsPomodoro(p)}</div>
     <p class="jn-suite pale">${phraseDuJour(p)}</p>
-    <p class="note-fine">${ic("laptop")}${p.actif ? (p.mode_pose ? "Mode Travail jusqu'à la fin de la séance, puis retour au mode d'avant." : "La tour garde le mode choisi : le Pomodoro n'y touche pas.")
-      : garde ? `La tour est en mode ${esc(m.nom)} : elle y reste, le Pomodoro ne fait que compter.` : "Pendant la séance, la tour passe en mode Travail (les notifications courantes attendent), puis revient au mode d'avant."}</p>`)}
+    <p class="note-fine">${ic("laptop")}${p.actif ? (p.mode_pose ? "Mode Travail jusqu'à la fin de la séance, puis retour au mode Normal." : "La tour garde son mode : la séance ne fait que compter.")
+      : garde ? `La tour est en mode ${esc(m.nom)} : elle y reste, notifications et écran compris. Le Pomodoro ne fait que compter.` : "Pendant la séance, la tour passe en mode Travail (les notifications courantes attendent), puis revient au mode Normal."}</p>`)}
     ${bloc("pomodoro-reglages", "sliders-horizontal", "Durées", `${reglage("travail", "Travail", " (minutes)")}${reglage("pause", "Pause", " (minutes)")}${reglage("longue", "Pause longue, toutes les 4 phases", " (minutes)")}${reglage("cycles", "Phases de travail par séance", "")}
     ${option("Petite sonnerie", "Trois notes sur l'écran de la tour à chaque changement de phase, jamais la nuit.", interrupteur("jn-pomo-son", r.son, {}, "Petite sonnerie"))}
     ${p.actif ? `<p class="note-fine">${ic("info")}Les nouvelles durées valent pour la prochaine séance.</p>` : ""}`)}</div>`;
@@ -65,8 +65,8 @@ function editeurDate(d) {
 function ligneDate(a) {
   const quand = `${a.jour === 1 ? "1er" : a.jour} ${MOIS[a.mois - 1]}`;
   return `<li class="qr-ligne${a.actif ? "" : " eteint"}" data-cle="jn-d-${a.id}"><button type="button" class="qr-corps" data-action="jn-date-modifier" data-id="${a.id}" aria-label="Modifier ${esc(a.nom)}">
-    <span class="rc-ic">${ic(iconeDate(a))}</span><span class="qr-txt"><b>${esc(a.nom)}</b><small>${quand}${a.age ? ` · ${a.genre === "anniversaire" ? ans(a.age) : `${ans(a.age)} déjà`}` : ""}${a.avance ? ` · rappel ${a.avance} j avant` : ""}</small></span>
-    <span class="jn-jours${a.jours === 0 ? " jour-j" : ""}">${a.jours === 0 ? "Aujourd'hui" : a.jours === 1 ? "Demain" : `${a.jours} j`}</span></button>${interrupteur("jn-date-basculer", a.actif, { id: a.id }, `Rappel ${a.nom}`)}</li>`;
+    <span class="rc-ic">${ic(iconeDate(a))}</span><span class="qr-txt"><b>${esc(a.nom)}</b><small>${a.jours === 0 ? '<b class="jn-jourj">Aujourd\'hui</b> · ' : ""}${quand}${a.age ? ` · ${a.genre === "anniversaire" ? ans(a.age) : `${ans(a.age)} déjà`}` : ""}${a.avance ? ` · rappel ${a.avance} j avant` : ""}</small></span>
+    ${a.jours === 0 ? "" : `<span class="jn-jours">${a.jours === 1 ? "Demain" : `${a.jours} j`}</span>`}</button>${interrupteur("jn-date-basculer", a.actif, { id: a.id }, `Rappel ${a.nom}`)}</li>`;
 }
 function ongletDates(vue) {
   const l = anniversaires(), d = vue.donnees;
@@ -117,7 +117,8 @@ function carteAlertes(c) {
     ${une("gel", "Gel la nuit prochaine", "Dite en fin d'après-midi.", segments("jn-seuil", l("gel").map((v) => [v, `${signe(v)}°`]), a.gel?.seuil, "Seuil du gel", ' data-k="gel"'))}
     ${une("pluie", "Pluie", "Dans l'heure, ou la veille au soir pour le lendemain.", `${segments("jn-quand", [["heure", "Dans l'heure"], ["demain", "Demain"]], a.pluie?.quand, "Quand")}${segments("jn-seuil", l("pluie").map((v) => [v, `${v} %`]), a.pluie?.seuil, "Probabilité de pluie", ' data-k="pluie"')}`)}
     ${une("canicule", "Forte chaleur", "Le matin pour la journée, le soir pour le lendemain.", segments("jn-seuil", l("canicule").map((v) => [v, `${v}°`]), a.canicule?.seuil, "Seuil de chaleur", ' data-k="canicule"'))}
-    <p class="note-fine">${ic("signal")}Une notification par jour et par alerte au plus. Elles lisent la météo déjà relevée : pas une requête 4G de plus.</p>`);
+    <p class="note-fine">${ic("signal")}Une notification par jour et par alerte au plus. Elles lisent la météo déjà relevée : pas une requête 4G de plus.</p>
+    ${c.meteo && c.meteo.fuseau !== true ? `<p class="bandeau warn">${ic("clock")}<span>L'heure de ta ville n'est pas encore connue : ni gel la nuit prochaine, ni pluie dans l'heure tant que le service météo ne l'a pas donnée.</span></p>` : ""}`);
 }
 function carteLuminosite(c) {
   const l = c.luminosite || {};
@@ -133,9 +134,9 @@ function ongletMeteo() {
 
 // ------------------------------------------------------------------------------------------------ résumé du soir
 function ongletSoir(vue) {
-  const r = S.etat?.resume_soir || {};
+  const r = soir();
   return `<div class="jn-une">${bloc("soir", "bell", "Résumé du soir", `
-    ${option("Un message par soir", "Il compte les alertes de la journée. Rien à dire : rien n'est envoyé.", interrupteur("jn-soir", r.actif === true, {}, "Résumé du soir"))}
+    ${option("Un message par soir", "Il compte les alertes de la journée, parmi les types cochés dans Notifications. Rien à dire : rien n'est envoyé.", interrupteur("jn-soir", r.actif === true, {}, "Résumé du soir"))}
     ${r.actif ? segments("jn-soir-heure", CHOIX.heures.map((x) => [x, x.replace(":00", " h")]), r.heure, "Heure du résumé") : ""}
     ${r.canal === false ? `<p class="bandeau warn">${ic("triangle-alert")}<span>Aucune notification n'est réglée : <a href="#/reglages/notifications">choisis Discord ou ntfy</a> pour le recevoir.</span></p>` : ""}
     <div class="jn-apercu"><p class="qr-sous">Ce qu'il dirait maintenant</p>${vue.apercu === undefined ? `<p>${ic("loader-circle", "tourne")}</p>` : vue.apercu ? `<p>${esc(vue.apercu)}</p>` : `<p>Aucune alerte aujourd'hui : pas de message.</p>`}</div>
@@ -226,12 +227,12 @@ export default {
     async "jn-lum"() { await envoyerCiel({ action: "luminosite", actif: ciel()?.luminosite?.actif !== true }); },
     async "jn-lum-soir"({ v }) { await envoyerCiel({ action: "luminosite", soir: Number(v) }); },
     // --- soir
-    async "jn-soir"() { S.etat.resume_soir = await agir("/api/resume-soir", { actif: S.etat.resume_soir?.actif !== true }); },
-    async "jn-soir-heure"({ v }) { S.etat.resume_soir = await agir("/api/resume-soir", { heure: v }); },
+    async "jn-soir"() { retenir("soir", await agir("/api/resume-soir", { actif: soir().actif !== true })); },
+    async "jn-soir-heure"({ v }) { retenir("soir", await agir("/api/resume-soir", { heure: v })); },
   },
 };
 async function quotidien(corps) {
   const r = await agir("/api/quotidien", corps);
-  if (S.etat && r) S.etat.quotidien = r;
+  retenir("dates", r);
   rendre();
 }

@@ -4,7 +4,8 @@
     python3 securite/regression/1.0.74-themes.py [dossier src]
 
 Démon simulé EN MÉMOIRE (horloge fausse, port libre de 127.0.0.1), jamais ydzd --sim, aucune requête Internet (flux d'actualités factice).
-  D rien par défaut ;  F favoris ;  T thème ;  P playlists ;  I flash info ;  R routines ;  G install.log ;  N niveaux d'accès.
+  D rien par défaut ;  F favoris ;  T thème ;  P playlists ;  I flash info ;  R routines ;  G install.log et sujets ntfy ;  N niveaux d'accès ;  X export et import des
+  réglages ;  E flux par écarts.
 """
 import json
 import os
@@ -26,9 +27,10 @@ sys.dont_write_bytecode = True
 TMP = tempfile.mkdtemp(prefix="ydz-1074-")
 
 from ydz import auth as authmod          # noqa: E402
-from ydz import config, diag, favoris as FA, infos as IN, majydz, mondes, musique as MU, photos, playlists as PL, sauvegarde, visiteur   # noqa: E402
+from ydz import config, diag, ecarts as EC, favoris as FA, infos as IN, majydz, mondes, musique as MU, photos, playlists as PL, sauvegarde, transfert as TR, visiteur   # noqa: E402
 from ydz.core import ApiError            # noqa: E402
 from ydz.daemon import serve             # noqa: E402
+from ydz.masque import masquer          # noqa: E402
 from ydz.node import ROUTES, Node        # noqa: E402
 from ydz.sim import SimSystem            # noqa: E402
 
@@ -122,9 +124,15 @@ c, r = post(n, "/api/favoris", action="retirer", id=ids[0])
 verifier("F7", c == 200 and len(r["favoris"]) == 11 and h.favoris.resume() != rev and post(n, "/api/favoris", action="retirer", id=ids[0])[0] == 404, "retirer ; la révision change")
 RT = {"id": "abcdef01", "nom": "Soirée secrète", "icone": "moon", "actions": [{"type": "musique", "commande": "pause"}], "ecran": False, "jeton": False, "horaire": None}
 n.state.set("routines", {"liste": [RT], "autos": [], "suspendu": False}); n.state.set("favoris", [])
-post(n, "/api/favoris", action="epingler", type="routine", ref="abcdef01"); post(n, "/api/favoris", action="epingler", type="minuteur", ref="fa000001"); post(n, "/api/favoris", action="epingler", type="app", ref="minecraft")
+refus = [post(n, "/api/favoris", action="epingler", type="routine", ref=i) for i in ("abcdef01", "abcdef77")]
+verifier("F14", refus[0] == refus[1] and refus[0][0] == 400, "A74-01 : l'écran sans code n'apprend pas qu'une routine non marquée existe : même refus que pour une inventée", refus)
+h.favoris.agir({"action": "epingler", "type": "routine", "ref": "abcdef01"}); post(n, "/api/favoris", action="epingler", type="minuteur", ref="fa000001"); post(n, "/api/favoris", action="epingler", type="app", ref="minecraft")
 v, e = L()[0], L(True)[0]
 verifier("F8", v["nom"] == "Soirée secrète" and v["permis"] and e["nom"] == "Routine" and e["permis"] is False and "écran" in e["raison"] and "secrète" not in json.dumps(L(True)), "écran sans code : la routine non marquée n'est ni permise, ni nommée", e)
+verifier("F15", e["ref"] == "" and v["ref"] == "abcdef01" and "abcdef01" not in json.dumps([L(True), h.pour_ecran(h.snapshot(n.status()), dict(LOCAL))]), "A74-01 : son identifiant n'est donné à l'écran ni par la route ni par l'état", e)
+jumeau = FA.Favoris(h)
+verifier("F16", re.fullmatch("[0-9a-f]{12}", h.favoris.resume()) and h.favoris.resume() == h.favoris.resume() != jumeau.resume() and not any(h.favoris._cle.hex() in str(z) for z in (n.state.d, L(), h.snapshot(n.status()))),
+         "A74-01 : la révision est une empreinte à clé tirée au démarrage : même liste, autre démarrage, autre révision ; rien à deviner hors ligne")
 c, r = appel(n, "GET", "/api/favoris")
 verifier("F9", c == 200 and "secrète" not in json.dumps(r, ensure_ascii=False) and [f["nom"] for f in r["favoris"][1:]] == ["Pâtes", h.node.apps.catalog["minecraft"]["nom"]], "la route, vue de l'écran sans code")
 h.auth.set_pin(PIN)
@@ -240,6 +248,35 @@ for ident, poser, quoi in (("I6", lambda n: n.hub.invites.regler({"duree": "6h"}
     verifier(ident, passer(n, 400) == [], "%s : l'écran se tait" % quoi)
 n = flash(heure(9, 7, 58)); n.hub.economie = lambda: True
 verifier("I10", passer(n, 400) == [] and n.hub.infos.requetes == 0 and n.hub.infos.fils == 0, "économie de données : aucune requête (sans titres déjà là, rien à lire)")
+# A74-02 : la nuit de l'écran est dite d'avance, avec les vrais réglages, et un flash manqué laisse une trace
+def nuits(j, m, **aff):
+    q = nouveau(float(time.mktime((2026, m, j, 12, 0, 0, 0, 0, -1))))
+    q.state.set("affichage", dict({"nuit_actif": True, "nuit_plage": "soleil"}, **aff))
+    q.hub.infos.agir({"action": "regler", "actif": True, "fixe": {"matin": {"actif": True, "heure": "08:00"}, "soir": {"actif": True, "heure": "19:30"}}})
+    d = q.hub.infos.status()
+    vrai = {}
+    for k, hm in (("matin", 8 * 60), ("soir", 19 * 60 + 30)):          # contrôle indépendant : on met la tour à cette heure-là et on lit SA nuit
+        q.s.t = float(time.mktime((2026, m, j + (k == "matin"), hm // 60, hm % 60, 0, 0, 0, -1))); vrai[k] = bool(q.hub.maison.nuit()["en_cours"])
+    return d["fixe_nuit"], vrai
+r = {"hiver": nuits(20, 12), "été": nuits(20, 6), "heures": nuits(20, 6, nuit_plage="heures", nuit_debut="19:00", nuit_fin="06:30"), "sans nuit": nuits(20, 12, nuit_actif=False)}
+verifier("I15", all({k: bool(v) for k, v in a.items()} == b for a, b in r.values()) and [[bool(a[k]) for k in ("matin", "soir")] for a, _ in r.values()] == [[True, True], [False, False], [False, True], [False, False]]
+         and r["hiver"][0]["matin"]["soleil"] is True and r["heures"][0]["soir"] == {"de": "19:00", "a": "06:30", "soleil": False}, "A74-02 : la page sait si l'écran sera en nuit à cette heure : hiver, été, heures fixes, nuit éteinte", r)
+n = flash(heure(9, 7, 58)); n.state.set("affichage", {"nuit_actif": True, "nuit_plage": "heures", "nuit_debut": "22:00", "nuit_fin": "09:00"}); n.s.ecrits.clear()
+rien = passer(n, 400); p1 = n.hub.infos.status()["pas_lu"]
+n.state.set("affichage", {"nuit_actif": False}); n.s.t = heure(10, 7, 59); n.s.m += 23 * 3600 + 50 * 60; n.s.ecrits.clear()
+n.hub.infos.garde.tick(); lu = passer(n, 300)
+verifier("I16", rien == [] and p1["matin"]["raison"] == "nuit de l'écran" and abs(p1["matin"]["t"] - heure(9, 8)) < 60 and len(lu) == 1 and n.hub.infos.status()["pas_lu"] == {} and not n.s.ecrits, "A74-02 : flash manqué : la nuit ne parle pas, la trace dit pourquoi ; lu le lendemain, elle part ; rien d'écrit", (p1, lu))
+r = {}
+for quoi, poser in (("mode Cinéma", lambda q: q.hub.modes.agir({"mode": "cinema"})), ("mode Invités", lambda q: q.hub.invites.regler({"duree": "6h"}, False, None)), ("aucun titre, économie de données", lambda q: setattr(q.hub, "economie", lambda: True))):
+    n = flash(heure(9, 7, 58)); poser(n); passer(n, 400); r[quoi] = n.hub.infos.status()["pas_lu"].get("matin", {}).get("raison")
+verifier("I17", all(a == b for a, b in r.items()), "la trace dit aussi les autres raisons", r)
+# A74-07 : « Lire les titres » en économie de données
+n = nouveau(); h = n.hub; h.infos.agir({"action": "regler", "actif": True, "entre": False}); h.economie = lambda: True
+r1 = post(n, "/api/infos", action="actualiser", lecture=True)[1]; f1 = h.infos.fils
+r2 = post(n, "/api/infos", action="actualiser")[1]; f2 = h.infos.fils
+h.economie = lambda: False; h.infos.tentative_t = None
+r3 = post(n, "/api/infos", action="actualiser", lecture=True)[1]
+verifier("I18", (r1["eco"], r1["lance"], f1, r2["lance"], f2, r3["eco"], r3["lance"]) == (True, False, 0, True, 1, False, True) and post(n, "/api/infos", action="actualiser", lecture=1)[0] == 400, "A74-07 : économie de données : lire ne va rien chercher ; « Actualiser », demandé exprès, le peut encore", (r1["lance"], f1, f2))
 # la cadence : jamais plus qu'une récupération par demi-heure, musique et heures fixes confondues
 n = flash(heure(9, 6), matin={"actif": True, "heure": "08:00"}, soir={"actif": True, "heure": "19:30"}); h = n.hub
 for _ in range(2880):
@@ -281,6 +318,27 @@ verifier("G2", c == 200 and "Motdepasse99" not in json.dumps(r) and any(y["id"] 
 n.sante.diagnostic.lancer(attendre=True)
 verifier("G3", not re.search(r"Motdepasse99|kAbC1234|tresor|SECRET", json.dumps(n.sante.diagnostic.status(), ensure_ascii=False)) and len(n.sante.diagnostic.status()["resultats"]) > 5, "la page Santé tourne toujours, sans aucune de ces valeurs")
 
+# A74-08 : sujets ntfy et chemins d'adresses de notification
+sujets = {"https://ntfy.sh/SECRET-un": 1, "ntfy http://pulse.local:8125/SECRETtrois": 1, "https://hooks.exemple.com/services/T0/SECRETquatre": 1, "https://exemple.fr/api/webhooks/12/SECRETcinq": 1,
+          "https://gotify.maison.fr/message/SECRETsix": 1, "Notification refusée par https://push.exemple.fr/SECRETsept?x=1": 1, "https%3A%2F%2Fntfy.sh%2FSECREThuit": 1, "NTFY.SH/SECRETneuf/json": 1}
+rates = [z for z in sujets if "SECRET" in masquer(z)]
+verifier("G4", not rates and masquer("https://github.com/docker/compose/releases introuvable") == "https://github.com/docker/compose/releases introuvable", "A74-08 : le chemin d'une adresse de notification est masqué, où qu'il soit ; une adresse ordinaire reste lisible", [masquer(z) for z in rates])
+n = nouveau(); h = n.hub; h.auth.set_pin(PIN)
+n.state.set("notifications", {"ntfy_sujet": "maison-alex", "ntfy_serveur": "http://192.168.1.20:8125", "ntfy_actif": True, "discord": ""}); h.agents.canal_reglages()
+n.s.files["/var/log/ydz/install.log"] = "ÉCHEC : http://192.168.1.20:8125/maison-alex : 403\nÉCHEC : essai vers maison-alex\nÉCHEC : sujet du canal %s" % n.state.get("agents_canal")["sujet"]
+lus = {}
+for m_, rx, acc, _, _ in ROUTES:                                  # TOUTES les lectures sans paramètre, vues de l'écran sans code
+    chemin = rx.pattern.strip("^$")
+    if m_ == "GET" and acc in ("libre", "lecture", "action") and "(" not in chemin and "\\" not in chemin:
+        try:
+            lus[chemin] = json.dumps(appel(n, "GET", chemin)[1], ensure_ascii=False, default=str)
+        except Exception as ex:                                     # noqa: BLE001
+            lus[chemin] = repr(ex)
+montre = [k for k, v in lus.items() if "maison-alex" in v]
+S = {"local": False, "token": session(n)}
+verifier("G5", len(lus) > 40 and not montre and appel(n, "GET", "/api/notifications")[1]["ntfy"]["sujet_cache"] is True and appel(n, "GET", "/api/notifications", **S)[1]["ntfy"]["sujet"] == "maison-alex"
+         and "maison-alex" not in json.dumps(post(n, "/api/notifications", ntfy_actif=False)[1]), "A74-08 : le sujet ntfy n'est lisible sur aucune des %d lectures de l'écran sans code ; avec le code, si" % len(lus), montre)
+
 # =============================================================================================== N : niveaux d'accès
 n = nouveau(); h = n.hub; h.auth.set_pin(PIN)
 MES = {"/api/favoris": {"action": "epingler", "type": "page", "ref": "apps"}, "/api/apparence": {"theme": "clair"}, "/api/playlists": {"action": "playlist", "nom": "A", "morceaux": [1]}}
@@ -296,6 +354,10 @@ inv = [appel(n, m, c, b if m == "POST" else None)[0] for c, b in MES.items() for
 e = h.pour_ecran(h.snapshot(n.status()), dict(LOCAL))
 verifier("N4", inv == [403] * 6 and appel(n, "POST", "/api/musique", {"action": "playlist", "id": None})[0] == 403 and "favoris" not in e and "apparence" not in e, "mode Invités : aucune de ces routes, rien de neuf dans l'état réduit", inv)
 verifier("N5", "\"A\"" not in json.dumps(e.get("musique")), "l'état des invités ne porte aucun nom de playlist")
+h.playlists.choisir(h.playlists._lire()["listes"][0]["id"]); h.musique._commande({"type": "playlist", "id": "abcdef09"})
+e = h.pour_ecran(h.snapshot(n.status()), dict(LOCAL)); t_ = h.pour_ecran(h.snapshot(n.status()), S)
+verifier("N9", "liste" not in e["musique"] and "pl" not in e["musique"] and e["musique"]["commande"] == {"type": "playlist"} and t_["musique"]["liste"]["morceaux"] == [1] and {"allumee", "volume", "id", "seq", "numero"} <= set(e["musique"]),
+         "A74-05 : l'état des invités ne porte plus ni l'identifiant, ni les numéros, ni la révision des playlists ; le téléphone de Justin, si", e["musique"])
 kv = "".join(open(os.path.join(SRC, "lib/ydz", f), encoding="utf-8").read() for f in ("codes_invites.py", "visiteur.py", "raccourcis.py"))
 verifier("N6", not re.search(r"playlists?\b|\bfavoris\.(agir|status)|api/apparence", kv.replace("minuteurs favoris", "")), "invité temporaire, espace visiteurs, jetons Siri : rien de nouveau")
 # par le vrai serveur HTTP : l'interface et ses en-têtes
@@ -314,7 +376,106 @@ page = re.sub(r"<!--.*?-->", "", page.decode(), flags=re.S)
 verifier("N7", c == 200 and "script-src 'self'" in ent["Content-Security-Policy"] and "unsafe-inline" not in ent["Content-Security-Policy"].split("script-src")[1].split(";")[0]
          and not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page) and page.index("theme-tot.js") < page.index("themes.css") < page.index("ydz.css"), "CSP stricte : aucun script en ligne ; le thème est posé avant les feuilles de style")
 verifier("N8", all(url("/" + f)[0] == 200 for f in ("js/theme-tot.js", "css/themes.css", "css/briques.css", "css/tableau-de-bord.css", "js/favoris.js", "js/playlists.js", "js/briques.js")) and url("/api/favoris")[0] == 401 and url("/api/favoris", MES["/api/favoris"])[0] in (401, 403), "fichiers servis ; routes fermées sans session")
+
+# =============================================================================================== E : le flux par écarts porte favoris, playlists et thème
+h.invites.regler({"quitter": True}, False, None)
+n.state.set("routines", {"liste": [RT], "autos": [], "suspendu": False}); n.state.set("favoris", [])
+def flux(jeton=None, **ent):
+    """Ouvre /api/events ; rend une fonction : ce que ce client sait après `s` secondes, et le texte reçu."""
+    k = socket.create_connection(("127.0.0.1", port), timeout=5); k.settimeout(0.2)
+    lignes = ["GET /api/events HTTP/1.1", "Host: 127.0.0.1:%d" % port] + ["%s: %s" % z for z in dict({"Authorization": "Bearer " + jeton, "X-YDZ-Flux": "ecarts"} if jeton else {}, **ent).items()]
+    k.sendall(("\r\n".join(lignes) + "\r\n\r\n").encode())
+    tout = [b""]
+    def lire(s):
+        fin = time.monotonic() + s
+        while time.monotonic() < fin:
+            try:
+                tout[0] += k.recv(262144)
+            except OSError:
+                pass
+        etat = None
+        for bloc in tout[0].decode("utf-8", "replace").split("\r\n\r\n", 1)[-1].split("\n\n"):
+            if "data: " in bloc and bloc.startswith(("event: etat", "event: ecart")):
+                try:
+                    d = json.loads(bloc.split("data: ", 1)[1])
+                except ValueError:
+                    continue
+                etat = d if bloc.startswith("event: etat") else EC.appliquer(etat, d)
+        return etat, tout[0].decode("utf-8", "replace")
+    return lire
+sj = S["token"]; n.s.monotonic = time.monotonic
+h.auth.limiter = authmod.RateLimiter(n.s)
+sj = session(n); S = {"local": False, "token": sj}
+cle_ecran = n.s.files.get(authmod.LocalToken.KIOSK_FILE, "").strip()
+tel, ecran = flux(sj), flux(None, **{"X-YDZ-Local": cle_ecran})
+a0, b0 = tel(1.0)[0], ecran(1.0)[0]
+appel(n, "POST", "/api/favoris", {"action": "epingler", "type": "routine", "ref": "abcdef01"}, **S)
+appel(n, "POST", "/api/playlists", {"action": "playlist", "nom": "Repas entre amis", "morceaux": [7, 8]}, **S)
+appel(n, "POST", "/api/apparence", {"theme": "soleil", "accent": "lagon"}, **S)
+(a1, ta), (b1, tb) = tel(3.0), ecran(1.0)
+verifier("E1", a0 and b0 and all(x1["favoris"] not in (None, x0["favoris"]) and x1["apparence"] == {"theme": "soleil", "accent": "lagon"} and x1["musique"]["pl"] not in (0, x0["musique"]["pl"]) for x0, x1 in ((a0, a1), (b0, b1))) and ta.count("event: etat") == 1 and "event: ecart" in ta,
+         "favori, playlist et thème changés sur un appareil arrivent sur les autres : par un écart au téléphone, par l'état à l'écran", (a1 and a1["favoris"], b1 and b1["favoris"], ta.count("event: ")))
+verifier("E2", not any(z in ta + tb for z in ("Soirée secrète", "Repas entre amis", "abcdef01")), "le flux ne porte que des révisions : ni nom, ni identifiant", [(z, q[max(0, q.find(z) - 150):q.find(z) + 40]) for q in (ta, tb) for z in ("Soirée secrète", "Repas entre amis", "abcdef01") if z in q])
+h.invites.regler({"duree": "6h"}, False, None); h.publier()
+avant = len(ecran(0.1)[1]); b2, tb = ecran(2.0); a2 = tel(2.5)[0]
+appel(n, "POST", "/api/apparence", {"accent": "rose"}, **S); b3, tb3 = ecran(1.0)
+verifier("E3", all("favoris" not in z and "apparence" not in z and not {"liste", "pl"} & set(z["musique"]) for z in (b2, b3)) and not re.findall('"(?:apparence|pl)":', tb3[avant:]) and a2["favoris"] == a1["favoris"],
+         "mode Invités : l'écran ne reçoit plus rien de tout cela, même après un changement ; le téléphone de Justin, si", sorted(b3))
+appel(n, "POST", "/api/auth/deconnexion", {}, **S)
+long = len(tel(1.0)[1]); h.publier(); fin = tel(2.5)[1]
+verifier("E4", "event: ecart" not in fin[long:], "session fermée : le flux s'arrête, plus aucun écart")
 srv.shutdown()
+
+# =============================================================================================== X : export et import des réglages
+def tour(nom="forge"):
+    q = nouveau(); q.hub.auth.set_pin(PIN)
+    return q, q.hub.transfert
+a, ta = tour(); h = a.hub
+h.playlists.agir({"action": "playlist", "nom": "Matin doux", "morceaux": [3, 1, 2]}); h.playlists.agir({"action": "playlist", "nom": "Soir", "morceaux": [9], "aleatoire": True})
+pid = [z["id"] for z in h.playlists._lire()["listes"]]
+h.playlists.agir({"action": "plage", "quand": "soir", "de": "20:00", "a": "22:30", "playlist": pid[1], "actif": True}); h.playlists.choisir(pid[0])
+a.state.set("routines", {"liste": [dict(RT, nom="Ciné maison")], "autos": [], "suspendu": False})
+for ty, ref in (("page", "labo/sondes"), ("routine", "abcdef01"), ("playlist", pid[1]), ("action", "flash"), ("app", "minecraft")):
+    h.favoris.agir({"action": "epingler", "type": ty, "ref": ref})
+h.apparence.agir({"theme": "clair", "accent": "azur"})
+NEUVES = ["playlists", "favoris", "apparence"]
+ombre = TR.Ombre(h)
+fichier = {"t": 1, "sections": {i: s_(ombre) for i, _, _, s_, _, _, _ in TR.SECTIONS if i in NEUVES + ["routines"]}}
+verifier("X1", NEUVES == [i for i in TR.IDS if i in NEUVES] and TR.IDS.index("playlists") < TR.IDS.index("routines") < TR.IDS.index("favoris") and "choix" not in fichier["sections"]["playlists"] and len(fichier["sections"]["favoris"]["favoris"]) == 5, "trois sections de plus ; la playlist en cours n'est pas emportée", list(TR.IDS))
+TR.dechiffrer = lambda sys_, f, p_: json.loads(json.dumps(f))         # le chiffrement a ses essais (1.0.73-lab) : ici, le contenu
+def lire(t, f): t.debit.vus.clear(); return t.lire({"action": "apercu", "fichier": f, "phrase": PHRASE}, "moi")
+def sec(r_): return {z["id"]: z for z in r_["sections"]}
+b, tb_ = tour(); hb = b.hub
+hb.favoris.agir({"action": "epingler", "type": "page", "ref": "labo/sondes"}); hb.favoris.agir({"action": "epingler", "type": "page", "ref": "apps"}); garde = hb.favoris._lire()[0]["id"]
+avant = json.loads(json.dumps(b.state.d)); b.s.ecrits.clear()
+r = lire(tb_, fichier); z = sec(r)
+verifier("X2", json.loads(json.dumps(b.state.d)) == avant and not b.s.ecrits and any("Playlist « Matin doux »" in y and "3 (n° 4, n° 2, n° 3)" in y for y in z["playlists"]["changements"]) and any("Playlist du soir" in y and "Soir, de 20:00 à 22:30, allumée" in y for y in z["playlists"]["changements"])
+         and any("Ajouté : Favori « Ciné maison »" in y for y in z["favoris"]["changements"]) and any("Retiré : Favori « apps »" in y for y in z["favoris"]["changements"]) and [y for y in z["apparence"]["changements"]] == ["Changé : Thème par défaut : toujours clair, au lieu de toujours sombre", "Changé : Teinte par défaut : Océan, au lieu de Braise"]
+         and not any(z[i]["nb_refuses"] for i in NEUVES), "l'aperçu dit tout, champ par champ, et n'écrit rien", {i: (z[i]["changements"], z[i]["refuses"]) for i in NEUVES})
+tb_.importer({"action": "importer", "apercu": r["apercu"], "sections": NEUVES + ["routines"]}, "moi")
+verifier("X3", [(y["type"], y["ref"]) for y in hb.favoris._lire()] == [(y["type"], y["ref"]) for y in h.favoris._lire()] and hb.favoris._lire()[0]["id"] == garde and hb.playlists._lire()["listes"] == h.playlists._lire()["listes"] and hb.playlists._lire()["plages"] == h.playlists._lire()["plages"]
+         and hb.playlists._lire()["choix"] is None and hb.apparence.status() == {"theme": "clair", "accent": "azur"} and hb.musique.reglages()["allumee"] is False, "importé : la même chose, dans le même ordre ; aucune musique ne part", hb.favoris._lire())
+r = sec(lire(tb_, fichier))
+verifier("X4", not any(r[i]["nb"] for i in r), "relu une deuxième fois : aucune différence", {i: r[i]["changements"] for i in r})
+apres_annuler = tb_.annuler({"action": "annuler"})
+verifier("X5", all(b.state.get(k) == avant.get(k) for k in ("favoris", "playlists", "apparence", "routines")) and set(apres_annuler["remises"]) == set(NEUVES + ["routines"]), "annuler remet tout comme avant", {k: b.state.get(k) for k in ("playlists", "apparence")})
+c, tc = tour()
+r = lire(tc, {"t": 1, "sections": {k: fichier["sections"][k] for k in ("favoris", "apparence")}}); z = sec(r)
+verifier("X6", sorted(z["favoris"]["refuses"]) == ["Ciné maison : N'existe pas sur cette tour.", "Soir : N'existe pas sur cette tour."] and z["favoris"]["nb"] == 3, "un favori vers une routine ou une playlist que la tour n'a pas : écarté, et l'aperçu le dit", z["favoris"])
+c2, tc2 = tour(); r = lire(tc2, fichier)
+try:
+    tc2.importer({"action": "importer", "apercu": r["apercu"], "sections": ["favoris"]}, "moi"); quoi = "importé"
+except ApiError as ex:
+    quoi = ex.code
+verifier("X7", quoi == "apercu_change" and not c2.hub.favoris._lire(), "favoris cochés SANS les routines dont ils dépendent : rien n'est écrit, un nouvel aperçu le montre", quoi)
+hostile = {"t": 1, "sections": {"favoris": {"favoris": [{"type": "page", "ref": "javascript:alert(1)"}, {"type": "app", "ref": "../../etc"}, {"type": "x", "ref": "y"}, {"type": ["page"], "ref": {"a": 1}}, 5, {"type": "page", "ref": "apps", "nom": "<img src=x>", "url": "http://x", "id": "../x"}] + [{"type": "page", "ref": p_} for p_ in FA.PAGES]},
+           "playlists": {"playlists": [{"nom": "x" * 500, "morceaux": [1]}, {"nom": "A", "morceaux": [99]}, {"nom": "B", "morceaux": "tout"}, {"nom": "C\u202e", "morceaux": [1, 2], "id": "../../x", "url": "http://x"}] + [{"nom": "p%d" % k, "morceaux": [k % 30]} for k in range(300)], "plages": {"matin": {"de": "99:99"}, "soir": {"playlist": "abcdef01", "actif": True}, "midi": {}}},
+           "apparence": {"theme": "url(x)", "accent": ["rose"], "css": "x"}}}
+d, td = tour(); r = lire(td, hostile); z = sec(r)
+td.importer({"action": "importer", "apercu": r["apercu"], "sections": NEUVES}, "moi")
+fl, pl = d.hub.favoris._lire(), d.hub.playlists._lire()
+verifier("X8", len(fl) == FA.MAX and all(set(y) == {"id", "type", "ref"} and y["ref"] in FA.PAGES and re.fullmatch("[0-9a-f]{8}", y["id"]) for y in fl) and len(pl["listes"]) == PL.MAX and all(set(y) == {"id", "nom", "morceaux", "aleatoire"} and re.fullmatch("[0-9a-f]{8}", y["id"]) and len(y["nom"]) <= 30 for y in pl["listes"])
+         and not pl["plages"]["soir"]["actif"] and d.hub.apparence.status() == {"theme": "sombre", "accent": "terracotta"} and all(z[i]["nb_refuses"] for i in NEUVES) and "url" not in json.dumps([d.state.get(k) for k in ("favoris", "playlists", "apparence")]), "fichier hostile : les mêmes refus que les routes, et chacun est dit", {i: (z[i]["nb"], z[i]["nb_refuses"]) for i in z})
 
 print("\n%d contrôles bons, %d en échec%s" % (bons[0], len(echecs), " : " + ", ".join(echecs) if echecs else ". Tout est bon."))
 import shutil                                                       # noqa: E402

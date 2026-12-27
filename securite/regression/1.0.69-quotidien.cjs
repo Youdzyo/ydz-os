@@ -170,7 +170,6 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('Q5', r.r, 'la télécommande montre la liste');
 
     // =================================================================================== Pomodoro
-    await req('POST', '/api/mode', { mode: 'cinema', duree: '3h' }, J);
     await q.goto(`${B}/#/quotidien/pomodoro`);
     await q.waitForSelector('.jn-cadran.arret');
     await q.tap('[data-action="jn-pomo-regler"][data-k="travail"][data-v="30"]');
@@ -181,7 +180,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const apres = await q.evaluate(() => document.querySelector('.jn-cadran b').textContent);
     const mode1 = (await req('GET', '/api/mode')).j.actif;
     const past = await attendre(() => p.evaluate(() => { const l = [...document.querySelectorAll('.mode-ecran .pastille-mode')]; return l.length === 1 && /Travail/.test(l[0].textContent); }), 5000);
-    verifier('Q6', /^(30:0[01]|29:5\d)$/.test(r.r || '') && /^29:5\d$/.test(apres) && mode1 === 'travail' && past.r, "démarrer : le temps descend, mode Travail, une seule pastille sur l'écran", { a: r.r, apres, mode1 });
+    verifier('Q6', /^(30:0[01]|29:5\d)$/.test(r.r || '') && /^29:5\d$/.test(apres) && mode1 === 'travail' && past.r, "démarrer : le temps descend, mode Normal remplacé par Travail, une seule pastille sur l'écran", { a: r.r, apres, mode1 });
     await p.click('.jn-pastille');
     const page = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-pomodoro .jn-cadran.travail'))), 3000);
     await dire({ phase: 0 });
@@ -189,7 +188,15 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('Q7', page.r && ph.r && (await req('GET', '/api/pomodoro')).j.jour.n === 1, "la pastille ouvre le Pomodoro ; la pause arrive toute seule, la phase est comptée");
     await p.click('.jn-e-pomodoro [data-a="arreter"]');
     r = await attendre(() => q.evaluate(() => Boolean(document.querySelector('.jn-cadran.arret'))));
-    verifier('Q8', r.r && (await req('GET', '/api/mode')).j.actif === 'cinema', "arrêté sur l'écran : retour au mode Cinéma d'avant");
+    verifier('Q8', r.r && (await req('GET', '/api/mode')).j.actif === 'normal', "arrêté sur l'écran : retour au mode Normal");
+    // A69-03 : pendant un film, la séance compte sans toucher au mode, et la page le dit
+    await req('POST', '/api/mode', { mode: 'cinema', duree: '3h' }, J);
+    await q.tap('[data-action="jn-pomo"][data-a="demarrer"]');
+    r = await attendre(() => q.evaluate(() => Boolean(document.querySelector('.jn-cadran.travail')) && /La tour garde son mode/.test(document.querySelector('.scene').innerText)));
+    const film = (await req('GET', '/api/mode')).j.actif;
+    await q.tap('[data-action="jn-pomo"][data-a="arreter"]');
+    await attendre(() => q.evaluate(() => Boolean(document.querySelector('.jn-cadran.arret'))));
+    verifier('Q8b', r.r && film === 'cinema' && (await req('GET', '/api/mode')).j.actif === 'cinema', 'A69-03 : pendant Cinéma, le mode ne bouge ni au départ ni à la fin ; la page le dit', film);
     await req('POST', '/api/mode', { mode: 'normal' }, J);
 
     // =================================================================================== dates, .ics
@@ -204,7 +211,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     r = await attendre(() => q.evaluate(() => document.querySelector('.qr-ligne')?.innerText));
     await p.click('[data-action="jn-ecran-retour"]');
     const fete = await attendre(() => p.evaluate(() => document.querySelector('.tableau-ecran .jour-j')?.innerText), 5000);
-    verifier('Q9', /20 ans/.test(r.r || '') && /3 j avant/.test(r.r || '') && /Aujourd'hui/.test(r.r || '') && /Léa/.test(fete.r || '') && !(await q.evaluate(() => window.__xss)), "un anniversaire : âge, rappel avant, et le jour J sur l'écran", [r.r, fete.r]);
+    verifier('Q9', /20 ans/.test(r.r || '') && /3 j avant/.test(r.r || '') && /Aujourd['’]hui/i.test(r.r || '') && /Léa/.test(fete.r || '') && !(await q.evaluate(() => window.__xss)), "un anniversaire : âge, rappel avant, et le jour J sur l'écran", [r.r, fete.r]);
     await q.tap('.qr-corps');
     await q.tap('[data-action="jn-mois"]');
     await q.waitForSelector('.liste-choix');
@@ -216,7 +223,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     verifier('Q10', r.r, "le 30 février est refusé avec une phrase, le formulaire reste ouvert");
     const [dl] = await Promise.all([q.waitForEvent('download', { timeout: 8000 }), q.tap('[data-action="jn-ics"]')]);
     const ics = fs.readFileSync(await dl.path(), 'utf8');
-    verifier('Q11', dl.suggestedFilename() === 'ydz-rappels.ics' && /^BEGIN:VCALENDAR\r\n/.test(ics) && /SUMMARY:Anniversaire : Léa/.test(ics) && /RRULE:FREQ=YEARLY/.test(ics), 'le fichier .ics se télécharge', ics.slice(0, 60));
+    verifier('Q11', dl.suggestedFilename() === 'ydz-rappels.ics' && /^BEGIN:VCALENDAR\r\n/.test(ics) && /SUMMARY:Anniversaire de Léa/.test(ics) && !ics.includes(String(auj.getFullYear() - 20)) && /RRULE:FREQ=YEARLY/.test(ics), 'le fichier .ics se télécharge', ics.slice(0, 60));
 
     // =================================================================================== météo, luminosité, soir
     await q.goto(`${B}/#/quotidien/meteo`);
@@ -239,6 +246,16 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.tap('[data-action="jn-soir-heure"][data-v="20:00"]');
     const s2 = await attendre(async () => { const c = (await req('GET', '/api/resume-soir')).j; return c.actif && c.heure === '20:00'; });
     verifier('Q14', r.r && x[0] === 'false' && x[1] === 0 && s2.r, 'résumé du soir : éteint au départ, aperçu échappé, heure choisie', x);
+
+    // A69-13 : une page ouverte ne relit une route que si sa révision change
+    await q.goto(`${B}/#/quotidien/courses`); await q.waitForSelector('.jn-article'); await pause(2500);
+    const lues = []; q.on('request', (z) => { if (z.method() === 'GET') lues.push(new URL(z.url()).pathname); });
+    await pause(6500);
+    const calme = lues.filter((z) => /courses|pomodoro|ciel|resume-soir|quotidien/.test(z)).length;
+    await req('POST', '/api/courses', { action: 'ajouter', nom: 'Beurre' });
+    r = await attendre(() => q.evaluate(() => /Beurre/.test(document.querySelector('.jn-liste').textContent)));
+    const relu = lues.filter((z) => /courses|pomodoro|ciel|resume-soir|quotidien/.test(z));
+    verifier('Q16', calme === 0 && r.r && relu.length === 1 && relu[0] === '/api/courses', 'A69-13 : rien relu pendant trois états ; un article ajouté ailleurs : la seule liste de courses, une fois', { calme, relu });
 
     // =================================================================================== mode Invités
     await req('POST', '/api/invites', { duree: '2h' });
@@ -263,20 +280,27 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       await voir(D.p, `?demo=1${o === 'pomodoro' ? '&pomodoro=1' : ''}#/quotidien/${o}`, `D-${o}`, `téléphone 390 px : ${o}`, '.scene', `telephone-${f}.png`);
       await nue(D.p, `telephone-${f}-entier.png`);
     }
+    await voir(D.p, '?demo=1&fete=2#/quotidien/dates', 'D-deux', 'téléphone : deux fêtes le même jour', '.scene', 'telephone-anniversaires-deux.png');
+    const jj = await D.p.evaluate(() => [...document.querySelectorAll('.qr-ligne')].slice(0, 2).map((e) => { const n = e.querySelector('b'), z = n.getBoundingClientRect(); return { nom: n.textContent, l: Math.round(z.width), h: Math.round(e.getBoundingClientRect().height), entier: n.scrollWidth <= n.clientWidth + 1 }; }));
+    verifier('D-jj', jj.length === 2 && jj.every((z) => z.entier && z.l >= 30 && z.h < 150), "A69-14 : la ligne d'une date du jour garde son nom lisible", jj);
     await D.p.goto('about:blank'); await D.p.goto(`${B}/?demo=1#/quotidien/dates`); await pret(D.p);
     await D.p.tap('[data-action="jn-date-nouvelle"]'); await pause(400);
     let d = await D.p.evaluate(new Function('r', `return (${DEFAUTS.toString()})(r)`), '.jn-deux');
     await capture(D.p, 'telephone-anniversaire-editeur.png');
     verifier('D-ed', propre(d), "téléphone : l'éditeur d'une date", propre(d) ? '' : d);
     await voir(D.p, '?demo=1#/accueil', 'D-acc', "téléphone : les tuiles de l'accueil", '.bande-journee', 'telephone-accueil.png');
+    const coupe = () => D.p.evaluate(() => [...document.querySelectorAll('.bande-journee *')].filter((e) => e.children.length === 0 && e.textContent.trim() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    d = await coupe();
+    verifier('D-tui', !d.length, "A69-14 : aucun texte coupé sur les tuiles, l'âge compris", d);
     const O = await ouvrir({ viewport: { width: 1366, height: 768 } }, 'démo PC');
     for (const o of ['courses', 'pomodoro', 'dates', 'meteo', 'soir']) await voir(O.p, `?demo=1${o === 'pomodoro' ? '&pomodoro=pause' : ''}#/quotidien/${o}`, `O-${o}`, `PC 1366 : ${o}`, '.jn-onglets, .scene > .jn-une, .scene > .jn-deux', `pc-${o}.png`);
     await voir(O.p, '?demo=1#/accueil', 'O-acc', 'PC : accueil', '.bande-journee', 'pc-accueil.png');
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
       const Z = await ouvrir({ viewport: { width: w, height: h } }, `démo écran ${w}`);
-      for (const [u, f] of [['tele=courses', 'courses'], ['tele=pomodoro&pomodoro=1', 'pomodoro'], ['page=0&fete=1&pomodoro=1', 'accueil'], ['page=0&fete=1', 'accueil-repos'], ['page=1', 'meteo']]) {
+      for (const [u, f] of [['tele=courses', 'courses'], ['tele=pomodoro&pomodoro=1', 'pomodoro'], ['page=0&fete=1&pomodoro=1', 'accueil'], ['page=0&fete=1', 'accueil-repos'], ['page=0&fete=2', 'accueil-deux'], ['page=1&fete=2', 'meteo']]) {
         await voir(Z.p, `?demo=1&affichage=1&${u}`, `Z${w}-${f}`, `écran ${w} × ${h} : ${f}`, f === 'meteo' ? '.carte.meteo' : f.startsWith('accueil') ? '.tableau-ecran' : '.jn-ecran', `ecran-${w}-${f}.png`);
-        if (f.startsWith('accueil')) verifier(`Z${w}-${f}2`, await Z.p.evaluate(() => { const s = document.querySelector('.tableau-ecran .jour-j span'); return s?.textContent === 'Léa' && s.scrollWidth <= s.clientWidth; }), 'le prénom fêté se lit en entier');
+        if (f.startsWith('accueil')) verifier(`Z${w}-${f}2`, await Z.p.evaluate(() => { const s = document.querySelector('.tableau-ecran .jour-j span'); return document.querySelectorAll('.tableau-ecran .jour-j').length === 1 && /^Léa( et Tom et Nina)?$/.test(s?.textContent) && s.scrollWidth <= s.clientWidth; }), 'les prénoms fêtés se lisent en entier');
+        if (f === 'meteo') { const c = await Z.p.evaluate(() => [...document.querySelectorAll('.scene .fete .agenda-t, .scene .carte.meteo *')].filter((e) => e.children.length === 0 && e.textContent.trim() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)); const n = await Z.p.evaluate(() => document.querySelectorAll('.scene .jour.fete').length); verifier(`Z${w}-${f}2`, n === 2 && !c.length, 'A69-15 : fête du jour et météo se lisent en entier', { n, c }); }
         if (f === 'courses' || f === 'pomodoro') {
           const bas = await Z.p.evaluate(() => { const b = (q) => document.querySelector(q)?.getBoundingClientRect(); const s = b('.jn-ecran'), l = [...document.querySelectorAll('.jn-ecran button, .jn-cadran')].map((e) => e.getBoundingClientRect().bottom); return { l: Math.max(...l), h: innerHeight, s: s.bottom }; });
           verifier(`Z${w}-${f}2`, bas.l <= bas.h, 'tout tient dans la hauteur', bas);

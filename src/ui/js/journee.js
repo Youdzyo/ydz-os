@@ -1,13 +1,14 @@
 // Quotidien, suite (1.0.69) : liste de courses, Pomodoro, anniversaires, soleil et lune, résumé du soir. Ce fichier lit l'état et
 // porte ce qui s'affiche hors de la page « Quotidien » (vues/journee.js) : la bande de l'accueil et les pages de l'écran de la tour.
 //
-// Contrat : ydz/courses.py, ydz/pomodoro.py, ydz/quotidien.py (`anniversaires`), ydz/ciel.py, ydz/resume_soir.py : blocs « courses »,
-// « pomodoro », « quotidien », « ciel », « resume_soir » de l'état. Tout texte venu du démon est coupé puis échappé (esc) ; les
+// Contrat : ydz/journee.py. L'état envoyé toutes les 2 s ne porte qu'une révision par bloc (bloc « journee ») ; `suivre` lit la route du
+// bloc (/api/courses, /api/quotidien, /api/pomodoro, /api/ciel, /api/resume-soir) à l'ouverture, puis seulement quand sa révision
+// change. En mode Invités, l'état n'a pas ce bloc : rien n'est lu et ce qui l'était est oublié. Tout texte venu du démon est coupé puis échappé (esc) ; les
 // choix sont revérifiés dans des listes fermées. Le compte à rebours avance par horloge.js ([data-decompte], [data-avance]) :
 // aucun rendu complet par seconde.
 import { esc, ic, val } from "./outils.js";
 import { S, btn, rendre, toast } from "./noyau.js";
-import { agir } from "./api.js";
+import { agir, lire } from "./api.js";
 import { decompte, maintenantTour } from "./horloge.js";
 import { roleEcran } from "./musique.js";
 import { carillon } from "./quotidien.js";
@@ -28,41 +29,59 @@ export const CHOIX = {
 };
 export const PHASES = { travail: ["Travail", "laptop"], pause: ["Pause", "coffee"], longue: ["Pause longue", "coffee"] };
 
+// ------------------------------------------------------------------------------------------------ blocs, relus quand ils changent
+const ROUTES = { courses: "/api/courses", dates: "/api/quotidien", pomodoro: "/api/pomodoro", ciel: "/api/ciel", soir: "/api/resume-soir" };
+const V = { courses: null, dates: null, pomodoro: null, ciel: null, soir: null };       // bloc -> dernière réponse de sa route
+const lecture = {}, essai = {};                 // bloc -> lecture en cours ; instant du dernier échec
+/** Une réponse de route (lecture ou action) : c'est la nouvelle valeur du bloc. */
+export function retenir(bloc, r) { if (r && typeof r === "object") V[bloc] = r; }
+export const soir = () => objet(V.soir);
+function suivre(e) {
+  const j = e?.journee;
+  if (!j || invites(e).restreint) { for (const b of Object.keys(V)) V[b] = null; return; }
+  for (const [b, route] of Object.entries(ROUTES)) {
+    const r = j[b]?.r;
+    if (typeof r !== "string" || V[b]?.revision === r || lecture[b] || Date.now() - (essai[b] || 0) < 10000) continue;
+    lecture[b] = true;
+    lire(route).then((x) => { if (S.etat?.journee) retenir(b, x); }, () => { essai[b] = Date.now(); }).finally(() => { lecture[b] = false; rendre(); });
+  }
+}
+
 // ------------------------------------------------------------------------------------------------ état reçu
-export function courses(e = S.etat) {
-  const l = (Array.isArray(e?.courses?.articles) ? e.courses.articles : []).filter((x) => x && RE_ID.test(x.id)).slice(0, 60)
+export function courses() {
+  const l = (Array.isArray(V.courses?.articles) ? V.courses.articles : []).filter((x) => x && RE_ID.test(x.id)).slice(0, 60)
     .map((x) => ({ id: x.id, nom: texte(x.nom, 60), quantite: texte(x.quantite, 20), coche: x.coche === true }));
   return { articles: l, restants: l.filter((x) => !x.coche), coches: l.filter((x) => x.coche) };
 }
 export function pomodoro(e = S.etat) {
-  const p = objet(e?.pomodoro), r = objet(p.reglages), j = objet(p.jour);
+  const p = objet(V.pomodoro), live = objet(e?.journee?.pomodoro).fin, r = objet(p.reglages), j = objet(p.jour);
   const actif = p.actif === true && Boolean(PHASES[p.phase]) && entier(p.fin) && entier(p.duree_s) && p.duree_s > 0;
+  const fin = entier(live) ? live : p.fin;                    // l'état porte la fin à l'heure de la tour
   const nombre = (v, defaut) => (entier(v) ? v : defaut);
   return {
-    actif, phase: actif ? p.phase : null, cycle: nombre(p.cycle, 1), cycles: nombre(p.cycles, 4), fin: actif ? p.fin : null, duree_s: actif ? p.duree_s : null,
+    actif, phase: actif ? p.phase : null, cycle: nombre(p.cycle, 1), cycles: nombre(p.cycles, 4), fin: actif ? fin : null, duree_s: actif ? p.duree_s : null,
     suivante: actif && PHASES[p.suivante?.phase] ? { phase: p.suivante.phase, minutes: nombre(p.suivante.minutes, 0) } : null,
     num: nombre(p.num, 0), mode_pose: p.mode_pose === true, jour: { n: nombre(j.n, 0), minutes: nombre(j.minutes, 0) },
     reglages: { travail: nombre(r.travail, 25), pause: nombre(r.pause, 5), longue: nombre(r.longue, 15), cycles: nombre(r.cycles, 4), son: r.son === true },
   };
 }
-export function anniversaires(e = S.etat) {
-  return (Array.isArray(e?.quotidien?.anniversaires) ? e.quotidien.anniversaires : []).filter((a) => a && RE_ID.test(a.id) && entier(a.jour) && a.jour >= 1 && a.jour <= 31 && MOIS[a.mois - 1] && entier(a.jours)).slice(0, 40)
+export function anniversaires() {
+  return (Array.isArray(V.dates?.anniversaires) ? V.dates.anniversaires : []).filter((a) => a && RE_ID.test(a.id) && entier(a.jour) && a.jour >= 1 && a.jour <= 31 && MOIS[a.mois - 1] && entier(a.jours)).slice(0, 40)
     .map((a) => ({
       id: a.id, genre: a.genre === "date" ? "date" : "anniversaire", nom: texte(a.nom, 40), jour: a.jour, mois: a.mois, annee: entier(a.annee) ? a.annee : null, avance: entier(a.avance) ? a.avance : 0,
       heure: RE_HEURE.test(a.heure) ? a.heure : "09:00", annonce: a.annonce === "son" ? "son" : "visuel", notifier: a.notifier === true, actif: a.actif === true,
       jours: a.jours, age: entier(a.age) ? a.age : null, prochain: RE_DATE.test(a.prochain || "") ? a.prochain : null,
     }));
 }
-const compteJours = (n) => (n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : `J-${n}`);
 export const iconeDate = (a) => (a.genre === "anniversaire" ? "cake" : "calendar");
 export const ans = (n) => `${n} an${n > 1 ? "s" : ""}`;
 
 /** Le bloc « ciel » (soleil, lune, alertes, luminosité), ou null tant que la tour ne l'a pas donné. */
-export const ciel = (e = S.etat) => (e?.ciel && typeof e.ciel === "object" ? e.ciel : null);
+export const ciel = () => V.ciel;
 /** Les jours de la météo (7 au plus). Les nombres sont revérifiés : ils servent aussi à placer les barres. */
 export function joursMeteo(e = S.etat) {
   const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  return (Array.isArray(e?.affichage?.meteo?.jours) ? e.affichage.meteo.jours : []).filter((j) => j && RE_DATE.test(j.date || "")).slice(0, 7)
+  return (Array.isArray(V.ciel?.meteo?.jours) ? V.ciel.meteo.jours : Array.isArray(e?.affichage?.meteo?.jours) ? e.affichage.meteo.jours : []).filter((j) => j && RE_DATE.test(j.date || "")).slice(0, 7)
     .map((j) => ({ date: j.date, min: n(j.min), max: n(j.max), pluie: n(j.pluie), mm: n(j.mm), icone: texte(j.icone, 24), texte: texte(j.texte, 40) }));
 }
 const dureeMin = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`);
@@ -95,24 +114,31 @@ export function suitePomodoro(p) {
 // ------------------------------------------------------------------------------------------------ accueil (téléphone, PC, tactile)
 /** Quatre tuiles : courses, Pomodoro, prochaine date, météo de demain. */
 export function bandeJournee(e = S.etat) {
-  const c = courses(e), p = pomodoro(e), a = anniversaires(e).filter((x) => x.actif)[0], j = joursMeteo(e)[1];
+  const c = courses(), p = pomodoro(e), a = anniversaires().filter((x) => x.actif)[0], j = joursMeteo(e)[1];
   const tuile = (o, icone, titre, sous, vif = false) => `<a class="jn-tuile${vif ? " vif" : ""}" href="#/quotidien/${o}" data-cle="jn-t-${o}">${ic(icone)}<span><b>${titre}</b><small>${sous}</small></span></a>`;
   return `<nav class="bande-journee" data-cle="bande-journee" aria-label="Quotidien">
     ${tuile("courses", "shopping-basket", "Courses", c.restants.length ? `${c.restants.length} à acheter` : "Rien à acheter")}
     ${p.actif ? tuile("pomodoro", PHASES[p.phase][1], PHASES[p.phase][0], `<span data-decompte="${p.fin}">${decompte(Math.max(0, Math.ceil(p.fin - maintenantTour())))}</span>`, true) : tuile("pomodoro", "timer", "Pomodoro", p.jour.n ? `${p.jour.n} aujourd'hui` : `${p.reglages.travail} min de travail`)}
-    ${a ? tuile("dates", iconeDate(a), esc(a.nom), a.jours <= 1 ? compteJours(a.jours) + (a.age ? ` · ${ans(a.age)}` : "") : `dans ${a.jours} jours`, a.jours === 0) : tuile("dates", "cake", "Anniversaires", "Ajoute une date")}
+    ${a ? tuile("dates", iconeDate(a), esc(a.nom), a.jours <= 1 ? (a.jours ? "Demain" : "Auj.") + (a.age ? ` · ${ans(a.age)}` : "") : `dans ${a.jours} jours`, a.jours === 0) : tuile("dates", "cake", "Anniversaires", "Ajoute une date")}
     ${j ? tuile("meteo", j.icone || "cloud", "Demain", `${val(j.min)}° / ${val(j.max)}°${j.pluie ? ` · ${j.pluie} %` : ""}`) : tuile("meteo", "cloud-sun", "Météo", "7 jours, soleil et lune")}
   </nav>`;
 }
 
 // ------------------------------------------------------------------------------------------------ écran de la tour
+/** Les fêtes du jour en une seule puce : « Léa 19 ans », « Léa et Tom », « Léa, Tom et 2 autres ». */
+function puceFetes(l) {
+  if (!l.length) return [];
+  const [a, b] = l, reste = l.length - 2;
+  const noms = l.length === 1 ? a.nom : reste > 0 ? `${a.nom}, ${b.nom} et ${reste} autre${reste > 1 ? "s" : ""}` : `${a.nom} et ${b.nom}`;
+  return [`<li class="tb-compte jour-j" data-cle="jn-fetes" title="${esc(noms)}">${ic(l.some((x) => x.genre === "anniversaire") ? "cake" : "calendar")}<span>${esc(noms)}</span>${l.length === 1 && a.age ? `<b>${ans(a.age)}</b>` : ""}</li>`];
+}
 /** Pour la bande « Tableau » de l'écran : les fêtes du jour (avec les comptes à rebours), et deux boutons à côté des minuteurs. */
 export function bandeEcran(e = S.etat) {
   if (invites(e).restreint) return {};
-  const c = courses(e);
+  const c = courses();
   const bouton = (p, icone, nom, b = "") => `<button type="button" class="jn-bouton" data-action="jn-ecran" data-p="${p}" data-cle="jn-p-${p}">${ic(icone)}<span>${nom}</span>${b}</button>`;
   return {
-    fetes: anniversaires(e).filter((a) => a.actif && a.jours === 0).slice(0, 2).map((a) => `<li class="tb-compte jour-j" data-cle="jn-f-${a.id}">${ic(iconeDate(a))}<span>${esc(a.nom)}</span>${a.age ? `<b>${ans(a.age)}</b>` : ""}</li>`),
+    fetes: puceFetes(anniversaires().filter((a) => a.actif && a.jours === 0)),
     boutons: `${c.articles.length ? bouton("courses", "shopping-basket", "Courses", `<b>${c.restants.length}</b>`) : ""}${pomodoro(e).actif ? "" : bouton("pomodoro", "timer", "Pomodoro")}`,
   };
 }
@@ -125,7 +151,7 @@ export function pastillePomodoro(e, page) {
 const retour = () => btn("jn-ecran-retour", "Accueil", { icone: "chevron-left", classe: "discret" });
 const PAR_PAGE = 24;
 export function pageCourses(e) {
-  const c = courses(e), l = [...c.restants, ...c.coches], reste = l.length - PAR_PAGE;
+  const c = courses(), l = [...c.restants, ...c.coches], reste = l.length - PAR_PAGE;
   return `<section class="jn-ecran jn-e-courses" data-cle="p-courses">
     <header>${retour()}<h1>Liste de courses</h1><p>${c.restants.length ? `${c.restants.length} à acheter` : c.articles.length ? "Tout est pris" : ""}</p>${c.coches.length ? btn("jn-vider", `Vider les cochés (${c.coches.length})`, { icone: "trash-2" }) : ""}</header>
     ${l.length ? `<ul class="jn-liste">${l.slice(0, PAR_PAGE).map((x) => ligneArticle(x, true)).join("")}</ul>${reste > 0 ? `<p class="jn-plus">+ ${reste} autre${reste > 1 ? "s" : ""} sur ton téléphone</p>` : ""}`
@@ -147,6 +173,7 @@ export function pagePomodoro(e) {
 /** À chaque état reçu : la petite sonnerie d'un changement de phase, sur l'écran de la tour seulement, si elle est allumée. */
 let numVu = null;
 export function etatJournee(e) {
+  suivre(e);
   const p = pomodoro(e);
   if (numVu !== null && p.num > numVu && p.reglages.son && roleEcran() && e?.affichage?.nuit?.en_cours !== true) carillon();
   numVu = p.num;
@@ -155,7 +182,7 @@ export function etatJournee(e) {
 // ------------------------------------------------------------------------------------------------ actions (toutes les pages)
 async function envoyer(route, cle, corps) {
   const r = await agir(route, corps);
-  if (S.etat && r) S.etat[cle] = r;
+  retenir(cle, r);
   rendre();
   return r;
 }

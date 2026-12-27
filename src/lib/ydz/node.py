@@ -19,7 +19,7 @@ import threading
 from urllib.parse import quote
 
 from . import auth as authmod
-from . import config, diag
+from . import config, diag, journee
 from .apps import Apps, mask_settings
 from .badge import BadgeLink
 from .connexions import infos as infos_connexion
@@ -27,6 +27,7 @@ from .core import ApiError, Events, Tasks
 from .disque import DisqueSysteme
 from .fan import MODES
 from .hub import Hub
+from .journee import empreinte
 from .metrics import Collector
 from .processus import Processeur
 from .sante import Sante
@@ -278,6 +279,8 @@ class Node:
 
     def dispatch(self, method, path, query, body, ctx):
         """Retourne (code HTTP, dict). 1.0.12 : chaque POST du hub est noté au journal d'activité."""
+        if self.hub and ctx.get("token"):
+            self.hub.auth.signe(ctx["token"])                # A73-16 : la page de cette session est à l'écran (le flux ne passe pas ici)
         code, data = self._dispatch(method, path, query, body, ctx)
         if self.hub and method == "POST" and not (code in (404, 405) and isinstance(data, dict)
                                                   and data.get("code") in ("inconnu", "methode")):
@@ -304,7 +307,7 @@ class Node:
                 if invites:                        # 1.0.68 : écran sans code en mode Invités : listes blanches
                     invites.garder(method, path, body)
                 if self.hub:                       # 1.0.73 : actions lourdes : deux requêtes (bons.py)
-                    self.hub.bons.garder(method, path, body, ctx)
+                    self.hub.bons.garder(method, path, body, ctx, fn.__name__, mt.groupdict())
                 res = fn(self, Req(mt.groupdict(), query or {}, body if isinstance(body, dict) else {}, ctx))
                 if isinstance(res, tuple):
                     return res
@@ -466,7 +469,7 @@ def a_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "installer ou régler une app")
     if a == "desinstaller" and r.b.get("supprimer_donnees") is True:      # 1.0.49 (G1-13) : destruction de données
         exiger_preuve_forte(n, r.ctx, "supprimer les données d'une app")
-    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft sans l'archive du monde demandée avant
+    if r.b.get("sans_archive") is True:                      # 1.0.70 : mettre à jour Minecraft (ou changer sa version) sans archiver le monde
         exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
     sig = r.str("permissions")
     if sig is not None:                                      # 1.0.67 : accepter les permissions qu'une nouvelle version ajoute
@@ -474,9 +477,9 @@ def a_app_action(n, r):
     if a == "installer":
         return _task(n.apps.install(i, r.b.get("reglages"), r.str("emplacement")))
     if a == "reglages":
-        return _task(n.apps.configure(i, r.b.get("reglages"), sig))
+        return _task(n.apps.configure(i, r.b.get("reglages"), sig, r.b.get("sans_archive") is True))
     if a == "mettre-a-jour":
-        return _task(n.apps.update(i, sig, r.b.get("sans_archive") is True))
+        return _task(n.apps.update(i, sig, r.b.get("sans_nouvel_acces") is True, r.b.get("sans_archive") is True))
     if a == "desinstaller":
         return _task(n.apps.uninstall(i, r.b.get("supprimer_donnees") is True))
     # 1.0.67 : suspendre et reprendre ont le niveau d'« Arrêter » (l'écran de la tour, sans code)
@@ -765,6 +768,9 @@ def h_auth_verrou(n, r):
     m = r.b.get("inactivite_min")
     if type(m) is int and m in authmod.VERROU_CHOIX and (m or 10 ** 6) > (n.hub.auth.verrou()["inactivite_min"] or 10 ** 6):
         exiger_preuve_forte_si_pin(n, r.ctx, "laisser un appareil déverrouillé plus longtemps")
+    f = r.b.get("fond_min")
+    if type(f) is int and f in authmod.VERROU_FOND_CHOIX and f > n.hub.auth.verrou()["fond_min"]:      # A73-16 : la tour s'en sert aussi
+        exiger_preuve_forte_si_pin(n, r.ctx, "laisser un appareil déverrouillé plus longtemps")
     try:
         v = n.hub.auth.regler_verrou(r.b.get("inactivite_min"), r.b.get("fond_min"))
     except ValueError as ex:
@@ -824,7 +830,7 @@ def h_set_pin(n, r):
         a.set_pin(r.b.get("pin"))
     except ValueError as ex:
         raise ApiError(400, str(ex), "pin_invalide")
-    n.hub.codes_invites.fermer_tout("code")
+    n.hub.codes_invites.tout_revoquer(infos_connexion(r.ctx))      # 1.0.73 (A73-05) : les codes d'invité aussi, pas seulement leurs pages
     return {"ok": True}
 
 
@@ -920,7 +926,7 @@ def h_apps_maj_selection(n, r):
         raise ApiError(400, "Choisis au moins une app à mettre à jour.", "apps")
     par_noeud = {}
     for x in l:
-        if not isinstance(x, dict) or x.get("id") not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
+        if not isinstance(x, dict) or not isinstance(x.get("id"), str) or x["id"] not in n.apps.catalog or not isinstance(x.get("noeud"), str) \
                 or not re.fullmatch(r"[a-z0-9-]{1,32}", x["noeud"]):
             raise ApiError(400, "Sélection invalide.", "apps")
         ids = par_noeud.setdefault(x["noeud"], [])
@@ -1006,7 +1012,7 @@ def h_app_action(n, r):
         exiger_preuve_forte(n, r.ctx, "donner de nouvelles permissions à %s" % nettoyer_nom(app.get("nom", r.p["id"])))      # 1.0.67
     if r.b.get("sans_archive") is True:                       # 1.0.70
         exiger_preuve_forte(n, r.ctx, "mettre à jour sans archiver le monde")
-    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_archive") if k in r.b}
+    body = {k: r.b[k] for k in ("reglages", "emplacement", "supprimer_donnees", "permissions", "sans_nouvel_acces", "sans_archive") if k in r.b}
     return n.hub.agent(r.str("noeud"), "POST", "/api/agent/apps/%s/%s" % (r.p["id"], r.p["action"]), body,
                        default=app.get("noeud_conseille") if r.p["action"] == "installer" and
                        n.hub.peers.get(app.get("noeud_conseille") or "") and
@@ -1061,13 +1067,13 @@ def h_wol_add(n, r):
 
 @route("POST", "/api/wol/(?P<id>[a-z0-9]+)/reveiller", "action", hub=True)
 def h_wol_wake(n, r):
-    t = n.hub.wol.wake(r.p["id"])
+    t = n.hub.wol.wake(r.p["id"], origine=("ecran",) if ecran_seul(n, r.ctx) else ())
     return {"ok": True, "message": "Signal de réveil envoyé à %s." % t["nom"]}
 
 
 @route("POST", "/api/wol/(?P<id>[a-z0-9]+)/eteindre", "action", hub=True)
 def h_wol_off(n, r):
-    t = n.hub.wol.eteindre(r.p["id"])
+    t = n.hub.wol.eteindre(r.p["id"], origine=("ecran",) if ecran_seul(n, r.ctx) else ())
     return {"ok": True, "cible": t}
 
 
@@ -1231,7 +1237,7 @@ def h_affichage_set(n, r):
 @route("GET", "/api/appareils", "lecture", hub=True)
 def h_appareils(n, r):
     v = n.hub.voisins
-    return {"appareils": v.liste(), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
+    return {"appareils": v.liste(seul=ecran_seul(n, r.ctx)), "maj": (v.res or {}).get("maj"), "nouveaux": v.nouveaux_detail(),
             "suivi": v.reglages_suivi()}
 
 
@@ -1451,7 +1457,7 @@ def h_sauvegarde_pc(n, r):
 # --- notifications Discord / ntfy (1.0.11) ------------------------------------------------------------
 @route("GET", "/api/notifications", "lecture", hub=True)
 def h_notifs(n, r):
-    return n.hub.notifs.status()                         # adresse du webhook masquée
+    return n.hub.notifs.status(ecran=ecran_seul(n, r.ctx))      # adresse du webhook masquée ; 1.0.74 : sujet ntfy aussi, sans code
 
 
 @route("POST", "/api/notifications", "action", hub=True)
@@ -1463,7 +1469,8 @@ def h_notifs_set(n, r):
     if b.get("discord") not in (None, "", _masque_notifs()) or "ntfy_serveur" in b \
             or b.get("ntfy_sujet") not in (None, ""):
         exiger_preuve_forte(n, r.ctx, "changer la destination des notifications")
-    return dict(n.hub.notifs.regler(r.b), ok=True)
+    n.hub.notifs.regler(r.b)
+    return dict(n.hub.notifs.status(ecran=ecran_seul(n, r.ctx)), ok=True)
 
 
 def _masque_notifs():
@@ -1502,7 +1509,14 @@ def h_acces_set(n, r):
 # --- espace visiteurs (1.0.16) : lecture protégée (le lien avec secret n'est rendu qu'à une session) ---
 @route("GET", "/api/visiteur", "lecture", hub=True)
 def h_visiteur(n, r):
-    return n.hub.visiteur.status_complet()
+    if r.q.get("complet") == "1" and n.hub.auth.pin_set:
+        exiger_preuve_forte(n, r.ctx, "voir le lien secret des visiteurs")
+    return _visiteur(n, r, n.hub.visiteur.status_complet())
+
+
+def _visiteur(n, r, d):
+    """A73-20 : l'écran de la tour sans code ne lit ni le lien secret (celui de la page d'état en est la suite), ni ce que la page d'état montre."""
+    return dict({k: v for k, v in d.items() if k != "page"}, lien_public=None, lien_cache=True) if n.hub.auth.pin_set and ecran_seul(n, r.ctx) else d
 
 
 @route("POST", "/api/visiteur", "action", hub=True)
@@ -1513,22 +1527,22 @@ def h_visiteur_set(n, r):
     if r.b.get("actif") or "app" in r.b or "page" in r.b:
         exiger_preuve_forte(n, r.ctx, "ouvrir l'espace visiteurs ou changer ce qu'il affiche")
     if "actif" in r.b:
-        return dict(n.hub.visiteur.regler(bool(r.b["actif"])), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler(bool(r.b["actif"]))), ok=True)
     if "app" in r.b:
-        return dict(n.hub.visiteur.regler_adresse(r.str("app"), r.str("adresse")), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler_adresse(r.str("app"), r.str("adresse"))), ok=True)
     if "page" in r.b:                                        # 1.0.73 : la page d'état : ce qu'elle montre, champ par champ
-        return dict(n.hub.visiteur.regler_page(r.b["page"]), ok=True)
-    return dict(n.hub.visiteur.status_complet(), ok=True)
+        return dict(_visiteur(n, r, n.hub.visiteur.regler_page(r.b["page"])), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.status_complet()), ok=True)
 
 
 @route("POST", "/api/visiteur/lien", "action", hub=True)
 def h_visiteur_lien(n, r):
-    return dict(n.hub.visiteur.roter(), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.roter()), ok=True)
 
 
 @route("POST", "/api/visiteur/couper", "action", hub=True)
 def h_visiteur_couper(n, r):
-    return dict(n.hub.visiteur.couper(), ok=True)
+    return dict(_visiteur(n, r, n.hub.visiteur.couper()), ok=True)
 
 
 # --- agenda du jour (iCloud, lecture seule), rappels, Wi-Fi invités (1.0.18) ------------------------------
@@ -1590,22 +1604,30 @@ def h_wifi_invite_set(n, r):
     a, w = r.b.get("action"), n.hub.wifi_invite
     if a == "cacher" and set(r.b) == {"action"}:
         out = w.cacher()
+    elif a == "note_vue" and set(r.b) == {"action"}:
+        exiger_preuve_forte(n, r.ctx, "fermer cette note")   # B68-05 : ni l'écran seul, ni un jeton
+        if not w.note_vue():
+            r.ctx["pas_de_journal"] = True                   # déjà lue : rien à écrire
+        out = w.status()
     elif a == "montrer" and set(r.b) <= {"action", "clair"}:
         exiger_preuve_forte(n, r.ctx, "montrer la carte Wi-Fi")
-        out = w.montrer(r.b.get("clair", False))
+        clair = r.b.get("clair", False)
         if not n.hub.maison.nuit()["en_cours"]:
             n.hub.screen.activity()
             n.hub.maison._ecrire_nuit()
+        out = w.montrer(clair)
     elif r.b == {"ssid": ""}:
         exiger_preuve_forte_si_pin(n, r.ctx, "effacer le Wi-Fi invités")
         out = w.regler(r.b)
     elif "action" in r.b:
-        raise ApiError(400, "Action inconnue (montrer, cacher).", "action")
+        raise ApiError(400, "Action inconnue (montrer, cacher, note_vue).", "action")
     else:
         exiger_preuve_forte(n, r.ctx, "enregistrer le Wi-Fi invités")
         out = w.regler(r.b)
     n.hub.publier()
-    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present())
+    c = out["carte"]                      # A68-07 : la vérité : affichée maintenant, ou en attente et pourquoi
+    return dict(out, ok=True, ecran_absent=not n.hub.ecran_vivant.present(), affichee=bool(c and c["fin"]),
+                attente_raison=w.raison() if c and not c["fin"] else None)
 
 
 # --- agents assistants + Canal Claude (1.0.19) -----------------------------------------------------------
@@ -1711,7 +1733,7 @@ def h_favoris(n, r):
 
 @route("POST", "/api/favoris", "action", hub=True)
 def h_favoris_set(n, r):
-    n.hub.favoris.agir(r.b, client=_client(r))
+    n.hub.favoris.agir(r.b, client=_client(r), ecran=ecran_seul(n, r.ctx))
     n.hub.publier()
     return dict(h_favoris(n, r), ok=True)
 
@@ -1766,7 +1788,7 @@ def h_horloge_set(n, r):
 # --- vie quotidienne (1.0.63) : rappels récurrents et datés (voir ydz/quotidien.py) -------------------------------
 @route("GET", "/api/quotidien", "lecture", hub=True)
 def h_quotidien(n, r):
-    return n.hub.quotidien.status()
+    return dict(n.hub.quotidien.status(), revision=journee.dates(n.hub)["revision"])
 
 
 @route("POST", "/api/quotidien", "action", hub=True)
@@ -1779,7 +1801,7 @@ def h_quotidien_set(n, r):
             n.events.publish("etat", n.hub.snapshot(n.status()))
         except Exception:
             pass
-    return dict(etat, ok=True)
+    return dict(etat, revision=journee.dates(n.hub)["revision"], ok=True)
 
 
 # --- écran vivant (1.0.68) : messages, télécommande, carrousel, veilleuse (ydz/ecran_vivant.py) ; post-it, comptes à rebours,
@@ -1792,7 +1814,7 @@ def _client(r):
 @route("GET", "/api/ecran-vivant", "lecture", hub=True)
 def h_ecran_vivant(n, r):
     etat = n.hub.ecran_vivant.status()
-    return dict(etat, file=[]) if ecran_seul(n, r.ctx) else etat
+    return dict(etat, file=[], non_montres=[]) if ecran_seul(n, r.ctx) else etat
 
 
 @route("POST", "/api/ecran-vivant", "action", hub=True)
@@ -1810,7 +1832,7 @@ def h_ecran_vivant_set(n, r):
     etat, plus = n.hub.ecran_vivant.agir(r.b, client=_client(r), reveil_permis=fort)
     n.hub.publier()
     if ecran_seul(n, r.ctx):
-        etat = dict(etat, file=[])
+        etat = dict(etat, file=[], non_montres=[])
     return dict(etat, ok=True, **plus)
 
 
@@ -1829,55 +1851,56 @@ def h_tableau_set(n, r):
 # --- quotidien, suite (1.0.69) : liste de courses, Pomodoro, soleil et lune, alertes météo, résumé du soir, export .ics.
 # Lire : « lecture » ; changer : « action » (l'écran de la tour ou une session PIN), sans preuve forte : des textes affichés, des
 # choix dans des listes fermées, aucune destination, rien d'exécuté. En mode Invités, l'écran n'a accès à aucune de ces routes.
+# Chaque réponse porte la `revision` de son bloc (ydz/journee.py) : une page ne relit que quand celle de l'état change.
 @route("GET", "/api/courses", "lecture", hub=True)
 def h_courses(n, r):
-    return n.hub.courses.status()
+    return journee.courses(n.hub)
 
 
 @route("POST", "/api/courses", "action", hub=True)
 def h_courses_set(n, r):
     if r.b.get("action") == "cocher":
         r.ctx["pas_de_journal"] = True                 # un article coché n'écrit que la liste, pas une ligne de journal
-    etat, plus = n.hub.courses.agir(r.b, client=_client(r))
+    _, plus = n.hub.courses.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True, **plus)
+    return dict(journee.courses(n.hub), ok=True, **plus)
 
 
 @route("GET", "/api/pomodoro", "lecture", hub=True)
 def h_pomodoro(n, r):
-    return n.hub.pomodoro.status()
+    return journee.pomodoro(n.hub)
 
 
 @route("POST", "/api/pomodoro", "action", hub=True)
 def h_pomodoro_set(n, r):
-    etat = n.hub.pomodoro.agir(r.b, client=_client(r))
+    n.hub.pomodoro.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.pomodoro(n.hub), ok=True)
 
 
 @route("GET", "/api/ciel", "lecture", hub=True)
 def h_ciel(n, r):
-    return n.hub.ciel.status()
+    return journee.ciel(n.hub)
 
 
 @route("POST", "/api/ciel", "action", hub=True)
 def h_ciel_set(n, r):
-    etat = n.hub.ciel.agir(r.b, client=_client(r))
+    n.hub.ciel.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.ciel(n.hub), ok=True)
 
 
 @route("GET", "/api/resume-soir", "lecture", hub=True)
 def h_resume_soir(n, r):
     """Avec l'aperçu : ce que le message dirait maintenant."""
-    return dict(n.hub.resume_soir.status(), apercu=n.hub.resume_soir.apercu())
+    return dict(journee.soir(n.hub), apercu=n.hub.resume_soir.apercu())
 
 
 @route("POST", "/api/resume-soir", "action", hub=True)
 def h_resume_soir_set(n, r):
-    etat = n.hub.resume_soir.agir(r.b, client=_client(r))
+    n.hub.resume_soir.agir(r.b, client=_client(r))
     n.hub.publier()
-    return dict(etat, ok=True)
+    return dict(journee.soir(n.hub), ok=True)
 
 
 @route("GET", "/api/quotidien/ics", "lecture", hub=True)
@@ -1909,13 +1932,13 @@ def h_jeux_set(n, r):
 #   /api/routines  lire : « lecture » (l'écran sans code n'a que les boutons marqués pour lui). Agir : « action » ; lancer une routine marquée,
 #                  arrêter et suspendre depuis l'écran ; tout le reste demande la preuve forte STRICTE (Routines.agir).
 #   /api/presence  lire ET régler : preuve forte stricte (allées et venues : personnel).
-#   /api/pc-auto   lire : « lecture » ; régler : preuve forte stricte.
+#   /api/pc-auto   lire : « lecture » (l'écran sans code n'a que les horaires) ; régler : preuve forte stricte.
 # Ni l'espace visiteurs, ni le mode Invités, ni les autres Pi n'y ont accès ; un jeton Siri n'a que /api/raccourci/routine.
 @route("GET", "/api/routines", "lecture", hub=True)
 def h_routines(n, r):
-    if ecran_seul(n, r.ctx):
-        b = n.hub.routines.boutons() or {"ecran": []}
-        return dict(b, reduit=True, suspendu=n.hub.routines.suspendu())
+    if ecran_seul(n, r.ctx) or r.q.get("boutons") == "1":
+        b = n.hub.routines.boutons()
+        return dict(b or {"ecran": []}, reduit=True, suspendu=n.hub.routines.suspendu(), revision=empreinte(b) if b else None)
     return dict(n.hub.routines.status(), **n.hub.automatismes.status())
 
 
@@ -1943,7 +1966,7 @@ def h_presence_set(n, r):
 
 @route("GET", "/api/pc-auto", "lecture", hub=True)
 def h_pc_auto(n, r):
-    return n.hub.pc_auto.status()
+    return n.hub.pc_auto.status(reduit=ecran_seul(n, r.ctx))      # A71-16 : « une session est ouverte » dit si quelqu'un est là
 
 
 @route("POST", "/api/pc-auto", "action", hub=True)
@@ -2022,7 +2045,8 @@ def h_mode(n, r):
 def h_mode_set(n, r):
     """Niveau « action » : l'écran de la tour peut le faire sans code. Un mode ne touche aucun réglage protégé par la
     preuve forte (voir ydz/modes.py) ; nom de mode et durée pris dans des listes fermées ; débit par client."""
-    out = n.hub.modes.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"))
+    out = n.hub.modes.agir(r.b, client=r.ctx.get("client") or ("local" if r.ctx.get("local") else "?"),
+                           par=("ecran",) if ecran_seul(n, r.ctx) else ())      # 1.0.71 (A71-15) : une automatisation saura d'où il vient
     if n.events.listeners:
         try:
             n.events.publish("etat", n.hub.snapshot(n.status()))
@@ -2449,7 +2473,13 @@ def h_pieces_set(n, r):
 
 @route("GET", "/api/sondes", "lecture", hub=True)
 def h_sondes(n, r):
-    return n.hub.sondes.status()
+    """A73-11 : l'écran de la tour sans code voit le nom des cibles, leur état et leur historique, jamais leur adresse. `?complet=1` demande le code."""
+    if not n.hub.auth.pin_set or not ecran_seul(n, r.ctx):
+        return n.hub.sondes.status()
+    if r.q.get("complet") == "1":
+        exiger_preuve_forte(n, r.ctx, "voir l'adresse des cibles")
+    d = n.hub.sondes.status()
+    return dict(d, sans_adresses=True, cibles=[{k: v for k, v in c.items() if k not in ("adresse", "port", "code", "type")} for c in d["cibles"]])
 
 
 @route("POST", "/api/sondes", "action", hub=True)

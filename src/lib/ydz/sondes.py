@@ -5,7 +5,8 @@ RIEN AU DÉPART : sans cible, ce module ne résout, ne contacte, n'écrit et ne 
 LE DÉMON EST ROOT ET SE CONNECTE À UNE ADRESSE CHOISIE. D'où des règles étroites :
   types     deux, et pas d'autre : une connexion TCP refermée aussitôt, ou une requête HTTP(S) HEAD, sans suivre de redirection ;
   cibles    12 au plus ; un nom de domaine ou une IPv4 bien formés ; ports 1 à 49151 ; un chemin simple (ni « ? », ni identifiants) ;
-            jamais la tour elle-même par sa boucle locale, ni une adresse de lien local, de groupe ou réservée ;
+            jamais la tour elle-même (boucle locale, ou l'une de ses adresses), ni ses ponts Docker et leurs conteneurs (une app de la tour se
+            regarde dans la Santé des apps), ni une adresse de lien local, de groupe ou réservée ;
   une fois  le nom est résolu UNE fois par sonde, l'adresse obtenue est vérifiée, et c'est elle qu'on contacte (sysapi.sonde) ;
   rythme    5 minutes au moins entre deux sondes d'une cible, 2 sondes en même temps au plus, 5 secondes chacune ;
   retour    seulement « répond ou non », le code HTTP et le temps. Aucun contenu, aucun en-tête n'est lu au-delà de la ligne d'état.
@@ -17,7 +18,8 @@ HISTORIQUE : par cible et par heure (sondes réussies, sondes faites, temps cumu
 plus, seulement s'il y a des sondes, et à l'arrêt du démon.
 
 ALERTE (type « sonde », décochée au départ) : deux échecs de suite pour « ne répond plus », une réussite pour « répond de nouveau ». Si
-plusieurs cibles tombent ensemble, un seul message : c'est sans doute la connexion de la tour.
+plusieurs cibles tombent ensemble, un seul message : c'est sans doute la connexion de la tour. A73-10 : à la 3e fois qu'une cible change d'état
+en une heure, UN message « instable », puis plus rien sur elle pendant 6 heures (l'historique, lui, continue).
 
 DONNÉES 4G : chaque cible hors de la maison coûte un peu ; `cout` l'estime par jour, et la page « Données » le reprend. En économie de
 données, ces cibles-là passent à une sonde par heure.
@@ -43,10 +45,13 @@ HEURES = 30 * 24
 ECRITURE_S = 3600
 RATES = 2                                  # échecs de suite avant de dire « ne répond plus »
 GROUPE_S = 90                              # des chutes si rapprochées font un seul message
+INSTABLE_N, INSTABLE_S, SILENCE_S = 3, 3600, 6 * 3600
 ECO_MIN = 60
 OCTETS = {"tcp": 500, "http": 1300, "https": 7500}        # une sonde, nom compris (ordre de grandeur)
 RE_ETIQUETTE = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
 RE_CHEMIN = re.compile(r"/[A-Za-z0-9/._~%-]{0,199}")
+PONT_DOCKER = ipaddress.ip_network("172.17.0.0/16")
+TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 LOCAUX = (".local", ".lan", ".home", ".box", ".internal", ".home.arpa")
 ACTIONS = {"cible": {"id", "nom", "type", "adresse", "port", "intervalle_min", "actif"}, "supprimer": {"id"}}
 
@@ -90,6 +95,35 @@ def permise(ip):
     except ValueError:
         return False
     return not (a.is_loopback or a.is_link_local or a.is_multicast or a.is_unspecified or a.is_reserved or a in ipaddress.ip_network("0.0.0.0/8"))
+
+
+ICI = "c'est la tour elle-même, ou une de ses apps : regarde la Santé des apps"
+RE_PONT = re.compile(r"(?:docker|br-|veth|virbr|cni|podman)")
+
+
+def chez_la_tour(sys, ip):
+    """A73-09 : `ip` est-elle une adresse de la tour (table « local » du noyau), ou dans un réseau de conteneurs (route vers un pont) ? Deux petits
+    fichiers de /proc relus à chaque sonde : aucune commande. Le réseau de la maison (celui de la route par défaut) n'est jamais un pont de ce genre."""
+    a = ipaddress.IPv4Address(ip)
+    vu = None
+    siennes = {sys.primary_ip()}
+    for l in (sys.read("/proc/net/fib_trie", "", maxi=512 * 1024) or "").splitlines():
+        m = re.match(r"\s*\|-- ([0-9.]{7,15})\s*$", l)
+        if m:
+            vu = m.group(1)
+        elif "/32 host LOCAL" in l and vu:
+            siennes.add(vu)
+    if ip in siennes:
+        return True
+    lignes = [l.split() for l in (sys.read("/proc/net/route", "", maxi=128 * 1024) or "").splitlines()[1:]]
+    lignes = [l for l in lignes if len(l) >= 8 and all(re.fullmatch(r"[0-9A-Fa-f]{8}", l[k]) for k in (1, 7))]
+    dehors, maison = {l[0] for l in lignes if l[1] == "00000000"}, False
+    for l in lignes:
+        dest, masque = (int.from_bytes(bytes.fromhex(l[k])[::-1], "big") for k in (1, 7))
+        maison = maison or bool(masque) and l[0] in dehors and int(a) & masque == dest
+        if masque and l[0] not in dehors and int(a) & masque == dest and (RE_PONT.match(l[0]) or re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", l[0]) and sys.exists("/sys/class/net/%s/bridge" % l[0])):
+            return True
+    return a in PONT_DOCKER and not maison                   # le réseau par défaut de Docker, même quand la table n'a pas pu être lue
 
 
 class Sondes:
@@ -150,6 +184,21 @@ class Sondes:
     def _hote(c):
         return lire_url(c["adresse"])[1] if c["type"] == "http" else c["adresse"]
 
+    def efface(self, b):
+        """Cette demande ferait-elle perdre un historique ? Retirer une cible qui en a un, ou changer son adresse (bons.py). Ne lève jamais."""
+        i = b.get("id")
+        with self.lock:
+            c = next((x for x in self.cibles() if x["id"] == i), None) if isinstance(i, str) else None
+            h = self._charger().get(i) if c else None
+            if not h or not h["heures"]:
+                return False
+            if b.get("action") != "cible":
+                return b.get("action") == "supprimer"
+            try:
+                return self._cle(self._valider(dict(c, **{k: v for k, v in b.items() if k in ("nom", "type", "adresse", "port")}))) != h["cle"]
+            except ApiError:
+                return False                                 # la route dira ce qui ne va pas
+
     def agir(self, b, client=None):
         """POST /api/sondes (preuve forte vérifiée par la route)."""
         a = champs(b, ACTIONS)
@@ -174,6 +223,9 @@ class Sondes:
                 while avant is None and any(x["id"] == i for x in l):
                     i = secrets.token_hex(4)
                 c["id"] = i
+                h = self._hote(c)
+                if re.fullmatch(r"[0-9.]+", h) and (not permise(h) or chez_la_tour(self.sys, h)):      # une adresse écrite en chiffres se juge tout de suite
+                    raise ApiError(400, "Cette adresse n'est pas permise : %s." % (ICI if permise(h) else "adresse réservée"), "adresse")
                 l = [c if x is avant else x for x in l] if avant else l + [c]
             self.state.set(CLE, {"cibles": l})
             if not l:                                        # plus une cible : plus d'historique non plus
@@ -238,8 +290,9 @@ class Sondes:
         h = self._hote(c)
         if re.fullmatch(r"[0-9.]+", h):
             ip = h
-        if ip:
-            return ipaddress.IPv4Address(ip).is_global
+        if ip:                                               # A73-11 : 100.64.0.0/10 : un appareil Tailscale, joint par Internet
+            a = ipaddress.IPv4Address(ip)
+            return a.is_global or a in TAILSCALE
         return "." in h and not h.endswith(LOCAUX)
 
     def _intervalle(self, c):
@@ -274,6 +327,11 @@ class Sondes:
                             self.faites = {k: t for k, t in self.faites.items() if mono - t < INTERVALLES[0] * 60}
                             self.faites[self._cle(c)] = mono
                             self.fil(lambda c=c: self._sonder(c))
+                for i, v in self.vus.items():                # fin d'un silence : si elle est toujours à terre, c'est dit
+                    if v.get("silence") and mono >= v["silence"]:
+                        v["silence"] = 0
+                        if v["tombee"]:
+                            self.tombees.append((mono, i))
                 self._dire_chutes(mono)
             self.sauver()
         except Exception as ex:                              # noqa: BLE001
@@ -294,6 +352,8 @@ class Sondes:
                 raison = "nom introuvable"
             elif not permise(ip):
                 raison, ip = "adresse non permise", None
+            elif chez_la_tour(self.sys, ip):
+                raison, ip = ICI, None
             else:
                 r = self.sys.sonde(ip, port, http, DELAI_S)
         except Exception:                                    # noqa: BLE001
@@ -316,14 +376,29 @@ class Sondes:
             if v["tombee"]:
                 v["tombee"] = False
                 self.tombees = [x for x in self.tombees if x[1] != c["id"]]
-                if v.pop("dit", False):
+                if not self._change(c, v) and v.pop("dit", False):
                     self._alerter("ok", "« %s » répond de nouveau" % c["nom"], ("sonde", "ok", c["id"]))
             v["rates"] = 0
         else:
             v["rates"] += 1
             if v["rates"] >= RATES and not v["tombee"]:
                 v["tombee"] = True
-                self.tombees.append((self.sys.monotonic(), c["id"]))
+                if not self._change(c, v):
+                    self.tombees.append((self.sys.monotonic(), c["id"]))
+
+    def _change(self, c, v):
+        """(sous self.lock) A73-10 : la cible vient de tomber ou de revenir. Vrai si rien d'autre ne doit être dit (instable, ou silence en cours)."""
+        t = self.sys.monotonic()
+        if t < v.get("silence", 0):
+            return True
+        l = v["change"] = [x for x in v.get("change", []) if t - x < INSTABLE_S] + [t]
+        if len(l) < INSTABLE_N:
+            return False
+        v["silence"], v["change"] = t + SILENCE_S, []
+        v.pop("dit", None)
+        self.tombees = [x for x in self.tombees if x[1] != c["id"]]
+        self._alerter("warn", "« %s » est instable : %d changements en une heure. Plus de message sur cette cible pendant 6 heures." % (c["nom"], INSTABLE_N), ("sonde", "instable", c["id"]))
+        return True
 
     def _dire_chutes(self, mono):
         """(sous self.lock) Un message par chute, ou un seul pour toutes celles d'une même minute et demie."""

@@ -40,10 +40,11 @@
 
 /* la maison */
 .lb-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.lb-piece, .lb-piece ul { grid-template-columns: minmax(0, 1fr); }      /* A73-17 : un nom de 40 caractères ne pousse plus la carte */
 .lb-piece { display: grid; gap: 8px; padding: 14px 14px 12px; min-width: 0; align-content: start; }
 .lb-piece header { display: flex; align-items: center; gap: 11px; min-height: 44px; }
 .lb-piece header > .ic { width: 24px; height: 24px; color: var(--accent-clair); }
-.lb-piece h2 { flex: 1; min-width: 0; font: 600 19px/1.2 var(--titre); overflow-wrap: anywhere; }
+.lb-piece h2 { flex: 1; min-width: 0; font: 600 19px/1.2 var(--titre); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .lb-piece header small { color: var(--texte-3); font-size: 14.5px; white-space: nowrap; }
 .lb-piece .btn.rond { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
 .lb-piece ul { display: grid; gap: 6px; }
@@ -51,8 +52,9 @@
 .lb-piece li button:active { background: var(--surface-3); }
 .lb-piece li .ic { width: 20px; height: 20px; color: var(--texte-3); }
 .lb-piece li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-piece li small, .lb-piece li .lb-point, .lb-piece li .ic { flex: none; }
 .lb-piece li small { color: var(--texte-3); font-size: 14.5px; }
-.lb-page p .lien-texte, .lb-pied .lien-texte { margin-left: 0; }
+.lb-page p .lien-texte, .lb-pied .lien-texte, .rt-corps .note-fine .lien-texte { margin-left: 0; }
 .lb-vide { padding: 6px 2px 8px; color: var(--texte-3); font-size: 16px; }
 .lb-reste { background: none; box-shadow: inset 0 0 0 1.5px var(--trait); }
 .lb-reste ul { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
@@ -119,6 +121,11 @@
 .lb-code ol { list-style: decimal; }
 
 /* la configuration, la page d'état */
+.lb-solidite { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--texte-2); font-size: 15px; }
+.lb-solidite i { width: 26px; height: 5px; border-radius: 3px; background: var(--surface-3); }
+.lb-solidite[data-n="1"] i:nth-child(-n+1), .lb-solidite[data-n="2"] i:nth-child(-n+2), .lb-solidite[data-n="3"] i { background: var(--ok); }
+.lb-solidite.warn[data-n="1"] i:nth-child(1) { background: var(--warn); }
+.lb-solidite span { margin-left: 7px; }
 .lb-coches { display: grid; gap: 10px; }
 .lb-coches li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; line-height: 1.35; }
 .lb-coches .ic { width: 19px; height: 19px; margin-top: 2px; color: var(--ok); }

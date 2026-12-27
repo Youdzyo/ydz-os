@@ -22,6 +22,7 @@ const fini = (v) => typeof v === "number" && Number.isFinite(v);
 const dans = (table, cle, defaut) => (typeof cle === "string" && Object.hasOwn(table, cle) ? table[cle] : defaut);
 const s = (n) => (n > 1 ? "s" : "");
 const nf = (v, d = 0) => (fini(v) ? v.toLocaleString("fr-FR", { maximumFractionDigits: d }) : "–");
+const heure = (t) => (fini(t) && t > 0 ? new Date(t * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "–");
 const quand = (t) => (fini(t) && t > 0 ? new Date(t * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
 const bloc = (cle, icone, titre, corps, droite = "") => `<section class="carte bloc" data-cle="lb-${cle}"><header class="jn-tete"><h2 class="bloc-titre">${ic(icone)}${titre}</h2>${droite}</header>${corps}</section>`;
 const note = (texte, icone = "info") => `<p class="note-fine">${ic(icone)}<span>${texte}</span></p>`;
@@ -122,7 +123,7 @@ function uneSonde(c) {
   const e = dans(ETATS_SONDE, c.etat, ETATS_SONDE.attente), b = objet(c.bilans), h = liste(c.heures);
   const pannes = h.filter((x) => x && x[0] < x[1]).length;
   return `<article class="carte lb-sonde" data-cle="lb-so-${esc(c.id)}">
-    <header><button type="button" class="lb-titre" data-action="lb-cible" data-id="${esc(c.id)}"><b>${esc(c.nom)}</b><small>${esc(c.adresse)}${c.port ? ` · port ${nf(c.port).replace(/\s/g, "")}` : ""}</small></button><span class="pastille ${e[0]}"><i></i>${e[1]}</span></header>
+    <header><button type="button" class="lb-titre" data-action="lb-cible" data-id="${esc(c.id)}"><b>${esc(c.nom)}</b><small>${c.adresse === undefined ? "adresse cachée sur cet écran" : esc(c.adresse)}${c.port ? ` · port ${nf(c.port).replace(/\s/g, "")}` : ""}</small></button><span class="pastille ${e[0]}"><i></i>${e[1]}</span></header>
     <div class="lb-heures" role="img" aria-label="24 dernières heures : ${pannes ? `${pannes} heure${s(pannes)} avec une panne` : h.some(Boolean) ? "aucune panne" : "pas encore de sonde"}">${h.map((x) => `<i class="${!x ? "" : x[0] === x[1] ? "ok" : x[0] ? "warn" : "crit"}"></i>`).join("")}</div>
     <p class="lb-heures-aide"><span>il y a 24 h</span><span>maintenant</span></p>
     <dl class="lb-taux"><div><dt>24 h</dt><dd>${taux(b.j1)}</dd></div><div><dt>7 jours</dt><dd>${taux(b.j7)}</dd></div><div><dt>30 jours</dt><dd>${taux(b.j30)}</dd></div><div><dt>Réponse</dt><dd>${fini(b.j1?.ms) ? `${nf(b.j1.ms)} ms` : "–"}</dd></div></dl>
@@ -136,7 +137,7 @@ function ongletSondes() {
   const l = liste(d.cibles);
   return `<div class="lb-barre"><p class="lb-resume">${ic("radio-tower")}<b>${l.length ? `${l.length} cible${s(l.length)} sur ${nf(objet(d.bornes).cibles)}` : "Aucune cible"}</b></p>${btn("lb-cible", "Ajouter une cible", { icone: "plus", classe: l.length ? "discret" : "plein", off: l.length >= (objet(d.bornes).cibles || 12) })}</div>
     ${l.length ? `<div class="lb-sondes">${l.map(uneSonde).join("")}</div>` : vide("radio-tower", "Ta box, ton NAS, un site", "La tour vérifie de temps en temps qu'ils répondent, et garde l'historique. Rien n'est contacté tant que tu n'ajoutes pas de cible.")}
-    ${l.length ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Me prévenir quand une cible tombe ou revient</span>${interrupteur("lb-type", d.alerte === true, { t: "sonde", o: "sondes" }, "Prévenir quand une cible tombe")}<small>Après deux échecs de suite. Si plusieurs tombent ensemble : un seul message.</small></label>` : ""}
+    ${l.length ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Me prévenir quand une cible tombe ou revient</span>${interrupteur("lb-type", d.alerte === true, { t: "sonde", o: "sondes" }, "Prévenir quand une cible tombe")}<small>Après deux échecs de suite. Si plusieurs tombent ensemble : un seul message. Une cible instable (3 changements en une heure) : un message, puis 6 heures de silence.</small></label>` : ""}
     ${note(d.cout_jour ? `Tes cibles sur Internet coûtent environ <b>${octets(d.cout_jour)} par jour</b> de 4G, soit ${octets(d.cout_jour * 30)} par mois.${d.economie ? " Économie de données allumée : une sonde par heure pour celles-là." : ""} Le compteur de <a class="lien-texte" href="#/reglages/donnees">Données 4G</a> les compte.` : "Une cible de la maison ne coûte pas de 4G.", "signal")}`;
 }
 function editerCible(c) {
@@ -147,7 +148,7 @@ function editerCible(c) {
       <div class="jn-reglage"><p>Nom</p>${champ("nom", x.nom, { placeholder: "Ma box", max: 30, label: "Nom" })}</div>
       <div class="jn-reglage"><p>Comment vérifier</p><div class="segments"><button type="button" class="${x.type === "http" ? "actif" : ""}" data-action="lb-type-sonde" data-t="http" aria-pressed="${x.type === "http"}">Une page web</button><button type="button" class="${x.type === "tcp" ? "actif" : ""}" data-action="lb-type-sonde" data-t="tcp" aria-pressed="${x.type === "tcp"}">Un port</button></div></div>
       <div class="jn-reglage"><p>${x.type === "http" ? "Adresse de la page" : "Adresse et port"}</p><div class="${x.type === "tcp" ? "lb-deux" : ""}">${champ("adresse", x.adresse, { placeholder: x.type === "http" ? "https://exemple.fr" : "192.168.1.1", max: 300, label: "Adresse" })}${x.type === "tcp" ? champ("port", x.port, { placeholder: "443", max: 5, chiffres: true, label: "Port" }) : ""}</div>
-        ${note(x.type === "http" ? "La tour demande seulement « es-tu là ? » : ni la page, ni ses redirections ne sont lues." : "La tour ouvre une connexion et la referme aussitôt.")}</div>
+        ${note(x.type === "http" ? "La tour demande seulement « es-tu là ? » : ni la page, ni ses redirections ne sont lues. En https, elle ne vérifie pas que c'est le bon serveur." : "La tour ouvre une connexion et la referme aussitôt.")}${note(`Pour une app de la tour, regarde <a class="lien-texte" href="#/apps/sante">Santé des apps</a> : la tour ne se sonde pas elle-même.`, "layout-grid")}</div>
       <div class="jn-reglage"><p>Toutes les</p><div class="rt-choix">${liste(d?.intervalles).map((m) => `<button type="button" class="${m === x.min ? "actif" : ""}" data-action="lb-min" data-m="${nf(m)}">${m === 60 ? "1 h" : `${nf(m)} min`}</button>`).join("")}</div></div>
       ${c ? `<label class="reglage en-ligne"><span class="reglage-nom">Allumée</span>${interrupteur("lb-actif", x.actif, {}, "Allumée")}</label>` : ""}</div>
       <footer class="dlg-pied">${c ? btn("lb-suppr", "Retirer", { icone: "trash-2", classe: "danger-texte discret" }) : btn("fermer", "Annuler", { classe: "discret" })}${btn("lb-ok", "Enregistrer", { icone: "check", classe: "plein" })}</footer>`,
@@ -168,7 +169,7 @@ function editerCible(c) {
 // ------------------------------------------------------------------------------------------------ le bilan de sécurité
 const ETATS_POINT = { mauvais: ["circle-x", "crit", "à corriger"], revoir: ["triangle-alert", "warn", "à revoir"], non_verifie: ["circle-help", "", "non vérifié"], info: ["info", "", "pour info"], ok: ["circle-check", "ok", "bon"] };
 const ORDRE_POINTS = ["mauvais", "revoir", "non_verifie", "info", "ok"];
-const LIENS = /^(sante|apps|ecran|routines|labo\/[a-z]{1,12}|reglages\/[a-z-]{1,24})$/;
+const LIENS = /^(sante|terminal|apps|ecran|routines|labo\/[a-z]{1,12}|reglages\/[a-z-]{1,24})$/;
 const PORTEES = { partout: "ouvert à toute la maison", reseau: "ouvert sur une adresse de la maison", tailscale: "Tailscale seulement", tour: "la tour seulement" };
 function unPoint(p) {
   const e = dans(ETATS_POINT, p.etat, ETATS_POINT.non_verifie), ouvert = V.donnees[`pt-${p.id}`];
@@ -190,7 +191,7 @@ function ongletSecurite() {
     <div class="jn-col">
       ${bloc("infos", "info", "Bon à savoir", `<ul class="controles lb-points">${infos.map(unPoint).join("")}</ul>`)}
       ${bloc("ports", "network", "Ports ouverts sur la tour", d.ports ? `<ul class="lb-ports">${liste(d.ports).map((p) => `<li class="${p.qui === "autre" && p.portee !== "tour" ? "warn" : ""}"><b>${esc(p.port)}</b><span>${esc(p.nom)}<small>${dans(PORTEES, p.portee, "")}</small></span></li>`).join("")}</ul>${note("Lus sur la tour elle-même : aucun balayage du réseau ni d'Internet.")}` : note("La tour n'a pas pu lire cette liste : non vérifié.", "circle-help"))}
-      ${bloc("confirmations", "shield-alert", "Double confirmation", c ? `<p class="texte">Ce qui efface des données demande toujours un second geste, que la tour vérifie. Pour le reste, choisis :</p>
+      ${bloc("confirmations", "shield-alert", "Double confirmation", c ? `<p class="texte">Ce qui efface un journal, un historique, une mémoire ou des données d'app demande toujours un second geste, que la tour vérifie. Pour le reste, choisis :</p>
         ${liste(c.actions).filter((a) => a.reglable).map((a) => `<label class="reglage en-ligne"><span class="reglage-nom">${esc(a.nom)}</span>${interrupteur("lb-confirmer", a.actif, { id: a.id }, a.nom)}</label>`).join("")}
         <details class="rt-ouvrir"><summary>Toujours confirmé (${liste(c.actions).filter((a) => !a.reglable).length})</summary><ul class="rt-puces-texte">${liste(c.actions).filter((a) => !a.reglable).map((a) => `<li>${esc(a.nom)}</li>`).join("")}<li>Formater un disque (une phrase à retaper)</li></ul></details>` : attendre)}</div></div>`;
 }
@@ -201,7 +202,7 @@ const sousCode = (o, icone, titre, texte) => (V.erreur[o] || surLaTour() ? vide(
 const QUOI = { ouverture: ["lock-open", "Session ouverte", "ok"], echec: ["circle-x", "Code refusé", "crit"], bloque: ["shield-ban", "Essai bloqué", "crit"], fin: ["lock", "Session finie", ""], invite_cree: ["users", "Code d'invité créé", ""],
   invite_ouverture: ["users", "Invité entré", "ok"], invite_echec: ["circle-x", "Code d'invité refusé", "crit"], invite_fin: ["users", "Invité parti", ""], invite_revoque: ["users", "Code d'invité retiré", ""], jeton_cree: ["mic", "Raccourci Siri créé", ""],
   jeton_usage: ["mic", "Raccourci Siri utilisé", ""], jeton_revoque: ["mic", "Raccourci Siri retiré", ""], efface: ["trash-2", "Journal effacé", ""] };
-const RAISONS = { inactivite: "sans activité", duree: "au bout de 12 h", deconnexion: "verrouillée à la main", partout: "déconnectée partout", code: "code changé", fermee: "fermée d'ici", place: "remplacée", revoque: "code retiré", expire: "code terminé" };
+const RAISONS = { inactivite: "sans activité", cachee: "app cachée", duree: "au bout de 12 h", deconnexion: "verrouillée à la main", partout: "déconnectée partout", code: "code changé", fermee: "fermée d'ici", place: "remplacée", revoque: "code retiré", expire: "code terminé" };
 const ICONES_APP = { iPhone: "smartphone", iPad: "tablet", Android: "smartphone", Mac: "laptop", Windows: "monitor", Linux: "monitor", "Raccourci Siri": "mic", "Écran de la tour": "tv", "Commande de la tour": "terminal", Autre: "globe" };
 const ou = (i) => (i.ou === "ecran" ? "sur place" : i.ou === "distance" ? "par l'accès à distance" : `${i.ou === "tailscale" ? "Tailscale" : "maison"}${i.ip ? ` · ${esc(i.ip)}` : ""}`);
 function ongletConnexions() {
@@ -210,9 +211,9 @@ function ongletConnexions() {
   const l = liste(d.sessions), j = liste(d.journal), n = V.donnees.lignes || 40, m = objet(d.verrou).inactivite_min;
   return `<div class="jn-deux"><div class="jn-col">${bloc("sessions", "lock-open", "Ouvertes en ce moment", l.length ? `<ul class="lb-sessions">${l.map((x) => { const i = objet(x.infos); return `<li>${ic(dans(ICONES_APP, i.appareil, "globe"))}<span><b>${esc(i.appareil || "Autre")}${x.invite ? ` <em class="pastille accent">Invité : ${esc(x.invite)}</em>` : x.moi ? ` <em class="pastille ok">cet appareil</em>` : ""}</b><small>${ou(i)} · depuis ${duree(Math.max(0, Date.now() / 1000 - x.debut))}</small></span>${x.moi ? "" : btn("lb-fermer", "Fermer", { classe: "petit discret", d: { id: x.id } })}</li>`; }).join("")}</ul>` : note("Aucune session ouverte."))}
       <a class="carte bloc sa-lien" href="#/reglages/code-pin">${ic("timer-reset")}<span><b>Verrouillage automatique</b><small>${m ? `Un appareil se reverrouille après ${nf(m)} minutes sans rien faire` : "Jamais tout seul (12 heures au plus)"}</small></span>${ic("chevron-right", "pale")}</a></div>
-    ${bloc("journal", "scroll-text", "30 derniers jours", j.length ? `<ol class="lb-journal">${j.slice(0, n).map((e) => { const q = dans(QUOI, e.quoi, ["info", "Autre", ""]); return `<li class="${q[2]}">${ic(q[0])}<span><b>${q[1]}${e.nom ? ` : ${esc(e.nom)}` : ""}${e.n > 1 ? ` <em>${nf(e.n)} fois</em>` : ""}</b><small>${esc(e.appareil)}, ${ou(e)}${e.raison ? ` · ${dans(RAISONS, e.raison, "")}` : ""}</small></span><time>${esc(quand(e.t))}</time></li>`; }).join("")}</ol>
+    ${bloc("journal", "scroll-text", "30 derniers jours", j.length ? `<ol class="lb-journal">${j.slice(0, n).map((e) => { const q = dans(QUOI, e.quoi, ["info", "Autre", ""]); return `<li class="${q[2]}">${ic(q[0])}<span><b>${q[1]}${e.nom ? ` : ${esc(e.nom)}` : ""}${e.n > 1 ? ` <em>${nf(e.n)} fois</em>` : ""}</b><small>${e.plusieurs ? "Plusieurs adresses" : `${esc(e.appareil)}, ${ou(e)}`}${e.n > 1 && e.depuis < e.t ? ` · de ${heure(e.depuis)} à ${heure(e.t)}` : ""}${e.raison ? ` · ${dans(RAISONS, e.raison, "")}` : ""}</small></span><time>${esc(quand(e.t))}</time></li>`; }).join("")}</ol>
       ${j.length > n ? `<div class="actions">${btn("lb-plus", "Voir plus", { classe: "discret" })}</div>` : ""}` : note("Rien pour l'instant."), j.length ? btn("lb-effacer", "", { icone: "trash-2", classe: "rond discret", titre: "Effacer le journal" }) : "")}</div>
-    ${note("Jamais un code, même faux. Le genre d'appareil est celui que le navigateur annonce : une indication, pas une preuve.", "shield-check")}`;
+    ${note("Jamais un code, même faux. Le genre d'appareil est celui que le navigateur annonce : une indication, pas une preuve. Un même appareil fait une ligne par jour.", "shield-check")}`;
 }
 
 // ------------------------------------------------------------------------------------------------ les codes d'invité
@@ -261,6 +262,13 @@ function montrerCode(code, nom) {
 }
 
 // ------------------------------------------------------------------------------------------------ la configuration
+/** Une indication, pendant qu'on tape ; c'est la tour qui accepte ou refuse (mots courants, suites de clavier, répétitions, noms de la maison). */
+function solidite(t, min) {
+  if (!t) return "";
+  const mots = new Set((t.toLowerCase().match(/\p{L}{3,}/gu) || []).map((x) => x.replace(/^(.+?)\1+$/, "$1"))), n = t.length < min ? 0 : Math.min(3, mots.size - 1);
+  const [ton, dit] = n >= 3 ? ["ok", "Solide"] : n === 2 ? ["ok", "Correcte. Un mot de plus la rend solide"] : ["warn", t.length < min ? `Encore ${min - t.length} caractère${s(min - t.length)}` : "Faible : prends au moins trois mots sans rapport"];
+  return `<p class="lb-solidite ${ton}" data-n="${Math.max(0, n)}" role="status"><i></i><i></i><i></i><span>${dit}</span></p>`;
+}
 function ongletConfig() {
   const d = V.d.config;
   if (!d) return attendre;
@@ -268,6 +276,7 @@ function ongletConfig() {
   return `<div class="jn-deux"><div class="jn-col">
     ${bloc("exporter", "hard-drive-download", "Emporter mes réglages", `<p class="texte">Un fichier chiffré avec une phrase que tu choisis, pour les retrouver sur un autre Pi.</p>
       <div class="jn-reglage"><p>Ta phrase</p>${champ("phrase", V.donnees.phrase, { type: "secret", placeholder: "Quelques mots sans rapport entre eux", max: 200, label: "Phrase de chiffrement", rendre: true })}</div>
+      ${solidite(V.donnees.phrase || "", d.phrase_min)}
       ${note(`${nf(d.phrase_min)} caractères au moins. Sans elle, le fichier est illisible : la tour ne la garde pas.`, "key-round")}
       <div class="actions">${btn("lb-exporter", "Créer le fichier", { icone: "download", classe: "plein", off: (V.donnees.phrase || "").length < d.phrase_min })}</div>`)}
     ${bloc("importer", "hard-drive-upload", "Reprendre un fichier", `<p class="texte">Tu vois d'abord tout ce qui changerait. Rien n'est appliqué sans ton accord.</p><div class="actions"><label class="btn">${ic("folder")}<span>Choisir le fichier</span><input type="file" accept=".json,application/json" data-fichier="lb-fichier" class="visuel-cache"></label></div>`)}
@@ -297,7 +306,15 @@ function montrerApercu(r) {
       "lb-choix"({ id }) { dlg.donnees.choix[id] = !dlg.donnees.choix[id]; },
       "lb-voir"({ id }) { dlg.donnees.ouvert[id] = !dlg.donnees.ouvert[id]; },
       async "lb-importer"() {
-        await agir("/api/configuration", { action: "importer", apercu: r.apercu, sections: Object.keys(dlg.donnees.choix).filter((k) => dlg.donnees.choix[k]) });
+        try {
+          await agir("/api/configuration", { action: "importer", apercu: r.apercu, sections: Object.keys(dlg.donnees.choix).filter((k) => dlg.donnees.choix[k]) });
+        } catch (e) {
+          if (e.code !== "apercu_change" || !e.donnees?.apercu) throw e;      // rien n'a été importé : la tour rend un aperçu refait
+          dlg.fermer();
+          toast(e.message, "erreur");
+          montrerApercu(e.donnees.apercu);
+          return;
+        }
         dlg.fermer();
         toast("Réglages repris. Tu peux encore annuler.", "ok");
         await relire("config", true);
@@ -309,7 +326,7 @@ function montrerApercu(r) {
 // ------------------------------------------------------------------------------------------------ la page d'état des visiteurs (Réglages › Espace visiteurs)
 export function cartePageEtat(vue) {
   const p = vue.visiteur?.page;
-  if (!p) return "";
+  if (!p) return vue.visiteur?.lien_cache ? `<div class="carte bloc" data-cle="vi-page"><h2 class="bloc-titre">${ic("lock")}Lien secret et page d'état</h2><p class="texte">Cachés sur cet écran : le code est demandé.</p><div class="actions">${btn("pe-ouvrir", "Voir avec le code", { icone: "lock-open" })}</div></div>` : "";
   const a = objet(p.apercu), m = vue.donnees.peMessage ?? p.message ?? "";
   const ligne = (k, nom, aide, off = false) => `<label class="reglage en-ligne"><span class="reglage-nom">${nom}</span>${interrupteur("pe-case", p[k] === true && !off, { k }, nom)}<small>${aide}</small></label>`;
   return `<div class="carte bloc" data-cle="vi-page"><h2 class="bloc-titre">${ic("activity")}Page d'état</h2>
@@ -321,6 +338,7 @@ export function cartePageEtat(vue) {
     ${p.lien ? `<div class="lien-visiteur"><code>${esc(p.lien)}</code></div><div class="actions">${btn("vi-copier", "Copier le lien", { icone: "copy", d: { url: p.lien } })}</div>` : ""}` : ""}</div>`;
 }
 export const actionsPageEtat = {
+  async "pe-ouvrir"() { this.visiteur = await lire("/api/visiteur?complet=1"); },
   async "pe-case"({ k }) { this.visiteur = await agir("/api/visiteur", { page: { [k]: !(this.visiteur?.page?.[k] === true) } }); },
   async "pe-message"() { this.visiteur = await agir("/api/visiteur", { page: { message: this.donnees.peMessage ?? "" } }); this.donnees.peMessage = undefined; toast("Message enregistré.", "ok"); },
 };
@@ -366,7 +384,13 @@ const vue = {
       const v = await choisir({ titre: `Où est « ${nom} » ?`, valeur: piece, options: [...p.map((x) => ({ nom: x.nom, valeur: x.id })), ...(piece ? [{ nom: "Nulle part (à ranger)", valeur: "" }] : [])] });
       if (v !== undefined && v !== piece) await envoyer("maison", { action: "ranger", ref, piece: v || null });
     },
-    "lb-cible"({ id }) { editerCible(id ? liste(V.d.sondes?.cibles).find((c) => c.id === id) : null); },
+    async "lb-cible"({ id }) {
+      if (id && V.d.sondes?.sans_adresses) {      // A73-11 : l'écran sans code n'a pas les adresses : le code est demandé, puis oublié après 2 minutes
+        V.d.sondes = await lire("/api/sondes?complet=1");
+        clearTimeout(vue.oubli); vue.oubli = setTimeout(() => { V.d.sondes = null; relire("sondes", true).catch(() => {}); }, 120000);
+      }
+      editerCible(id ? liste(V.d.sondes?.cibles).find((c) => c.id === id) : null);
+    },
     async "lb-relire"({ o }) {
       if (!Object.hasOwn(ROUTES, o)) return;
       await relire(o, true);

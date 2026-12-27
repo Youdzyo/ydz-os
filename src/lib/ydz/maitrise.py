@@ -14,12 +14,16 @@ commande s'il a changé.
   monter un dossier. C'est revérifié à l'écriture ; sinon, pas de limite.
   Garde-fous : mémoire jamais sous le besoin de l'app (« ram_mo » du catalogue, 256 Mo au moins, et la mémoire réglée d'un
   serveur Java plus 1 Go) ; refus si le noyau ne sait pas limiter la mémoire (cas du Raspberry Pi OS d'origine : Docker
-  ignorerait la limite en silence). Après chaque démarrage avec une limite, l'app est ÉPROUVÉE : tous ses conteneurs en
-  marche, sans redémarrage ni manque de mémoire pendant 12 s, en 90 s au plus. Sinon la limite est retirée, l'app relancée
-  sans elle, et une alerte le dit. Même chose plus tard si elle manque de mémoire ou redémarre en boucle.
+  ignorerait la limite en silence). Après chaque démarrage avec une limite, l'app est ÉPROUVÉE : ses conteneurs en marche (un
+  service « une fois » terminé avec le code 0 compte comme bon), sans nouveau redémarrage ni manque de mémoire pendant 12 s,
+  en 90 s au plus. Sinon la limite est retirée, l'app relancée sans elle, et une alerte le dit. « Je n'ai pas pu regarder »
+  n'est pas un échec : la limite est gardée. Même chose plus tard si elle manque de mémoire ou redémarre en boucle : une
+  limite de mémoire protège la tour, elle ne « contient » pas l'app. Ce n'est pas non plus une barrière de sécurité.
+  L'interface montre la limite RÉELLE, lue sur le conteneur (« réglée mais sans effet » si elle diffère).
 
 HEURES D'OUVERTURE. Une plage par app : « arrêter à, démarrer à », les jours où elle s'ARRÊTE. La tour ne rallume que ce que
-l'horaire a lui-même arrêté : une app arrêtée à la main le reste. Une fermeture n'est faite qu'une fois : un démarrage à la
+l'horaire a lui-même arrêté : un « Arrêter » ou un « Démarrer » à la main efface cette marque. Les bascules sont étalées : une
+app à la fois, 5 s entre deux. Une fermeture n'est faite qu'une fois : un démarrage à la
 main pendant les heures fermées tient jusqu'à la suivante. Activer un horaire en pleine fermeture n'arrête rien tout de suite.
   Horloge : rien tant que l'heure n'est pas synchronisée (ou 10 min après le démarrage du démon) ; un saut de plus de 90 s
   entre l'horloge et le temps écoulé suspend les horaires 10 min ; une action par app et par 10 min au plus ; une horloge qui
@@ -38,8 +42,10 @@ AVIS. Un nœud n'envoie pas d'alerte lui-même : il publie des avis (code d'une 
 fait des phrases (AvisApps), une seule fois chacun.
 """
 import datetime
+import os
 import re
 import secrets
+import signal
 import threading
 import time
 from collections import deque
@@ -58,12 +64,16 @@ MARGE_JAVA = 1024                                 # un serveur Java prend plus q
 FICHIER_LIMITES = "limites.yml"
 RE_SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
 RE_TAS = re.compile(r"(\d{1,3})G")
+RAISONS = {"memoire": "pas assez de mémoire", "redemarrages": "elle redémarrait sans cesse",
+           "arret": "elle n'était pas en marche après 90 secondes, sans cause établie",
+           "commande": "Docker a échoué deux fois de suite avec elle, et réussi sans"}
 EPREUVE_MAX_S, EPREUVE_CALME_S, EPREUVE_PAS_S = 90, 12, 3
 
 JOURS = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
 RE_HEURE = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 SAUT_S = 90                                       # écart horloge / temps écoulé au-delà duquel l'horloge a sauté
 CALME_S = 600                                     # … et attente avant de se fier de nouveau à elle
+ETALEMENT_S = 5                                   # entre deux bascules d'horaire (une app à la fois)
 DELAI_ACTION_S = 600                              # une bascule par app et par 10 minutes au plus
 RECUL_S = 7200
 ESSAIS = 3
@@ -71,11 +81,15 @@ HORLOGE_SURE = "/run/systemd/timesync/synchronized"
 
 RAPPEL_S = 86400                                  # suspension oubliée
 BOUCLE_ALERTE_S = 6 * 3600
-CODES = ("limite_retiree", "suspension_oubliee", "boucle", "horaire_arret", "horaire_demarrage", "horaire_echec", "permission_sautee")
+CODES = ("limite_retiree", "suspension_oubliee", "boucle", "horaire_arret", "horaire_demarrage", "horaire_echec")
 AVIS_MAX, AVIS_S = 20, 3600
+AVIS_PAR_HEURE = 6                                # A67-08 : avis neufs pris en compte par autre Pi et par heure
+AVIS_ECRITURE_S = 60
 
 JOURNAL_LIGNES, JOURNAL_LIGNE, JOURNAL_CARACTERES = 200, 400, 48_000
-JOURNAL_OCTETS = 1_000_000                        # sortie brute lue au plus
+JOURNAL_COUPE = 1000                              # chaque ligne est coupée AVANT le masquage (coût borné)
+JOURNAL_OCTETS = 1_000_000                        # sortie brute gardée : la FIN
+JOURNAL_FLOT = 64_000_000                         # sortie brute lue au plus, en tout
 JOURNAL_PAR_MIN = 6
 RE_LIGNE_JOURNAL = re.compile(r"^(?:([\w.-]{1,80}?)(?:-\d+)?\s*\| ?)?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z ?(.*)$", re.S)
 
@@ -137,7 +151,9 @@ class Maitrise:
         self._actions = {}               # app -> (dernière bascule de l'horaire, ratés)
         self._boucle_dite = {}           # app -> instant de la dernière alerte « en boucle »
         self._sans_pause = {}            # app -> premier instant où l'app n'est plus vue suspendue
-        self._sautees = {}               # app -> dernière liste de permissions signalée
+        self._bascule = (None, None)     # (instant, tâche) de la dernière bascule d'horaire
+        self._textes = {}                # chemin d'un compose -> (empreinte du fichier, texte)
+        self._services_lus = {}          # texte -> services
         self._lectures = []              # instants des lectures de journal
         self._fil = None
         self._retraits = set()           # apps dont la limite est en cours de retrait
@@ -217,7 +233,39 @@ class Maitrise:
             suite = [p for p in plages(h, now) if p[1] > now] if h["actif"] else []
             h = dict(h, fermee=self.fermee(app_id), prochain_arret=suite[0][1] if suite else None,
                      prochain_demarrage=(f["etat_horaire"]["fin"] if f["etat_horaire"]["arretee"] else w[2] if w else None))
-        return {"cpu": f["cpu"], "memoire": f["memoire"], "horaire": h, "suspendue": f["suspendue"], "permissions_ajoutees": ajout}
+        return {"cpu": f["cpu"], "memoire": f["memoire"], "horaire": h, "suspendue": f["suspendue"], "permissions_ajoutees": ajout,
+                "sans_effet": self.sans_effet(app_id, f)}
+
+    def sans_effet(self, app_id, f=None):
+        """A67-07 : la limite réglée est-elle appliquée par Docker ? None si oui (ou pas encore su), sinon pourquoi : « noyau » (ce
+        système ne limite pas la mémoire) ou « ecart » (un conteneur tourne sans elle)."""
+        f = f or self.fiche(app_id)
+        if f["cpu"] is None and f["memoire"] is None or "app:" + app_id in getattr(self.tasks, "locks", ()):
+            return None
+        if f["memoire"] is not None and not self.noyau_limite_memoire():
+            return "noyau"
+        for nano, mem in self.mesures.limites_reelles(app_id):
+            if f["cpu"] is not None and nano != int(f["cpu"] * 1e9):
+                return "ecart"
+            if f["memoire"] is not None and mem is not None and not 0 < mem <= f["memoire"] * 2 ** 20:
+                return "ecart"                             # plus bas : le catalogue limitait déjà cette app
+        return None
+
+    def lire_compose(self, chemin):
+        """Le texte d'un compose, relu seulement si le fichier a changé (taille, date) : resume() est appelé toutes les 2 s."""
+        try:
+            e = self.sys.empreinte_fichier(chemin)
+        except Exception:
+            return self.sys.read(chemin)
+        if e is None:
+            self._textes.pop(chemin, None)
+            return None
+        vu = self._textes.get(chemin)
+        if vu is None or vu[0] != e:
+            if len(self._textes) > 400:
+                self._textes.clear()
+            vu = self._textes[chemin] = (e, self.sys.read(chemin))
+        return vu[1]
 
     def _avis(self, code, app_id, detail=None):
         self.avis.append({"id": secrets.token_hex(4), "code": code, "app": app_id, "detail": detail, "t": int(self.sys.now()),
@@ -235,10 +283,12 @@ class Maitrise:
             self._perms[compose] = PM.lire(compose)
         return self._perms[compose]
 
-    def permissions_ajoutees(self, app_id):
-        """Permissions sensibles que le catalogue de cette version ajoute à l'app installée. [] sans compose installé."""
-        ici = self.sys.read("%s/%s/compose.yml" % (self.apps.dossier, app_id))
-        cat = self.sys.read("%s/%s/compose.yml" % (self.apps.base, app_id)) if app_id in self.apps.catalog else None
+    def permissions_ajoutees(self, app_id, frais=False):
+        """Permissions sensibles que le catalogue de cette version ajoute à l'app installée. [] sans compose installé. `frais` :
+        les fichiers sont relus (avant d'agir) ; sinon, seulement s'ils ont changé (affichage)."""
+        lire = self.sys.read if frais else self.lire_compose
+        ici = lire("%s/%s/compose.yml" % (self.apps.dossier, app_id))
+        cat = lire("%s/%s/compose.yml" % (self.apps.base, app_id)) if app_id in self.apps.catalog else None
         if ici is None or cat is None or ici == cat:
             return []
         return PM.ajoutees(self.permissions(ici), self.permissions(cat))
@@ -246,22 +296,18 @@ class Maitrise:
     def exiger_permissions(self, app_id, sig):
         """Avant une mise à jour ou un réglage : refuse (409, « permissions ») tant que la liste affichée n'est pas acceptée.
         Renvoie vrai si l'app reçoit de nouvelles permissions, acceptées (la route a exigé la preuve forte)."""
-        a = self.permissions_ajoutees(app_id)
+        a = self.permissions_ajoutees(app_id, frais=True)
         if not a:
             return False
         s = PM.signature(a)
+        if PM.illisible(a):                          # A67-02 : ce qu'on ne sait pas lire ne s'accepte pas
+            raise ApiError(409, "YDZ ne sait pas lire ce que demande la nouvelle version de %s : impossible de l'accepter. Rien n'a changé."
+                           % self.apps.catalog[app_id]["nom"], "permissions", app=app_id, sig=None, illisible=True, ajoutees=[dict(p) for p in a[:20]])
         if sig != s:
             nom = self.apps.catalog[app_id]["nom"]
             raise ApiError(409, "%s demande de nouvelles permissions : lis-les, puis confirme avec le code PIN. Rien n'a changé." % nom,
                            "permissions", app=app_id, sig=s, ajoutees=[dict(p) for p in a[:20]])
         return True
-
-    def signaler_sautee(self, app_id):
-        """Une alerte par app et par liste de permissions (tant que le démon tourne)."""
-        s = PM.signature(self.permissions_ajoutees(app_id))
-        if self._sautees.get(app_id) != s:
-            self._sautees[app_id] = s
-            self._avis("permission_sautee", app_id)
 
     # ================================================================================================ limites
     def noyau_limite_memoire(self):
@@ -294,8 +340,12 @@ class Maitrise:
                 "raison": raison, "noyau_memoire": self.noyau_limite_memoire(), "services": n, "coeurs": self.coeurs}
 
     def _services(self, app_id):
-        t = self.sys.read("%s/%s/compose.yml" % (self.apps.dossier, app_id)) or self.sys.read("%s/%s/compose.yml" % (self.apps.base, app_id)) or ""
-        return PM.services(t)
+        t = self.lire_compose("%s/%s/compose.yml" % (self.apps.dossier, app_id)) or self.lire_compose("%s/%s/compose.yml" % (self.apps.base, app_id)) or ""
+        if t not in self._services_lus:
+            if len(self._services_lus) > 200:
+                self._services_lus.clear()
+            self._services_lus[t] = PM.services(t)
+        return self._services_lus[t]
 
     def surcharge_texte(self, services, cpu, memoire):
         """Le fichier de surcharge : des nombres des listes fermées, des noms de services vérifiés, rien d'autre."""
@@ -385,16 +435,25 @@ class Maitrise:
             self._poser(app_id, cpu=cpu, memoire=memoire)
             if (cpu, memoire) == (None, None):
                 self._effacer_fichier(app_id)
+            elif self.surcharge(app_id) is None:          # A67-07 : jamais « appliquées » si rien n'a pu être écrit
+                self._poser(app_id, cpu=f["cpu"], memoire=f["memoire"])
+                raise ApiError(507, "La limite de %s n'a pas pu être écrite (disque plein, ou carte en lecture seule ?) : rien n'a changé."
+                               % app["nom"], "ecriture")
             if not self.tourne(app_id):
                 return "Limites de %s enregistrées : elles s'appliqueront à son prochain démarrage." % app["nom"]
-            self.reprendre_avant(task, app_id)
+            reprise = self.reprendre_avant(task, app_id)
             self.apps._controler(task, app_id, app)
             tenue = self.apps._monter(task, app_id, "Le redémarrage", "up", "-d", "--remove-orphans")
             self.apps._refresh()
-            if not tenue:
-                raise ApiError(409, "%s ne tient pas avec cette limite : la limite a été retirée et l'app relancée sans elle." % app["nom"],
+            if tenue is False:
+                raise ApiError(409, "La limite de %s a été retirée et l'app relancée sans elle : %s." % (app["nom"], self.dernier_retrait),
                                "limite_retiree")
-            return "Limites de %s appliquées." % app["nom"] if (cpu, memoire) != (None, None) else "%s n'a plus de limite." % app["nom"]
+            suite = " Elle était suspendue : elle a repris." if reprise else ""
+            if (cpu, memoire) == (None, None):
+                return "%s n'a plus de limite.%s" % (app["nom"], suite)
+            if tenue is None:
+                return "Limites de %s posées, mais YDZ n'a pas pu vérifier que l'app tient (Docker ne répond pas).%s" % (app["nom"], suite)
+            return "Limites de %s appliquées.%s" % (app["nom"], suite)
         return self.tasks.start("app", "Limites de %s" % app["nom"], job, app_id, "app:" + app_id)
 
     def _effacer_fichier(self, app_id):
@@ -404,37 +463,59 @@ class Maitrise:
         f = self.fiche(app_id)
         return f["cpu"] is not None or f["memoire"] is not None
 
-    def eprouver(self, app_id):
-        """L'app tient-elle avec sa limite ? None si oui, sinon « memoire » ou « demarrage »."""
-        fin, repere, depuis = self.sys.monotonic() + EPREUVE_MAX_S, None, None
-        memoire = self.fiche(app_id)["memoire"] is not None
+    def photo(self, app_id):
+        """{identifiant: fiche} des conteneurs de l'app en ce moment, ou None si Docker ne répond pas."""
+        r = self.apps._dc(app_id, "ps", "-a", "-q", timeout=20)
+        if not r.ok:
+            return None
+        ids = [x.strip() for x in (r.out or "").splitlines() if x.strip()]
+        return AM.inspecter(self.sys, ids) or (None if ids else {})
+
+    def eprouver(self, app_id, avant=None):
+        """L'app tient-elle avec sa limite ? « ok » ; « memoire » (tuée faute de mémoire) ; « redemarrages » (survenus PENDANT
+        l'épreuve) ; « arret » (pas en marche, sans cause établie) ; « inconnu » (YDZ n'a pas pu regarder). `avant` : photo()
+        prise juste avant la commande."""
+        fin, repere, depuis, vu = self.sys.monotonic() + EPREUVE_MAX_S, None, None, None
+        avant, limitee = avant or {}, self.fiche(app_id)["memoire"] is not None
+
+        def neufs(i, f):
+            a = avant.get(i)
+            return f["redem"] - a["redem"] if a and f["redem"] >= a["redem"] else f["redem"]
         while True:
-            r = self.apps._dc(app_id, "ps", "-a", "-q", timeout=20)
-            ids = [x.strip() for x in (r.out or "").splitlines()] if r.ok else []
-            fs = AM.inspecter(self.sys, ids)
+            fs = self.photo(app_id)
             mono = self.sys.monotonic()
             if fs:
-                if memoire and any(f["oom"] or f["code"] == 137 and f["etat"] != "running" for f in fs.values()):
+                pannes = [f for i, f in fs.items() if not (i in avant and avant[i]["debut"] == f["debut"])]      # pas d'avant la commande
+                if limitee and any(f["oom"] or f["code"] == 137 and f["etat"] != "running" for f in pannes):
                     return "memoire"
-                if sum(f["redem"] for f in fs.values()) >= 3:
-                    return "demarrage"
-                vu = sorted((i, f["debut"], f["redem"]) for i, f in fs.items())
-                if all(f["etat"] == "running" for f in fs.values()):
-                    if vu != repere:
-                        repere, depuis = vu, mono
+                n = sum(max(0, neufs(i, f)) for i, f in fs.items())
+                if n >= 3:
+                    return "redemarrages"
+                actifs = [f for f in fs.values() if not AM.fini_normalement(f)]
+                vu = (n, bool(actifs) and all(f["etat"] == "running" for f in actifs))
+                if vu[1]:
+                    etat = sorted((i, f["debut"], f["redem"]) for i, f in fs.items())
+                    if etat != repere:
+                        repere, depuis = etat, mono
                     elif mono - depuis >= EPREUVE_CALME_S:
-                        return None
+                        return "ok"
                 else:
                     repere = None
             if mono >= fin:
-                return "demarrage"
+                if vu is None or vu[1]:                    # jamais pu regarder, ou en marche à la dernière observation
+                    return "inconnu" if vu is None or not vu[0] else "redemarrages"
+                return "redemarrages" if vu[0] else "arret"
             self.sys.sleep(EPREUVE_PAS_S)
+
+    dernier_retrait = ""
 
     def retirer_limites(self, app_id, raison):
         """Oublie les limites d'une app (elle ne tient pas) : l'appelant la relance sans elles."""
+        raison = raison if raison in RAISONS else "arret"
+        self.dernier_retrait = RAISONS[raison]
         self._poser(app_id, cpu=None, memoire=None)
         self._effacer_fichier(app_id)
-        self._avis("limite_retiree", app_id, raison if raison in ("memoire", "demarrage") else "demarrage")
+        self._avis("limite_retiree", app_id, raison)
         print("ydzd : limites de l'app %s retirées (%s)" % (app_id, raison), flush=True)
 
     def _retrait_de_fond(self, app_id, raison):
@@ -496,11 +577,12 @@ class Maitrise:
         """Avant un arrêt, un redémarrage, une mise à jour… : Docker refuse d'agir sur un conteneur gelé. Aucune commande si
         l'app n'est pas suspendue ; un échec n'arrête rien (elle ne l'était plus)."""
         if not self.suspendue(app_id):
-            return
+            return False
         r = self.apps._dc(app_id, "unpause", timeout=60)
         if task is not None:
-            task.log("App reprise avant l'opération." if r.ok else (r.err or "")[-300:])
+            task.log("%s était suspendue : elle est reprise avant l'opération." % (self.apps.catalog.get(app_id) or {}).get("nom", app_id) if r.ok else (r.err or "")[-300:])
         self._poser(app_id, suspendue=None, rappel=False)
+        return r.ok
 
     def _suivre_suspensions(self):
         for app_id in self.apps._installed():
@@ -558,11 +640,18 @@ class Maitrise:
         if "apps:maj" in occupes:
             return
         mono, now = self.sys.monotonic(), self.sys.now()
-        for app_id in self.apps._installed():
+        libre = (self._bascule[0] is None or mono - self._bascule[0] >= ETALEMENT_S) and getattr(self._bascule[1], "state", "") != "en_cours"
+        for app_id in sorted(self.apps._installed()):
             f = self.fiche(app_id)
             h, e = f["horaire"], f["etat_horaire"]
-            if (not h and not e["arretee"]) or app_id not in self.apps.catalog or "app:" + app_id in occupes:
+            if not h:
+                if e["arretee"]:                      # marque sans horaire (état restauré) : elle ne démarre rien
+                    self._poser(app_id, etat_horaire=dict(e, arretee=False))
                 continue
+            if not libre or "app:" + app_id in occupes:      # A67-06 : une app à la fois ; les autres au tour suivant
+                continue
+            if app_id not in self.apps.catalog:       # sortie du catalogue : plus de fermeture, mais elle rouvre normalement
+                h = dict(h, actif=h["actif"] and bool(e["arretee"]))
             quand, rates = self._actions.get(app_id, (None, 0))
             if quand is not None and mono - quand < (DELAI_ACTION_S if rates < ESSAIS else 3600):
                 continue
@@ -575,6 +664,7 @@ class Maitrise:
                 self._poser(app_id, etat_horaire=e2)
                 if tourne:
                     self._basculer(app_id, "arret", rates)
+                    return
             elif e["arretee"]:
                 if h and h["actif"] and e["debut"] - RECUL_S <= now < e["debut"]:
                     continue                          # l'horloge a un peu reculé, juste avant la fermeture : on ne rouvre pas
@@ -582,10 +672,17 @@ class Maitrise:
                     self._poser(app_id, etat_horaire=dict(e, arretee=False, recree=None))
                 else:
                     self._basculer(app_id, "demarrage", rates)
+                    return
+
+    def geste_manuel(self, app_id):
+        """« Arrêter » ou « Démarrer » à la main : l'app n'est plus « arrêtée par l'horaire », la tour ne la rallumera pas."""
+        e = self.fiche(app_id)["etat_horaire"]
+        if e["arretee"]:
+            self._poser(app_id, etat_horaire=dict(e, arretee=False, recree=None))
 
     def _basculer(self, app_id, sens, rates):
         """Arrête ou démarre une app à l'heure dite, par une tâche ordinaire (mêmes verrous, mêmes contrôles)."""
-        nom = self.apps.catalog[app_id]["nom"]
+        nom = (self.apps.catalog.get(app_id) or {}).get("nom", app_id)
         self._actions[app_id] = (self.sys.monotonic(), rates)
 
         def rate():
@@ -622,9 +719,11 @@ class Maitrise:
             self.apps._refresh()
             self._avis("horaire_demarrage", app_id)
             return "%s est démarrée, comme prévu." % nom
+        self._bascule = (self.sys.monotonic(), None)
         try:
-            self.tasks.start("app", "%s de %s (horaire)" % ("Arrêt" if sens == "arret" else "Démarrage", nom),
+            t = self.tasks.start("app", "%s de %s (horaire)" % ("Arrêt" if sens == "arret" else "Démarrage", nom),
                              arret if sens == "arret" else demarrage, app_id, "app:" + app_id)
+            self._bascule = (self.sys.monotonic(), t)
         except ApiError:                              # une opération vient de commencer : au prochain tour
             self._actions.pop(app_id, None)
             if sens == "arret":
@@ -653,7 +752,6 @@ class Maitrise:
         try:
             self.mesures.relever()
             self._apres_releve()
-            self.mesures.mesurer_reponses(self._actives(), page=False)
         except Exception as ex:
             print("ydzd : mesures des apps : %r" % ex, flush=True)
 
@@ -668,7 +766,7 @@ class Maitrise:
                 memoire = self.fiche(app_id)["memoire"] is not None and any(
                     f["oom"] for c, f in self.mesures.fiches.items() if (self.mesures.ids().get(c) or {}).get("app") == app_id)
                 if boucle or memoire:
-                    self._retrait_de_fond(app_id, "memoire" if memoire else "demarrage")
+                    self._retrait_de_fond(app_id, "memoire" if memoire else "redemarrages")
                     continue
             dite = self._boucle_dite.get(app_id)
             if boucle and (dite is None or mono - dite >= BOUCLE_ALERTE_S):
@@ -681,7 +779,7 @@ class Maitrise:
         if self.mesures.perimee():
             self.mesures.relever()
         self.mesures.echantillon()
-        self.mesures.mesurer_reponses(self._actives(), page=True)
+        self.mesures.mesurer_reponses(self._actives())
         out = []
         for a in self.apps.list(self._conteneurs()):
             app = self.apps.catalog.get(a["id"])
@@ -689,7 +787,7 @@ class Maitrise:
                 continue
             m = a.get("maitrise") or {}
             out.append(dict(self.mesures.app(a["id"], self.coeurs), id=a["id"], nom=app["nom"], icone=app["icone"], etat=a["etat"],
-                            boucle=self.mesures.en_boucle(a["id"]), cpu_limite=m.get("cpu"), memoire_limite=m.get("memoire"),
+                            boucle=self.mesures.en_boucle(a["id"]), cpu_limite=m.get("cpu"), memoire_limite=m.get("memoire"), sans_effet=m.get("sans_effet"),
                             horaire=m.get("horaire"), suspendue=m.get("suspendue"), options=self.options(a["id"])))
         return {"apps": out[:AM.MAX_APPS], "coeurs": self.coeurs, "noyau_memoire": self.noyau_limite_memoire()}
 
@@ -725,30 +823,56 @@ class Maitrise:
 
 
 def sortie_bornee(sys, argv, delai, maxi):
-    """(texte, réussie, coupée) d'une commande dont on ne lit jamais plus de `maxi` octets : une app peut écrire des lignes
-    énormes dans son journal. Au-delà, ou après `delai` secondes, la commande est arrêtée."""
-    p = sys.processus(argv, erreurs=True)
-    expire = threading.Event()
+    """(texte, réussie, coupée) d'une commande : les `maxi` DERNIERS octets de sa sortie (une app peut écrire des lignes énormes
+    dans son journal). Après `delai` secondes, ou JOURNAL_FLOT octets, tout son groupe de processus est arrêté, et la réponse
+    part même si un processus échappé garde la sortie ouverte (A67-09)."""
+    p = sys.processus(argv, erreurs=True, groupe=True)
+    fin, total, verrou = bytearray(), [0], threading.Lock()
 
-    def arreter():
-        expire.set()
-        p.kill()
-    garde = threading.Timer(delai, arreter)
-    garde.daemon = True
-    garde.start()
-    try:
-        brut = p.stdout.read(maxi + 1)
-        coupe = len(brut) > maxi
-        if coupe:
-            p.kill()
-        rc = p.wait()
-    finally:
-        garde.cancel()
+    def lire():
+        lit = getattr(p.stdout, "read1", p.stdout.read)
         try:
-            p.stdout.close()
-        except Exception:
+            while total[0] <= JOURNAL_FLOT:
+                b = lit(65536)
+                if not b:
+                    return
+                with verrou:
+                    total[0] += len(b)
+                    fin.extend(b)
+                    if len(fin) > 2 * maxi:
+                        del fin[:-maxi]
+        except (OSError, ValueError):
             pass
-    return brut[:maxi].decode("utf-8", "replace"), rc == 0 and not expire.is_set(), coupe
+    fil = threading.Thread(target=lire, name="ydz-app-journal", daemon=True)
+    fil.start()
+    fil.join(delai)
+    fini = not fil.is_alive() and total[0] <= JOURNAL_FLOT
+    if not fini:
+        arreter_groupe(p)
+        fil.join(1.0)
+    try:
+        rc = p.wait(timeout=2)
+    except Exception:
+        arreter_groupe(p)
+        rc = None
+    if not fil.is_alive():                                    # sinon un processus échappé tient la sortie : on l'abandonne
+        p.stdout.close()
+    with verrou:
+        brut, coupe = bytes(fin[-maxi:]), total[0] > maxi
+    if coupe:
+        brut = brut.partition(b"\n")[2] or brut               # la première ligne est coupée au milieu
+    return brut.decode("utf-8", "replace"), fini and rc == 0, coupe
+
+
+def arreter_groupe(p):
+    """Tue la commande et ses enfants (`docker` lance un greffon `compose`)."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (AttributeError, OSError, TypeError):
+        try:
+            p.kill()
+        except OSError:
+            pass
 
 
 def lire_journal(texte, n):
@@ -756,18 +880,19 @@ def lire_journal(texte, n):
     from .masque import masquer
     l, dernier, services = [], "", set()
     for i, brut in enumerate((texte or "").split("\n")[-20000:]):
-        m = RE_LIGNE_JOURNAL.match(brut[:4000])
+        brut = brut[:JOURNAL_COUPE + 120]                     # 120 : nom du service et heure
+        m = RE_LIGNE_JOURNAL.match(brut)
         if m:
             t = AM.epoch(m.group(2) + "Z")
             dernier = m.group(2) + (m.group(3) or "")
             services.add(m.group(1) or "")
             l.append((dernier, i, t, m.group(1) or "", m.group(4)))
         elif brut.strip():
-            l.append((dernier, i, None, "", brut[:4000]))
+            l.append((dernier, i, None, "", brut))
     l.sort(key=lambda x: (x[0], x[1]))
     out = []
     for _, _, t, service, msg in l[-n:]:
-        msg = masquer(msg.replace("\r", " ")).rstrip()[:JOURNAL_LIGNE]
+        msg = masquer(msg.replace("\r", " ")[:JOURNAL_COUPE]).rstrip()[:JOURNAL_LIGNE]
         if msg.strip():
             out.append("%s%s%s" % (time.strftime("%d/%m %H:%M:%S  ", time.localtime(t)) if t else "",
                                    "[%s] " % service if len(services) > 1 and service else "", msg))
@@ -780,14 +905,16 @@ class AvisApps:
     CLE = "apps_avis_vus"
 
     def __init__(self, hub):
-        self.hub, self.state = hub, hub.node.state
+        self.hub, self.state, self.sys = hub, hub.node.state, hub.sys
+        self.vus = [x for x in (self.state.get(self.CLE) or []) if isinstance(x, str)][-200:]
+        self.budget = {}                 # autre Pi -> instants des avis pris en compte
+        self._ecrit, self._sale = None, False
 
     def _nom(self, app_id):
         return self.hub.node.apps.catalog.get(app_id, {}).get("nom", app_id)
 
     def observer(self, noeuds):
-        vus = [x for x in (self.state.get(self.CLE) or []) if isinstance(x, str)]
-        neufs = []
+        neufs, mono = [], self.sys.monotonic()
         for n in noeuds:
             if not n.get("en_ligne") or not isinstance(n.get("apps_avis"), list):
                 continue
@@ -796,13 +923,30 @@ class AvisApps:
                         or not re.fullmatch(r"[0-9a-f]{8}", str(a.get("id"))):
                     continue
                 cle = "%s:%s" % (n["nom"], a["id"])
-                if cle in vus or cle in neufs:
+                if cle in self.vus:
                     continue
+                # A67-08 : un autre Pi qui déraille ne noie ni les alertes, ni le journal, ni le disque du hub. La tour elle-même
+                # n'est pas bornée : sept apps fermées à 23 h doivent toutes être notées.
+                if n["nom"] != self.hub.node.name:
+                    b = self.budget.setdefault(n["nom"], [])
+                    b[:] = [x for x in b if mono - x < 3600]
+                    if len(b) >= AVIS_PAR_HEURE:
+                        continue
+                    b.append(mono)
                 neufs.append(cle)
+                self.vus.append(cle)
                 self.dire(n["nom"], a["code"], a["app"], a.get("detail"))
         if neufs:
-            self.state.set(self.CLE, (vus + neufs)[-100:])
+            del self.vus[:-200]
+            self._sale = True
+        if self._sale and (self._ecrit is None or mono - self._ecrit >= AVIS_ECRITURE_S):
+            self.sauver()
         return neufs
+
+    def sauver(self):
+        if self._sale:
+            self._ecrit, self._sale = self.sys.monotonic(), False
+            self.state.set(self.CLE, list(self.vus))
 
     def dire(self, noeud, code, app_id, detail):
         nom, sur = self._nom(app_id), "" if noeud == self.hub.node.name else " (%s)" % self.hub.aff(noeud)
@@ -813,14 +957,15 @@ class AvisApps:
         if code == "boucle" and jeux is not None and jeux.plantage(noeud, app_id, "boucle"):      # 1.0.70 : l'alerte dédiée, pas deux
             return
         niveau, texte = {
-            "limite_retiree": ("warn", "%s%s ne tenait pas avec sa limite (%s) : la limite a été retirée et l'app relancée sans elle."
-                               % (nom, sur, "pas assez de mémoire" if detail == "memoire" else "elle ne restait pas en marche")),
+            # « ne tenait pas » seulement quand la cause est établie (A67-01)
+            "limite_retiree": ("warn", ("%s%s ne tenait pas avec sa limite (%s) : la limite a été retirée et l'app relancée sans elle."
+                                        if detail in ("memoire", "redemarrages") else
+                                        "La limite de %s%s a été retirée par précaution (%s) et l'app relancée sans elle.")
+                               % (nom, sur, RAISONS.get(detail if isinstance(detail, str) else "", RAISONS["arret"]))),
             "suspension_oubliee": ("info", "%s%s est suspendue depuis plus de 24 h : reprends-la, ou arrête-la pour libérer sa mémoire." % (nom, sur)),
             "boucle": ("warn", "%s%s redémarre en boucle : 3 redémarrages en 10 minutes. Regarde son journal, ou arrête-la." % (nom, sur)),
             "horaire_echec": ("warn", "%s%s n'a pas pu %s à l'heure prévue, après 3 essais. Regarde sa fiche."
-                              % (nom, sur, "s'arrêter" if detail == "arret" else "démarrer")),
-            "permission_sautee": ("warn", "%s%s n'a pas été mise à jour : la nouvelle version demande des permissions de plus. Ouvre sa fiche "
-                                  "pour les lire et décider." % (nom, sur))}[code]
+                              % (nom, sur, "s'arrêter" if detail == "arret" else "démarrer"))}[code]
         self.hub.alerte("app_suivi", niveau, texte, app=app_id)
 
 
@@ -852,7 +997,8 @@ def filtrer_sante(d, catalogue):
         out.append({"id": a["id"], "nom": catalogue[a["id"]]["nom"], "icone": catalogue[a["id"]]["icone"],
                     "etat": a.get("etat") if a.get("etat") in ("actif", "arrete", "partiel", "erreur", "suspendue") else "erreur",
                     **{k: a[k] if entier(a.get(k), 0, 2 ** 53) else None for k in ("depuis", "conteneurs", "redemarrages", "redemarrages_7j", "memoire", "suspendue")},
-                    "cpu": _nb(a.get("cpu"), 256), "reseau_hote": a.get("reseau_hote") is True, "web": a.get("web") is True, "boucle": a.get("boucle") is True,
+                    "cpu": _nb(a.get("cpu"), 256), "reseau_hote": a.get("reseau_hote") is True, "web": a.get("web") is True, "boucle": a.get("boucle") is True, "mesure": a.get("mesure") is not False,
+                    "sans_effet": a.get("sans_effet") if a.get("sans_effet") in ("noyau", "ecart") else None,
                     "donnees": {k: dn[k] if entier(dn.get(k), 0, 10 ** 15) else 0 for k in ("rx", "tx")} if isinstance(dn, dict) else None,
                     "reponse": {k: _nb(r.get(k), 2 ** 40) for k in ("t", "ms", "code")} if isinstance(r, dict) else None,
                     "cpu_limite": a.get("cpu_limite") if cpu_ok(a.get("cpu_limite")) else None,

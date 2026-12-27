@@ -7,7 +7,7 @@ Démon simulé EN MÉMOIRE (horloge fausse, serveur HTTP sur un port libre, jama
 de vrais conteneurs (identifiant, processus, groupe de contrôle, compteurs, redémarrages). Sections :
   Z. rien ne change par défaut : les 135 apps, mêmes commandes Docker qu'en 1.0.66 ;
   L. limites ; H. horaires ; D. données par app ; J. journal ; S. suspension ; T. santé, boucle ; G. sélection ;
-  P. permissions ; Y. lecteur YAML ; R. niveaux d'accès de toutes les nouvelles routes.
+  P. permissions ; Y. lecteur YAML ; A67-NN. un cas par constat de l'audit ; R. niveaux d'accès des nouvelles routes.
 """
 import json
 import os
@@ -76,6 +76,7 @@ class Docker:
         self.toujours = set()        # apps cassées même sans limite
         self.logs = ""
         self.echec = set()           # (app, verbe) qui échoue
+        self.sans_effet = False      # Docker « oublie » les limites (surcharge ignorée)
         self.reseau = {}
 
     def cree(self, app, service="x", etat="running", redem=0):
@@ -128,9 +129,13 @@ class Docker:
             out = []
             for c in self.c.values():
                 if c["id"] in argv:
+                    nano = re.search(r'cpus: "?([\d.]+)', c["limites"] or "")
+                    mem = re.search(r'(?:mem_limit: |memory: ")(\d+)', c["limites"] or "")
                     out.append(json.dumps({"id": c["id"], "pid": c["pid"] if c["etat"] in ("running", "paused") else 0,
                                            "debut": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(c["debut"])) + ".123456789Z", "redem": c["redem"], "oom": c["oom"],
-                                           "etat": c["etat"], "code": c["code"], "reseau": self.reseau.get(c["app"], "ydz-%s_default" % c["app"])}))
+                                           "etat": c["etat"], "code": c["code"], "reseau": self.reseau.get(c["app"], "ydz-%s_default" % c["app"]),
+                                           "politique": "no" if "init-droits" in c["nom"] else "unless-stopped", "nano": int(float(nano.group(1)) * 1e9) if nano and not self.sans_effet else 0,
+                                           "memoire": int(mem.group(1)) if mem and not self.sans_effet else 0}))
             return "\n".join(out) + "\n"
         if argv[1] != "compose" or "-p" not in argv:
             return ""
@@ -159,6 +164,9 @@ class Docker:
                         return Res(1, "", "cannot start a paused container, try unpause instead")
                     if c["etat"] != "running":
                         self.redemarre(c, False)
+                    if "init-droits" in c["nom"]:                    # service « une fois » : fini, code 0
+                        c.update(etat="exited", code=0)
+                        continue
                     mal = self.casse.get(app) if limites or app in self.toujours else None
                     if mal == "refus":
                         c["etat"] = "created"
@@ -327,7 +335,7 @@ try:
     verifier("L8", res == ["ok"] * 3 and all("-f" in c and lf in c for c in s.d.cmds if c[1] == "compose" and "--env-file" in c) and "privileged" not in s.files[lf]
              and m.fiche("freshrss")["cpu"] == 1, "mise à jour, réglages, redémarrage : limite gardée ; fichier modifié à la main : refait avant la commande", res)
     # l'app ne tient pas
-    for cas, mot in (("oom", "pas assez de mémoire"), ("boucle", "ne restait pas en marche"), ("refus", "ne restait pas en marche")):
+    for cas, mot in (("oom", "pas assez de mémoire"), ("boucle", "ne tenait pas avec sa limite (elle redémarrait sans cesse)"), ("refus", "par précaution (Docker a échoué deux fois")):
         s, n = nouveau(("freshrss",))
         s.d.casse["freshrss"] = cas
         t0 = s.m
@@ -660,7 +668,7 @@ try:
              and r["homeassistant"]["reseau_hote"], "processeur (0,5 cœur), mémoire, depuis quand, page web, réseau hôte", m_)
     appels.clear()
     tour(n, 60, 180)
-    verifier("T3", len(appels) <= 2 * 4, "sans personne devant la page : une mesure par app et par heure", len(appels))
+    verifier("T3", not appels, "sans personne devant la page : aucune requête (A67-05)", len(appels))
     # redémarre en boucle
     n.alertes.clear()
     for k in range(3):
@@ -722,7 +730,7 @@ try:
         verifier("Y1", not diff, "lecteur YAML maison : même lecture que PyYAML sur les 135 fichiers", diff)
     except ImportError:
         print("       (PyYAML absent : comparaison sautée)")
-    refus = ["a: &x 1", "a: *x", "<<: {a: b}", "a:\n\t- b", "a: b\n  c", "a: 1\na: 2", "a: !!str x", "a: [b,\n c]", "---\na: b", "a: b: c", "a: 'x' y", 'a: "x', "a: {b: c, b: d}", "? a\n: b", "a: {<<: x}", "a:\n    b: 1\n  c: 2", "x" * 300_000, "[" * 5000]
+    refus = ["a: &x 1", "a: *x", "<<: {a: b}", "a:\n\t- b", "a: b\n  c", "a: 1\na: 2", "a: !!str x", "a: [b,\n c]", "---\na: b", "a: b: c", "a: 'x' y", 'a: "x', "a: {b: c, b: d}", "? a\n: b", "a: {<<: x}", "a:\n    b: 1\n  c: 2", "x" * 300_000, "[" * 5000, "a: b\t# c", "a: b\r\nc: d", "a: b\u2028c: d", "a: b\x85c: d"]
     acceptes = []
     for r_ in refus:
         try:
@@ -752,7 +760,7 @@ try:
            "    volumes:\n      - type: bind\n        source: /var/run/docker.sock\n        target: /s\n": "docker", "    volumes:\n      - /:/h:ro\n": "dossier", "    volumes:\n      - ${YDZ_DATA}/../..:/x\n": "dossier", "    volumes:\n      - ./x:/x\n": "dossier",
            "    volumes:\n      - ${X:-/etc}:/x\n": "dossier", "    network_mode: \"host\"\n": "hote", "    pid: host\n": "hote", "    cap_add: [CAP_SYS_ADMIN]\n": "capacite", "    devices: [/dev/mem]\n": "peripherique", "    volumes:\n      - /dev:/dev\n": "dossier",
            "    security_opt: ['seccomp=unconfined']\n": "securite", "    volumes_from: [b]\n": "option", "    cgroup_parent: /\n": "option", "    env_file: /etc/shadow\n": "option", "    volumes:\n      - v:/x\nvolumes:\n  v:\n    driver_opts:\n      type: none\n      o: bind\n      device: /etc\n": "dossier",
-           "include: [x.yml]\n": "option", "    <<: *x\n": "illisible", "    volumes: /x:/y\n": "illisible", "    configs:\n      - c\nconfigs:\n  c:\n    file: /etc/shadow\n": "dossier", "    network_mode: container:autre\n": "option", "    userns_mode: host\n": "hote", "    gpus: all\n": "peripherique"}
+           "include: [x.yml]\n": "option", "    <<: *x\n": "illisible", "    volumes: /x:/y\n": "illisible", "    configs:\n      - c\nconfigs:\n  c:\n    file: /etc/shadow\n": "dossier", "    network_mode: container:autre\n": "hote", "    userns_mode: host\n": "hote", "    gpus: all\n": "peripherique"}
     rates = {k: [p["genre"] for p in PM.lire(B + k)] for k, g in cas.items() if g not in [p["genre"] for p in PM.sensibles(PM.lire(B + k))]}
     verifier("P3", not rates and PM.sensibles(PM.lire(B + "    volumes:\n      - ${YDZ_DATA}/a:/a\n      - v:/v\n      - /etc/localtime:/etc/localtime:ro\n    security_opt: ['no-new-privileges:true']\nvolumes:\n  v:\n")) == [],
              "formes variées (guillemets, forme longue, en ligne, volume nommé, chemins détournés) reconnues ; les anodines pas signalées", rates)
@@ -765,25 +773,229 @@ try:
     ici = s.files["/var/lib/ydz/apps/freshrss/compose.yml"]
     verifier("P4", e.status == e2.status == 409 and e.code == "permissions" and [p["cle"] for p in e.extra["ajoutees"]] == ["capacite:NET_ADMIN"] and not s.d.verbes() and ici == vrai_compose
              and etat(n, "freshrss")["maitrise"]["permissions_ajoutees"], "permission ajoutée : mise à jour et réglages refusés tant qu'elle n'est pas acceptée, rien n'a changé", (e, e2))
-    s.d.cmds.clear()
     va = [n.apps.stop("freshrss").state, n.apps.start("freshrss").state, n.apps.restart("freshrss").state]
+    s.d.cmds.clear()
     t = n.apps.update_all(["freshrss", "minecraft"])
+    v5 = s.d.verbes("freshrss")
+    s.d.cmds.clear()
+    t2 = n.apps.update("freshrss", sans_nouvel_acces=True)
     tour(n)
-    n.apps.update_all(["freshrss", "minecraft"])
-    tour(n)
-    al = [a for a in n.alertes if a["type"] == "app_suivi"]
-    e3 = code(n.apps.update_all, ["freshrss"])
-    verifier("P5", va == ["ok"] * 3 and t.state == "ok" and "Sautée" in t.message and "FreshRSS" in t.message and len(al) == 1 and "permissions de plus" in al[0]["texte"] and e3.code == "permissions"
-             and not [c for c in s.d.cmds if "pull" in c and "ydz-freshrss" in c], "elle démarre et s'arrête comme avant ; « tout » et la sélection la sautent, avec une alerte", (va, t.message, al))
+    verifier("P5", va == ["ok"] * 3 and t.state == t2.state == "ok" and "Sans leur nouvel accès" in t.message and "FreshRSS" in t.message.split("Sans leur")[1] and "Minecraft" not in t.message.split("Sans leur")[1]
+             and v5 == s.d.verbes("freshrss") == ["pull", "up -d --remove-orphans"] and "sans le nouvel accès" in t2.message and s.files["/var/lib/ydz/apps/freshrss/compose.yml"] == ici and etat(n, "freshrss")["maitrise"]["permissions_ajoutees"]
+             and not [a for a in n.alertes if a["type"] == "app_suivi"], "A67-03 : « sans ce nouvel accès » (seule, « tout », sélection) : image à jour avec le compose installé, app nommée à la fin", (va, t.message, t2.message, v5))
     faux = code(n.apps.update, "freshrss", "000000000000")
     t = n.apps.update("freshrss", e.extra["sig"])
     verifier("P6", faux.code == "permissions" and t.state == "ok" and "NET_ADMIN" in s.files["/var/lib/ydz/apps/freshrss/compose.yml"] and n.maj.permissions_ajoutees("freshrss") == [], "acceptée (la liste affichée, pas une autre) : le nouveau compose est repris", t.message)
     s.files["/var/lib/ydz/apps/freshrss/compose.yml"] = ici
     open(cat, "w").write("services:\n  freshrss: &x\n    image: a\n")
-    verifier("P7", [p["cle"] for p in n.maj.permissions_ajoutees("freshrss")] == ["illisible"], "nouvelle version illisible : traitée comme la plus sensible")
+    e7 = code(n.apps.update, "freshrss", PM.signature(n.maj.permissions_ajoutees("freshrss")))
+    verifier("P7", e7.status == 409 and e7.extra["illisible"] and "impossible de l'accepter" in e7.message and n.apps.update("freshrss", sans_nouvel_acces=True).state == "ok" and [p["cle"] for p in n.maj.permissions_ajoutees("freshrss")] == ["illisible"], "nouvelle version illisible : traitée comme la plus sensible, jamais acceptable ; l'image seule, si")
     open(cat, "w").write(vrai_compose)
     a, b = PM.lire(B + "    volumes:\n      - /opt/x:/x\n"), PM.lire(B + "    volumes:\n      - /opt/x:/x:ro\n    ports: ['80:80']\n")
     verifier("P8", PM.ajoutees(a, b) == [] and [p["cle"] for p in PM.ajoutees(b, a)] == ["dossier:/opt/x:rw"], "passer en lecture seule ou ouvrir un port : pas une permission sensible de plus ; l'inverse, si")
+
+    # ================================================================================================ A67. un cas par constat
+    LIB = "/var/lib/ydz/apps/%s/limites.yml"
+    r1 = {}
+    for a in ("2fauth", "firefly-iii", "privatebin"):
+        s, n = nouveau((a,))
+        for c in s.d.app(a):
+            if "init-droits" in c["nom"]:
+                c.update(etat="exited", code=0)
+        t = n.maj.regler_limites(a, 1, None)
+        tour(n)
+        r1[a] = (t.state, n.maj.fiche(a)["cpu"], LIB % a in s.files, s.d.verbes(), [x for x in n.alertes if x["type"] == "app_suivi"], etat(n, a)["maitrise"]["sans_effet"])
+    verifier("A67-01a", all(x == ("ok", 1.0, True, ["up -d --remove-orphans"], [], None) for x in r1.values()), "limite de 1 cœur gardée sur 2FAuth, Firefly III et PrivateBin (service « une fois » fini avec le code 0)", r1)
+    s, n = nouveau(("freshrss",))
+    n.maj.regler_limites("freshrss", 1, 512)
+    c = s.d.app("freshrss")[0]
+    for k in (1, 2, 3):
+        c["redem"] = k
+        tour(n, 60, 60)
+    t = n.apps.update("freshrss")
+    verifier("A67-01b", t.state == "ok" and n.maj.fiche("freshrss")["cpu"] == 1 and not [x for x in n.alertes if x["type"] == "app_suivi"], "anciens redémarrages : seuls ceux survenus pendant l'épreuve comptent", (t.message, n.maj.fiche("freshrss")))
+    s, n = nouveau(("freshrss",))
+    vrai_d = s.d
+    s._cmd_docker = lambda argv, e=None: Res(124, "", "délai") if "--env-file" in argv and argv[-3:] == ["ps", "-a", "-q"] else vrai_d(argv, e)
+    t = n.maj.regler_limites("freshrss", 2, None)
+    verifier("A67-01c", t.state == "ok" and "n'a pas pu vérifier" in t.message and n.maj.fiche("freshrss")["cpu"] == 2 and s.d.verbes() == ["up -d --remove-orphans"], "« je n'ai pas pu regarder » : limite gardée, et c'est dit", t.message)
+    s, n = nouveau(("freshrss",))
+    n.maj.regler_limites("freshrss", 1, None)
+    s.d.cmds.clear()
+    vrai_d, une = s.d, [0]
+
+    def rate_une_fois(argv, e=None):
+        if "--env-file" in argv and argv[-1] == "restart" and not une[0]:
+            une[0] = 1
+            s.d.cmds.append(list(argv))
+            return Res(124, "", "délai dépassé")
+        return vrai_d(argv, e)
+    s._cmd_docker = rate_une_fois
+    t = n.apps.restart("freshrss")
+    v = s.d.verbes()
+    s._cmd_docker = vrai_d
+    s.d.echec |= {("freshrss", "up"), ("freshrss", "restart")}
+    s.d.cmds.clear()
+    t2 = n.apps.restart("freshrss")
+    verifier("A67-01d", t.state == "ok" and v == ["restart", "restart"] and n.maj.fiche("freshrss")["cpu"] == 1 and t2.state == "erreur" and s.d.verbes() == ["restart", "restart", "up -d"] and LIB % "freshrss" in s.files
+             and not [x for x in n.alertes if x["type"] == "app_suivi"], "échec passager : nouvel essai avec la limite ; échec même sans elle : elle n'y est pour rien, elle est gardée", (v, t.message, t2.message, s.d.verbes()))
+    # A67-02 : clés étiquetées ou ancrées, montages en forme longue
+    T_ = "services:\n  app:\n    image: x\n"
+    V_ = T_ + "    volumes:\n      - "
+    ill = [V_ + "{type: bind, !!str source: /var/run/docker.sock, target: /s}\n", V_ + "{type: bind, &a source: /, target: /h}\n", V_ + "{type: bind, ! source: /var/lib/ydz, target: /e}\n", V_ + "{type: bind, ? source: /, target: /e}\n",
+           T_ + "    volumes: [v:/h]\nvolumes:\n  v: {!!str driver_opts: {type: none, o: bind, device: /etc}}\n", "services:\n  app: {image: x, !!str privileged: true}\n", V_ + "{type: bind, target: /h}\n", V_ + "{type: bind, source: '', target: /h}\n",
+           V_ + "{type: bind, source: /x, target: /h, piege: 1}\n", V_ + "{type: npipe, source: /x, target: /h}\n", V_ + "{source: /x, target: /h}\n", V_ + "{type: bind, source: [/x], target: /h}\n", V_ + "{type: bind, source: /x, target: /h, bind: {piege: 1}}\n", V_ + "'x/..:/h'\n", T_ + "    environment: {privileged:true}\n"]
+    rel = [V_ + "{type: bind, source: x/.., target: /h}\n", V_ + "{type: bind, source: x/../.., target: /h}\n", V_ + "type: bind\n        source: x/../../..\n        target: /h\n", V_ + "{type: bind, source: null, target: /h}\n", V_ + "{type: bind, source: v, target: /h}\n",
+           T_ + "    secrets: [s]\nsecrets:\n  s:\n    file: x\n"]
+    m1 = [x for x in ill if not PM.illisible(PM.lire(x))]
+    m2 = [x for x in rel if not any(p["genre"] == "dossier" and p["niveau"] == "crit" for p in PM.lire(x))]
+    s, n = nouveau(())
+    n.apps.catalog["freshrss"] = dict(n.apps.catalog["freshrss"], permissions=PM.lire(ill[0]))
+    e = code(n.apps.install, "freshrss")
+    verifier("A67-02", not m1 and not m2 and e.status == 409 and e.code == "illisible" and not s.d.verbes(), "clés étiquetées, ancrées, montages longs douteux : « illisible » ; source relative : dans l'état de YDZ ; installation illisible refusée", (m1, m2, e))
+    # A67-04
+    vus = {"${SOCK}:/var/run/docker.sock": "docker", "${YDZ_DATA}/x:/run/docker.sock:ro": "docker", "${YDZ_DATA}${X}:/h": "dossier", "${YDZ_DATA}/${X}:/h": "dossier", "/srv/x:/h:rshared": "option"}
+    m1 = {k: [p["genre"] for p in PM.lire(V_ + "'" + k + "'\n")] for k, g in vus.items() if g not in [p["genre"] for p in PM.sensibles(PM.lire(V_ + "'" + k + "'\n"))]}
+    dev = PM.sensibles(PM.lire(T_ + "    volumes: [v:/h]\nvolumes:\n  v:\n    driver_opts: {type: none, o: bind, device: '${R}'}\n"))
+    esp = [PM.sensibles(PM.lire(T_ + "    %s: '%s'\n" % (k, v_))) for k in ("pid", "ipc", "network_mode") for v_ in ("container:ydz-portainer-portainer-1", "service:ailleurs")]
+    mien = PM.sensibles(PM.lire("services:\n  a:\n    image: x\n    network_mode: service:b\n  b:\n    image: y\n"))
+    dur = T_ + "    user: '1000:1000'\n    read_only: true\n    cap_drop: [ALL]\n    security_opt: ['no-new-privileges:true']\n"
+    ret = [p["cle"] for p in PM.ajoutees(PM.lire(dur), PM.lire(T_))]
+    e = code(AP.check_settings, {"reglages": [{"cle": "X", "nom": "x", "type": "texte", "monte": True}]}, {"X": "../../.."})
+    ok_h = code(AP.check_settings, {"reglages": [{"cle": "X", "nom": "x", "type": "texte", "monte": True}]}, {}, {"X": "../a"})
+    verifier("A67-04", not m1 and dev and dev[0]["niveau"] == "crit" and all(esp) and not mien and ret == ["retrait:app:cap_drop:ALL", "retrait:app:read_only", "retrait:app:user", "retrait:app:no-new-privileges"] and PM.ajoutees(PM.lire(T_), PM.lire(dur)) == []
+             and e.status == 400 and ok_h is None, "cible sensible, deux variables, périphérique de volume variable, espace d'une autre app, protections abandonnées : vus ; « .. » refusé dans un réglage monté (une valeur héritée passe)", (m1, dev, esp, mien, ret))
+    # A67-03 : faux positifs
+    neutres = ["pids_limit: 200", "memswap_limit: 1g", "cpu_shares: 512", "oom_score_adj: 500", "profiles: [x]", "stop_grace_period: 1m", "annotations: {a: b}", "deploy: {restart_policy: {condition: any}}", "labels: {a: b}", "logging: {driver: local}", "healthcheck: {test: [CMD, x]}"]
+    faux = [x for x in neutres if PM.ajoutees(PM.lire(T_), PM.lire(T_ + "    " + x + "\n"))]
+    D_ = T_ + "    devices: ['%s:/dev/x']\n"
+    per = [PM.ajoutees(PM.lire(D_ % "${Z}"), PM.lire(D_ % x)) for x in ("${Z:-/dev/ttyUSB0}", "${Z:-/dev/mem}")]
+    s, n = nouveau(("freshrss",))
+    cat = "%s/apps/freshrss/compose.yml" % BASE
+    vrai_compose = open(cat).read()
+    open(cat, "w").write(vrai_compose.rstrip("\n") + "\n    cap_add: [NET_RAW]\n")
+    vrai_regl = n.apps.catalog["freshrss"]["reglages"]
+    n.apps.catalog["freshrss"]["reglages"] = vrai_regl + [{"cle": "NOUVEAU", "nom": "Nouveau réglage", "type": "texte", "requis": True}]
+    e = code(n.apps.update, "freshrss", PM.signature(n.maj.permissions_ajoutees("freshrss")))
+    open(cat, "w").write(vrai_compose)
+    verifier("A67-03", not faux and per[0] == [] and len(per[1]) == 1 and e.status == 400 and "réglage à remplir d'abord" in e.message and "Nouveau réglage" in e.message and not s.d.verbes(), "clés qui restreignent et clé USB par défaut : pas un ajout ; réglage obligatoire manquant : dit avant de lancer", (faux, per, e and e.message))
+    # A67-05
+    s, n = nouveau(("freshrss", "minecraft", "2fauth"))
+    for c in s.d.c.values():
+        if c["app"] == "freshrss" or "init-droits" in c["nom"]:
+            c.update(etat="exited", code=0)
+    lus = []
+    vrai_lire = s.read
+    s.read = lambda p, d=None, maxi=None: lus.append(p) or vrai_lire(p, d, maxi)
+    tour(n, 60, 5)
+    lus.clear()
+    s.d.cmds.clear()
+    ec = n.maj.mesures.ecritures
+    tour(n, 60, 360)
+    nb, relus = sum(1 for c in s.d.cmds if c[1] == "inspect"), sum(1 for p in lus if p.startswith(BASE) and p.endswith("compose.yml"))
+    ec = n.maj.mesures.ecritures - ec
+    s.read = vrai_lire
+    verifier("A67-05a", nb <= 75 and relus <= 3 and ec <= 1, "6 h avec une app arrêtée et un service « une fois » : inspect toutes les 5 min, compose gardés en cache, rien d'écrit si rien ne change", (nb, relus, ec))
+    s, n = nouveau(("freshrss",))
+    for c in s.d.c.values():
+        s.files["/proc/%d/cgroup" % c["pid"]] = "3:memory:/docker/%s\n1:name=systemd:/docker/%s\n" % (c["id"], c["id"])
+    tour(n, 60, 6)
+    s.d.cmds.clear()
+    for _ in range(60):
+        s.m += 10
+        n.maj.sante()
+    nb = sum(1 for c in s.d.cmds if c[1] == "inspect")
+    verifier("A67-05b", nb <= 1 and n.maj.sante()["apps"][0]["mesure"] is False, "groupes de contrôle v1 : pas d'inspect en boucle, « mesure indisponible »", nb)
+    # A67-06
+    s, n = nouveau(("jellyfin",), heure(2026, 12, 23, 22, 55))
+    n.maj.regler_horaire("jellyfin", H)
+    tour(n, 60, 10)
+    n.apps.start("jellyfin")
+    tour(n, 60, 30)
+    n.apps.stop("jellyfin")
+    s.d.cmds.clear()
+    while s.t < heure(2026, 12, 24, 8):
+        tour(n, 120)
+    v = s.d.verbes()
+    n.state.set("apps_maitrise", {"jellyfin": {"etat_horaire": {"cle": "x", "debut": 1, "fin": 2, "arretee": True}, "cpu": 1.0}})
+    tour(n, 60, 20)
+    verifier("A67-06a", not v and not s.d.verbes() and etat(n, "jellyfin")["etat"] == "arrete", "arrêtée à la main pendant la fermeture : la tour ne la rallume pas ; marque sans horaire : rien ne démarre", (v, s.d.verbes()))
+    douze = ("jellyfin", "freshrss", "vaultwarden", "pihole", "mealie", "gitea", "uptime-kuma", "navidrome", "homepage", "ntfy", "audiobookshelf", "mosquitto")
+    s, n = nouveau(douze, heure(2026, 12, 23, 22, 59))
+    for a in douze:
+        n.maj.regler_horaire(a, H)
+    quand_stop = []
+    vrai_d = s.d
+    s._cmd_docker = lambda argv, e=None: (quand_stop.append(s.m) if argv[-1] == "stop" else None, vrai_d(argv, e))[1]
+    tour(n, 2, 120)
+    s._cmd_docker = vrai_d
+    n.apps.catalog = {k: v_ for k, v_ in n.apps.catalog.items() if k != "jellyfin"}
+    while s.t < heure(2026, 12, 24, 7, 20):
+        tour(n, 60)
+    marche = [c["etat"] for c in s.d.app("jellyfin")]
+    verifier("A67-06b", len(quand_stop) == 12 and min(b - a for a, b in zip(quand_stop, quand_stop[1:])) >= 5 and marche == ["running"] and all(etat(n, a)["etat"] == "actif" for a in douze if a != "jellyfin"),
+             "12 apps à la même heure : une à la fois, 5 s d'écart ; une app sortie du catalogue rouvre normalement", (quand_stop, marche))
+    # A67-07
+    s, n = nouveau(("freshrss",))
+    s.d.sans_effet = True
+    n.maj.regler_limites("freshrss", 1, 512)
+    tour(n, 31, 3)
+    r1 = etat(n, "freshrss")["maitrise"]["sans_effet"]
+    s.d.sans_effet = False
+    tour(n, 310)
+    r2 = etat(n, "freshrss")["maitrise"]["sans_effet"]
+    s.files["/sys/fs/cgroup/cgroup.controllers"] = "cpu io pids\n"
+    r3, r4 = etat(n, "freshrss")["maitrise"]["sans_effet"], n.maj.sante()["apps"][0]["sans_effet"]
+    r5 = code(n.maj.regler_limites, "freshrss", 1, None)
+    s, n = nouveau(("freshrss",))
+    vrai_w = s.write
+
+    def plein(p, d, mode=None):
+        if p.endswith("limites.yml"):
+            raise OSError(28, "No space left on device")
+        return vrai_w(p, d, mode)
+    s.write = plein
+    t = n.maj.regler_limites("freshrss", 1, 512)
+    verifier("A67-07", (r1, r2, r3, r4) == ("ecart", None, "noyau", "noyau") and r5 is None and t.state == "erreur" and "n'a pas pu être écrite" in t.message and not s.d.verbes() and n.maj.fiche("freshrss")["cpu"] is None,
+             "limite réelle lue sur le conteneur : « sans effet » dit avec sa raison ; surcharge impossible à écrire : échec clair, rien n'a changé", (r1, r2, r3, r4, r5, t.message))
+    # A67-08
+    s, n = nouveau(("minecraft",))
+    ecrit = [0]
+    vrai_w = s.write
+    s.write = lambda p, d, mode=None: (ecrit.__setitem__(0, ecrit[0] + p.endswith("etat.json")), vrai_w(p, d, mode))[1]
+    k = 0
+    avant = len(auto(n))
+    for _ in range(1800):
+        l = []
+        for c_ in ("horaire_arret", "boucle", "limite_retiree", "horaire_demarrage"):
+            k += 1
+            l.append({"id": "%08x" % k, "code": c_, "app": "jellyfin", "detail": "memoire"})
+        n.hub.apps_avis.observer([{"nom": "vault", "en_ligne": True, "apps": [], "apps_avis": l}])
+        s.t += 2
+        s.m += 2
+    nb = len([a for a in n.alertes if a["type"] == "app_suivi"]) + len([x for x in auto(n)[avant:] if "horaire" in x])
+    verifier("A67-08", nb <= 7 and ecrit[0] <= 7, "un autre Pi qui publie des avis neufs sans arrêt, 1 h : 6 pris en compte, une poignée d'écritures", (nb, ecrit[0]))
+    # A67-09
+    s, n = nouveau(("freshrss",))
+    s.d.logs = "".join("freshrss-1  | 2026-12-23T09:%02d:%02d.0Z ligne %03d %s\n" % (i // 60, i % 60, i + 1, "x " * 3000) for i in range(200))
+    r = n.apps.logs("freshrss")
+    from ydz.masque import masquer
+    CAS = ["Initial admin user: admin / Zebre-42", "the password is Zebre-42", "Generated admin password: Zebre-42", "admin:$apr1$Zebre$42xyzabc", "admin:$2y$05$Zebreabcdefghijk", "user:{SHA}Zebreabc=", "POST https://ntfy.sh/Zebre-42", "password: Zebre 42 !", "Mot de passe est Zebre-42"]
+    fuites = [x for x in CAS if "Zebre" in masquer(x)]
+    t0 = time.time()
+    a = MA.sortie_bornee(System(), ["sh", "-c", "sleep 30 & exec sleep 60"], 1, 1000)
+    b = MA.sortie_bornee(System(), [sys.executable, "-c", "import os,sys\nif os.fork()==0:\n os.setsid()\n import time; time.sleep(6)\nelse:\n print('a',flush=True)"], 1, 1000)
+    dt = time.time() - t0
+    verifier("A67-09", "ligne 200" in r["lignes"][-1] and r["coupe"] and not fuites and not a[1] and dt < 7 and max(map(len, r["lignes"])) < 500, "journal de plus d'1 Mo : la FIN est gardée ; nouveaux masquages ; délai ferme même si un enfant garde la sortie", (r["lignes"][-1][:40], fuites, a, b, round(dt, 1)))
+    t0 = time.time()
+    pr = PM.lire("services:\n  a:\n    image: x\n" + "a" + " " * 190_000 + "\n")
+    verifier("A67-10", PM.illisible(pr) and time.time() - t0 < 1, "ligne de plus de 2 000 caractères : « illisible », tout de suite")
+    s, n = nouveau(("minecraft",))
+    n.maj.suspendre("minecraft")
+    tour(n)
+    t = n.apps.update("minecraft")
+    e = n.dispatch("POST", "/api/apps/maj/selection", {}, {"apps": [{"id": {"a": 1}, "noeud": "forge"}]}, {"local": True})[0]
+    verifier("A67-12", "Elle était suspendue : elle a repris" in t.message and e == 400, "la tâche dit qu'elle a repris une app suspendue ; identifiant qui n'est pas un texte : 400", (t.message, e))
 
     # ================================================================================================ autres Pi
     s, n = nouveau(("minecraft",))

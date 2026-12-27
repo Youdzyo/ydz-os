@@ -19,6 +19,8 @@ Ce qui n'existe plus (routine supprimée, app retirée du catalogue) reste épin
 APPARENCE. Le thème et la teinte des appareils qui n'ont rien choisi, écran de la tour compris (clé « apparence »). Deux listes
 fermées ; le défaut est celui de toujours : sombre, orange.
 """
+import hashlib
+import hmac
 import re
 import secrets
 import threading
@@ -43,6 +45,9 @@ ACTIONS_ROUTE = {"epingler": {"type", "ref"}, "retirer": {"id"}, "ordonner": {"i
 CLE_APPARENCE = "apparence"
 THEMES = ("sombre", "clair", "appareil", "soleil")
 ACCENTS = ("terracotta", "ambre", "sauge", "lagon", "azur", "lilas", "rose", "ardoise")
+# Les noms que montre la page (js/apparence.js), pour l'aperçu d'un import (transfert.py)
+NOMS_APPARENCE = {"sombre": "toujours sombre", "clair": "toujours clair", "appareil": "comme l'appareil", "soleil": "selon le soleil", "terracotta": "Braise", "ambre": "Ambre",
+                  "sauge": "Forêt", "lagon": "Lagon", "azur": "Océan", "lilas": "Lilas", "rose": "Rose", "ardoise": "Ardoise"}
 
 
 class Favoris:
@@ -50,6 +55,7 @@ class Favoris:
         self.hub, self.sys, self.state = hub, hub.sys, hub.node.state
         self.lock = threading.RLock()
         self.debit = Debit(self.sys.monotonic)
+        self._cle = secrets.token_bytes(32)          # A74-01 : tirée au démarrage, jamais écrite ni donnée : la révision ne dit rien des noms
 
     # ------------------------------------------------------------------------------------- état gardé
     @staticmethod
@@ -88,12 +94,11 @@ class Favoris:
     # ------------------------------------------------------------------------------------- lire
     def resume(self):
         """/api/etat : une révision courte, None sans favori. La liste se lit par GET /api/favoris quand elle change. Les noms y entrent :
-        une routine renommée ou supprimée change aussi la révision."""
+        une routine renommée ou supprimée change aussi la révision. Empreinte à clé (A74-01) : elle se compare, elle ne se devine pas."""
         l = self._lire()
         if not l:
             return None
-        import zlib
-        return "%08x" % (zlib.crc32(repr([(x["id"], self._nom(x["type"], x["ref"])) for x in l]).encode()) & 0xffffffff)
+        return hmac.new(self._cle, repr([(x["id"], self._nom(x["type"], x["ref"])) for x in l]).encode(), hashlib.sha256).hexdigest()[:12]
 
     def status(self, ecran=False):
         """`ecran` : l'appelant est l'écran de la tour, sans code."""
@@ -104,13 +109,13 @@ class Favoris:
             if n is None:
                 f["raison"] = "N'existe plus : retire-le de tes favoris."
             elif ecran and not n[2]:
-                f.update(nom="Routine", icone="lock", permis=False,
+                f.update(ref="", nom="Routine", icone="lock", permis=False,      # ni son nom, ni son identifiant (A74-01)
                          raison="Pas depuis cet écran : allume « Sur l'écran de la tour, sans code » dans la routine.")
             out.append(f)
         return {"favoris": out, "max": MAX, "rev": self.resume()}
 
     # ------------------------------------------------------------------------------------- la route
-    def agir(self, b, client=None):
+    def agir(self, b, client=None, ecran=False):
         """POST /api/favoris. Une écriture par changement, aucune si rien ne change."""
         a = champs(b, ACTIONS_ROUTE)
         with self.lock:
@@ -120,8 +125,9 @@ class Favoris:
                 t, ref = b.get("type"), b.get("ref")
                 if not isinstance(t, str) or t not in TYPES:
                     raise ApiError(400, "Type de favori inconnu (%s)." % ", ".join(TYPES), "type")
-                if not self._forme(t, ref) or self._nom(t, ref) is None:
-                    raise ApiError(400, "Ce favori n'existe pas.", "ref")
+                n = self._nom(t, ref) if self._forme(t, ref) else None
+                if n is None or (ecran and not n[2]):       # l'écran sans code n'apprend pas qu'une routine non marquée existe
+                    raise ApiError(400, "N'existe pas sur cette tour.", "ref")
                 if any((x["type"], x["ref"]) == (t, ref) for x in l):
                     return
                 if len(l) >= MAX:

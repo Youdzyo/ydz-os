@@ -12,21 +12,27 @@ GARDE-FOUS
   boucle     chaque effet porte la CHAÎNE des automatisations qui l'ont causé : les modes, les alertes et les états du PC qui en
              viennent en héritent. Une automatisation déjà dans la chaîne n'est pas relancée : elle est mise en pause, avec un message.
              Au-delà de 2 niveaux, plus rien ne part ;
-  débit      un délai minimal entre deux départs, 6 par heure et 24 par jour pour chacune, 60 par jour pour toutes ;
+  débit      un délai minimal entre deux départs, 6 par heure et 24 par jour pour chacune, 60 par jour pour toutes celles qu'un événement
+             déclenche (l'heure et le soleil n'y comptent pas : bornés d'avance, personne ne peut les priver de leur tour) ;
+  niveau     un événement donne à ce qui suit une ORIGINE (routines.permise) : un mode posé par un jeton ou par l'écran ne fait faire que
+             ce que ce lanceur aurait pu faire lui-même. Ce qu'un tiers peut provoquer (EXTERNES : téléphone, PC, alerte, joueur,
+             température) ne réveille un PC et ne touche à une app que si l'automatisation est marquée pour ça (« tiers »), sous preuve
+             forte. Une alerte de SÉCURITÉ ne fait qu'une chose : prévenir ;
   échecs     3 échecs de suite : en pause jusqu'à ce que Justin la relance ;
   modes      en Vacances et en Absent, elle ne part que si sa case le dit ;
   suspendre  un bouton arrête tout ce qui se lance tout seul (routines.suspendu).
-Les compteurs sont en mémoire ; les échecs, les pauses et les heures traitées sont gardés, écrits quand ils changent.
+Les départs du jour, les échecs, les pauses et les heures traitées sont gardés, écrits quand ils changent (jamais un départ causé par une
+allée ou une venue du téléphone : il en donnerait l'heure).
 """
 import collections
 import time
 
-from .core import ApiError
+from .core import ApiError, avec_marque, effacable
 from .horloge import RE_ID, midi
 from .maison import lever_coucher
 from .modes import MODES as TOUS_MODES, NOMS as NOMS_MODES
 from .notifs import IDS_TYPES, TYPES as TYPES_ALERTES
-from .routines import echeance, lire_heure, lire_jours, lire_nom, verifier_action
+from .routines import FORTES, PRESENCE, SANS_EFFET, echeance, empreinte_action, lire_heure, lire_jours, lire_nom, permise, verifier_action
 
 AUTOS_MAX = 20
 DELAIS = (1, 5, 15, 30, 60, 180)           # minutes entre deux départs
@@ -42,6 +48,15 @@ PC_ETEINT_S = 150                          # le PC ne répond plus depuis au moi
 SUITE_PC_S, SUITE_APP_S = 600, 900         # un PC réveillé, une app lancée : ce qui en découle peut-être leur est rattaché
 # « routine » est ce que ce module envoie ; « horloge », « rappel » et les rapports ont leur propre heure
 EXCLUES = ("routine", "horloge", "rappel", "rapport", "rapport_semaine", "resume_soir", "presence", "minecraft")
+SECURITE = ("pin", "raccourci", "integrite", "nouvel_appareil", "cle_tailscale")
+ALERTES_APP = ("app", "app_suivi", "jeux_serveur", "jeux_lenteur")      # celles qu'une app qu'on vient de lancer peut causer
+EXTERNES = ("telephone", "pc", "alerte", "joueur", "temperature")
+# Qui peut provoquer un déclencheur, sans code ni jeton (montré par l'éditeur)
+QUI = {"telephone": "n'importe quel appareil de ton réseau (l'adresse d'un téléphone se copie)",
+       "pc": "n'importe quel appareil de ton réseau (il peut réveiller le PC ou se faire passer pour lui)",
+       "joueur": "tout joueur qui peut entrer sur ton serveur Minecraft",
+       "temperature": "tout ce qui fait travailler la tour, une app ou un joueur compris",
+       "alerte": "quelqu'un d'autre que toi (une alerte se provoque, parfois depuis le réseau)"}
 ALERTES = tuple(t for t in IDS_TYPES if t not in EXCLUES)
 TYPES = {"heure": {"heure", "jours"}, "soleil": {"quand", "decalage", "jours"}, "mode": {"mode"}, "telephone": {"sens"}, "pc": {"sens"},
          "alerte": {"alerte"}, "joueur": set(), "temperature": {"seuil"}}
@@ -77,19 +92,20 @@ def verifier_declencheur(d):
 
 
 class Automatismes:
-    ACTIONS = {"auto": {"id", "nom", "actif", "declencheur", "quoi", "delai_min", "vacances", "absent"}, "auto_supprimer": {"id"}, "auto_reprendre": {"id"}}
+    ACTIONS = {"auto": {"id", "nom", "actif", "declencheur", "quoi", "delai_min", "vacances", "absent", "tiers"}, "auto_supprimer": {"id"}, "auto_reprendre": {"id"}}
 
     def __init__(self, hub):
         self.hub, self.sys, self.r = hub, hub.sys, hub.routines
         self.r.sur_action = self._apres_action
         self.depart = self.sys.monotonic()
         self.alertes = collections.deque(maxlen=50)          # (type, chaîne, sûre) : remplie par Hub.alerte, vidée par la boucle
-        self.departs = {}                                    # id -> instants (monotones) des départs du jour
+        mono, now = self.depart, self.sys.now()              # id -> instants (monotones) des départs du jour, relus après un redémarrage
+        self.departs = {i: sorted(mono - min(max(0, now - t), 86400) for t in l) for i, l in self.r.etat()["departs"].items()}
         self.dit = {}                                        # id -> instant du dernier « budget atteint » noté
         self._mode = None                                    # (actif, version) au tour précédent
         self._mode_pose = None                               # {"version", "chaine", "fin"} : le dernier mode posé par une chaîne
         self._pc, self._pc_off = None, None
-        self._suites = {}                                    # "pc" / "alerte" -> (jusqu'à, chaîne)
+        self._suites = {}                                    # "pc" ou un type d'alerte -> (jusqu'à, chaîne)
         self._chaud = {}                                     # id -> relevés de suite au-dessus du seuil ; None : déclenché, à réarmer
         hub.relais.append(self.relayer)
 
@@ -110,10 +126,16 @@ class Automatismes:
                     continue
                 out.append({"id": x["id"], "nom": lire_nom(x["nom"]), "actif": x.get("actif") is True, "declencheur": verifier_declencheur(x["declencheur"]),
                             "quoi": q, "delai_min": x["delai_min"] if x.get("delai_min") in DELAIS else 5, "vacances": x.get("vacances") is True,
-                            "absent": x.get("absent") is not False})
+                            "absent": x.get("absent") is not False, "tiers": False})
+                out[-1]["tiers"] = self._couverte(out[-1], x.get("tiers"))
             except (KeyError, TypeError, ApiError):
                 continue
         return out
+
+    def _couverte(self, a, marque):
+        """La marque gardée (la liste des actions fortes vues en la posant), si elle couvre encore tout ce que fait l'automatisation ; sinon faux."""
+        return marque if isinstance(marque, list) and marque and all(isinstance(m, str) for m in marque) \
+            and {empreinte_action(x) for x in self._a_marquer(a)} <= set(marque) else False
 
     def actives(self, type_=None):
         if self.r.suspendu():
@@ -123,17 +145,18 @@ class Automatismes:
         return [a for a in l if a["id"] not in pauses]
 
     # ------------------------------------------------------------------------------------- d'où vient un effet
-    def _apres_action(self, type_, chaine):
-        """routines.py : une action vient d'être faite par l'exécution qui porte `chaine`."""
+    def _apres_action(self, a, chaine):
+        """routines.py : l'action `a` vient d'être faite par l'exécution qui porte `chaine`. Ce qu'elle peut causer, et rien d'autre."""
         if not chaine:
             return
         mono = self.sys.monotonic()
-        if type_ == "mode":
+        if a["type"] == "mode":
             self._mode_pose = {"version": self.hub.modes.version, "chaine": chaine, "fin": self.hub.modes.etat()["fin"]}
-        elif type_ == "pc":
-            self._suites["pc"] = self._suites["alerte"] = (mono + SUITE_PC_S, chaine)
-        elif type_ == "app":
-            self._suites["alerte"] = (mono + SUITE_APP_S, chaine)
+        elif a["type"] == "pc":
+            self._suites["pc"] = (mono + SUITE_PC_S, chaine)
+        elif a["type"] == "app":
+            for t in ALERTES_APP + (("minecraft",) if a["app"] == "minecraft" else ()):
+                self._suites[t] = (mono + SUITE_APP_S, chaine)
 
     def _suite(self, quoi):
         s = self._suites.get(quoi)
@@ -144,7 +167,7 @@ class Automatismes:
         t = a.get("type")
         if (t in ALERTES or t == "minecraft") and self.sys.monotonic() - self.depart >= DEPART_S:
             directe = getattr(self.r.contexte, "chaine", ())
-            self.alertes.append((t, directe or self._suite("alerte"), bool(directe)))
+            self.alertes.append((t, directe or self._suite(t), bool(directe), effacable()))
         return None
 
     # ------------------------------------------------------------------------------------- la boucle
@@ -154,8 +177,10 @@ class Automatismes:
             self._sur_mode()
             self._sur_pc()
             while self.alertes:
-                t, chaine, directe = self.alertes.popleft()
-                self.evenement("joueur" if t == "minecraft" else "alerte", None if t == "minecraft" else t, chaine, directe)
+                t, chaine, directe, marque = self.alertes.popleft()
+                origine = ("securite",) if t in SECURITE else ("tiers",)
+                self.evenement("joueur" if t == "minecraft" else "alerte", None if t == "minecraft" else t, chaine, directe,
+                               origine + ("arrivee",) if marque else origine)      # causée par une allée ou venue : ses suites aussi
             l = self.actives()
             if l:
                 self._heures(l)
@@ -166,7 +191,7 @@ class Automatismes:
     def _sur_mode(self):
         m = self.hub.modes
         with m.lock:
-            actif, version = m.actif(), m.version
+            actif, version, par = m.actif(), m.version, m.par
         avant, self._mode = self._mode, (actif, version)
         if avant is None or avant[0] == actif:
             return
@@ -174,11 +199,14 @@ class Automatismes:
         if p is not None and (p["version"] == version or
                               p["version"] == avant[1] and version == avant[1] + 1 and p["fin"] is not None and self.sys.now() >= p["fin"]):
             chaine = p["chaine"]                             # posé par une automatisation, ou fin prévue de ce mode-là
-        self.evenement("mode", actif, chaine, True)
+        self.evenement("mode", actif, chaine, True, par)
 
     def _sur_pc(self):
         pc = self.hub.maison.pc
         v = pc.get("en_ligne") if isinstance(pc, dict) else None
+        if self.hub.pc_auto.reveil_interne():                # A71-02 : la tour l'allume et l'éteint pour sa sauvegarde : ce n'est pas un événement
+            self._pc, self._pc_off = v if v is not None else self._pc, None
+            return
         if v is None:
             self._pc_off = None
             return
@@ -192,7 +220,9 @@ class Automatismes:
                 return
         avant, self._pc = self._pc, v
         if avant is not None and avant != v:
-            self.evenement("pc", "allume" if v else "eteint", self._suite("pc") if v else (), False)
+            # B71-07 : la tour sait souvent qui l'a demandé ; sinon, un tiers
+            cause = self.hub.wol.cause(self.hub.wol.targets()[0]["id"], v, SUITE_PC_S)
+            self.evenement("pc", "allume" if v else "eteint", self._suite("pc") if v else (), False, ("tiers",) if cause is None else cause)
 
     def _heures(self, l):
         g, faits = self.r.garde, None
@@ -206,7 +236,7 @@ class Automatismes:
             if not g.due(c, fait):
                 continue
             self.r.noter_etat("faits", a["id"], c)           # noté AVANT d'agir
-            self._declencher(a, (), True)
+            self._declencher(a, (), True, ("horaire",))
 
     def echeance(self, d, avenir=False):
         now = self.sys.now()
@@ -240,58 +270,74 @@ class Automatismes:
                 self._chaud[a["id"]] = n + 1
                 if n + 1 >= CHAUD_TOURS:
                     self._chaud[a["id"]] = None
-                    self._declencher(a, (), True)
+                    self._declencher(a, (), True, ("tiers",))
 
-    def evenement(self, type_, valeur, chaine=(), sure=True):
-        """Quelque chose vient de se passer. `sure` : la chaîne est certaine (sinon seulement probable : on coupe, sans mettre en pause)."""
+    def evenement(self, type_, valeur, chaine=(), sure=True, origine=None):
+        """Quelque chose vient de se passer. `sure` : la chaîne est certaine (sinon seulement probable : on coupe, sans mettre en pause).
+        `origine` : d'où vient un changement de mode ; les autres événements viennent d'un tiers."""
+        if origine is None:
+            origine = (valeur,) if type_ == "telephone" else ("securite",) if type_ == "alerte" and valeur in SECURITE else ("tiers",)
         cle = {"mode": "mode", "telephone": "sens", "pc": "sens", "alerte": "alerte"}.get(type_)
         for a in self.actives(type_):
             if cle is None or a["declencheur"][cle] == valeur:
-                self._declencher(a, chaine, sure)
+                self._declencher(a, chaine, sure, origine)
 
     # ------------------------------------------------------------------------------------- déclencher, ou pas
-    def _pause(self, a, raison, texte):
-        self.r.noter_etat("pauses", a["id"], {"raison": raison, "t": int(self.sys.now())})
-        self.r.noter(a["nom"], "automatisation", False, texte)
+    def _pause(self, a, raison, texte, origine=()):
+        cachee = PRESENCE & set(origine) and not self.hub.presence.reglages()["historique"]      # l'heure d'une allée ou venue ne s'écrit pas
+        self.r.noter_etat("pauses", a["id"], {"raison": raison, "t": 0 if cachee else int(self.sys.now())})
+        self.r.noter(a["nom"], "automatisation", False, texte, origine)
         self.hub.alerte("routine", "warn", "Une automatisation est en pause : regarde la page Routines.", cle_limite=("routine", "pause", a["id"]))
 
-    def _declencher(self, a, chaine, sure):
+    def _declencher(self, a, chaine, sure, origine=()):
+        with avec_marque(PRESENCE & set(origine)):
+            self._partir(a, chaine, sure, origine)
+
+    def _partir(self, a, chaine, sure, origine):
+        noter = lambda ok, texte: self.r.noter(a["nom"], "automatisation", ok, texte, origine)      # noqa: E731
         mono, i = self.sys.monotonic(), a["id"]
         mode = self.hub.modes.actif()
         if mode == "vacances" and not a["vacances"] or mode == "absent" and not a["absent"]:
             return
-        if i in chaine or self._boucle(a):
+        if i in chaine or self._boucle(a) or chaine and self._defait_extinction(a, chaine):
             if sure or i not in chaine:
-                self._pause(a, "boucle", "Boucle coupée : cette automatisation se relançait elle-même. Elle est en pause.")
+                self._pause(a, "boucle", "Boucle coupée : cette automatisation se relançait elle-même, ou rallumait le PC dès qu'il s'éteint. Elle est en pause.", origine)
             else:
-                self.r.noter(a["nom"], "automatisation", True, "Pas relancée : elle est peut-être la cause de ce qui vient de se passer.")
+                noter(True, "Pas relancée : elle est peut-être la cause de ce qui vient de se passer.")
             return
         if len(chaine) >= NIVEAUX_MAX:
-            self.r.noter(a["nom"], "automatisation", True, "Pas lancée : déjà %d automatisations à la suite." % NIVEAUX_MAX)
+            noter(True, "Pas lancée : déjà %d automatisations à la suite." % NIVEAUX_MAX)
             return
         self.departs = {k: [t for t in l if mono - t < 86400] for k, l in self.departs.items()}
         l = self.departs.get(i, [])
         if l and mono - l[-1] < a["delai_min"] * 60:
             return
-        if sum(1 for t in l if mono - t < 3600) >= PAR_HEURE or len(l) >= PAR_JOUR or sum(map(len, self.departs.values())) >= TOTAL_JOUR:
+        propre = sum(1 for t in l if mono - t < 3600) >= PAR_HEURE or len(l) >= PAR_JOUR
+        horaires = {x["id"] for x in self.liste() if x["declencheur"]["type"] in ("heure", "soleil")}
+        commun = i not in horaires and sum(len(x) for k, x in self.departs.items() if k not in horaires) >= TOTAL_JOUR
+        if propre or commun:
             if mono - self.dit.get(i, -1e9) >= 3600:         # dit une fois par heure au plus
                 self.dit[i] = mono
-                self.r.noter(a["nom"], "automatisation", True, "Pas lancée : elle est déjà partie trop souvent (au plus %d fois par heure et %d par jour)."
-                             % (PAR_HEURE, PAR_JOUR))
+                noter(True, "Pas lancée : elle est déjà partie trop souvent (au plus %d fois par heure et %d par jour)." % (PAR_HEURE, PAR_JOUR) if propre else
+                      "Pas lancée : les automatisations sont déjà parties %d fois aujourd'hui, toutes ensemble." % TOTAL_JOUR)
             return
         self.departs[i] = l + [mono]
-        fin = lambda ok, texte: self._fin(a, ok)             # noqa: E731
+        if not PRESENCE & set(origine):
+            now = self.sys.now()
+            self.r.noter_etat("departs", i, [max(0, int(now - (mono - t))) for t in self.departs[i]][-PAR_JOUR:])
+        fin = lambda ok, texte: self._fin(a, ok, origine)    # noqa: E731
+        marquee = bool(a["tiers"]) and a["declencheur"]["type"] in EXTERNES
         try:
             if "routine" in a["quoi"]:
-                self.r.lancer(a["quoi"]["routine"], "auto", chaine + (i,), fin)
+                self.r.lancer(a["quoi"]["routine"], "auto", chaine + (i,), fin, origine, marquee)
             else:
-                self.r.executer(a["nom"], [a["quoi"]["action"]], "auto", i, chaine + (i,), fin)
+                self.r.executer(a["nom"], [a["quoi"]["action"]], "auto", i, chaine + (i,), fin, origine, marquee)
         except ApiError as ex:
-            self.r.noter(a["nom"], "automatisation", ex.code == "en_cours", "Pas lancée : %s" % ex.message)
+            noter(ex.code == "en_cours", "Pas lancée : %s" % ex.message)
             if ex.code not in ("en_cours", "trop"):
-                self._fin(a, False)
+                self._fin(a, False, origine)
 
-    def _fin(self, a, ok):
+    def _fin(self, a, ok, origine=()):
         n = self.r.etat()["echecs"].get(a["id"], 0)
         if ok is not False:
             if n:
@@ -299,7 +345,7 @@ class Automatismes:
             return
         if n + 1 >= ECHECS_MAX:
             self.r.noter_etat("echecs", a["id"], None)
-            self._pause(a, "echecs", "%d échecs de suite : cette automatisation est en pause." % ECHECS_MAX)
+            self._pause(a, "echecs", "%d échecs de suite : cette automatisation est en pause." % ECHECS_MAX, origine)
         else:
             self.r.noter_etat("echecs", a["id"], n + 1)
 
@@ -313,6 +359,28 @@ class Automatismes:
         """Une boucle visible d'avance : « quand le PC s'éteint, le réveiller »."""
         return a["declencheur"] == {"type": "pc", "sens": "eteint"} and any(x.get("type") == "pc" for x in self._actions(a))
 
+    def _defait_extinction(self, a, chaine):
+        """La même, en plusieurs temps : le PC s'éteint, une automatisation change le mode, ce mode le réveille."""
+        eteint = {x["id"] for x in self.liste() if x["declencheur"] == {"type": "pc", "sens": "eteint"}}
+        return bool(eteint & set(chaine)) and any(x.get("type") == "pc" for x in self._actions(a))
+
+    def _boucle_a_deux(self, autos):
+        """Vue d'avance, à l'enregistrement : ces automatisations rallument-elles le PC dès qu'il s'éteint, par un mode ?"""
+        modes = {m for a in autos if a["actif"] and a["declencheur"] == {"type": "pc", "sens": "eteint"} for x in self._actions(a) if x.get("type") == "mode"
+                 for m in (x.get("mode"), "normal" if x.get("duree") else None)}      # un mode qui a une fin ramène Normal
+        return any(a["actif"] and a["declencheur"]["type"] == "mode" and a["declencheur"]["mode"] in modes and any(x.get("type") == "pc" for x in self._actions(a)) for a in autos)
+
+    def _a_marquer(self, a):
+        """Les actions fortes qu'un tiers provoquerait : elles demandent la marque « tiers »."""
+        d = a["declencheur"]
+        return [x for x in self._actions(a) if x.get("type") in FORTES] if d["type"] in EXTERNES and d.get("alerte") not in SECURITE else []
+
+    def avertissement(self, a):
+        """La phrase à lire avant de marquer l'automatisation `a` (l'éditeur montre la même)."""
+        types = {x["type"] for x in self._a_marquer(a)}
+        fait = " et ".join(t for k, t in (("pc", "réveiller un PC"), ("app", "démarrer ou arrêter une app")) if k in types)
+        return "Attention : %s peut déclencher cette automatisation sans ton code. Elle pourra alors %s." % (QUI[a["declencheur"]["type"]], fait)
+
     # ------------------------------------------------------------------------------------- ce que l'interface lit, et les réglages
     def status(self):
         e = self.r.etat()
@@ -320,13 +388,16 @@ class Automatismes:
         for a in self.liste():
             d = a["declencheur"]
             q = {"action": self.r._actions_dites([a["quoi"]["action"]])[0]} if "action" in a["quoi"] else a["quoi"]
-            l.append(dict(a, quoi=q, pause=e["pauses"].get(a["id"]), echecs=e["echecs"].get(a["id"], 0),
+            sautees = [] if a["tiers"] else [x["type"] for x in self._a_marquer(a)]      # la routine a pu changer depuis
+            if d.get("alerte") in SECURITE:
+                sautees = [x["type"] for x in self._actions(a) if x["type"] not in SANS_EFFET]
+            l.append(dict(a, tiers=bool(a["tiers"]), quoi=q, sautees=sorted(set(sautees)), pause=e["pauses"].get(a["id"]), echecs=e["echecs"].get(a["id"], 0),
                           prochaine=self.echeance(d, True) if a["actif"] and a["id"] not in e["pauses"] and not self.r.suspendu()
                           and d["type"] in ("heure", "soleil") else None))
         noms = {t[0]: t[1] for t in TYPES_ALERTES}
         return {"autos": l, "options_autos": {"delais": list(DELAIS), "decalages": list(DECALAGES), "seuils": list(SEUILS), "max": AUTOS_MAX,
                                               "alertes": [{"id": t, "nom": noms[t]} for t in ALERTES], "modes": [{"id": m, "nom": NOMS_MODES[m]} for m in TOUS_MODES],
-                                              "par_heure": PAR_HEURE, "par_jour": PAR_JOUR, "telephone": self.hub.presence.suit()}}
+                                              "qui": dict(QUI), "fortes": list(FORTES), "securite": list(SECURITE), "par_heure": PAR_HEURE, "par_jour": PAR_JOUR, "telephone": self.hub.presence.suit()}}
 
     def agir(self, action, b):
         """Actions de POST /api/routines (preuve forte déjà vérifiée par Routines.agir)."""
@@ -344,14 +415,14 @@ class Automatismes:
             return "L'automatisation reprend."
         if avant is None and len(l) >= AUTOS_MAX:
             raise ApiError(409, "Déjà %d automatisations : supprimes-en une d'abord." % AUTOS_MAX, "plein")
-        a = dict(avant or {"id": self.r.nouvel_id(), "nom": None, "actif": True, "declencheur": None, "quoi": None, "delai_min": 5, "vacances": False, "absent": True})
+        a = dict(avant or {"id": self.r.nouvel_id(), "nom": None, "actif": True, "declencheur": None, "quoi": None, "delai_min": 5, "vacances": False, "absent": True, "tiers": False})
         if "nom" in b or avant is None:
             a["nom"] = lire_nom(b.get("nom"))
         if "declencheur" in b or avant is None:
             a["declencheur"] = verifier_declencheur(b.get("declencheur"))
         if "quoi" in b or avant is None:
             a["quoi"] = self._lire_quoi(b.get("quoi"))
-        for k in ("actif", "vacances", "absent"):
+        for k in ("actif", "vacances", "absent", "tiers"):
             if k in b:
                 if not isinstance(b[k], bool):
                     raise ApiError(400, "« %s » doit valoir vrai ou faux." % k, k)
@@ -363,7 +434,18 @@ class Automatismes:
             raise ApiError(400, "Pour partir au passage en mode %s, elle doit être permise pendant ce mode." % NOMS_MODES[d["mode"]], "vacances")
         if self._boucle(a):
             raise ApiError(400, "Réveiller le PC quand il s'éteint : il ne pourrait plus jamais s'éteindre.", "boucle")
-        self.r.enregistrer(autos=[a if x["id"] == a["id"] else x for x in l] if avant else l + [a])
+        if d.get("alerte") in SECURITE and any(x.get("type") not in SANS_EFFET for x in self._actions(a)):
+            raise ApiError(400, "Une alerte de sécurité ne peut que t'envoyer une notification : n'importe qui peut la provoquer.", "securite")
+        if avant and "tiers" not in b and (a["quoi"], d) != (avant["quoi"], avant["declencheur"]):
+            a["tiers"] = False                               # la marque valait pour ce qu'elle faisait
+        # la marque garde la liste de ce qu'elle couvre : elle ne vaut pas pour une action choisie plus tard
+        a["tiers"] = bool(a["tiers"]) and (sorted({empreinte_action(x) for x in self._a_marquer(a)}) or False)
+        if self._a_marquer(a) and not a["tiers"] and a["actif"]:
+            raise ApiError(400, "%s Coche « Permettre quand même » pour l'accepter." % self.avertissement(a), "tiers")
+        l2 = [a if x["id"] == a["id"] else x for x in l] if avant else l + [a]
+        if a["actif"] and self._boucle_a_deux(l2) and not self._boucle_a_deux([x for x in l2 if x["id"] != a["id"]]):
+            raise ApiError(400, "Deux automatisations rallumeraient le PC dès qu'il s'éteint : l'une change le mode, l'autre le réveille à ce mode.", "boucle")
+        self.r.enregistrer(autos=l2)
         self._remettre(a["id"], a != avant)
         return "Automatisation enregistrée."
 
