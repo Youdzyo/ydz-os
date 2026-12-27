@@ -192,6 +192,7 @@ const DEFAUTS = () => {
     }
     for (const [w, h] of [[360, 740], [768, 1024], [1100, 700], [1280, 720]]) await taille(`fenetre-${w}`, { viewport: { width: w, height: h }, hasTouch: w < 800 }, '', 'sombre');
     await taille('ecran-1366', EC(1366, 768), 'affichage=1&page=0&', 'sombre');
+    await taille('ecran-1280-720', EC(1280, 720), 'affichage=1&page=0&', 'sombre');
     for (const n of [1, 3, 5, 7, 8, 10]) {      // chaque nombre de favoris, au plus petit écran
       const x = await ouvrir(EC(1024, 600), `ecran ${n} favoris`);
       await x.p.goto(`${B}/?demo=1&affichage=1&page=0&favoris=12&matin=0&majydz=0#/accueil`); await pret(x.p);

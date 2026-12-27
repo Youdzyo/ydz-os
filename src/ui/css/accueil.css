@@ -173,7 +173,7 @@ a.mq-corps:active { background: var(--surface-2); }
   .accueil-tete .etat-commun { grid-column: 2; grid-row: 2; justify-content: flex-end; }
   .accueil-tete:has(.pastille) .etat-commun { grid-column: 1 / -1; grid-row: 3; }
   .mq { padding: 16px; } .mq-corps { margin: -16px; padding: 16px; }
-  .mq-acces { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mq .bm-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mq-acces { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mq-acces > * { padding: 5px 9px; gap: 9px; font-size: 14.5px; } .mq-acces em { padding: 2px 7px; } .mq .bm-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mq .bm-txt small { display: none; }
   .mq-niveau .mq-corps { gap: 11px; } .mq-niveau .sc-rond { width: 44px; height: 44px; } .mq-niveau .sc-rond span { width: 35px; height: 35px; }
 }
@@ -263,6 +263,7 @@ a.mq-corps:active { background: var(--surface-2); }
 }
 .affichage .mq-lignes b { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; } .affichage .mq-lignes small { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 1100px) { .affichage .mq .pm-attente { display: none; } }
+@media (min-height: 641px) and (max-height: 860px) { .affichage .mq.mq-maintenant { gap: 5px; } .affichage .mq-premier { min-height: 56px; } }
 @media (min-width: 1600px) and (min-height: 900px) {
   .affichage .mq .pastille-mode { flex: none !important; }
   .affichage .accueil-tete .salut h1 { font-size: 42px; } .affichage .accueil-tete .salut h1.moyen { font-size: 32px; } .affichage .accueil-tete .salut h1.long { font-size: 24px; } .affichage .accueil-tete .salut p { font-size: 19px; } .affichage .accueil-tete .horloge { font-size: 66px; } .affichage .accueil-tete .meteo-mini b { font-size: 34px; } .affichage .accueil-tete .meteo-mini .ic { width: 36px; height: 36px; }
