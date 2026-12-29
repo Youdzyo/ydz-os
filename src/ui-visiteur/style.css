@@ -220,3 +220,13 @@ h1 {
 @media (prefers-reduced-motion: no-preference) {
   .carte-jeu, .jauge-joueurs > i { transition: all .25s ease; }
 }
+
+/* 1.0.73 : page d'état */
+.enveloppe.etroite { max-width: 520px; }
+.etat-gros { display: flex; align-items: center; gap: 16px; margin: 18px 0 20px; }
+.etat-gros[hidden], .etat-message[hidden] { display: none; }
+.etat-gros .point { flex: none; width: 18px; height: 18px; box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.05); }
+.etat-message { margin: 0 0 20px; padding: 16px 18px; border-radius: var(--rayon); background: var(--accent-fond); font-size: 17px; overflow-wrap: anywhere; }
+.etroite .jeux { grid-template-columns: 1fr; }
+.etroite .jeu-ligne { flex-wrap: wrap; }
+.adresse { overflow-wrap: anywhere; }

@@ -35,6 +35,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import auth as authmod
+from .connexions import appareil_de, infos as infos_connexion
+from .ecarts import BATTEMENT_S, Suivi
 from .core import ApiError
 from .photos import Fichier, MAX_VIGNETTE
 
@@ -46,6 +48,8 @@ ROUTE_PHOTOS = "/api/photos"
 RE_VIGNETTE = re.compile(r"/api/photos/[0-9a-f]{32}/vignette")     # 1.0.65 : corps brut aussi (60 Ko au plus)
 ROUTE_RACCOURCI = "/api/raccourci/"    # 1.0.61 : appels des raccourcis Siri (jeton par raccourci)
 MAX_RACCOURCI = 2048                   # corps d'un appel de raccourci (raccourcis.CORPS_MAX)
+ROUTE_CONFIG = "/api/configuration"    # 1.0.73 : lire un fichier de configuration (preuve forte AVANT de lire un corps de plus de 64 Ko)
+MAX_CONFIG = 512 * 1024
 MAX_CONNEXIONS = 64                    # connexions traitées en même temps (le reste attend un peu, puis 503)
 MAX_PAR_IP = 8                         # connexions ouvertes par adresse (1.0.49 : 16 -> 8)
 MAX_PAR_IP_LOCAL = 24                  # 127.0.0.1 : l'écran (Chromium ouvre jusqu'à 6 connexions + le flux), la CLI, et,
@@ -226,7 +230,9 @@ class Handler(BaseHTTPRequestHandler):
                 # 1.0.49 (A49-01) : « relais » = arrivé sur l'écoute dédiée au relais. « relaye » (en-têtes de relais
                 # présents, que n'importe qui peut écrire) ne sert qu'à RESTREINDRE, jamais à choisir un budget.
                 "relais": relais_fiable,
-                "tailscale": authmod.est_tailscale(client), "tailscale_login": login or None}
+                "tailscale": authmod.est_tailscale(client), "tailscale_login": login or None,
+                # 1.0.73 : genre d'appareil (liste fermée, connexions.py) et bon de double confirmation (bons.py)
+                "appareil": appareil_de(self.headers.get("User-Agent")), "bon": self.headers.get("X-YDZ-Bon")}
 
     def _cookie(self, name):
         try:
@@ -305,8 +311,10 @@ class Handler(BaseHTTPRequestHandler):
         except ApiError as ex:
             return self._send(ex.status, ex.body())
         # l'écran local / une session ont droit à 8 flux, les autres (signature) à 2 au plus
-        prioritaire = bool(ctx.get("local") or node.hub.auth.valid(ctx.get("token")))
-        q = node.events.subscribe(prioritaire)
+        session = None if ctx.get("local") or ctx.get("sig") else ctx.get("token")
+        prioritaire = bool(ctx.get("local") or session)
+        # 1.0.73 : les pages d'un téléphone ouvrent maintenant ce flux (voir api.js) : elles laissent toujours deux places à l'écran de la tour
+        q = node.events.subscribe(prioritaire) if ctx.get("local") or node.events.listeners < node.events.MAX_CLIENTS - 2 else None
         if q is None:
             return self._send(503, {"erreur": "Trop d'écrans connectés en même temps.", "code": "occupe"})
         self.close_connection = True
@@ -318,18 +326,46 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self._secu()
             self.end_headers()
-            self._event("etat", self._etat_pour(ctx, node.hub.snapshot(node.status())))
+            loin = bool(ctx.get("relaye") or ctx.get("tailscale"))
+            etat = self._etat_pour(ctx, node.hub.snapshot(node.status()))
+            self._event("etat", etat)
+            # 1.0.73 : une page qui sait lire les écarts ne reçoit que ce qui change (ecarts.py). L'écran de la tour (EventSource, sur la machine même)
+            # et les anciennes pages reçoivent toujours l'état entier : l'écran à chaque fois, les autres toutes les 3 secondes au plus.
+            suivi = Suivi(etat, time.monotonic(), loin, node.sys.now) if session and self.headers.get("X-YDZ-Flux") == "ecarts" else None
+            dit = time.monotonic()
             while not node.stop.is_set():
                 if ctx.get("ecran"):
                     node.hub.ecran_vivant.signe_de_vie()          # 1.0.68 : la télécommande sait si l'écran est là
+                # 1.0.73 : la session est revue avant CHAQUE envoi : verrouillée, expirée ou fermée de loin, le flux s'arrête aussitôt.
+                # La regarder ne la prolonge pas.
+                if session and not node.hub.auth.valid(session):
+                    break
                 try:
-                    kind, data = q.get(timeout=15)
-                    if kind != "etat" and node.hub.invites.concerne(ctx):
+                    kind, data = q.get(timeout=min(2.0, suivi.delai(time.monotonic())) if suivi else 15)
+                    if session and not node.hub.auth.valid(session):
+                        break
+                    if kind == "etat" and suivi:
+                        suivi.nouveau(self._etat_pour(ctx, data))
+                    elif kind == "etat" and session and time.monotonic() - dit < 3:
+                        continue
+                    elif kind != "etat" and node.hub.invites.concerne(ctx):
                         continue                                  # 1.0.68 : ni notification ni tâche pour les invités
-                    self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
+                    else:
+                        dit = time.monotonic() if kind == "etat" else dit
+                        self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
                 except queue.Empty:
-                    self.wfile.write(b": ping\n\n")
-                    self.wfile.flush()
+                    if not suivi:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                if suivi:
+                    mono = time.monotonic()
+                    d = suivi.a_dire(mono)
+                    if d:
+                        self._event("ecart", d)
+                    elif mono - suivi.signe >= BATTEMENT_S:
+                        suivi.signe = mono
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
         except (OSError, ValueError):
             pass
         finally:
@@ -472,7 +508,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return self._send_raccourci(*refus)
             vignette = bool(RE_VIGNETTE.fullmatch(urlsplit(self.path).path))
-            limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_VIGNETTE if vignette else MAX_BODY
+            config = urlsplit(self.path).path == ROUTE_CONFIG and n > MAX_BODY
+            limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_VIGNETTE if vignette else MAX_CONFIG if config else MAX_BODY
             if n < 0 or n > limite:
                 self.close_connection = True
                 return self._send(413, {"erreur": "Photo trop lourde (12 Mo au plus)." if photo else
@@ -493,6 +530,11 @@ class Handler(BaseHTTPRequestHandler):
                 node = self.server.node
                 from .node import refus_preuve_forte
                 code, corps = refus_preuve_forte(node, "installer un paquet")
+                return self._send(code, corps)
+            if config and n <= limite and not self._config_autorisee():
+                self.close_connection = True
+                from .node import refus_preuve_forte
+                code, corps = refus_preuve_forte(self.server.node, "importer une configuration")
                 return self._send(code, corps)
             corps = self._lire_corps(n) if n else b""
             if corps is None:
@@ -531,6 +573,7 @@ class Handler(BaseHTTPRequestHandler):
         ctx = self._ctx(b"")
         try:
             self._autorisation = node.hub.raccourcis.controler(self.headers.get("Authorization"), action, ctx)
+            node.hub.connexions.noter("jeton_usage", infos_connexion(ctx), nom=self._autorisation.nom)      # 1.0.73 : compté par heure
         except ApiError as ex:
             return ex.status, ex.body()
         return None
@@ -567,6 +610,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         from .node import preuve_forte
         return preuve_forte(node, ctx, activite=False)
+
+    def _config_autorisee(self):
+        """1.0.73 : un fichier de configuration se lit avec une session ouverte par le code (ou la CLI root), relayée ou non."""
+        node = self.server.node
+        from .node import preuve_forte
+        return bool(node.hub) and preuve_forte(node, self._ctx(b""), activite=False)
 
     def _origine_relayee(self, origin):
         """Derrière tailscale serve (relais sur la machine), le navigateur parle à forge.tailXXXX.ts.net :

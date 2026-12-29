@@ -233,7 +233,11 @@ const texteDe = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textCon
     await d.locator('.ag-mission').screenshot({ path: path.join(CAPTURES, 'demo-accomplie.png') });
     // démo : moins de deux agents libres (Docteur travaille déjà en démo ; on retire Pixel) → le bouton l'explique
     await d.click('[data-action="ag-mission-effacer"]'); await pause(400);
-    await d.evaluate(async () => { const api = await import('/js/api.js'); const eq = (await api.lire('/api/agents')).equipe; await api.agir('/api/agents', { action: 'supprimer', id: eq.find((a) => a.nom === 'Pixel').id }); });
+    // 1.0.73 : retirer un agent qui a une mémoire demande un second geste (tenir le bouton 2 secondes)
+    const retrait = d.evaluate(async () => { const api = await import('/js/api.js'); const eq = (await api.lire('/api/agents')).equipe; await api.agir('/api/agents', { action: 'supprimer', id: eq.find((a) => a.nom === 'Pixel').id }); });
+    const tenir = await Promise.race([d.waitForSelector('[data-tenir]', { timeout: 8000 }).catch(() => null), retrait.then(() => null)]);
+    if (tenir) { const b = await tenir.boundingBox(); await d.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await d.mouse.down(); await pause(2300); await d.mouse.up(); }
+    await retrait;
     await d.waitForFunction(() => document.querySelector('.ag-mission-btn')?.getAttribute('aria-disabled') === 'true', null, { timeout: 8000 }).catch(() => {});
     const dz = await d.evaluate(() => ({ dis: document.querySelector('.ag-mission-btn').getAttribute('aria-disabled'), txt: document.querySelector('.ag-mission-btn small').textContent }));
     verifier('Z3', dz.dis === 'true' && /deux agents libres/.test(dz.txt), 'démo : moins de deux agents libres, le bouton l\'explique', dz.txt);

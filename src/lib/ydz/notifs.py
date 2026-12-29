@@ -81,6 +81,9 @@ TYPES = [
     # 1.0.72 : éteint par défaut ; le bulletin, lui, ne part que si tu l'as allumé dans sa page
     ("echeance", "Missions à finir", "La veille et le jour même, une mission avec une date limite (Scène et fun › Missions).", False),
     ("bulletin", "Bulletin des agents", "Le soir à 19 h, ce que les agents ont vu dans la journée, si tu l'as allumé (Scène et fun › Bulletin).", True),
+    # 1.0.73 : éteints par défaut
+    ("sonde", "Sondes de disponibilité", "Une de tes cibles (box, NAS, site) ne répond plus, puis répond de nouveau (Labo › Sondes).", False),
+    ("wifi_noeud", "Pi qui décroche", "Un Pi perd le contact 4 fois en une heure : son Wi-Fi est peut-être instable. Une par jour et par Pi au plus.", False),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -103,6 +106,7 @@ TITRES = {
     "meteo": "Météo", "resume_soir": "Résumé du soir",
     "jeux_serveur": "Serveur de jeu", "jeux_lenteur": "Serveur de jeu lent", "jeux_monde": "Archives des mondes",
     "routine": "Routines", "echeance": "Missions à finir", "bulletin": "Bulletin des agents",
+    "sonde": "Sondes", "wifi_noeud": "Pi qui décroche",
 }
 
 
@@ -146,7 +150,7 @@ class Limiteur:
                "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
                "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6, "meteo": 3, "resume_soir": 2,
                "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3, "routine": 6, "routine_alerte": 4, "routine_heure": 6,
-               "echeance": 2, "bulletin": 1}
+               "echeance": 2, "bulletin": 1, "sonde": 6, "wifi_noeud": 3}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -184,7 +188,7 @@ class Limiteur:
             return "routine_heure"
         if type_ == "routine" and niveau == "warn":      # 1.0.71 : « en pause », « tout est suspendu » : une routine bavarde ne les fait pas taire
             return "routine_alerte"
-        if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde", "routine", "echeance", "bulletin"):      # 1.0.70 : idem
+        if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde", "routine", "echeance", "bulletin", "sonde", "wifi_noeud"):      # 1.0.70 : idem
             return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
