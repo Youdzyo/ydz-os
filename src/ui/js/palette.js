@@ -13,7 +13,7 @@ import { ouvrirParler } from "./vues/parler.js";              // 1.0.61 : « Par
 
 const PAGES = [
   ["accueil", "Accueil", "house"], ["apps", "Apps", "layout-grid"], ["stockage", "Stockage", "hard-drive"],
-  ["reseau", "Réseau", "network"], ["agents", "Agents", "bot"], ["iphone", "iPhone", "smartphone"],
+  ["reseau", "Réseau", "network"], ["agents", "Agents", "bot"], ["routines", "Routines", "workflow"], ["iphone", "iPhone", "smartphone"],
   ["terminal", "Terminal", "terminal"], ["historique", "Historique", "activity"], ["reglages", "Réglages", "settings"],
 ];
 // (id de section, libellé) — doit rester aligné avec SECTIONS de vues/reglages.js
@@ -40,6 +40,8 @@ function cibles() {
   for (const [nom, icone, o] of [["Liste de courses", "shopping-basket", "courses"], ["Pomodoro", "timer", "pomodoro"], ["Anniversaires et dates", "cake", "dates"], ["Météo sur 7 jours, soleil et lune", "cloud-sun", "meteo"], ["Alertes gel, pluie, canicule", "umbrella", "meteo"], ["Résumé du soir", "bell", "soir"], ["Exporter les rappels (.ics)", "calendar", "dates"]]) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = `#/quotidien/${o}`; } });
   // 1.0.70 : la page « Serveurs de jeu », s'il y en a un
   if (S.etat?.jeux) for (const [nom, icone, o] of [["Serveurs de jeu", "gamepad-2", "serveur"], ["Joueurs, liste blanche, temps de jeu", "users", "joueurs"], ["Archives des mondes Minecraft", "archive", "mondes"], ["Arrêt automatique et réveil du serveur", "moon", "reglages"]]) t.push({ cat: "Jeu", nom, icone, aller: () => { location.hash = `#/jeux/${o}`; } });
+  // 1.0.71 : la page « Routines »
+  for (const [nom, icone, o] of [["Automatisations (si… alors…)", "zap", "autos"], ["Présence de mon téléphone, mode Absent automatique", "smartphone", "presence"], ["Sauvegarde de la nuit", "moon", "pc"], ["Réveiller ou éteindre le PC à heure fixe", "laptop", "pc"], ["Archive des photos du cadre", "images", "pc"]]) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = `#/routines/${o}`; } });
   t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64

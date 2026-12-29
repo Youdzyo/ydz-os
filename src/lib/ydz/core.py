@@ -5,6 +5,24 @@ import secrets
 import threading
 
 
+# 1.0.71 (B71-01) : ce qui s'écrit pendant ce contexte (journaux, alertes, tâches) partira avec « Effacer » (Hub.oublier_effacables). La
+# marque gardée (« m ») ne dit pas pourquoi, et aucune route ne la montre.
+_contexte = threading.local()
+
+
+def effacable():
+    return getattr(_contexte, "oui", False)
+
+
+@contextlib.contextmanager
+def avec_marque(oui):
+    avant, _contexte.oui = effacable(), bool(oui)
+    try:
+        yield
+    finally:
+        _contexte.oui = avant
+
+
 class ApiError(Exception):
     """Erreur renvoyée telle quelle au client : {"erreur": message, "code": code}."""
 
@@ -72,6 +90,7 @@ class Task:
         self.lines = []
         self.start = tasks.sys.now()
         self.end = None
+        self.eph = effacable()
 
     def log(self, text):
         for line in str(text or "").splitlines():
@@ -119,7 +138,8 @@ class Tasks:
 
         def run():
             try:
-                t.message = fn(t) or "Terminé."
+                with avec_marque(t.eph):
+                    t.message = fn(t) or "Terminé."
                 t.state = "ok"
             except ApiError as ex:
                 t.state, t.message = "erreur", ex.message
@@ -158,6 +178,16 @@ class Tasks:
     def list(self):
         with self.lock:
             return [t.as_dict() for t in reversed(self.items)]
+
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : les tâches marquées ; une tâche en cours ou à peine finie reste (la surveillance des apps s'en sert), sans son heure."""
+        with self.lock:
+            now = self.sys.now()
+            for t in [t for t in self.items if t.eph and (avant is None or t.start < avant)]:
+                if t.end is not None and t.end < now - 180:
+                    self.items.remove(t)
+                else:
+                    t.start, t.end = now, now if t.end is not None else None
 
     def busy(self):
         with self.lock:

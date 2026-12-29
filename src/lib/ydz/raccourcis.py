@@ -124,6 +124,7 @@ PERMISSIONS = (
      False),
     ("jeux", "Serveur Minecraft", "« Démarre le serveur Minecraft » : le démarrer, rien d'autre. Jamais l'arrêter ni lui donner une commande.",
      False),
+    ("routines", "Routines", "Lancer une de tes routines, si elle est marquée « par un raccourci ». Jamais en créer ni en changer.", False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
 )
@@ -132,21 +133,21 @@ NOMS_PERMISSIONS = {p[0]: p[1] for p in PERMISSIONS}
 # Route -> permission requise. LISTE FERMÉE (la même expression est dans node.py).
 ACTIONS = {"etat": "etat", "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
            "musique": "musique", "reveiller_pc": "reveiller_pc", "message": "message", "veilleuse": "ecran",
-           "courses": "courses", "jeu_demarrer": "jeux", "parler": "parler"}
+           "courses": "courses", "jeu_demarrer": "jeux", "routine": "routines", "parler": "parler"}
 CHAMPS = {"etat": set(), "mode": {"mode", "duree"}, "minuteur": {"minutes", "nom"}, "minuteur_arreter": set(),
           "musique": {"commande"}, "reveiller_pc": set(), "message": {"texte", "minutes"},
-          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "jeu_demarrer": set(), "parler": {"texte"}}
+          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "jeu_demarrer": set(), "routine": {"nom"}, "parler": {"texte"}}
 # Exemple de corps JSON pour le mode d'emploi (l'interface les affiche tels quels).
 EXEMPLES = {"etat": {}, "mode": {"mode": "cinema", "duree": "3h"}, "minuteur": {"minutes": 10, "nom": "Pâtes"},
             "minuteur_arreter": {}, "musique": {"commande": "pause"}, "reveiller_pc": {},
             "message": {"texte": "À table !", "minutes": 5}, "veilleuse": {"minutes": 30},
-            "courses": {"article": "Lait", "quantite": "2 litres"}, "jeu_demarrer": {},
+            "courses": {"article": "Lait", "quantite": "2 litres"}, "jeu_demarrer": {}, "routine": {"nom": "Bonne nuit"},
             "parler": {"texte": "mode cinéma pendant 3 heures"}}
 LIBELLES_ACTIONS = {"etat": "État de la tour", "mode": "Changer de mode", "minuteur": "Lancer un minuteur",
                     "minuteur_arreter": "Arrêter le minuteur", "musique": "Musique de la tour",
                     "reveiller_pc": "Réveiller le PC", "message": "Message sur l'écran",
                     "veilleuse": "Veilleuse de l'écran", "courses": "Ajouter à la liste de courses",
-                    "jeu_demarrer": "Démarrer le serveur Minecraft", "parler": "Parler à la tour"}
+                    "jeu_demarrer": "Démarrer le serveur Minecraft", "routine": "Lancer une routine", "parler": "Parler à la tour"}
 COMMANDES_MUSIQUE = ("lecture", "pause", "suivant")
 LIBELLES_CANAL = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
 
@@ -172,6 +173,11 @@ def entier(v, lo, hi):
 def erreur(status, message, code, **extra):
     """ApiError dont le corps porte aussi « texte » (ce que Siri lira) et ok: false."""
     return ApiError(status, message, code, ok=False, texte=message, **extra)
+
+
+def origine_jeton(az):
+    """1.0.71 : l'origine que gardent les effets d'un jeton (routines.py) : lequel, et ce qu'il a le droit de faire."""
+    return ("jeton:%s:%s" % (az.id, ",".join(sorted(az.permissions))),)
 
 
 class Autorisation:
@@ -1144,7 +1150,8 @@ class Raccourcis:
                 raise erreur(403, "Le mode Vacances se quitte depuis l'interface de la tour : rien n'a été fait.",
                              "vacances_interface")
             try:
-                r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client)
+                r = hub.modes.agir({"mode": mode, "duree": duree} if duree is not None else {"mode": mode}, client=client,
+                                   par=("ecran",) if az is None else origine_jeton(az))      # 1.0.71 (A71-15)
             except ApiError as ex:
                 raise erreur(ex.status, ex.message, ex.code)
             self._publier()
@@ -1168,7 +1175,7 @@ class Raccourcis:
                 raise erreur(400, "« commande » : lecture, pause ou suivant.", "commande")
             return self._musique(c)
         if action == "reveiller_pc":
-            return self._reveiller_pc()
+            return self._reveiller_pc(az)
         if action == "message":
             return self._message(b.get("texte"), b.get("minutes"), client, az)
         if action == "veilleuse":
@@ -1179,6 +1186,13 @@ class Raccourcis:
             return self._courses([{"nom": b.get("article"), "quantite": b.get("quantite")}], client)
         if action == "jeu_demarrer":
             return self._jeu_demarrer(az)
+        if action == "routine":                                # 1.0.71 : seulement une routine marquée ; jamais par « Parler à la tour »
+            try:
+                texte = hub.routines.par_jeton(b.get("nom"), az.id if az is not None else "?", ("ecran",) if az is None else origine_jeton(az))
+            except ApiError as ex:
+                raise erreur(ex.status, ex.message, ex.code)
+            self._publier()
+            return self._rep(texte, "routine lancée")
         raise erreur(404, "Action inconnue.", "inconnu")
 
     def _jeu_demarrer(self, az=None):
@@ -1308,11 +1322,17 @@ class Raccourcis:
         return self._rep("C'est affiché sur l'écran de la tour." if plus["affiche"] else
                          "Message gardé : l'écran le montrera quand il sera allumé et libre.", "message sur l'écran")
 
-    def _veilleuse(self, minutes, eteindre, client, az=None):
+    def veilleuse_par(self, a, qui):
+        """1.0.71 (B71-08, routines.py) : la veilleuse d'une routine que Justin n'a pas lancée lui-même : mêmes budgets qu'un jeton, 60 minutes
+        au plus, à la teinte et à la force que Justin a choisies. `qui` : un jeton, ou une sorte de cause."""
+        self._veilleuse(max(m for m in VEILLEUSE_JETON if m <= max(a["minutes"], min(VEILLEUSE_JETON))), False, None, Autorisation(qui, "", ()),
+                        {"teinte": a["teinte"], "intensite": a["intensite"]})
+
+    def _veilleuse(self, minutes, eteindre, client, az=None, plus=None):
         """1.0.68 : la seule chose que la permission « ecran » permet. Elle allume l'écran, même la nuit. A68-05 : par un jeton,
         15, 30 ou 60 minutes, quatre allumages par heure. B68-02 : la nuit, un budget PROPRE aux jetons (4 allumages et 2 heures de
         lumière par nuit, tous jetons confondus) ; jamais celui des minuteurs et de « Réveiller l'écran » (horloge.py)."""
-        corps = {"action": "veilleuse_arreter"} if eteindre else {"action": "veilleuse"}
+        corps = {"action": "veilleuse_arreter"} if eteindre else dict({"action": "veilleuse"}, **(plus or {}))
         if minutes is not None:
             corps["minutes"] = minutes
         with self.lock:                                    # compter puis allumer d'un seul tenant : deux appels ne se croisent pas
@@ -1370,9 +1390,9 @@ class Raccourcis:
         return "%d article%s à acheter : %s%s." % (len(l), "s" * (len(l) > 1), ", ".join(noms[:12]),
                                                    " et %d autre%s" % (reste, "s" * (reste > 1)) if reste > 0 else "")
 
-    def _reveiller_pc(self):
+    def _reveiller_pc(self, az=None):
         try:
-            self.hub.wol.wake("pc")
+            self.hub.wol.wake("pc", origine=("ecran",) if az is None else origine_jeton(az))
         except ApiError as ex:
             raise erreur(502 if ex.status >= 500 else ex.status, "Le réveil du PC n'a pas pu partir (réseau coupé ?).",
                          ex.code)
@@ -1534,7 +1554,7 @@ class Raccourcis:
         if ident == "musique":
             return self._musique(det["commande"])
         if ident == "reveiller_pc":
-            return self._reveiller_pc()
+            return self._reveiller_pc(az)
         if ident == "message":
             return self._message(det["texte"], None, client, az)
         if ident == "veilleuse":

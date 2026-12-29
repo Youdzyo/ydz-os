@@ -194,7 +194,7 @@ const DEBORDE = (largeur) => ({
     await p.goto(`${B}/#/reglages/sauvegarde`);
     await p.waitForSelector('[data-cle="sv-etat"]', { timeout: 8000 }).catch(() => {});
     r = await p.evaluate(() => ({ t: document.querySelector('[data-cle="sv-etat"]')?.innerText || '', btn: !!document.querySelector('[data-action="sv-verifier"]') }));
-    verifier('R8', /Dernière sauvegarde : aujourd'hui à \d\d:\d\d, vérifiée/.test(r.t) && /Vérification\s+vérifiée/.test(r.t) && r.btn,
+    verifier('R8', /Dernière sauvegarde : (aujourd'hui|hier) à \d\d:\d\d, vérifiée/.test(r.t)   /* la démo date la sauvegarde de 5 h plus tôt : « hier » entre minuit et 5 h */ && /Vérification\s+vérifiée/.test(r.t) && r.btn,
       'Sauvegarde : « Dernière sauvegarde : aujourd\'hui à …, vérifiée », bouton « Vérifier maintenant »', r.t.slice(0, 120).replace(/\n/g, ' '));
     // accueil : bande de suivi (sauvegarde) ; l'inconnu a été reconnu : plus de pastille
     await p.goto(`${B}/#/`);

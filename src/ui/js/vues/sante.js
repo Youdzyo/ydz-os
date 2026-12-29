@@ -27,8 +27,8 @@ const ETATS = { probleme: ["circle-x", "crit", "problème"], surveiller: ["trian
   info: ["info", "", "pour info"], ok: ["circle-check", "ok", "bon"] };
 const ORDRE = ["probleme", "surveiller", "non_verifie", "info", "ok"];
 const GENRES = { sauvegarde: "hard-drive-upload", verification: "shield-check", installation: "download", recherche: "refresh-cw", debit: "gauge", rapport: "chart-column",
-  reveil: "bell-ring", minuteur: "timer", rappel: "list-todo", mission: "bot", mode: "moon", anniversaire: "cake", resume: "bell", donnees: "signal", stockage: "hard-drive", integrite: "shield-check", paquets: "package", jeu: "gamepad-2" };
-const PAGES = /^(sante|apps|reseau|agents|quotidien(\/[a-z]{1,12})?|jeux(\/[a-z]{1,12})?|rapport(\/semaine)?|reglages\/[a-z-]{1,24})$/;
+  reveil: "bell-ring", minuteur: "timer", rappel: "list-todo", mission: "bot", mode: "moon", anniversaire: "cake", resume: "bell", donnees: "signal", stockage: "hard-drive", integrite: "shield-check", paquets: "package", jeu: "gamepad-2", routine: "workflow", pc: "laptop" };
+const PAGES = /^(sante|apps|reseau|agents|quotidien(\/[a-z]{1,12})?|jeux(\/[a-z]{1,12})?|routines(\/[a-z]{1,12})?|rapport(\/semaine)?|reglages\/[a-z-]{1,24})$/;
 
 function quand(t, avecJour = true) {
   if (!fini(t) || t <= 0) return "–";

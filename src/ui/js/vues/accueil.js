@@ -21,6 +21,7 @@ import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites
 import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
 import { joursMeteo, bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { pageJeux } from "../jeux.js";                                          // 1.0.70
+import { pageRoutines, boutonEcran, bandeRoutines } from "../routines.js";      // 1.0.71
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
@@ -294,7 +295,7 @@ function tuilePC(p) {
     <div class="tuile-corps">
       <span class="pc-ecran ${ton}">${ic(etat ? "monitor" : "monitor-off")}</span>
       <div><b class="chiffre moyen">${etat ? "Allumé" : etat === false ? "Éteint" : "Inconnu"}</b>
-      <p>${p && etat !== null ? depuis(p.depuis) : "adresse IP à régler"}</p></div>
+      <p>${p && etat !== null ? (p.depuis ? depuis(p.depuis) : "") : "adresse IP à régler"}</p></div>
     </div>
     <span class="tuile-pied">${etat ? "Il répond sur le réseau" : etat === false ? "Réveil possible depuis l'appli" : "—"}</span>
   </div>`;
@@ -688,6 +689,9 @@ function coinEcran(e, page) {
   return mode || inv ? `<div class="mode-ecran">${inv}${mode}</div>` : "";
 }
 
+/** 1.0.71 : un bouton « Routines » de plus sur l'écran, seulement si une routine est marquée pour lui. */
+const avecRoutines = (b, e) => (b.boutons !== undefined ? { ...b, boutons: b.boutons + boutonEcran(e) } : b);
+
 function rendreAffichage(e, tete) {
   const a = e.affichage || {};
   if (deNuit(e)) return vueNuit(e, a);
@@ -725,12 +729,14 @@ function rendreAffichage(e, tete) {
     ? pagePomodoro(e)
     : liste[page] === "jeux"
     ? pageJeux(e)
+    : liste[page] === "routines"
+    ? pageRoutines(e)
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-       ${bandeTableau(e, true, bandeEcran(e))}
+       ${bandeTableau(e, true, avecRoutines(bandeEcran(e), e))}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+    ${["matin", "invites", "musique", "jour", "courses", "pomodoro", "jeux", "routines"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -816,6 +822,7 @@ export default {
     ${bandeHorloge(e)}
     ${bandeRappels(e)}
     ${bandeJournee(e)}
+    ${bandeRoutines(e)}
     ${bandeTableau(e)}
     ${bandeModes(e)}
     ${bandeParler()}

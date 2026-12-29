@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.71 | Routines et automatisations | [PDF](1.0.71/YDZ-OS-1.0.71.pdf) |
 | 1.0.70 | Jeux et Minecraft | [PDF](1.0.70/YDZ-OS-1.0.70.pdf) |
 | 1.0.69 | Quotidien | [PDF](1.0.69/YDZ-OS-1.0.69.pdf) |
 | 1.0.68 | Écran vivant | [PDF](1.0.68/YDZ-OS-1.0.68.pdf) |

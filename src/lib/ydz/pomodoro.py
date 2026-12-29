@@ -69,7 +69,8 @@ class Pomodoro:
             if m.etat()["id"] != "normal":
                 return
             fin = int(self.sys.now()) + duree_s + MARGE_S
-            m.imposer("travail", fin=fin, duree="heure", plus={CLE_MODE: {"fin": fin}})
+            # 1.0.71 : l'écran sans code peut lancer une séance : une automatisation saura d'où vient ce mode
+            m.imposer("travail", fin=fin, duree="heure", plus={CLE_MODE: {"fin": fin}}, par=("ecran",))
             self.pose = m.version
 
     def _rendre_mode(self):
@@ -80,7 +81,7 @@ class Pomodoro:
             if pose is None:
                 return
             if m.version == pose and m.etat()["id"] == "travail":
-                m.imposer("normal", plus={CLE_MODE: None})
+                m.imposer("normal", plus={CLE_MODE: None}, par=("ecran",))
             else:
                 self.state.set(CLE_MODE, None)
 
@@ -107,7 +108,7 @@ class Pomodoro:
         with m.lock:
             e = m.etat()
             if isinstance(d, dict) and e["id"] == "travail" and e["fin"] is not None and e["fin"] == d.get("fin"):
-                m.imposer("normal", plus={CLE_MODE: None})
+                m.imposer("normal", plus={CLE_MODE: None}, par=("ecran",))
             else:
                 self.state.set(CLE_MODE, None)
 

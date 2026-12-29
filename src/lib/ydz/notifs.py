@@ -76,6 +76,8 @@ TYPES = [
     ("jeux_lenteur", "Serveur de jeu lent", "Le serveur Minecraft n'arrive plus à suivre, si tu as allumé cette alerte (Serveurs de jeu). Une par "
                                             "heure au plus.", True),
     ("jeux_monde", "Archives des mondes", "L'archive programmée d'un monde Minecraft, ou celle d'avant une mise à jour, a échoué.", True),
+    # 1.0.71 : rien ne part sans une routine ou une automatisation de Justin
+    ("routine", "Routines", "Ce qu'une de tes routines t'envoie, ou une automatisation mise en pause (Routines).", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -97,6 +99,7 @@ TITRES = {
     "app_suivi": "Suivi des apps",
     "meteo": "Météo", "resume_soir": "Résumé du soir",
     "jeux_serveur": "Serveur de jeu", "jeux_lenteur": "Serveur de jeu lent", "jeux_monde": "Archives des mondes",
+    "routine": "Routines",
 }
 
 
@@ -139,7 +142,7 @@ class Limiteur:
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
                "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
                "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6, "meteo": 3, "resume_soir": 2,
-               "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3}
+               "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3, "routine": 6, "routine_alerte": 4, "routine_heure": 6}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -173,7 +176,11 @@ class Limiteur:
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("alimentation", "stockage", "integrite", "app_suivi", "meteo", "resume_soir"):      # 1.0.66 : chacune son budget, jamais pris aux autres
             return type_
-        if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde"):      # 1.0.70 : idem
+        if type_ == "routine" and a.get("reserve"):      # 1.0.71 (B71-11) : une routine à l'heure : personne d'autre ne peut prendre sa place
+            return "routine_heure"
+        if type_ == "routine" and niveau == "warn":      # 1.0.71 : « en pause », « tout est suspendu » : une routine bavarde ne les fait pas taire
+            return "routine_alerte"
+        if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde", "routine"):      # 1.0.70 : idem
             return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
@@ -210,6 +217,11 @@ class Notifications:
         self.recentes = collections.deque(maxlen=15)   # dernières alertes (en mémoire), pour l'interface
         self.erreur = {}                                # canal -> dernière erreur d'envoi
 
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : les alertes récentes marquées."""
+        for x in [x for x in list(self.recentes) if x.get("m") and (avant is None or (x["t"] or 0) < avant)]:
+            self.recentes.remove(x)
+
     # --- réglages --------------------------------------------------------------------------------
     def reglages(self):
         r = dict(self.state.get("notifications") or {})
@@ -234,7 +246,7 @@ class Notifications:
             "ntfy": {"actif": r["ntfy_actif"], "sujet": r["ntfy_sujet"], "serveur": r["ntfy_serveur"],
                      "erreur": self.erreur.get("ntfy")},
             "types": [{"id": i, "nom": n, "description": d, "actif": r["types"][i]} for i, n, d, _ in TYPES],
-            "recentes": list(self.recentes)[::-1],
+            "recentes": [{k: v for k, v in x.items() if k != "m"} for x in list(self.recentes)[::-1]],
         }
 
     def regler(self, b):
@@ -316,8 +328,8 @@ class Notifications:
 
     # --- relais (appelé par Hub.alerte pour chaque alerte) ------------------------------------------
     def relayer(self, a):
-        self.recentes.append({"t": a.get("heure"), "type": a.get("type"), "niveau": a.get("niveau"),
-                              "texte": a.get("texte")})
+        self.recentes.append(dict({"t": a.get("heure"), "type": a.get("type"), "niveau": a.get("niveau"),
+                                   "texte": a.get("texte")}, **({"m": 1} if a.get("m") else {})))
         r = self.reglages()
         canaux = self._canaux(r)
         if not canaux or not r["types"].get(a.get("type"), a.get("type") == "test"):

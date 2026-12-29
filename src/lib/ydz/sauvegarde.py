@@ -46,6 +46,8 @@ DONNEES_APPS = "/var/lib/ydz/donnees"
 EXCLUS = ("/var/lib/ydz/sauvegardes", "/var/lib/ydz/tmp", "/var/lib/ydz/cache",
           "/var/lib/ydz/jeton-local", "/var/lib/ydz/cle-pc", "/var/lib/ydz/cle-pc.pub",
           "/var/lib/ydz/cadre-photo",       # 1.0.60 (A60-01) : photos du cadre (jusqu'à 2 Go) : hors de la sauvegarde
+          "/var/lib/ydz/presence.json",     # 1.0.71 : « effacer l'historique » doit être vrai partout
+          "/var/lib/ydz/routines-journal.json",
           "/var/lib/ydz/mondes")            # 1.0.70 : archives des mondes (plusieurs Go) ; le monde lui-même : « données des apps »
 DOSSIERS_CACHE = ("cache", ".cache", "__pycache__")
 DOSSIER_PC = "C:\\YDZ-Sauvegardes"
@@ -344,6 +346,8 @@ def exclu(chemin, inclure_donnees=False):
     for e in EXCLUS + (() if inclure_donnees else (DONNEES_APPS,)):
         if chemin == e or chemin.startswith(e + "/"):
             return True
+    if chemin.endswith(".ydz-tmp"):              # 1.0.71 (A71-12) : reste d'une écriture coupée net : une vieille copie d'un fichier peut-être exclu
+        return True
     return any(p in DOSSIERS_CACHE for p in chemin.split("/"))
 
 
@@ -785,6 +789,13 @@ class Sauvegarde:
             if self._essaye == jour and self._essai is not None and m < self._essai:
                 return
             self._essaye = jour
+            pa = getattr(self.hub, "pc_auto", None)
+            recente = pa.deja_faite() if pa else None       # 1.0.71 (A71-03) : la sauvegarde de la nuit vient de la faire
+            if recente:
+                self._jour, self._essai = jour, None
+                self.hub.activite.auto("Sauvegarde de %s sautée : celle de %s suffit" % (r["heure"], time.strftime("%H:%M", time.localtime(recente))),
+                                       categorie="sauvegarde")
+                return
             if not self.pc_allume(r):
                 self._essai = m + 60
                 return

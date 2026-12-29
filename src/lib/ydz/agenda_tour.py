@@ -146,6 +146,17 @@ class AgendaTour:
             (s["redemarrage_prochain"], "Redémarrage du serveur Minecraft", "s'il tourne ; les joueurs sont prévenus", "reglages"),
             (s["mondes"]["prochaine"], "Archive du monde Minecraft", "", "mondes")) if t]
 
+    def _routines(self, now):
+        """1.0.71 : routines et automatisations à heure dite (jamais leur nom), et ce qui est prévu pour le PC. La présence n'y est pas."""
+        h, a, pc = self.hub.routines, self.hub.automatismes, self.hub.pc_auto.status()
+        out = [(h.prochaine(r), "routine", "Routine programmée", "", "routines") for r in h.liste()]
+        out += [(a.echeance(x["declencheur"], True), "routine", "Automatisation programmée", "", "routines/autos") for x in a.actives()
+                if x["declencheur"]["type"] in ("heure", "soleil")]
+        out += [(pc[q]["prochaine"], "pc", titre, detail, "routines/pc") for q, titre, detail in (
+            ("sauvegarde", "Sauvegarde de la nuit", "la tour réveille le PC s'il est éteint"), ("reveil", "Réveil du PC", ""),
+            ("extinction", "Extinction du PC", "seulement s'il est libre"))]
+        return [x for x in out if x[0]]
+
     def _missions(self, now):
         return [(max(p["prochain"], int(now)), "mission", "Mission des agents", "programmée", "agents")
                 for p in self.hub.agents.programmes_publics() if p.get("prochain")]
@@ -177,7 +188,7 @@ class AgendaTour:
         nuit_a, nuit_z = fenetre_nuit(now)
         avec, sans, rates = [], [], []
         toujours = ("stockage", "integrite", "paquets")
-        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_anniversaires", "_soir", "_jeux", "_missions", "_mode", "_donnees",
+        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_anniversaires", "_soir", "_jeux", "_routines", "_missions", "_mode", "_donnees",
                     "_sante"):
             try:
                 lignes = getattr(self, nom)(now)

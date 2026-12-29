@@ -23,6 +23,8 @@ import re
 import threading
 from collections import deque
 
+from .core import effacable
+
 FICHIER = "/var/log/ydz/activite.jsonl"
 GARDER = 2000
 MARGE = 200
@@ -154,6 +156,15 @@ def libelle(node, path, b, d):
                 "liste_ajouter": "Liste blanche : joueur ajouté", "liste_retirer": "Liste blanche : joueur retiré",
                 "liste_activer": "Liste blanche allumée" if b.get("actif") is True else "Liste blanche éteinte",
                 "monde_archiver": "Archive du monde Minecraft lancée", "regler": "Serveurs de jeu : réglages"}.get(a69, "Serveurs de jeu")
+    if path == "/api/routines":                   # 1.0.71 : jamais un nom de routine
+        return {"lancer": "Routine lancée", "arreter": "Routine arrêtée", "suspendre": "Automatisations suspendues" if b.get("actif") is True else
+                "Automatisations reprises", "routine": "Routine modifiée" if "id" in b else "Routine créée", "routine_supprimer": "Routine supprimée",
+                "auto": "Automatisation modifiée" if "id" in b else "Automatisation créée", "auto_supprimer": "Automatisation supprimée",
+                "auto_reprendre": "Automatisation relancée", "journal_effacer": "Journal des routines effacé"}.get(a69, "Routines")
+    if path == "/api/presence":
+        return "Suivi du téléphone : historique effacé" if a69 == "effacer" else "Suivi du téléphone : réglages"
+    if path == "/api/pc-auto":
+        return "Archive des photos lancée" if a69 == "photos_lancer" else "Réveil, extinction et sauvegarde du PC : réglages"
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)
@@ -366,6 +377,8 @@ class Activite:
     # --- écriture ------------------------------------------------------------------------------------
     def ajouter(self, e):
         e = {k: v for k, v in e.items() if v is not None}
+        if effacable():
+            e["m"] = 1
         with self.lock:
             self._vider(int(self.sys.now()) // 60)
             self.lignes.append(e)
@@ -490,4 +503,18 @@ class Activite:
             l = [e for e in l if e.get("type") == "auto"]
         elif filtre == "erreurs":
             l = [e for e in l if not e.get("ok")]
-        return l[::-1][:limite]
+        return [{k: v for k, v in e.items() if k != "m"} for e in l[::-1][:limite]]
+
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : retire les lignes marquées (core.avec_marque), toutes ou celles d'avant l'instant `avant`, sur le disque aussi."""
+        with self.lock:
+            l = [e for e in self.lignes if not e.get("m") or avant is not None and e["t"] >= avant]
+            if len(l) == len(self.lignes):
+                return
+            self.lignes.clear()
+            self.lignes.extend(l)
+            try:
+                self.sys.write(self.chemin, "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in l), mode=0o640)
+                self.n_fichier = len(l)
+            except Exception:                                # noqa: BLE001
+                pass

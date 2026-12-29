@@ -323,7 +323,7 @@ function ligneAppareil(a, nouveaux) {
       <b><span class="appareil-nom">${esc(nomAppareil(a))}</span>${a.moi ? `<em class="etiquette">ce Pi</em>` : ""}${nouveau ? `<em class="etiquette nouveau">nouveau</em>` : ""}${a.prevenir ? `<em class="etiquette suivi" title="Préviens-moi : activé">${ic("bell")}suivi</em>` : ""}</b>
       <small>${esc(a.ip || "–")}<span class="mac">${esc(a.mac.toUpperCase())}</span></small>
     </div>
-    <span class="appareil-etat">${a.en_ligne ? `<i class="voyant ${inconnu ? "warn" : "ok"}"></i>en ligne` : `vu ${ilYA(a.derniere_vue)}`}</span>
+    <span class="appareil-etat">${a.en_ligne ? `<i class="voyant ${inconnu ? "warn" : "ok"}"></i>en ligne` : a.derniere_vue ? `vu ${ilYA(a.derniere_vue)}` : "absent"}</span>
     ${inconnu ? btn("reconnaitre", "C'est à moi", { icone: "check", classe: "reconnaitre", titre: `${nomAppareil(a)} est de la maison`, d: { mac: a.mac } }) : ""}
     ${btn("renommer", "", { icone: "pencil", classe: "rond discret", titre: `Détails de ${nomAppareil(a)}`, d: { mac: a.mac } })}
   </li>`;
@@ -382,7 +382,7 @@ function ouvrirAppareil(a0) {
           <small>${!a.connu ? "Reconnais-le d'abord comme étant de la maison." : plein ? `Déjà ${SUIVIS_MAX} appareils suivis : coupe-le sur un autre d'abord.` : "Une alerte quand il arrive sur le réseau, et quand il en est absent depuis 10 minutes (pas à chaque mise en veille du Wi-Fi)."}</small>
           <p class="avis-suivi">${ic("eye")}${TEXTE_SUIVI}</p></div>`}
         <dl class="fiche compacte">
-          <div><dt>État</dt><dd>${a.en_ligne ? "En ligne" : `Vu ${ilYA(a.derniere_vue)}`}</dd></div>
+          <div><dt>État</dt><dd>${a.en_ligne ? "En ligne" : a.derniere_vue ? `Vu ${ilYA(a.derniere_vue)}` : "Absent"}</dd></div>
           <div><dt>Vu pour la première fois</dt><dd>${date(a.premiere_vue)}</dd></div>
         </dl>
       </div>

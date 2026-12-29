@@ -33,7 +33,7 @@ import secrets
 import threading
 import unicodedata
 
-from .core import ApiError
+from .core import ApiError, effacable
 from .horloge import DEBIT_FENETRE, DEBIT_MAX, RALLUMAGES_NUIT, RE_ID, RE_SALE, REMPLACE, entier
 
 CLE = "ecran_vivant"
@@ -45,8 +45,8 @@ SIRI_MAX, SIRI_TOTAL, SIRI_MINUTES = 2, 4, 15    # messages venus d'un jeton : p
 ATTENTE_MAX_S = 12 * 3600                 # un message que l'écran n'a pas pu montrer : l'expéditeur l'apprend (`non_montres`)
 NON_MONTRES_MAX = 5
 VEILLE_MAX_S = 12 * 3600                  # veille posée par la télécommande : jamais plus longtemps
-PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro", "jeux")     # 1.0.69 ; 1.0.70 : jeux
-PAGES_PRIVEES = ("agenda", "courses", "pomodoro", "jeux")      # jamais en mode Invités
+PAGES_TELE = ("accueil", "cadre", "scene", "agenda", "musique", "veilleuse", "courses", "pomodoro", "jeux", "routines")     # 1.0.69 ; 1.0.70 : jeux ; 1.0.71 : routines
+PAGES_PRIVEES = ("agenda", "courses", "pomodoro", "jeux", "routines")      # jamais en mode Invités
 COMMANDES = ("page", "suivante", "precedente", "auto", "veille", "allumer", "luminosite")
 EVEIL_TELE_S = 10 * 60                    # « rallumer » pendant la nuit de l'écran : 10 minutes
 PAGES_CARROUSEL = ("accueil", "cadre", "scene", "agenda", "meteo", "courses")
@@ -321,7 +321,7 @@ class EcranVivant:
 
     def _pas_montre(self, m):
         """A68-01 : un message jamais affiché : dit à l'expéditeur (page « Écran ») et au journal, sans son texte."""
-        self.non_montres = (self.non_montres + [{"id": m["id"], "texte": m["texte"], "quand": m["recu_t"]}])[-NON_MONTRES_MAX:]
+        self.non_montres = (self.non_montres + [{"id": m["id"], "texte": m["texte"], "quand": m["recu_t"], "eph": m["eph"]}])[-NON_MONTRES_MAX:]
         try:
             self.hub.activite.auto("Message jamais montré : l'écran de la tour est resté éteint ou occupé 12 heures", ok=False,
                                    categorie="ecran", niveau="warn")
@@ -353,7 +353,7 @@ class EcranVivant:
             sc = self.hub.screen
             return {"message": message,
                     "file": [{"id": x["id"], "texte": x["texte"], "minutes": x["minutes"]} for x in self.file if x is not m],
-                    "attente": len(self.file) - (m is not None), "non_montres": [dict(x) for x in self.non_montres],
+                    "attente": len(self.file) - (m is not None), "non_montres": [{k: v for k, v in x.items() if k != "eph"} for x in self.non_montres],
                     "tele": dict(self.tele), "eveil": self.eveil is not None,
                     "veilleuse": {"id": v["id"], "teinte": v["teinte"], "intensite": v["intensite"],
                                   "fin": int(round(now + v["fin"] - t))} if v else None,
@@ -398,6 +398,14 @@ class EcranVivant:
             etat = self.status()
         return etat, plus
 
+    def oublier(self, avant=None):
+        """1.0.71 (B71-01) : l'heure des messages marqués (core.avec_marque)."""
+        with self.lock:
+            self.non_montres = [x for x in self.non_montres if not x["eph"] or avant is not None and x["quand"] >= avant]
+            for m in self.file:
+                if m["eph"] and avant is None:
+                    m["recu_t"] = int(self.sys.now())
+
     def _message(self, b, reveil_permis, par, jeton=None):
         texte = nettoyer_texte(b.get("texte"), TEXTE_MAX)
         minutes = b.get("minutes", MINUTES_DEFAUT)
@@ -425,7 +433,7 @@ class EcranVivant:
         while i in ids:
             i = secrets.token_hex(4)
         m = {"id": i, "texte": texte, "minutes": minutes, "reveiller": reveiller, "essaye": False, "refus_eveil": False,
-             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None}
+             "par": "siri" if par == "siri" else "interface", "jeton": jeton if par == "siri" else None, "recu": self.sys.monotonic(), "recu_t": int(self.sys.now()), "debut": None, "depuis": None, "eph": effacable()}
         rang = len(self.file)
         if par != "siri":                                    # devant ceux d'un jeton qui attendent, jamais devant celui qui s'affiche
             rang = next((k for k, x in enumerate(self.file) if x["par"] == "siri" and x["debut"] is None), rang)
@@ -455,7 +463,7 @@ class EcranVivant:
             if p in PAGES_PRIVEES and self.hub.invites.actif():
                 raise ApiError(409, "Mode Invités : %s caché%s sur l'écran." % (
                     {"agenda": "l'agenda reste", "courses": "la liste de courses reste", "pomodoro": "le Pomodoro reste",
-                     "jeux": "les serveurs de jeu restent"}[p],
+                     "jeux": "les serveurs de jeu restent", "routines": "les routines restent"}[p],
                     "e" if p == "courses" else ""), "invites")
             if p == "veilleuse":
                 self._allumer_veilleuse({})

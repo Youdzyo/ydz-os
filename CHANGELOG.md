@@ -4,6 +4,24 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.71] — 2026-12-23 — Routines et automatisations
+
+### Ajouté
+- `routines.py` (routines : dix actions en liste fermée, heure fixe, marquage pour l'écran et les raccourcis), `automatismes.py` (« si… alors… » : huit déclencheurs, chaîne de causes, budgets), `presence.py` (mode Absent automatique, historique de 30 jours), `pc_auto.py` (sauvegarde de la nuit, réveil et extinction programmés, contrôle « libre ? » par deux commandes fixes), archive séparée des photos du cadre.
+- Page `#/routines`, boutons de routines sur l'écran ; permission de raccourci `routines` (décochée).
+- Routes nouvelles : créer et modifier sous preuve forte ; lancer selon le marquage de la routine.
+
+### Sécurité et fiabilité (audit indépendant, constats A71, puis contre-vérification)
+- A71-15 : le niveau du lanceur suit la chaîne de causes ; action forte derrière un déclencheur extérieur seulement si marquée sous preuve forte ; alerte de sécurité → notification seulement.
+- A71-18 : retour au mode d'avant quand Absent a été posé par le départ. A71-01, A71-02, A71-19 : réextinction du PC annulée par toute demande d'allumage ; causes internes sans effet sur les automatisations.
+- A71-04 à A71-06 : « libre ? » plus strict (connexions établies, sortie bornée, liste partielle = inconnu). A71-12 : aucune trace de présence hors de l'historique.
+- B71-01 à B71-11, B71-14 : traces de présence purgées de tous les journaux ; « occupé » dès qu'un programme tourne dans une session d'utilisateur ; garde de fin sur les deux commandes et IPv6 ; origine connue d'un réveil du PC ; budgets des jetons pour les ricochets ; marque liée aux actions fortes exactes ; réserve de l'heure fixe.
+- A71-03, A71-07 à A71-10, A71-13, A71-14, A71-16, A71-17, A71-20, A71-21 : pas de double sauvegarde, budgets écrits sur disque, routine interrompue notée, photos illisibles comptées, réponse réduite pour l'écran, affichage, essais renforcés.
+- Limites connues : non essayé sur un vrai PC Windows, un vrai iPhone ni la tour.
+
+### Tests
+- Nouveaux : `1.0.71-routines.py`, `1.0.71-routines.cjs`.
+
 ## [1.0.70] — 2026-12-23 — Jeux et Minecraft
 
 ### Ajouté
