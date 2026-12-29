@@ -155,7 +155,7 @@ export function calquesEcran() {
   // A68-07 : la carte Wi-Fi, demandée avec le code, passe devant le message (dont le temps s'arrête pendant ce temps-là)
   const w = wifiVisible(e), m = w ? null : messageVisible(e), v = veilleuseVisible(e);
   const sonne = sonnerieEnCours(e) || e.horloge?.aube;
-  const couvert = sonne || deNuit(e) && v || !S.affichage && (m || w || v || E.eco);      // sinon l'alerte a son grand écran, au-dessus
+  const couvert = sonne || dialogues.length || deNuit(e) && v || !S.affichage && (m || w || v || E.eco);      // sinon l'alerte a son grand écran, au-dessus
   return `${E.eco && !m && !w && !v ? economiseur(E.eco) : ""}${v ? calqueVeilleuse(v) : ""}${w ? carteWifi(w) : ""}${m ? calqueMessage(m, vivant(e).attente) : ""}
     ${critique(e) && couvert ? bandeCritique(e) : ""}`;
 }
@@ -165,7 +165,7 @@ export function calquesEcran() {
 export function pagesVivantes(base, e) {
   const v = vivant(e), seul = invites(e).restreint;
   const photos = e?.photos?.nombre > 0;
-  const permise = (p) => (p === "photos" ? photos : !seul || ["invites", "agents", "musique"].includes(p));
+  const permise = (p) => (p === "photos" ? photos : !seul || ["invites", "agents", "musique", "detente"].includes(p))      /* 1.0.72 : detente : les mini-jeux */;
   const nom = (p) => (seul && p === "accueil" ? "invites" : NOM_PAGE[p]);
   let l = base;
   if (v.carrousel.actif) {
@@ -213,7 +213,7 @@ export function visiter(page) {
   if (!page && vivant().tele.page) agir("/api/ecran-vivant", { action: "tele", commande: "auto" }).catch(() => {});
   rendre();
 }
-const E = { visite: null, ordre: 0, geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
+const E = { annonce: "", visite: null, ordre: 0, geste: 0, eco: null, avale: 0, n: null, kiosque: null, refus: null, restreint: false };
 const sansToucher = () => Date.now() - Math.max(E.geste, E.debut || 0);
 function economiseurVoulu(e) {
   if (!ecranTour() || S.veille || deNuit(e) || document.hidden) return null;
@@ -243,10 +243,22 @@ function battre() {
   if (!e || E.kiosque === null || session.verrouille) return;
   suivreWifi(e);
   if (!E.kiosque) vitrine(vitrineVoulue(e));
+  fermerOublies(e);
   const eco = economiseurVoulu(e);
   if (eco !== E.eco) { E.eco = eco; rendre(); }
 }
 if (typeof window !== "undefined") setInterval(battre, 1000);
+
+/** A72-09 : une alerte critique ou un message arrive, et un dialogue est resté ouvert sur l'écran de la tour : on le ferme, sinon il les
+    cacherait (dialogues 85, alerte 80, message 76). Ouvert PENDANT l'alerte (le code, pour agir), il reste tant qu'on touche l'écran ;
+    une minute sans toucher, et il se ferme aussi. La bande rouge, elle, est toujours au-dessus. */
+const OUBLI_MS = 60000;
+function fermerOublies(e) {
+  if (!S.affichage || !ecranTour()) { E.annonce = ""; return; }      // dans l'application, message et bande passent déjà au-dessus
+  const quoi = critique(e) ? "crit" : messageVisible(e) ? `m${messageVisible(e).id}` : "", neuf = quoi && quoi !== E.annonce;
+  E.annonce = quoi;
+  if (quoi && dialogues.length && (neuf || sansToucher() > OUBLI_MS)) while (dialogues.length) dialogues[dialogues.length - 1].fermer();
+}
 
 /** main.js : à chaque état reçu. Un ordre de la télécommande s'applique tout de suite. */
 export function etatEcran(e) {
@@ -258,6 +270,7 @@ export function etatEcran(e) {
     S.apps = null; S.hist = {};
   }
   E.restreint = i.restreint;
+  fermerOublies(e);
   if (v.tele.n !== E.n) {
     E.n = v.tele.n;
     E.visite = null;
@@ -316,13 +329,13 @@ export function pageMusique(e, morceaux) {
   </section>`;
 }
 /** Accueil du mode Invités : l'heure, la météo, et ce que tout le monde peut toucher. */
-export function pageInvites(e, favoris) {
+export function pageInvites(e, favoris, plus = "") {      // 1.0.72 : plus : « Jouer »
   const m = e.affichage?.meteo, i = invites(e), d = new Date(maintenantTour() * 1000);
   return `<section class="ev-invites" data-cle="p-invites">
     <div class="evi-haut"><div><p class="evi-jour">${esc(jourLong(d))}</p><time>${deux(d.getHours())}:${deux(d.getMinutes())}</time></div>
       ${m && m.temp != null ? `<div class="evi-meteo">${ic(m.icone)}<b>${esc(m.temp)}°</b><span>${esc(texte(m.texte, 40))}</span></div>` : ""}</div>
     <div class="evi-actions"><h2>Minuteurs</h2>${favoris}</div>
-    <div class="evi-boutons">${btn("ev-veilleuse", "Veilleuse", { icone: "lightbulb" })}${e.musique?.joue === true ? btn("ev-musique-pause", "Pause musique", { icone: "pause" }) : ""}
+    <div class="evi-boutons">${btn("ev-veilleuse", "Veilleuse", { icone: "lightbulb" })}${plus}${e.musique?.joue === true ? btn("ev-musique-pause", "Pause musique", { icone: "pause" }) : ""}
       <span class="evi-vide"></span><span class="ev-pastille">${ic("users")}Invités${i.fin ? ` jusqu'à ${heureDe(i.fin)}` : ""}</span>${btn("ev-invites-quitter", "Quitter", { icone: "lock", classe: "discret" })}</div>
   </section>`;
 }

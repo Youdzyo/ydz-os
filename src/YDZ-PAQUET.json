@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.71 — Routines et automatisations",
-  "version": "1.0.71",
-  "description": "Routines (un bouton, plusieurs actions), automatisations « si… alors… », mode Absent automatique selon la présence de ton téléphone, sauvegarde de la nuit qui réveille le PC, réveil et extinction du PC à heure fixe, archive à part des photos du cadre. Tout est éteint ou vide au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.72 — Scène et fun",
+  "version": "1.0.72",
+  "description": "La scène des Bureaux s'anime : chat qui évolue et réagit, décors de saison et événements datés, agents à ton goût, joueurs Minecraft en visite, ambiances sonores, trois mini-jeux (2048, Paires, Morpion), niveau de la tour et séries, missions avec date limite, bulletin des agents, bilan de l'année, une astuce par jour. Aucun son ni notification au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

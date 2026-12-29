@@ -49,10 +49,10 @@ props = [False]
 def ecrire(noms):
     open(donnees + "/data/server.properties", "w").write("white-list=%s\nrcon.password=SecretRcon\n" % ("true" if props[0] else "false"))
     open(donnees + "/data/whitelist.json", "w").write(json.dumps([{"name": x} for x in noms]))
-liste = ["Tibo"]
+liste = ["Sam"]
 ecrire(liste)
-joueurs, rcon = ["Tibo", "Pixel_31"], []
-JOURNAL = ["[12:00:00] [Server thread/INFO]: Tibo joined the game", "[12:00:01] [Server thread/INFO]: <Tibo> <img src=x onerror=window.__xss=1>",
+joueurs, rcon = ["Sam", "Pixel_31"], []
+JOURNAL = ["[12:00:00] [Server thread/INFO]: Sam joined the game", "[12:00:01] [Server thread/INFO]: <Sam> <img src=x onerror=window.__xss=1>",
            "[12:00:02] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 2034ms or 40 ticks behind", "[12:00:03] [Server thread/INFO]: Preparing spawn area: 84%"]
 vrai = s._cmd_docker
 def docker(argv, entree):
@@ -86,7 +86,7 @@ def mesurer():
 n.collector.refresh_docker(); n._raw = n.collector.collect()
 mesurer()
 n.hub.jeux.temps._dernier -= 100000
-for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Tibo"] if k > 30 else ["Tibo", "Pixel_31"])
+for k in range(90): n.hub.jeux.temps._dernier -= 60; n.hub.jeux.temps.noter(["Sam"] if k > 30 else ["Sam", "Pixel_31"])
 ns = n.status
 def statut():
     st = ns(); st["temp"] = 45.0; st["etat"], st["alertes"] = "ok", []
@@ -189,7 +189,7 @@ const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.lengt
     // ================================================================================ joueurs
     await aller(q, 'joueurs');
     t = await texte(q);
-    verifier('Q6', /Tibo\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Pixel_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Tibo', 'classement : le plus présent en tête', t);
+    verifier('Q6', /Sam\s*\d+ h/.test(t.replace(/\n/g, ' ')) && t.includes('Pixel_31') && await q.evaluate(() => document.querySelector('.ju-temps li b').textContent) === 'Sam', 'classement : le plus présent en tête', t);
     await q.fill('[data-champ="juJoueur"]', 'x y');
     await q.tap('[data-action="ju-liste-ajouter"]');
     await pause(300);
@@ -292,10 +292,10 @@ const propre = (d) => d.vus > 0 && !d.colles.length && !d.large && !d.hors.lengt
     await pret(p);
     await req('POST', '/api/ecran-vivant', { action: 'tele', commande: 'page', page: 'jeux' }, J);
     r = await attendre(() => p.evaluate(() => { const x = document.querySelector('.ju-ecran')?.innerText || ''; return x.includes('derniers jours') && x; }));
-    verifier('Q17', r.r?.includes('192.168.1.20') && r.r.includes('Tibo') && r.r.includes('7 derniers jours') && !r.r.includes('SecretRcon'), "écran de la tour : l'adresse en grand et le classement, demandés depuis le téléphone", r.r);
+    verifier('Q17', r.r?.includes('192.168.1.20') && r.r.includes('Sam') && r.r.includes('7 derniers jours') && !r.r.includes('SecretRcon'), "écran de la tour : l'adresse en grand et le classement, demandés depuis le téléphone", r.r);
     await req('POST', '/api/invites', { duree: '2h' });
     r = await attendre(() => p.evaluate(() => !document.querySelector('.ju-ecran') && Boolean(document.querySelector('.ev-invites'))));
-    verifier('Q18', r.r && !(await p.evaluate(() => /Tibo|192\.168/.test(document.body.innerText))), 'mode Invités : plus ni pseudo ni adresse');
+    verifier('Q18', r.r && !(await p.evaluate(() => /Sam|192\.168/.test(document.body.innerText))), 'mode Invités : plus ni pseudo ni adresse');
     await req('POST', '/api/invites', { quitter: true }, J);
     await E.ctx.close();
     // l'écran tactile, sans session : le code est demandé pour changer le jeu

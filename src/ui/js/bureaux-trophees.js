@@ -1,6 +1,7 @@
 // YDZ — le tableau d'honneur des Bureaux de Claude (1.0.55). Interface seule, sans DOM : testable tel quel.
 //
-// Huit trophées, gagnés selon des faits RÉELS lus dans l'état que le démon publie déjà (/api/etat, S.etat) — aucune requête
+// Douze trophées (huit jusqu'à la 1.0.71 ; les quatre derniers, de fiabilité, en 1.0.72 : ajoutés à la fin, l'ordre et la mémoire des
+// autres ne changent pas), gagnés selon des faits RÉELS lus dans l'état que le démon publie déjà (/api/etat, S.etat) — aucune requête
 // nouvelle — et retenus par ce navigateur seulement (localStorage, clé « ydz_bureaux_trophees », par appareil). Ce qui est
 // compté (tâches finies, missions accomplies, caresses au chat) l'est quand cet appareil le voit.
 //
@@ -8,6 +9,7 @@
 //   agents.equipe[].id, agents.equipe[].run.{etat, fin, mission}   tâches d'agents terminées, équipe complète ;
 //   agents.mission.{n, etat}                                         mission d'équipe accomplie ;
 //   noeuds[].{en_ligne, uptime, apps}                                durée de fonctionnement, apps installées ;
+//   scene.{calme, sauv, jours, niv}                                  séries et niveau de la tour (1.0.72, ydz/scene.py) ;
 //   maj_apps                                                         mises à jour d'apps en attente.
 // La mémoire est traitée comme douteuse : JSON invalide, trop gros, mal formé ou stockage plein — on repart de ce qui est
 // sûr, sans jamais planter ; une écriture refusée (stockage plein, navigation privée) garde les trophées pour la page.
@@ -30,6 +32,11 @@ export const TROPHEES = [
   { id: "trente-jours", nom: "Increvable", quoi: "La tour allumée depuis 30 jours sans redémarrer.", dessin: "horloge", ton: "#E5484D", icone: "timer", jours: 30 },
   { id: "a-jour", nom: "Tout est à jour", quoi: "Des apps installées, et aucune mise à jour d'app en attente.", dessin: "bouclier", ton: "#4FC3C7", icone: "shield-check" },
   { id: "ami-du-chat", nom: "Ami du chat", quoi: "50 caresses au chat (touche-le dans la scène).", dessin: "patte", ton: "#EC6FA0", icone: "heart", but: 50 },
+  // 1.0.72 — fiabilité
+  { id: "mois-calme", nom: "Un mois tranquille", quoi: "30 jours de suite sans alerte critique.", dessin: "bouclier", ton: "#7FBF8E", icone: "shield-check", champ: "calme", but: 30 },
+  { id: "dix-sauvegardes", nom: "Toujours à l'abri", quoi: "10 sauvegardes réussies d'affilée.", dessin: "medaille", ton: "#5AA9E6", icone: "hard-drive-upload", champ: "sauv", but: 10 },
+  { id: "cent-jours", nom: "Cent jours", quoi: "100 jours d'allumage en tout.", dessin: "horloge", ton: "#F6C445", icone: "power", champ: "jours", but: 100 },
+  { id: "niveau-dix", nom: "Grande tour", quoi: "La tour atteint le niveau 10.", dessin: "etoile", ton: "#E8A33D", icone: "star", champ: "niv", but: 10 },
 ];
 export const IDS = TROPHEES.map((t) => t.id);
 
@@ -88,13 +95,14 @@ export function creerTrophees(env = {}) {
   let mem;
   try { mem = lireMemoire(stockage?.getItem(cle), maintenant()); } catch { mem = vide(); }
   let duree = null, plein = false;
-  const vu = { equipe: false, aJour: false };
+  const vu = { equipe: false, aJour: false, scene: {} };
 
   function ecrire() {
     try { stockage?.setItem(cle, JSON.stringify(mem)); plein = false; } catch { plein = true; }      // plein ou interdit : gardé pour la page
   }
   /** Ce que valent les critères, d'après ce qui est compté et le dernier état vu. */
   function critere(t) {
+    if (t.champ) return entier(vu.scene[t.champ]) >= t.but;      // (1.0.72)
     switch (t.id) {
       case "premiere-tache": return mem.n >= 1;
       case "dix-taches": return mem.n >= 10;
@@ -137,6 +145,7 @@ export function creerTrophees(env = {}) {
         vu.equipe = equipe.length >= 6;
         vu.aJour = appsAJour(e);
         duree = dureeTour(e);
+        vu.scene = e.scene && typeof e.scene === "object" && !Array.isArray(e.scene) ? e.scene : {};
       } catch { return []; }
       return evaluer(change);
     },
@@ -150,6 +159,7 @@ export function creerTrophees(env = {}) {
         if (!mem.g[t.id]) {
           if (t.id === "dix-taches") progres = `${Math.min(mem.n, 10)} sur 10`;
           else if (t.id === "ami-du-chat") progres = `${Math.min(mem.c, 50)} sur 50`;
+          else if (t.champ) progres = `${Math.min(entier(vu.scene[t.champ]), t.but)} sur ${t.but}`;
           else if (t.jours && duree !== null) progres = `${Math.min(t.jours, Math.floor(duree / JOUR))} jour${Math.floor(duree / JOUR) > 1 ? "s" : ""} sur ${t.jours}`;
         }
         return { ...t, rang, gagne: Boolean(mem.g[t.id]), date: mem.g[t.id] || null, progres };

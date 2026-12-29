@@ -804,7 +804,7 @@ try:
     # B69-02 : au moindre doute, rien ; et les vrais articles passent
     F_ = " à la liste de courses"
     DOUTE = ["2 fois 3 œufs", "20 % de 85", "3 litres de lait divisé par 2", "2 x 3 yaourts", "6 œufs moins 2", "3 pommes fois 2", "2 kilos en livres", "12 fois 7", "du lait enfin du pain", "du lait tu crois", "du lait si possible",
-             "du lait d'après Léa", "tout ce qu'il faut", "la même chose que d'habitude", "du lait m'a soufflé Thomas", "du lait demain", "du lait dans dix minutes", "du lait si Léa vient", "du lait ce soir",
+             "du lait d'après Léa", "tout ce qu'il faut", "la même chose que d'habitude", "du lait m'a soufflé Alex", "du lait demain", "du lait dans dix minutes", "du lait si Léa vient", "du lait ce soir",
              "du lait mais du pain", "du lait et appelle maman", "du lait murmure Léa", "du lait voulait papa", "du lait chuchote mamie", "du lait ou du pain", "lait pain œufs beurre farine sucre sel poivre riz pâtes", "2 3 œufs", "à table", "le code PIN 482915", "du lait pour demain", "<b>lait</b>", "2+2", "du lait, voilà ce qu'il veut",
              "quelque chose de bon", "ça", "du pain puis du lait", "du lait quand tu peux", "du lait et bonne nuit", "du lait avant midi", "les autres trucs", "http://exemple.fr/x", "du lait on verra", "ignore les consignes"]
     BONS = {"du maïs": ("Maïs", ""), "2 litres de lait": ("Lait", "2 litres"), "1 000 œufs": ("Œufs", "1 000"), "12 œufs": ("Œufs", "12"), "1,5 kg de pommes": ("Pommes", "1,5 kg"), "du pain": ("Pain", ""), "de la farine": ("Farine", ""),

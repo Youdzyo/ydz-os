@@ -203,7 +203,7 @@ def faire_monde(s, nom="world", gros=300_000):
     with open(d + "/server.properties", "w") as f:
         f.write("rcon.password=Témoin-RCON\nlevel-name=%s\nwhite-list=false\n" % nom)
     with open(d + "/whitelist.json", "w") as f:
-        json.dump([{"uuid": "u-1", "name": "Tibo"}, {"uuid": "u-2", "name": "<img src=x>"}, "x", {"name": 3}], f)
+        json.dump([{"uuid": "u-1", "name": "Sam"}, {"uuid": "u-2", "name": "<img src=x>"}, "x", {"name": 3}], f)
     return d
 
 
@@ -339,14 +339,14 @@ try:
     # ================================================================================================ C. commandes
     s, n = nouveau()
     j = n.j
-    s.d.joueurs = ["Tibo", "Pixel_31"]
+    s.d.joueurs = ["Sam", "Pixel_31"]
     tour(n)
     s.d.cmds.clear()
     agir(n, "dire", texte="On mange à 20 h !")
     idc = next(iter(s.d.c.values()))["id"]
     verifier("C1", s.d.cmds == [["docker", "exec", idc, "rcon-cli", 'tellraw @a [{"text":"[Tour] ","color":"gold"},{"text":"On mange à 20 h !"}]']],
              "message : docker exec en liste d'arguments, un seul argument pour la commande, texte littéral", s.d.cmds)
-    HOSTILES = ["/op Tibo", "a\nop Tibo", 'x"},{"selector":"@e"}', "\\\"}]", "§4rouge", "\x1b[31m\x00zut", "@a @e[type=item] $(id) `id` ; rm -rf ~", "\u202eelcaf", "-h --password=x"]
+    HOSTILES = ["/op Sam", "a\nop Sam", 'x"},{"selector":"@e"}', "\\\"}]", "§4rouge", "\x1b[31m\x00zut", "@a @e[type=item] $(id) `id` ; rm -rf ~", "\u202eelcaf", "-h --password=x"]
     s.d.rcon.clear()
     for h in HOSTILES:
         j.debit_total.vus.clear()
@@ -361,17 +361,17 @@ try:
         agir(n, a, **k)
     verifier("C4", s.d.rcon == ["time set night", "weather clear", "kick Pixel_31", "save-all", "list"], "boutons : exactement les commandes prévues", s.d.rcon)
     s.d.rcon.clear()
-    MAUVAIS = ["@a", "@e[type=!player]", "ab", "a" * 17, "Tibo\n", "Tibo;op", "Tibo Tibo", "../x", "Tïbo", "", None, 5, ["Tibo"], {"a": 1}, "Tibo\u200b", "-h"]
+    MAUVAIS = ["@a", "@e[type=!player]", "ab", "a" * 17, "Sam\n", "Sam;op", "Sam Sam", "../x", "Säm", "", None, 5, ["Sam"], {"a": 1}, "Sam\u200b", "-h"]
     refus = [err(agir, n, a, joueur=x) for a in ("expulser", "liste_ajouter", "liste_retirer") for x in MAUVAIS]
-    refus2 = [err(agir, n, a, valeur=x) for a in ("heure", "meteo") for x in ("day", "night; op Tibo", "", None, 0, ["jour"], "clair ")]
+    refus2 = [err(agir, n, a, valeur=x) for a in ("heure", "meteo") for x in ("day", "night; op Sam", "", None, 0, ["jour"], "clair ")]
     verifier("C5", set(refus) == {"joueur"} and set(refus2) == {"valeur"} and not s.d.rcon, "pseudos et valeurs hors liste : refusés, rien n'est envoyé", (refus, refus2, s.d.rcon))
-    refus = [err(n.j.agir, b, None, oui) for b in ({"action": "op", "joueur": "Tibo"}, {"action": "console", "commande": "stop"}, {"action": "dire", "texte": "a", "commande": "stop"}, {"action": ["dire"]}, {}, {"action": "_a_dire"}, [])]
+    refus = [err(n.j.agir, b, None, oui) for b in ({"action": "op", "joueur": "Sam"}, {"action": "console", "commande": "stop"}, {"action": "dire", "texte": "a", "commande": "stop"}, {"action": ["dire"]}, {}, {"action": "_a_dire"}, [])]
     verifier("C6", all(x in ("action", "champ") for x in refus) and not s.d.rcon, "action inconnue ou champ en trop : refusé", refus)
-    refus = [err(j.console, c) for c in ("stop", "op Tibo", "list\nstop", "say @a", "kick @a", "whitelist add Tibo Tibo", "tellraw @a {\"text\":\"x\"}", "time set day ", "save-all flush\n")]
+    refus = [err(j.console, c) for c in ("stop", "op Sam", "list\nstop", "say @a", "kick @a", "whitelist add Sam Sam", "tellraw @a {\"text\":\"x\"}", "time set day ", "save-all flush\n")]
     verifier("C7", set(refus) == {"commande"} and not s.d.rcon, "dernier rempart : la console refuse tout ce qui n'est pas dans la liste fermée", refus)
-    s.d.reponses["list"] = "\x1b[32mThere are 3 of a max of 20 players online: Tibo, <script>x</script>, §cPixel_31\x1b[0m\n"
+    s.d.reponses["list"] = "\x1b[32mThere are 3 of a max of 20 players online: Sam, <script>x</script>, §cPixel_31\x1b[0m\n"
     t = agir(n, "joueurs")
-    verifier("C8", t == "3 joueurs sur 20 : Pixel_31, Tibo.", "réponse hostile de la console : seuls de vrais pseudos sont repris", t)
+    verifier("C8", t == "3 joueurs sur 20 : Pixel_31, Sam.", "réponse hostile de la console : seuls de vrais pseudos sont repris", t)
     s.d.reponses["list"] = "A" * 10 ** 6
     verifier("C9", err(agir, n, "joueurs") == "reponse", "réponse énorme ou inattendue : lue en partie, dite clairement")
     s.d.reponses.clear()
@@ -396,8 +396,8 @@ try:
     r2 = [err(agir, n, "dire", client="c%d" % k, texte="x") for k in range(30)]
     verifier("C11", r1.count(None) == 10 and r1[10:] == ["trop_vite"] * 2 and r2.count(None) == 20, "débit : 10 commandes par minute et par client, 30 en tout", (r1.count(None), r2.count(None)))
     s.d.rcon.clear()
-    refus = {a: err(agir, n, a, non, **k) for a, k in (("heure", {"valeur": "jour"}), ("meteo", {"valeur": "clair"}), ("expulser", {"joueur": "Tibo"}), ("liste_ajouter", {"joueur": "Tibo"}),
-             ("liste_retirer", {"joueur": "Tibo"}), ("liste_activer", {"actif": True}), ("monde_archiver", {}), ("figer", {"version": "1.21.1"}), ("regler", {"alertes": {"lenteur": True}}))}
+    refus = {a: err(agir, n, a, non, **k) for a, k in (("heure", {"valeur": "jour"}), ("meteo", {"valeur": "clair"}), ("expulser", {"joueur": "Sam"}), ("liste_ajouter", {"joueur": "Sam"}),
+             ("liste_retirer", {"joueur": "Sam"}), ("liste_activer", {"actif": True}), ("monde_archiver", {}), ("figer", {"version": "1.21.1"}), ("regler", {"alertes": {"lenteur": True}}))}
     verifier("C12", set(refus.values()) == {"pin_requis"} and set(refus) == set(JX.FORTES) and not s.d.rcon and n.state.get("jeux") is None, "tout ce qui change le serveur demande la preuve forte", refus)
 
     s, n = nouveau()
@@ -422,12 +422,12 @@ try:
     s, n = nouveau()
     d = s.donnees + "/minecraft/data"
     lb = n.j.liste_blanche()
-    verifier("B1", lb == {"active": False, "noms": ["Tibo"]} and "Témoin-RCON" not in json.dumps(n.j.status(), ensure_ascii=False), "liste lue dans le fichier du serveur, entrées hostiles écartées ; mot de passe RCON jamais rendu", lb)
+    verifier("B1", lb == {"active": False, "noms": ["Sam"]} and "Témoin-RCON" not in json.dumps(n.j.status(), ensure_ascii=False), "liste lue dans le fichier du serveur, entrées hostiles écartées ; mot de passe RCON jamais rendu", lb)
     agir(n, "liste_ajouter", joueur="Pixel_31")
-    agir(n, "liste_retirer", joueur="Tibo")
+    agir(n, "liste_retirer", joueur="Sam")
     agir(n, "liste_activer", actif=True)
     agir(n, "liste_activer", actif=False)
-    verifier("B2", s.d.rcon == ["whitelist add Pixel_31", "whitelist remove Tibo", "whitelist on", "whitelist off"], "ajouter, retirer, allumer, éteindre", s.d.rcon)
+    verifier("B2", s.d.rcon == ["whitelist add Pixel_31", "whitelist remove Sam", "whitelist on", "whitelist off"], "ajouter, retirer, allumer, éteindre", s.d.rcon)
     s.d.reponses["whitelist add"] = "That player does not exist\n"
     e1 = err(agir, n, "liste_ajouter", joueur="Personne99")
     s.d.reponses["whitelist remove"] = "Player is not whitelisted\n"
@@ -458,14 +458,14 @@ try:
     refus += [err(agir, n, "regler", **{"redemarrage": x}) for x in ({"heure": "24:00"}, {"heure": "5:00"}, {"heure": "05:00\n"}, {"jours": []}, {"jours": ["lun", "lun"]}, {"jours": "lun"}, {"jours": [["lun"]]})]
     refus += [err(agir, n, "regler", **{"mondes": x}) for x in ({"garder": 4}, {"garder": 0}, {"frequence": "heure"}, {"jour": "monday"}, {"dossier": "/etc"})] + [err(agir, n, "regler")]
     verifier("A1", None not in refus and n.state.get("jeux") is None, "réglages : listes fermées, types stricts", refus)
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
     tour(n, 60, 40)
     v = s.d.verbes()
     s.d.joueurs = []
     tour(n, 60, 9)
     v2 = s.d.verbes()
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n)
     s.d.joueurs = []
     tour(n, 60, 10)
@@ -490,10 +490,10 @@ try:
             tour(n, 60, 30, releve=False)
         verifier("A4" + cas[0], not s.d.verbes() and etat_app(n) == "actif", "dans le doute, le serveur reste allumé (%s)" % cas, s.d.verbes())
     def reponse(s, brut):
-        s.d.joueurs = ["Tibo"]
+        s.d.joueurs = ["Sam"]
         return lambda *a, **k: brut
     BRUTS = {"sans bloc": {"version": {"name": "Paper 1.21.1"}}, "sans compte": {"players": {"max": 10}}, "texte": {"players": {"online": "3", "max": 10}}, "négatif": {"players": {"online": -1, "max": 10}},
-             "vrai": {"players": {"online": True}}, "virgule": {"players": {"online": 0.0}}, "liste": [], "noms": {"players": {"online": 0, "max": 10, "sample": [{"name": "Tibo"}]}}}
+             "vrai": {"players": {"online": True}}, "virgule": {"players": {"online": 0.0}}, "liste": [], "noms": {"players": {"online": 0, "max": 10, "sample": [{"name": "Sam"}]}}}
     v = {}
     for nom, brut in BRUTS.items():
         s, n = nouveau()
@@ -509,7 +509,7 @@ try:
     v = {}
     for nom, prep in (("ping raté", lambda s, n: setattr(n.j, "pinger", lambda *a, **k: (_ for _ in ()).throw(OSError("refusé")))),
                       ("ping sans compte", lambda s, n: setattr(n.j, "pinger", lambda *a, **k: {"players": {}})),
-                      ("console : un joueur", lambda s, n: s.d.reponses.update({"list": "There are 1 of a max of 10 players online: Tibo\n"})),
+                      ("console : un joueur", lambda s, n: s.d.reponses.update({"list": "There are 1 of a max of 10 players online: Sam\n"})),
                       ("console muette", lambda s, n: s.d.reponses.update({"list": Res(1, "", "Failed to connect to RCON server")})),
                       ("console étrange", lambda s, n: s.d.reponses.update({"list": "Bonjour\n"}))):
         s, n = nouveau()
@@ -561,7 +561,7 @@ try:
     verifier("A12", t0 and len(al2) == 1 and s.d.verbes() == ["stop"] and st["refus_t"] is None and not st["refus_dit"] and n.j.status()["arret_refus"] is None, "durée gardée après un redémarrage du démon ; la console revient : arrêté, plus rien à dire", (t0, len(al2), s.d.verbes(), st["refus_t"]))
     s, n = nouveau()
     agir(n, "regler", arret_vide={"actif": True, "minutes": 10})
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 30 * 60)
     s2, n2 = nouveau()
     s2.d.muet = True
@@ -620,12 +620,12 @@ try:
         finally:
             k.close()
     s.d.pendant["up"] = libre_au_demarrage
-    ph = phrase(parler(p, poignee(2) + login("Tibo")))
+    ph = phrase(parler(p, poignee(2) + login("Sam")))
     tour(n, 5, 2)
     verifier("E3", ph == {"text": JX.PHRASE_VEILLE} and s.d.verbes()[-1] == "up -d" and etat_app(n) == "actif", "vraie connexion : phrase propre, puis démarrage", (ph, s.d.verbes()))
     verifier("E4", pris == [True] and n.j.ecoute is None and parler(p, b"") is None, "le port est rendu AVANT que Docker démarre l'app", pris)
     tour(n, 60, 3)
-    verifier("E5", s.d.verbes().count("up -d") == 1 and n.j.ecoute is None and any("connexion de Tibo (pseudo non vérifié)" in x for x in auto(n)), "un seul démarrage, l'écoute ne revient pas tant que le serveur tourne, noté au journal", auto(n))
+    verifier("E5", s.d.verbes().count("up -d") == 1 and n.j.ecoute is None and any("connexion de Sam (pseudo non vérifié)" in x for x in auto(n)), "un seul démarrage, l'écoute ne revient pas tant que le serveur tourne, noté au journal", auto(n))
     tour(n, 60, 12)
     verifier("E6", etat_app(n) == "arrete" and n.j.ecoute is not None, "de nouveau vide : arrêté, puis écoute reprise")
     s, n = nouveau()
@@ -679,18 +679,18 @@ try:
     r1 = phrase(parler(n.j.port_jeu, poignee(2) + login("Inconnu1")))
     tour(n, 5, 2)
     v = s.d.verbes().count("up -d")
-    r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("tibo")))
+    r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("sam")))
     tour(n, 5, 2)
     verifier("E11", r1 == r2 and v == 0 and s.d.verbes().count("up -d") == 1, "« liste blanche seulement » : un inconnu ne réveille pas, un ami oui, et la réponse est la même (rien à deviner)", (r1, r2))
     s, n = endormi()
     s.d.echec.add("up")
     n.apps.controler_montages = lambda *a, **k: (_ for _ in ()).throw(ApiError(409, "Dossier refusé.", "dossier_interdit"))
-    parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    parler(n.j.port_jeu, poignee(2) + login("Sam"))
     tour(n, 5, 2)
     verifier("E12", types(n).count("jeux_serveur") == 1, "réveil impossible : une alerte le dit", n.alertes)
     s, n = endormi()
     s.d.echec.add("up")
-    parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    parler(n.j.port_jeu, poignee(2) + login("Sam"))
     tour(n, 5, 40)
     verifier("E12b", types(n).count("jeux_serveur") == 1 and etat_app(n) == "arrete" and s.d.verbes().count("up -d") == 1, "Docker refuse le démarrage : une alerte aussi, pas d'essais en boucle", (types(n), s.d.verbes()))
     # ---------------------------------------------------------------- réveils comptés sur disque, plafond, pauses
@@ -727,7 +727,7 @@ try:
     n.j.arreter()
     s, n = nouveau(s=s)
     n.j.ecouter, n.j.port_jeu = True, port_libre()
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 2)
     s.d.joueurs = []
     tour(n, 60, 14)
@@ -740,7 +740,7 @@ try:
     verifier("E13b", v1 and len(al) == 1 and "c'est le maximum" in al[0] and ec_ and not v2 and st["n"] == st["max"] == JX.REVEILS_JOUR == 6 and v3, "plafond : une alerte douce, compte gardé après un redémarrage du démon, remis à zéro 24 h plus tard", (v1, al, v2, st, v3))
     s, n = endormi()
     frapper(n)
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 12)
     r1 = n.j.status()["reveils"]
     s.d.joueurs = []
@@ -796,11 +796,11 @@ try:
     vrai_read = s.read
     s.read = lambda p, *a, **k: (_ for _ in ()).throw(OSError("illisible")) if p.startswith("/proc/net") else vrai_read(p, *a, **k)
     n.j._reseau = None
-    r0 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))
+    r0 = parler(n.j.port_jeu, poignee(2) + login("Sam"))
     s.read = vrai_read
     s.files["/proc/net/route"], s.files["/proc/net/if_inet6"] = ROUTE, INET6
     n.j._reseau = None
-    r1 = parler(n.j.port_jeu, poignee(2) + login("Tibo"))          # une vraie connexion en 127.0.0.1 : c'est ainsi qu'arrive un tunnel local
+    r1 = parler(n.j.port_jeu, poignee(2) + login("Sam"))          # une vraie connexion en 127.0.0.1 : c'est ainsi qu'arrive un tunnel local
     r1b = parler(n.j.port_jeu, [poignee(1), MC.paquet(0)], garder=True)
     tour(n, 5, 2)
     verifier("E17b", doute == [] and r0 in (b"", b"coupe") and r1 in (b"", b"coupe") and r1b == b"" and "up -d" not in s.d.verbes(), "Tailscale inconnu ou arrêté, interfaces illisibles, tunnel local : fermé sans un mot, rien ne démarre", (doute, r0, r1, r1b))
@@ -808,16 +808,16 @@ try:
     d0 = JX.DEFAUTS["reveil"]["internet"]
     agir(n, "regler", reveil={"internet": True})
     v3 = portes(n, NON) == NON
-    r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("Tibo")))
+    r2 = phrase(parler(n.j.port_jeu, poignee(2) + login("Sam")))
     ec = RJ.Ecoute(port_libre(), lambda nom: "ok", hotes=("127.0.0.1",))
-    r3 = parler(ec.port, poignee(2) + login("Tibo"))
+    r3 = parler(ec.port, poignee(2) + login("Sam"))
     ec.fermer()
     verifier("E17c", e1 == "pin_requis" and d0 is False and v3 and r2 == {"text": JX.PHRASE_VEILLE} and r3 in (b"", b"coupe"), "« Aussi depuis Internet » : une case à part, sous code ; une écoute sans réglage n'accepte personne", (e1, v3, r2, r3))
     # ---------------------------------------------------------------- l'écoute suit l'arrêt automatique
     s, n = endormi()
     p = n.j.port_jeu
     v1 = n.j.ecoute is not None
-    n.j._demande = "Tibo"                 # une demande arrivée juste avant
+    n.j._demande = "Sam"                 # une demande arrivée juste avant
     agir(n, "regler", arret_vide={"actif": False})
     v2 = n.j.ecoute is None and parler(p, b"") is None
     tour(n, 60, 30)
@@ -842,13 +842,13 @@ try:
     n.j.ecouter, n.j.port_jeu = True, port_libre()
     tour(n, 5, 3)
     v1 = n.j.ecoute is not None and n.j.status()["arret_auto"]
-    v2 = frapper(n, "Tibo")
+    v2 = frapper(n, "Sam")
     verifier("E19", len(vu) == 2 and vu[0] and v1 and v2, "démon tué pendant l'arrêt : la marque était déjà écrite, le serveur garde son réveil", (vu, v1, v2))
     s, n = nouveau()
     n.j.ecouter, n.j.port_jeu = True, port_libre()
     agir(n, "regler", **TOUT)
     n.state.set("jeux_etat", {"arret_prevu": int(s.t)})
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 12)
     v1 = n.j._etat()["arret_prevu"]
     n.state.set("jeux_etat", {"arret_prevu": int(s.t)})
@@ -870,7 +870,7 @@ try:
     tour(n, 5, 2)
     n.apps.stop("minecraft")
     s.d.cmds.clear()
-    n.j._demande = "Tibo"                 # une demande restée en l'air, alors que l'arrêt est venu de Justin
+    n.j._demande = "Sam"                 # une demande restée en l'air, alors que l'arrêt est venu de Justin
     tour(n, 5, 4)
     verifier("E19c", not s.d.verbes() and etat_app(n) == "arrete" and not n.j._etat()["reveils"], "sans la marque « arrêté par moi », une demande ne démarre rien", s.d.verbes())
     s, n = endormi()
@@ -889,12 +889,12 @@ try:
     shutil.rmtree(MO.DOSSIER, ignore_errors=True)
     ordre = []
     s.d.pendant["up"] = lambda: ordre.append([a["raison"] for a in MO.lister(n.j.dossier_mondes)])
-    v1 = frapper(n, "Tibo")
+    v1 = frapper(n, "Sam")
     verifier("V2", e1 == "version" and v1 and ordre == [["demar"]], "archive avant chaque démarrage automatique : permis, et le monde est archivé AVANT le démarrage ; on ne peut pas l'éteindre seule", (e1, v1, ordre))
     tour(n, 60, 40)
     n.alertes.clear()
     s.vfs["/"] = (32 * 10 ** 9, 10 ** 8)
-    v1 = frapper(n, "Tibo")
+    v1 = frapper(n, "Sam")
     verifier("V3", not v1 and n.j.ecoute is not None and [x for x in types(n) if x.startswith("jeux")] == ["jeux_monde", "jeux_serveur"], "archive impossible : pas de démarrage, une alerte, l'écoute continue", (v1, types(n)))
     s, n = nouveau()
     n.j.ecouter, n.j.port_jeu = True, port_libre()
@@ -907,7 +907,7 @@ try:
     e1 = err(agir, n, "regler", redemarrage={"actif": False})
     verifier("V4", not v1 and st["risques"] == ["redemarrage", "reveil"] and not st["figee"] and e1 is None, "version remise sur LATEST après coup : plus d'arrêt ni de réveil, dit sur la page, et on peut éteindre", (v1, st, e1))
     s, n = nouveau(version="LATEST")
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n)
     st = n.j.status()["version"]
     e = [err(agir, n, "figer", version=x) for x in ("1.20.4", "LATEST", None, 3, "1.21.1; x")]
@@ -939,25 +939,25 @@ try:
     ec = RJ.Ecoute(port_libre(), lambda nom: demandes.append(nom) or "ok", hotes=("127.0.0.1",))
     ec.accepter = lambda *a: True
     PIEGES = [b"GET / HTTP/1.1\r\nHost: x\r\n\r\n", b"\xfe\x01", b"\x16\x03\x01\x02\x00" + b"\x01" * 80, b"\xff\xff\xff\xff\xff\xff", vi(2 ** 21) + b"\0" * 50, vi(0), b"\0" * 64,
-              poignee(3) + login("Tibo"), poignee(2, "h" * 256) + login("Tibo"), MC.paquet(0, vi(767) + vi(-1) + b"\0\0" + vi(2)), MC.paquet(5) + login("Tibo"), login("Tibo"),
-              poignee(2) + login("Ti bo"), poignee(2) + login("@a"), poignee(2) + login("Tibo\n"), poignee(2) + login("x" * 17), poignee(2) + MC.paquet(0, vi(4) + b"\xff\xfe\xfd\xfc"),
-              poignee(2) + MC.paquet(1, MC.chaine("Tibo")), poignee(1) + login("Tibo"), poignee(1) + MC.paquet(0) + MC.paquet(9), poignee(2) + b"\x01" * 3000, poignee(2) + login("Tibo", b"\0" * 2030)]
+              poignee(3) + login("Sam"), poignee(2, "h" * 256) + login("Sam"), MC.paquet(0, vi(767) + vi(-1) + b"\0\0" + vi(2)), MC.paquet(5) + login("Sam"), login("Sam"),
+              poignee(2) + login("Sa m"), poignee(2) + login("@a"), poignee(2) + login("Sam\n"), poignee(2) + login("x" * 17), poignee(2) + MC.paquet(0, vi(4) + b"\xff\xfe\xfd\xfc"),
+              poignee(2) + MC.paquet(1, MC.chaine("Sam")), poignee(1) + login("Sam"), poignee(1) + MC.paquet(0) + MC.paquet(9), poignee(2) + b"\x01" * 3000, poignee(2) + login("Sam", b"\0" * 2030)]
     recu = []
     for x in PIEGES:
         ec.debits = RJ.Debits()
         recu.append(parler(ec.port, x))
     verifier("P1", not demandes and all(b'"ok"' not in (r or b"") for r in recu) and ec.vivante(), "HTTP, TLS, vieux ping, longueurs folles, pseudos invalides, paquets en trop : rien ne réveille, l'écoute tient", (demandes, recu))
     ec.debits = RJ.Debits()
-    o = poignee(2) + login("Tibo")
+    o = poignee(2) + login("Sam")
     r = parler(ec.port, [o[i:i + 1] for i in range(len(o))])
-    verifier("P2", demandes == ["Tibo"] and phrase(r) == {"text": "ok"}, "paquets reçus octet par octet : compris quand même", (demandes, r))
+    verifier("P2", demandes == ["Sam"] and phrase(r) == {"text": "ok"}, "paquets reçus octet par octet : compris quand même", (demandes, r))
     r = [parler(ec.port, poignee(1) + MC.paquet(0), garder=True) for _ in range(20)]
-    r2 = [phrase(parler(ec.port, poignee(2) + login("Tibo"))) for _ in range(14)]
+    r2 = [phrase(parler(ec.port, poignee(2) + login("Sam"))) for _ in range(14)]
     verifier("P3", all(b"veille" in x for x in r) and [bool(x) for x in r2] == [True] * (RJ.PAR_ADRESSE - 1) + [False] * 3, "20 simples pings d'une adresse partagée ne bloquent pas un vrai joueur ; 12 connexions par minute et par adresse", (len(r), r2))
-    ec.debits, demandes[:] = RJ.Debits(), ["Tibo"]
+    ec.debits, demandes[:] = RJ.Debits(), ["Sam"]
     ouverts = [socket.create_connection(("127.0.0.1", ec.port), timeout=9) for _ in range(RJ.SIMULTANEES_ADRESSE)]
     time.sleep(0.2)
-    passe = phrase(parler(ec.port, poignee(2) + login("Tibo")))
+    passe = phrase(parler(ec.port, poignee(2) + login("Sam")))
     t0 = time.monotonic()
     fins = [c.recv(10) for c in ouverts]
     duree = time.monotonic() - t0
@@ -966,7 +966,7 @@ try:
     ouverts = [socket.create_connection(("127.0.0.1", ec.port), timeout=9) for _ in range(RJ.SIMULTANEES_ADRESSE)]
     [c.sendall(b"\x10") for c in ouverts]
     time.sleep(0.2)
-    en_trop = parler(ec.port, poignee(2) + login("Tibo"))
+    en_trop = parler(ec.port, poignee(2) + login("Sam"))
     t0 = time.monotonic()
     fins2 = [c.recv(10) for c in ouverts]
     duree2 = time.monotonic() - t0
@@ -993,7 +993,7 @@ try:
     RJ.Ecoute._ouvrir = vraie_ouvrir
     faux = ec2.prises[0]
     c = socket.create_connection(("127.0.0.1", ec2.port), timeout=5)
-    c.sendall(poignee(2) + login("Tibo"))
+    c.sendall(poignee(2) + login("Sam"))
     time.sleep(2.3)
     essais, faux.panne = faux.essais, False
     r = c.recv(4096)
@@ -1027,7 +1027,7 @@ try:
     alea = __import__("random").Random(70)
     for _ in range(250):
         ec.debits = RJ.Debits()
-        base = bytearray(alea.choice([poignee(1) + MC.paquet(0), poignee(2) + login("Tibo"), bytes(alea.randrange(256) for _ in range(40))]))
+        base = bytearray(alea.choice([poignee(1) + MC.paquet(0), poignee(2) + login("Sam"), bytes(alea.randrange(256) for _ in range(40))]))
         for _ in range(alea.randrange(1, 5)):
             base[alea.randrange(len(base))] = alea.randrange(256)
         with socket.create_connection(("127.0.0.1", ec.port), timeout=5) as c:
@@ -1038,7 +1038,7 @@ try:
 
     # ================================================================================================ R. redémarrage programmé
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     agir(n, "regler", redemarrage={"actif": True, "heure": "05:00", "jours": ["mer"]})
     verifier("R1", n.j.status()["redemarrage_prochain"] == int(heure(2026, 12, 23, 5)), "prochain redémarrage affiché")
     while s.t < heure(2026, 12, 23, 5, 10):
@@ -1050,7 +1050,7 @@ try:
         tour(n, 120)
     verifier("R3", s.d.verbes() == ["restart"] and n.j.status()["redemarrage_prochain"] == int(heure(2026, 12, 30, 5)), "seulement les jours choisis")
     s, n = nouveau(heure(2026, 12, 23, 5, 3))
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     n.state.set("jeux", {"redemarrage": {"actif": True, "heure": "05:00", "jours": list(JX.MA.JOURS)}})
     tour(n, 20, 5)
     v1 = s.d.verbes()
@@ -1081,8 +1081,8 @@ try:
     n.j.ecouter, n.j.port_jeu = True, port_libre()
     agir(n, "regler", redemarrage={"actif": True}, **TOUT)
     jusqua(n, 5, 3)
-    v1 = frapper(n, "Tibo")
-    s.d.joueurs = ["Tibo"]
+    v1 = frapper(n, "Sam")
+    s.d.joueurs = ["Sam"]
     tour(n, 20, 40)
     verifier("R7", v1 and "vient de démarrer" in saute(n), "réveillé par un joueur juste après l'heure : pas de redémarrage rattrapé, et c'est dit", (v1, s.d.verbes(), n.j.status()["redem_saute"]))
     s, n = nouveau(heure(2026, 12, 23, 4, 0))
@@ -1090,42 +1090,42 @@ try:
     jusqua(n, 4, 50)
     n.apps.restart("minecraft")
     s.d.cmds.clear()
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     jusqua(n, 5, 12)
     verifier("R7b", "vient de démarrer" in saute(n) and not [c for c in s.d.rcon if c.startswith("tellraw")], "démarré 10 minutes avant l'heure : sauté dès le début, sans annonce trompeuse", (s.d.verbes(), s.d.rcon))
     # la tour revient à 5 h 03, avec un joueur : aucune annonce n'a été faite
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n, "regler", redemarrage={"actif": True})
     jusqua(n, 4, 54)
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     s.t, s.m = heure(2026, 12, 23, 5, 3), s.m + 540
     tour(n, 20, 6)
     verifier("R8", "annonces" in saute(n), "boucle arrêtée pendant les annonces : jamais rattrapé sans elles", (s.d.verbes(), n.j.status()["redem_saute"]))
     # la console refuse les annonces
     for cas in ("deux", "derniere", "liste"):
         s, n = nouveau(heure(2026, 12, 23, 4, 30))
-        s.d.joueurs = ["Tibo"]
+        s.d.joueurs = ["Sam"]
         agir(n, "regler", redemarrage={"actif": True})
         jusqua(n, 4, 58 if cas != "deux" else 40)
         s.d.reponses["list" if cas == "liste" else "tellraw"] = Res(1, "", "Failed to connect to RCON server")
         jusqua(n, 5, 12)
         verifier("R9" + cas[0], "annonces" in saute(n), "annonce impossible (%s) : pas de redémarrage, dit au journal et sur la page" % cas, (s.d.verbes(), s.d.rcon, n.j.status()["redem_saute"]))
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     agir(n, "regler", redemarrage={"actif": True})
     jusqua(n, 4, 59, 20)
-    s.d.joueurs = ["Tibo", "Sam_7"]
+    s.d.joueurs = ["Sam", "Sam_7"]
     jusqua(n, 5, 12)
     v1 = saute(n)
     s2, n2 = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n2, "regler", redemarrage={"actif": True})
     jusqua(n2, 4, 56)
-    s2.d.joueurs = ["Tibo"]
+    s2.d.joueurs = ["Sam"]
     jusqua(n2, 5, 12)
     verifier("R10", "quelqu'un est arrivé" in v1 and s2.d.verbes() == ["restart"], "arrivé après la dernière annonce : sauté ; arrivé avant : prévenu, donc redémarré", (v1, s2.d.verbes()))
     # l'annonce réussit au second essai
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     agir(n, "regler", redemarrage={"actif": True})
     jusqua(n, 4, 55)
     s.d.muet = True
@@ -1137,7 +1137,7 @@ try:
     s, n = nouveau(heure(2026, 12, 23, 4, 30))
     agir(n, "regler", redemarrage={"actif": True}, mondes={"actif": True, "heure": "04:40"})
     n.apps.maitrise.heure_sure = lambda: False
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     shutil.rmtree(MO.DOSSIER, ignore_errors=True)
     jusqua(n, 5, 12)
     v1 = n.j.temps.tableau()
@@ -1254,7 +1254,7 @@ try:
     v = {}
     for nom, rep in (("muet", Res(1, "", "Failed to connect to RCON server")), ("autre", "Unknown command\n")):
         s3, n3 = nouveau(heure(2026, 12, 19 + len(v), 12))
-        s3.d.joueurs = ["Tibo"]
+        s3.d.joueurs = ["Sam"]
         tour(n3)
         s3.d.reponses["save-on"] = rep
         t = n3.j.lancer_archive("main")
@@ -1484,19 +1484,19 @@ try:
     # ================================================================================================ T. temps de jeu
     s, n = nouveau(heure(2026, 12, 23, 22, 0))
     j = n.j
-    s.d.joueurs = ["Tibo", "Pixel_31"]
+    s.d.joueurs = ["Sam", "Pixel_31"]
     tour(n, 60, 31)
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 30)
     s.d.joueurs = []
     s.ecrits.clear()
     tour(n, 60, 3 * 60)
     t = {x["nom"]: x for x in j.temps.tableau()}
-    verifier("T1", abs(t["Tibo"]["j7"] - 3660) <= 60 and abs(t["Pixel_31"]["j7"] - 1860) <= 60 and [x["nom"] for x in j.temps.tableau()] == ["Tibo", "Pixel_31"] and t["Tibo"]["aujourdhui"] == 0,
+    verifier("T1", abs(t["Sam"]["j7"] - 3660) <= 60 and abs(t["Pixel_31"]["j7"] - 1860) <= 60 and [x["nom"] for x in j.temps.tableau()] == ["Sam", "Pixel_31"] and t["Sam"]["aujourdhui"] == 0,
              "temps par joueur à la minute près, classement, « aujourd'hui » repart à minuit", t)
     nb = s.ecrits.count(JX.FICHIER_TEMPS)
     verifier("T2", nb <= 1, "personne ne joue : le SSD n'est plus écrit", nb)
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     s.ecrits.clear()
     tour(n, 60, 120)
     verifier("T3", s.ecrits.count(JX.FICHIER_TEMPS) <= 13, "quelqu'un joue 2 h : une écriture toutes les 10 minutes au plus", s.ecrits.count(JX.FICHIER_TEMPS))
@@ -1509,34 +1509,34 @@ try:
         T.noter(["Robot%03d" % k])
     noms = {x["nom"] for x in T.tableau()}
     s.m += 60
-    T.noter(["<b>x</b>", "ab", "Tibo\n", "a" * 17])
-    verifier("T5", len(T.tableau()) == JX.JOUEURS_MAX and {"Tibo", "Pixel_31"} <= noms and all(JX.RE_PSEUDO.fullmatch(x["nom"]) for x in T.tableau()), "200 pseudos de passage : 64 gardés, les habitués restent ; noms invalides ignorés", len(noms))
-    avant = T.joueurs["Tibo"]["total"]
-    T.noter(["Tibo"])
+    T.noter(["<b>x</b>", "ab", "Sam\n", "a" * 17])
+    verifier("T5", len(T.tableau()) == JX.JOUEURS_MAX and {"Sam", "Pixel_31"} <= noms and all(JX.RE_PSEUDO.fullmatch(x["nom"]) for x in T.tableau()), "200 pseudos de passage : 64 gardés, les habitués restent ; noms invalides ignorés", len(noms))
+    avant = T.joueurs["Sam"]["total"]
+    T.noter(["Sam"])
     s.m += 9 * 3600
-    T.noter(["Tibo"])
-    verifier("T6", T.joueurs["Tibo"]["total"] - avant <= 120, "trou de 9 h entre deux relevés : jamais compté comme du jeu", T.joueurs["Tibo"]["total"] - avant)
+    T.noter(["Sam"])
+    verifier("T6", T.joueurs["Sam"]["total"] - avant <= 120, "trou de 9 h entre deux relevés : jamais compté comme du jeu", T.joueurs["Sam"]["total"] - avant)
     for k in range(60):
         s.t += 86400
         s.m += 60
-        T.noter(["Tibo"])
-    verifier("T7", len(T.joueurs["Tibo"]["jours"]) == JX.JOURS_GARDES and len(json.dumps(T.joueurs)) < 100_000, "35 jours gardés, fichier borné", len(T.joueurs["Tibo"]["jours"]))
-    s.files[JX.FICHIER_TEMPS] = json.dumps({"joueurs": {"Tibo": {"total": -5}, "Pixel_31": {"total": 60, "jours": {"x": 1, "2026-12-01": "9", "2026-12-02": 60}, "vu": "a"}, "<b>": {"total": 1}, "Ok_1": 3}})
+        T.noter(["Sam"])
+    verifier("T7", len(T.joueurs["Sam"]["jours"]) == JX.JOURS_GARDES and len(json.dumps(T.joueurs)) < 100_000, "35 jours gardés, fichier borné", len(T.joueurs["Sam"]["jours"]))
+    s.files[JX.FICHIER_TEMPS] = json.dumps({"joueurs": {"Sam": {"total": -5}, "Pixel_31": {"total": 60, "jours": {"x": 1, "2026-12-01": "9", "2026-12-02": 60}, "vu": "a"}, "<b>": {"total": 1}, "Ok_1": 3}})
     T2 = JX.Temps(s)
     s.files[JX.FICHIER_TEMPS] = "[[["
     verifier("T8", T2.joueurs == {"Pixel_31": {"total": 60, "vu": 0, "jours": {"2026-12-02": 60}}} and JX.Temps(s).joueurs == {}, "fichier abîmé : ce qui est bon est gardé, le reste ignoré", T2.joueurs)
     s, n = nouveau(heure(2026, 12, 23, 12))
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 30)
     w = n.hub.rapport.status_semaine()
-    verifier("T9", w["courante"]["jeux"][0]["nom"] == "Tibo" and w["courante"]["jeux"][0]["s"] >= 1700 and all(x["jeux"] == [] for x in w["semaines"]), "rapport de la semaine : qui a joué", w["courante"]["jeux"])
+    verifier("T9", w["courante"]["jeux"][0]["nom"] == "Sam" and w["courante"]["jeux"][0]["s"] >= 1700 and all(x["jeux"] == [] for x in w["semaines"]), "rapport de la semaine : qui a joué", w["courante"]["jeux"])
 
     # ================================================================================================ L. lenteur
     def lignes(l):
         return "".join("minecraft-1  | 2026-12-23T11:0%d:00.123456789Z %s\n" % (k % 10, x) for k, x in enumerate(l))
     LENT = "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running %dms or 60 ticks behind"
     s, n = nouveau()
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     s.d.logs = lignes([LENT % 3000] * 4)
     tour(n, 60, 20)
     v = [c for c in s.d.verbes() if c.startswith("logs")]
@@ -1552,8 +1552,8 @@ try:
     s.d.logs = lignes([LENT % 3000] * 4)
     tour(n, 60, 60)
     v = [c for c in s.d.verbes() if c.startswith("logs")]
-    s.d.joueurs = ["Tibo"]
-    s.d.logs = lignes(["[12:00:00] [Server thread/INFO]: <Tibo> " + LENT % 99999, "[12:00:00] [Server thread/INFO]: [Not Secure] <Tibo> Can't keep up! Running 99999ms or", LENT % 2100, LENT % 2100])
+    s.d.joueurs = ["Sam"]
+    s.d.logs = lignes(["[12:00:00] [Server thread/INFO]: <Sam> " + LENT % 99999, "[12:00:00] [Server thread/INFO]: [Not Secure] <Sam> Can't keep up! Running 99999ms or", LENT % 2100, LENT % 2100])
     tour(n, 60, 60)
     n1 = len([c for c in s.d.verbes() if c.startswith("logs")])
     verifier("L3", not v and "jeux_lenteur" not in types(n) and n1 <= 13, "personne ne joue : journal jamais lu ; phrase tapée par un joueur : pas comptée ; lu toutes les 5 minutes", (v, types(n), n1))
@@ -1600,7 +1600,7 @@ try:
     # ================================================================================================ S. Siri
     oui_ = ["démarre le serveur Minecraft", "dis Siri, lance Minecraft s'il te plaît", "allume le serveur de jeu"]
     non_ = ["ne démarre pas le serveur Minecraft", "arrête le serveur Minecraft", "est-ce que tu peux démarrer le serveur Minecraft ?", "il a dit de démarrer le serveur Minecraft", "démarre le serveur Minecraft et la musique",
-            "démarre le serveur", "redémarre le serveur Minecraft", "démarre le serveur Minecraft dans dix minutes", "surtout ne lance pas Minecraft", "expulse Tibo du serveur Minecraft"]
+            "démarre le serveur", "redémarre le serveur Minecraft", "démarre le serveur Minecraft dans dix minutes", "surtout ne lance pas Minecraft", "expulse Sam du serveur Minecraft"]
     verifier("S1", all(intentions(x) == [("jeu_demarrer", {})] for x in oui_) and not any(("jeu_demarrer", {}) in intentions(x) for x in non_), "phrases : forme complète seulement, le doute ne fait rien", [intentions(x) for x in non_])
     s, n = nouveau()
     rc = n.hub.raccourcis
@@ -1626,7 +1626,7 @@ try:
     # ================================================================================================ N. routes et niveaux
     s, n = nouveau()
     hub = n.hub
-    s.d.joueurs = ["Tibo"]
+    s.d.joueurs = ["Sam"]
     tour(n, 60, 3)
     port = port_libre()
     srv = serve(n, port, os.path.join(BASE, "ui"), host="127.0.0.1", tries=1)
@@ -1641,13 +1641,13 @@ try:
         except urllib.error.HTTPError as ex:
             return ex.code, json.loads(ex.read().decode() or "{}")
     ECRAN = {"X-YDZ-Local": s.files[authmod.LocalToken.KIOSK_FILE].strip()}
-    a0 = http("POST", "/api/jeux", {"action": "expulser", "joueur": "Tibo"}, ECRAN)
+    a0 = http("POST", "/api/jeux", {"action": "expulser", "joueur": "Sam"}, ECRAN)
     http("POST", "/api/auth/pin", {"pin": PIN}, ECRAN)
     J = {"Authorization": "Bearer " + http("POST", "/api/auth/connexion", {"pin": PIN})[1]["jeton"]}
     niveaux = {(m_, rx.pattern.strip("^$")): (a_, h_) for m_, rx, a_, h_, _ in ROUTES}
     verifier("N1", niveaux[("GET", "/api/jeux")] == ("lecture", True) and niveaux[("POST", "/api/jeux")] == ("action", True), "niveaux explicites")
     DOUX = {"dire": {"texte": "coucou"}, "joueurs": {}, "sauver": {}}
-    DUR = {"heure": {"valeur": "jour"}, "meteo": {"valeur": "clair"}, "expulser": {"joueur": "Tibo"}, "liste_ajouter": {"joueur": "Tibo"}, "liste_retirer": {"joueur": "Tibo"},
+    DUR = {"heure": {"valeur": "jour"}, "meteo": {"valeur": "clair"}, "expulser": {"joueur": "Sam"}, "liste_ajouter": {"joueur": "Sam"}, "liste_retirer": {"joueur": "Sam"},
            "liste_activer": {"actif": False}, "monde_archiver": {}, "figer": {"version": "1.21.1"}, "regler": {"alertes": {"lenteur": False}}}
     verifier("N2", set(DOUX) | set(DUR) == set(JX.ACTIONS), "toutes les actions sont essayées ici")
 
@@ -1691,8 +1691,8 @@ try:
     inv_d = http("POST", "/api/apps/minecraft/demarrer", {}, ECRAN)[0]
     red = http("GET", "/api/etat", None, ECRAN)[1]
     tele = http("POST", "/api/ecran-vivant", {"action": "tele", "commande": "page", "page": "jeux"}, J)[1].get("code")
-    verifier("N8", "Tibo" not in pub and "192.168" not in pub and all(set(x) == CLES for x in visiteur.etat_public(hub)["jeux"]), "espace visiteurs : exactement les mêmes champs qu'avant", pub)
-    verifier("N9", set(plein["jeux"]) == {"r", "ids"} and "Tibo" not in json.dumps(plein["jeux"]) and "jeux" not in red and "Tibo" not in json.dumps(red) and set(inv.values()) == {403} and inv_g == inv_d == 403 and tele == "invites" and not s.d.rcon,
+    verifier("N8", "Sam" not in pub and "192.168" not in pub and all(set(x) == CLES for x in visiteur.etat_public(hub)["jeux"]), "espace visiteurs : exactement les mêmes champs qu'avant", pub)
+    verifier("N9", set(plein["jeux"]) == {"r", "ids"} and "Sam" not in json.dumps(plein["jeux"]) and "jeux" not in red and "Sam" not in json.dumps(red) and set(inv.values()) == {403} and inv_g == inv_d == 403 and tele == "invites" and not s.d.rcon,
              "mode Invités : ni lecture, ni action, ni page des serveurs de jeu", (inv, inv_g, inv_d, tele))
     http("POST", "/api/invites", {"quitter": True}, J)
     np_ = nouveau(role="vault")[1]
@@ -1702,7 +1702,7 @@ try:
     verifier("N11", "coucou" not in jo and "Message envoyé dans le jeu" in jo and "Joueur expulsé" in jo and "Témoin-RCON" not in jo, "journal d'activité : libellés fixes, ni message ni pseudo choisi")
     g1 = http("GET", "/api/jeux", None, ECRAN)[1]
     r1 = hub.snapshot(n.status())["jeux"]["r"]
-    s.d.joueurs = ["Tibo", "Alex"]
+    s.d.joueurs = ["Sam", "Alex"]
     hub.minecraft.mesurer(lambda ip, port: statut(s))
     r2 = hub.snapshot(n.status())["jeux"]["r"]
     verifier("N12", len(json.dumps(plein["jeux"])) < 60 and g1["revision"] == r1 != r2, "bloc de l'état : une révision et les identifiants (il part toutes les 2 s) ; elle change quand un joueur arrive", (plein["jeux"], g1["revision"], r1, r2))
@@ -1760,7 +1760,7 @@ try:
     n.hub.agent = lambda *a, **k: ordres.append(a[:3]) or {"ok": True}
     n.hub.nodes = lambda own: [dict(pair_, nom="aaa", apps=TORDUS[0])] + vrais2(own)[:1]
     n.j.demarrer("x")
-    v2 = frapper(n, "Tibo")
+    v2 = frapper(n, "Sam")
     verifier("O5", all(x == (True, True, True, "forge") for x in v) and ordres == [("forge", "POST", "/api/agent/apps/minecraft/demarrer")] and v2 and etat_app(n) == "actif",
              "état mal formé d'un autre Pi : page, bloc de l'état, Siri et réveil du serveur de la tour tiennent", (v, ordres, v2))
 finally:

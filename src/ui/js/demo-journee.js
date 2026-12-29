@@ -69,7 +69,7 @@ export function pomodoroAgir(b) {
 
 // --- anniversaires
 const date = (n, o) => { const d = dans(n); return { id: id8(), genre: "anniversaire", jour: d.getDate(), mois: d.getMonth() + 1, annee: null, avance: 0, heure: "09:00", annonce: "visuel", notifier: false, actif: true, ...o }; };
-const DATES = VIDE ? [] : [date(Q.get("fete") === "0" ? 4 : 0, { nom: "Léa", annee: dans(4).getFullYear() - 19, avance: 3 }), ...(Q.get("fete") === "2" ? [date(0, { nom: "Tom et Manon", annee: 2001 })] : []), date(23, { nom: "Maman", avance: 7, notifier: true }), date(61, { genre: "date", nom: "Contrôle technique" }), date(140, { nom: "Hugo", annee: 2001 })];
+const DATES = VIDE ? [] : [date(Q.get("fete") === "0" ? 4 : 0, { nom: "Léa", annee: dans(4).getFullYear() - 19, avance: 3 }), ...(Q.get("fete") === "2" ? [date(0, { nom: "Tom et Nina", annee: 2001 })] : []), date(23, { nom: "Maman", avance: 7, notifier: true }), date(61, { genre: "date", nom: "Contrôle technique" }), date(140, { nom: "Hugo", annee: 2001 })];
 export function datesDemo() {
   const auj = new Date(); auj.setHours(12, 0, 0, 0);
   return avecRev({ anniversaires: DATES.map((a) => {

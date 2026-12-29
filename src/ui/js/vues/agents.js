@@ -4,11 +4,12 @@ import { esc, ic, maj1 } from "../outils.js";
 import { S, NOM, btn, champ, interrupteur, pastille, vide, ouvrir, enteteDialogue, confirmer, toast, rendre } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { lire, agir, session } from "../api.js";
-import { apercuPerso, personnageDe, PERSONNAGES, PATRON, styleDecor } from "../bureaux.js";
+import { apercuPerso, personnageDe, PERSONNAGES, PATRON, styleDecor, placesBureaux } from "../bureaux.js";
 import { sons } from "../bureaux-sons.js";
 
 const ETAT = { en_attente: ["En attente", ""], travaille: ["Travaille", "cours"], besoin_aide: ["Besoin d'aide", "warn"], erreur: ["Erreur", "crit"], termine: ["Terminé", "ok"] };
-const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F"];
+const COULEURS = ["#E5484D", "#E8A33D", "#7FBF8E", "#5AA9E6", "#B57BE0", "#4FC3C7", "#EC6FA0", "#8FBF3F", "#F6C445", "#D9713F", "#6C7FE8", "#A9B0BE"];      // 1.0.72 : les mêmes que COULEURS_AGENT (ydz/agents.py)
+const NOM_MAX = 16;
 
 function barre(prog, couleur) {
   return `<span class="ag-barre"><i style="width:${Math.max(0, Math.min(100, prog || 0))}%;background:${esc(couleur || "#5AA9E6")}"></i></span>`;
@@ -123,6 +124,7 @@ function carteMission(m, equipe, programmes = []) {
       <div class="ag-titres"><h2>Mission d'équipe</h2><p class="pastille ${etatTon}">${enCours ? ic("loader-circle", "tourne") : "<i></i>"}${etatNom}${enCours ? ` · ${prog}%` : ""}</p></div>
     </header>
     ${m.programme ? `<p class="ag-mission-origine">${ic("calendar")}<span>Mission programmée${heureProg(programmes, m.programme)}</span></p>` : ""}
+    ${/^\d{4}-\d{2}-\d{2}$/.test(m.echeance || "") ? `<p class="ag-mission-origine">${ic("calendar")}<span>À finir le ${esc(new Date(`${m.echeance}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}</span></p>` : ""}
     <p class="ag-mission-demande">${esc(m.tache || "")}</p>
     <p class="ag-mission-phase ${enCours ? "cours" : etatTon}">${ic(phaseIc)}<span>${esc(phase)}</span></p>
     ${enCours ? barre(prog, "#E8A33D") : ""}
@@ -338,7 +340,7 @@ function ouvrirPerso(agent) {
   const choixPossible = equipe.some((x) => Number.isInteger(x.perso?.sprite));
   const d = ouvrir({
     classe: "large ag-editeur",
-    donnees: { nomPerso: agent.nom, perso: brouillon.perso || {}, sprite: personnageDe(brouillon.perso, rang), phrasesTexte: (agent.phrases || []).join("\n"), personnalite: agent.personnalite || "", couleur: agent.couleur },
+    donnees: { nomPerso: agent.nom, place: placesBureaux(equipe)[rang], perso: brouillon.perso || {}, sprite: personnageDe(brouillon.perso, rang), phrasesTexte: (agent.phrases || []).join("\n"), personnalite: agent.personnalite || "", couleur: agent.couleur },
     surFermer: () => { if (apercu) { apercu.arreter(); apercu = null; } },
     rendu: () => {
       const choisi = d.donnees.sprite;
@@ -346,23 +348,39 @@ function ouvrirPerso(agent) {
       <div class="dlg-corps ag-editeur-corps">
         <div class="ag-apercu"><div class="ag-apercu-canvas" data-cle="ag-apercu" data-fige role="img" aria-label="Aperçu du personnage"></div><span>${esc(PERSONNAGES[choisi].nom)}</span></div>
         <div class="ag-reglages-perso">
-          <label class="ligne-champ"><span class="libelle-champ">Nom</span>${champ("nomPerso", d.donnees.nomPerso, { max: 24, label: "Nom" })}</label>
+          <label class="ligne-champ"><span class="libelle-champ">Nom</span>${champ("nomPerso", d.donnees.nomPerso, { max: NOM_MAX, label: "Nom" })}</label>
           ${choixPossible ? `<div class="reglage-groupe"><span class="libelle-champ">Personnage</span>
             <div class="ag-persos" role="radiogroup" aria-label="Personnage">${PERSONNAGES.filter((x) => x.id !== PATRON.sprite).map((x) => `<button type="button" class="ag-perso-choix${x.id === choisi ? " actif" : ""}" style="${portrait(x.id)}" data-action="ag-sprite" data-v="${x.id}" role="radio" aria-checked="${x.id === choisi}" aria-label="${esc(x.nom)}" title="${esc(x.nom)}"></button>`).join("")}</div></div>` : ""}
           <div class="reglage-groupe"><span class="libelle-champ">Couleur de l'agent</span>${nuancier("ag-couleur", "couleur", COULEURS, d.donnees.couleur, agent.id)}</div>
+          <div class="reglage-groupe"><span class="libelle-champ">Son bureau</span><div class="sc-bureaux" role="radiogroup" aria-label="Bureau">${[0, 1, 2, 3, 4, 5].map((k) => {
+            const occupant = equipe[placesBureaux(equipe).indexOf(k)], moi = d.donnees.place === k;
+            return `<button type="button" class="${moi ? "actif" : ""}" role="radio" aria-checked="${moi}" data-action="ag-place" data-v="${k}" aria-label="Bureau ${k + 1}">${ic("monitor")}<small>${moi ? "Ici" : occupant && occupant.id !== agent.id ? esc(occupant.nom) : "Libre"}</small></button>`;
+          }).join("")}</div><small class="note-fine">Un bureau déjà pris : ils échangent.</small></div>
           <label class="reglage-groupe"><span class="libelle-champ">Personnalité (quelques mots)</span>${champ("personnalite", d.donnees.personnalite, { max: 280, placeholder: "ex. curieux, taquin, va droit au but" })}</label>
           <label class="reglage-groupe"><span class="libelle-champ">Phrases fétiches (une par ligne)</span>
             <textarea class="champ zone" data-champ="phrasesTexte" rows="3" maxlength="400" placeholder="Au boulot !">${esc(d.donnees.phrasesTexte)}</textarea></label>
         </div>
       </div>
-      <footer class="dlg-pied">${btn("fermer", "Annuler", { classe: "discret" })}${btn("ag-enregistrer", "Enregistrer", { classe: "plein", icone: "check" })}</footer>`;
+      <footer class="dlg-pied">${btn("ag-origine", "Remettre d'origine", { icone: "rotate-ccw", classe: "discret" })}<span class="hz-vide"></span>${btn("fermer", "Annuler", { classe: "discret" })}${btn("ag-enregistrer", "Enregistrer", { classe: "plein", icone: "check" })}</footer>`;
     },
     actions: {
       "ag-sprite"({ v }) { const n = Number(v); if (PERSONNAGES[n] && n !== PATRON.sprite) { d.donnees.sprite = n; majApercu(d); } },      // le personnage au chapeau est celui du patron
       "ag-couleur"({ v }) { d.donnees.couleur = v; },
+      "ag-place"({ v }) { const k = Number(v); if (k >= 0 && k < 6) d.donnees.place = k; },      // 1.0.72
+      async "ag-origine"() {
+        if (!(await confirmer({ titre: "Remettre d'origine ?", texte: "Son nom, sa couleur, son personnage et son bureau de départ. Sa personnalité, ses phrases et sa mémoire restent.", libelle: "Remettre d'origine" }))) return;
+        await agir("/api/agents", { action: "apparence", id: agent.id, origine: true });
+        toast("Agent remis d'origine.", "ok");
+        d.fermer();
+        vue.charger();
+      },
       async "ag-enregistrer"() {
         const phrases = d.donnees.phrasesTexte.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);
-        await agir("/api/agents", { action: "configurer", id: agent.id, nom: d.donnees.nomPerso, couleur: d.donnees.couleur, perso: choixPossible ? { ...d.donnees.perso, sprite: d.donnees.sprite } : d.donnees.perso, personnalite: d.donnees.personnalite, phrases });
+        // 1.0.72 : nom, couleur et bureau par la route aux listes fermées ; seulement ce qui change (un nom d'avant, plus long, reste)
+        const nom = d.donnees.nomPerso.trim(), neuf = { ...(nom !== agent.nom ? { nom } : {}), ...(d.donnees.couleur !== agent.couleur ? { couleur: d.donnees.couleur } : {}), ...(d.donnees.place !== placesBureaux(equipe)[rang] ? { place: d.donnees.place } : {}) };
+        if (neuf.nom === "") { toast("Donne-lui un nom.", "erreur"); return; }
+        if (Object.keys(neuf).length) await agir("/api/agents", { action: "apparence", id: agent.id, ...neuf });
+        await agir("/api/agents", { action: "configurer", id: agent.id, perso: choixPossible ? { ...d.donnees.perso, sprite: d.donnees.sprite } : d.donnees.perso, personnalite: d.donnees.personnalite, phrases });
         toast("Agent personnalisé.", "ok");
         d.fermer();
         vue.charger();
@@ -448,6 +466,7 @@ const vue = {
       ${mission ? carteMission(mission, equipe, programmes) : ""}
       ${sectionProgrammes(programmes, cerveau, equipe, memoire)}
       ${sceneBureaux()}
+      ${S.etat?.scene ? `<nav class="sc-liens" aria-label="Scène et fun">${[["chat", "Le chat", "heart"], ["missions", "Missions à échéance", "clipboard-list"], ["bulletin", "Bulletin", "newspaper"], ["memoire", "Mémoire", "brain"], ["decor", "Décors", "palette"]].map(([o, n, i]) => `<a href="#/scene/${o}">${ic(i)}<span>${n}</span></a>`).join("")}</nav>` : ""}
       ${banniereCerveau(d || ag)}
       <div class="ag-grille">${equipe.map((a, i) => carteAgent(a, i, nbSouvenirs(memoire.agents?.[a.id]))).join("")}
         ${equipe.length < 6 ? `<button type="button" class="carte ag-ajouter" data-action="ag-ajouter">${ic("plus")}<span>Ajouter un agent</span></button>` : ""}</div>
