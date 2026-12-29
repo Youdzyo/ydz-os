@@ -127,6 +127,7 @@ const DEBORDE = (largeur) => ({
       'panneau à 390 px : compte, bouton « Ajouter des photos » (plusieurs fichiers), note sur l\'EXIF, rien ne déborde', JSON.stringify(o));
     await p.setInputFiles('input[data-fichiers="photos-ajouter"]', { name: `../../evil${XSS}.png`, mimeType: 'text/html', buffer: png(48, 32) });
     await p.waitForSelector('.cp-grille .cp-case', { timeout: 15000 }).catch(() => {});
+    await p.evaluate(() => document.querySelector('.cp-grille')?.scrollIntoView());       // vignettes chargées quand on les voit
     await p.waitForFunction(() => { const i = document.querySelector('.cp-grille img[data-photo]'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => {});
     r = await p.evaluate(() => { const i = document.querySelector('.cp-grille img[data-photo]'); return { n: document.querySelectorAll('.cp-case').length, src: (i?.getAttribute('src') || '').slice(0, 21), w: i?.naturalWidth, leg: document.querySelector('.cp-legende')?.innerText || '' }; });
     const liste = await (await fetch(B + '/api/photos', { headers: ECRAN })).json();
@@ -134,10 +135,10 @@ const DEBORDE = (largeur) => ({
     const id = liste.photos?.[0]?.id || '';
     const servi = await fetch(B + `/api/photos/${id}`, { headers: J });
     const octets = Buffer.from(await servi.arrayBuffer());
-    verifier('T2', r.n === 1 && r.src === 'data:image/png;base64' && r.w === 48 && /48 × 32/.test(r.leg) && liste.nombre === 1
-      && fichiers.sort().join() === [`${id}.png`, 'index.json'].sort().join() && servi.headers.get('content-type') === 'image/png'
+    verifier('T2', r.n === 1 && r.src === 'data:image/jpeg;base6' && r.w === 48 && /48 × 32/.test(r.leg) && liste.nombre === 1
+      && fichiers.sort().join() === [`${id}.png`, `${id}.v.jpg`, 'index.json'].sort().join() && servi.headers.get('content-type') === 'image/png'
       && servi.headers.get('x-content-type-options') === 'nosniff' && !octets.includes('43.6047'),
-      'envoi d\'une vraie image (nom « ../../evil<img…>.png », annoncée text/html) : nom généré, type reconnu aux octets, texte GPS retiré, vignette affichée (data:)',
+      'envoi d\'une vraie image (nom « ../../evil<img…>.png », annoncée text/html) : nom généré, type reconnu aux octets, texte GPS retiré, vignette affichée (data: ; depuis la 1.0.65, un petit JPEG gardé à côté de la photo)',
       JSON.stringify({ r, fichiers }));
     r = await p.evaluate(SONDE);
     verifier('T3', !r.actifs.length && !r.xss && !r.texte.includes('evil'), 'nom d\'origine hostile : nulle part dans la page', r.actifs.join(' | '));

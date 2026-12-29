@@ -212,6 +212,9 @@ function ecranPi(vue) {
       <p class="note-fine">${ic("info")}Ouvre un aperçu en direct de ce qu'affiche l'écran de la tour, sans te lever.</p></div>
     ${blocMatinHorloge(a)}
     ${blocCadre(a)}
+    <div class="carte bloc" data-cle="bloc-ciel"><h2 class="bloc-titre">${ic("cloud-sun")}Fond animé</h2>
+      <label class="reglage en-ligne cadre"><span class="reglage-nom">Un ciel derrière l'accueil de la tour</span>${interrupteur("fond-anime", a.fond_anime === true, {}, "Fond animé de l'accueil")}</label>
+      <p class="note-fine">${a.fond_anime ? "Il suit l'heure (aube, jour, crépuscule, nuit) et la météo (pluie, neige, nuages, soleil). En pause quand l'écran dort." : "Éteint par défaut. Il suivrait l'heure et la météo déjà connue de la tour, sans rien télécharger de plus."}</p></div>
     <div class="carte bloc"><h2 class="bloc-titre">${ic("cloud-sun")}Météo</h2>
       <div class="ligne-champ"><input class="champ" type="text" value="${esc(vue.donnees.ville ?? a.meteo_ville)}" data-champ="ville" data-entree="ville" aria-label="Ville" maxlength="60">
         ${btn("ville", "Changer", { icone: "map-pin" })}</div></div>
@@ -240,6 +243,8 @@ function blocMatinHorloge(a) {
         à <input type="time" class="champ" value="${esc(m.fin)}" data-fin="matin-heure" data-cle-heure="matin_fin" aria-label="Fin du rapport du matin"></div>` : ""}
       ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Montrer le détail sur l'écran de la tour</span>${interrupteur("matin-detail", m.detail === true, {}, "Montrer le détail sur l'écran de la tour")}
         <small class="note-fine">${m.detail ? "Résultat de la mission, texte des alertes et de l'erreur de sauvegarde : visibles par qui passe devant l'écran." : "Sur l'écran, seulement « Mission terminée », le nombre d'alertes, « Sauvegarde : échec ». Le détail reste sur l'accueil."}</small></label>` : ""}
+      ${m.actif ? `<label class="reglage en-ligne cadre"><span class="reglage-nom">Avec la photo du jour</span>${interrupteur("photo-jour", a.photo_jour?.actif === true, {}, "Photo du jour, le matin")}
+        <small class="note-fine">${a.photo_jour?.actif ? "Une photo du cadre en plein écran, avec la date et la météo, juste après le rapport." : "Une photo du cadre en plein écran, de préférence prise ce jour-là une année passée."}</small></label>` : ""}
       <p class="note-fine">${m.actif ? `Une page de plus dans le défilement, de ${esc(m.debut)} à ${esc(m.fin)} : météo, rendez-vous, état de la tour, ce qui s'est passé cette nuit.${m.en_cours ? " C'est le moment en ce moment." : ""}` : "Le rapport reste visible depuis l'accueil, à tout moment."}</p>
       <div class="actions">${btn("voir-matin", "Voir le rapport du matin", { icone: "sunrise" })}</div></div>
     <div class="carte bloc" data-cle="bloc-horloge"><h2 class="bloc-titre">${ic("timer")}Minuteur et réveil</h2>
@@ -472,6 +477,7 @@ function blocSauvegarde(vue) {
       <p class="note-fine">Une alerte quand le seuil est passé, puis au plus une tous les 3 jours. Le PC éteint est le cas normal : l'alerte te dit simplement de l'allumer.</p>
       <label class="reglage en-ligne cadre"><span class="reglage-nom">Inclure les données des apps</span>${interrupteur("sv-donnees", s.inclure_donnees_apps, {}, "Inclure les données des apps")}
         <small>${s.inclure_donnees_apps ? "Mondes Minecraft, bases des apps… L'archive peut devenir très grosse." : "Par défaut : configuration de la tour, réglages et mots de passe des apps (quelques Mo)."}</small></label>
+      <p class="note-fine" data-cle="sv-photos">${ic("images")}Les photos du cadre ne sont pas dans la sauvegarde : garde tes originaux.</p>
     </div>
     <div class="carte bloc" data-cle="sv-controles"><h2 class="bloc-titre">${ic("badge-check")}Derniers contrôles</h2>
       ${controles === null ? `<div class="attente">${ic("loader-circle", "tourne")}</div>`
@@ -1238,6 +1244,11 @@ const vue = {
       if (![0, 3, 7, 14, 30].includes(v)) return;
       S.etat.sauvegarde = await agir("/api/sauvegarde", { alerte_jours: v });
       toast(v ? `Alerte après ${v} jours sans sauvegarde réussie.` : "Alerte de retard coupée.", v ? "ok" : undefined);
+    },
+    async "fond-anime"() {                      // 1.0.65
+      const r = await agir("/api/affichage", { fond_anime: !(S.etat.affichage?.fond_anime === true) });
+      Object.assign(S.etat.affichage, r);
+      toast(r.fond_anime ? "Fond animé allumé sur l'accueil de la tour." : "Fond animé éteint.", r.fond_anime ? "ok" : undefined);
     },
     async "sv-donnees"() { S.etat.sauvegarde = await agir("/api/sauvegarde", { inclure_donnees_apps: !S.etat.sauvegarde.inclure_donnees_apps }); },
     async "sv-maintenant"() {

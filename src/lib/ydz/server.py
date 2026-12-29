@@ -26,6 +26,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import socket
 import threading
 import time
@@ -35,13 +36,14 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 from . import auth as authmod
 from .core import ApiError
-from .photos import Fichier
+from .photos import Fichier, MAX_VIGNETTE
 
 MAX_BODY = 64 * 1024
 MAX_PAQUET = 40 * 1024 * 1024          # paquets de mise à jour (.zip), route /api/maj/paquet
 ROUTE_PAQUET = "/api/maj/paquet"
 MAX_PHOTO = 12 * 1024 * 1024           # 1.0.60 : une photo du cadre (route /api/photos), voir photos.py
 ROUTE_PHOTOS = "/api/photos"
+RE_VIGNETTE = re.compile(r"/api/photos/[0-9a-f]{32}/vignette")     # 1.0.65 : corps brut aussi (60 Ko au plus)
 ROUTE_RACCOURCI = "/api/raccourci/"    # 1.0.61 : appels des raccourcis Siri (jeton par raccourci)
 MAX_RACCOURCI = 2048                   # corps d'un appel de raccourci (raccourcis.CORPS_MAX)
 MAX_CONNEXIONS = 64                    # connexions traitées en même temps (le reste attend un peu, puis 503)
@@ -237,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         node = self.server.node
         u = urlsplit(self.path)
         body = {}
-        if u.path in (ROUTE_PAQUET, ROUTE_PHOTOS) and self.command == "POST":
+        if (u.path in (ROUTE_PAQUET, ROUTE_PHOTOS) or RE_VIGNETTE.fullmatch(u.path)) and self.command == "POST":
             body = {"_brut": raw}             # zip ou photo brute : pas de JSON
         elif raw:
             try:
@@ -316,11 +318,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Accel-Buffering", "no")
             self._secu()
             self.end_headers()
-            self._event("etat", node.hub.snapshot(node.status()))
+            self._event("etat", self._etat_pour(ctx, node.hub.snapshot(node.status())))
             while not node.stop.is_set():
                 try:
                     kind, data = q.get(timeout=15)
-                    self._event(kind, data)
+                    self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
                 except queue.Empty:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
@@ -328,6 +330,12 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             node.events.unsubscribe(q)
+
+    def _etat_pour(self, ctx, etat):
+        """1.0.65 (A65-03f) : le flux porte le même état que /api/etat : même réduction pour l'écran sans code."""
+        from .node import ecran_seul
+        node = self.server.node
+        return node.hub.photos.pour_ecran(etat) if ecran_seul(node, ctx) else etat
 
     def _event(self, kind, data):
         self.wfile.write(("event: %s\ndata: %s\n\n" % (
@@ -461,15 +469,17 @@ class Handler(BaseHTTPRequestHandler):
                 if refus:
                     self.close_connection = True
                     return self._send_raccourci(*refus)
-            limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_BODY
+            vignette = bool(RE_VIGNETTE.fullmatch(urlsplit(self.path).path))
+            limite = MAX_PAQUET if paquet else MAX_PHOTO if photo else MAX_VIGNETTE if vignette else MAX_BODY
             if n < 0 or n > limite:
                 self.close_connection = True
-                return self._send(413, {"erreur": "Photo trop lourde (12 Mo au plus)." if photo else "Requête trop grosse.",
+                return self._send(413, {"erreur": "Photo trop lourde (12 Mo au plus)." if photo else
+                                        "Vignette trop lourde (60 Ko au plus)." if vignette else "Requête trop grosse.",
                                         "code": "taille"})
             # 1.0.60 : une photo (12 Mo) : accès, preuve forte (si un code est choisi), débit par client, nombre de
             # photos et place restante vérifiés AVANT de lire le corps.
-            if photo:
-                refus = self._photo_refusee(n)
+            if photo or vignette:
+                refus = self._photo_refusee(n, vignette)
                 if refus:
                     self.close_connection = True
                     return self._send(*refus)
@@ -523,14 +533,19 @@ class Handler(BaseHTTPRequestHandler):
             return ex.status, ex.body()
         return None
 
-    def _photo_refusee(self, taille):
-        """(statut, corps) du refus d'un envoi de photo, ou None si le corps peut être lu."""
+    def _photo_refusee(self, taille, vignette=False):
+        """(statut, corps) du refus d'un envoi de photo (ou de sa vignette), ou None si le corps peut être lu."""
         node = self.server.node
         if not node.hub:
             return 404, {"erreur": "Ce nœud n'est pas le hub.", "code": "pas_hub"}
         ctx = self._ctx(b"")
-        from .node import autoriser_envoi_photo
+        from .node import autoriser_envoi_photo, autoriser_vignette
         try:
+            if vignette:                       # 1.0.65 : même preuve, sans repousser le verrou d'inactivité
+                node.check_access("lecture", ctx)
+                autoriser_vignette(node, ctx)
+                node.hub.photos.debit(ctx.get("client") or "?", vignette=True)
+                return None
             node.check_access("action", ctx)
             autoriser_envoi_photo(node, ctx)
             node.hub.photos.debit(ctx.get("client") or "?")

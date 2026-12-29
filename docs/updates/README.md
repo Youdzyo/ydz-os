@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.65 | Écran et cadre photo | [PDF](1.0.65/YDZ-OS-1.0.65.pdf) |
 | 1.0.64 | Rapports et historique | [PDF](1.0.64/YDZ-OS-1.0.64.pdf) |
 | 1.0.63 | Vie quotidienne | [PDF](1.0.63/YDZ-OS-1.0.63.pdf) |
 | 1.0.62 | Fiabilité | [PDF](1.0.62/YDZ-OS-1.0.62.pdf) |

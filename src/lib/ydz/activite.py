@@ -190,6 +190,9 @@ def libelle(node, path, b, d):
         return "Photo déjà dans le cadre" if d.get("deja") is True else "Photo ajoutée au cadre"
     if path == "/api/photos/supprimer":
         return "Toutes les photos du cadre retirées" if b.get("tout") is True else "Photo retirée du cadre"
+    if path == "/api/photos/albums":          # 1.0.65 : jamais le nom de l'album (un prénom, un lieu : c'est privé)
+        return "Album du cadre créé" if "creer" in b else "Album du cadre supprimé" if b.get("supprimer") is True \
+            else "Album du cadre modifié"
     if path == "/api/maj/ydz/verifier":
         return "Recherche de mises à jour de YDZ OS"
     if path == "/api/maj/ydz/installer":

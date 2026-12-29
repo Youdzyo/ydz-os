@@ -13,8 +13,20 @@ const SCENES = ["coucher", "vagues", "foret", "aurore", "bulles", "dunes", "lac"
 export const PHOTOS_DEMO = SCENES.map((scene, i) => ({
   id: (`${(0x5a17c0de + i * 0x1f3a9).toString(16)}`.padEnd(8, "0") + "c0ffee".repeat(5)).slice(0, 32).replace(/[^0-9a-f]/g, "0"),
   type: i % 3 === 2 ? "png" : "jpeg", octets: 1_900_000 + i * 287_000, largeur: i === 4 ? 1080 : 4032, hauteur: i === 4 ? 1350 : 3024,
-  ajout: Math.floor(Date.now() / 1000) - (i + 1) * 86400 * 3 - i * 3600, scene,
+  ajout: Math.floor(Date.now() / 1000) - (i + 1) * 86400 * 3 - i * 3600, scene, ...dateDemo(i),
 }));
+// 1.0.65 : dates de prise de vue (inventées) : deux photos « ce jour-là » et une « ce mois-ci » d'années passées, d'autres
+// mois de l'an dernier, et une photo sans date (celle de l'ajout). Et deux albums rangés à la main.
+function dateDemo(i) {
+  const d = new Date(), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  if (i === 4) return { date: iso(new Date(Date.now() - (i + 1) * 86400e3 * 3)), date_source: "ajout" };
+  const [ans, mois, jour] = [[3, 0, 0], [2, 5, 3], [1, 4, -2], [1, 0, 0], null, [2, 5, 4], [2, 5, 6], [1, 9, 1], [4, 0, 2]][i];
+  return { date: iso(new Date(d.getFullYear() - ans, d.getMonth() - mois, Math.min(28, Math.max(1, d.getDate() + jour)), 12)), date_source: "prise" };
+}
+export const ALBUMS_DEMO = [
+  { id: "a1b2c3d4", nom: "Vacances à la mer", photos: [1, 5, 6].map((i) => PHOTOS_DEMO[i].id) },
+  { id: "b2c3d4e5", nom: "Le jardin", photos: [2, 8].map((i) => PHOTOS_DEMO[i].id) },
+];
 
 function graine(id) {
   let h = 2166136261;

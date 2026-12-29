@@ -31,6 +31,7 @@ import { voileSonnerie, actionsHorloge, ouvrirHorloge } from "./horloge.js";   /
 import { voileQuotidien, actionsQuotidien, ouvrirRappels } from "./quotidien.js";   // 1.0.63 : rappels, lever de soleil
 import { ouvrirMatin } from "./vues/matin.js";                                // 1.0.57 : rapport du matin
 import { bandeauEco, actionsModes } from "./vues/donnees.js";                   // 1.0.59 : économie de données, modes
+import { actionsGalerie } from "./vues/photos.js";                              // 1.0.65 : galerie du cadre photo
 import { actionsParler } from "./vues/parler.js";                                 // 1.0.61 : « Parler à la tour »
 
 const VUES = { accueil, apps, stockage, reseau, terminal, reglages, historique, agents, iphone, rapport, alertes };   // 1.0.64 : alertes (hors menu)   // 1.0.60 : rapport (hors menu) // historique : dans le menu depuis 1.0.36
@@ -116,6 +117,7 @@ const globales = {
     ...actionsModes,     // 1.0.59 : boutons de mode (accueil, écran de la tour, pastille, palette)
     ...actionsParler,    // 1.0.61 : « Parler à la tour » (bande de l'accueil)
     ...actionsQuotidien, // 1.0.63 : rappels (panneau, « Fait »)
+    ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
     activite: ouvrirActivite,
     palette() { ouvrirPalette(); },

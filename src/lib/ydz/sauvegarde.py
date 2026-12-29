@@ -524,6 +524,7 @@ class Sauvegarde:
     def reglages(self):
         r = dict(DEFAUTS)
         r.update(self.state.get("sauvegarde") or {})
+        r.pop("inclure_photos", None)           # 1.0.65 : option pas encore disponible : un état qui la porterait est ignoré
         if r.get("mode") not in MODES:          # réglages d'avant 1.0.12 : le nouveau mode par défaut
             r["mode"] = DEFAUTS["mode"]
         if r.get("alerte_jours") not in SEUILS_RETARD or isinstance(r.get("alerte_jours"), bool):
@@ -633,6 +634,8 @@ class Sauvegarde:
                 "smbclient": bool(self.sys.which("smbclient")), "openssl": bool(self.sys.which("openssl"))})
 
     def regler(self, b):
+        if "inclure_photos" in b:               # 1.0.65 (A65-01) : les photos du cadre auront leur propre archive, plus tard
+            raise ApiError(400, "Inclure les photos du cadre dans la sauvegarde : pas encore disponible.", "inclure_photos")
         r = self.reglages()
         avant_actif = r["actif"]
         avant_conf = self.configuree(r)

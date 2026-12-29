@@ -45,7 +45,7 @@ async function brut(methode, chemin, corps, delai = 20000) {
   if (session.jeton) entetes.Authorization = `Bearer ${session.jeton}`;
   const fichier = typeof Blob !== "undefined" && corps instanceof Blob;
   // 1.0.60 : une photo du cadre part en octets bruts ; la tour reconnaît son type à ses octets (jamais à ce qu'on annonce)
-  if (fichier) { entetes["Content-Type"] = chemin === "/api/photos" ? "application/octet-stream" : "application/zip"; delai = Math.max(delai, 180000); }
+  if (fichier) { entetes["Content-Type"] = chemin.startsWith("/api/photos") ? "application/octet-stream" : "application/zip"; delai = Math.max(delai, 180000); }
   else if (corps !== undefined) entetes["Content-Type"] = "application/json";
   const ctl = new AbortController();
   const minuterie = setTimeout(() => ctl.abort(), delai);
@@ -131,21 +131,27 @@ export async function envoyerPaquet(fichier) {
 }
 
 // 1.0.60 : cadre photo. Une photo (le fichier) : session PIN en en-tête (pas de cookie hors de l'écran de la tour).
-export async function lirePhoto(id) {
+// 1.0.65 : `vignette` : sa petite image (JPEG de 360 px au plus).
+export async function lirePhoto(id, vignette = false) {
   if (!/^[0-9a-f]{32}$/.test(String(id))) throw new ErreurApi("Photo introuvable.", "photo", 404);
   const entetes = {};
   if (session.jeton) entetes.Authorization = `Bearer ${session.jeton}`;
-  const rep = await fetch(`api/photos/${id}`, { headers: entetes });
+  const rep = await fetch(`api/photos/${id}${vignette ? "/vignette" : ""}`, { headers: entetes });
   if (!rep.ok) throw new ErreurApi("Photo illisible.", "photo", rep.status);
   return rep.blob();
 }
+
+// 1.0.65 : la vignette d'une photo, fabriquée ici (photos-sources.js). Appel direct : en tâche de fond, il ne demande jamais
+// le code ; un refus revient à l'appelant.
+export const envoyerVignette = (id, blob) => brut("POST", `/api/photos/${id}/vignette`, blob);
 
 // Envoi de plusieurs photos, une par requête. Écrire des fichiers sur la tour demande la preuve forte dès qu'un code est
 // choisi (même sur l'écran) : le code est demandé UNE fois avant le premier envoi (la tour refuse le corps sans lui) ;
 // sur l'écran de la tour, la session ouverte pour l'occasion est refermée à la fin. 429 (trop vite) : on attend, puis on
 // reprend ; une tour pleine arrête l'envoi.
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function envoyerPhotos(fichiers, surProgres) {
+// 1.0.65 : `apres(fichier, reponse)` : suite de chaque photo reçue (sa vignette) ; un raté n'arrête pas l'envoi.
+export async function envoyerPhotos(fichiers, surProgres, apres) {
   const res = { ajoutees: 0, deja: 0, refusees: [] };
   let eleve = null;
   if (!session.demo) {
@@ -165,6 +171,7 @@ export async function envoyerPhotos(fichiers, surProgres) {
         try {
           const r = await brut("POST", "/api/photos", fichiers[i]);
           if (r.deja) res.deja += 1; else res.ajoutees += 1;
+          await apres?.(fichiers[i], r).catch(() => {});
           break;
         } catch (e) {
           if ((e.statut === 429 || e.code === "occupe") && essai < 4) { await attendre(e.statut === 429 ? 20000 : 1500); continue; }
