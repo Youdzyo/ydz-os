@@ -376,7 +376,7 @@ def c_apps(n):
     boucle = sorted({c["app"] for c in cs if c.get("etat") == "restarting" and c.get("app") in cat})
     morts = sorted({c["app"] for c in cs if c.get("etat") == "dead" and c.get("app") in cat} |
                    {i for i in inst if i in cat and (n.apps._statut.get(i) or {}).get("niveau") == "crit"})
-    marche = {c.get("app") for c in cs if c.get("etat") in ("running", "restarting")}
+    marche = {c.get("app") for c in cs if c.get("etat") in ("running", "restarting", "paused")}
     arret = sorted(i for i in inst if i in cat and i not in marche and i not in morts)
     ailleurs = sum(1 for c in cs if c.get("etat") == "restarting" and c.get("app") not in cat)
     faits = {"installees": len(inst), "en_panne": morts, "boucle": boucle, "arretees": arret, "hors_catalogue": ailleurs}

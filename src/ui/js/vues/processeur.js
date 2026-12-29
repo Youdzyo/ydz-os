@@ -7,6 +7,7 @@
 import { esc, ic } from "../outils.js";
 import { S, NOM, noeud, ouvrir, enteteDialogue, btn, rendre } from "../noyau.js";
 import { lire } from "../api.js";
+import { boutonSuspendre, suspenduesDuNoeud, actionsProcesseur } from "./maitrise.js";      // 1.0.67
 
 const RYTHME_MS = 3000;
 const fini = (v) => typeof v === "number" && Number.isFinite(v);
@@ -52,7 +53,8 @@ function rendu(d) {
     corps = `<section class="carte bloc pr-resume" data-cle="pr-resume">
         <div class="pr-total"><span class="pr-chiffre">${pctTxt(r.total_pct)}</span><span class="pr-sur">de la machine<small>${fini(r.coeurs) ? `${r.coeurs} cœurs` : ""}</small></span></div>
         <p class="pr-phrase" data-cle="pr-phrase">${esc(r.phrase || "")}</p>
-        ${parts.length ? `<ul class="pr-parts" aria-label="Par origine">${parts.map((p) => `<li><span>${ic(genre(p.genre)[0])}${esc(p.nom)}</span><b>${pctTxt(p.pct)}</b></li>`).join("")}</ul>` : ""}
+        ${parts.length ? `<ul class="pr-parts" aria-label="Par origine">${parts.map((p) => `<li><span>${ic(genre(p.genre)[0])}${esc(p.nom)}</span><b>${pctTxt(p.pct)}</b>${p.genre === "app" && typeof p.app === "string" ? boutonSuspendre(d.nom, p.app) : ""}</li>`).join("")}</ul>` : ""}
+        ${suspenduesDuNoeud(d.nom)}
       </section>
       <h3 class="intertitre">Les ${procs.length || 8} programmes les plus gourmands</h3>
       ${procs.length ? `<ul class="pr-liste" data-cle="pr-liste">${procs.map(ligneProcessus).join("")}</ul>` : `<p class="note-fine">Aucun programme n'a travaillé pendant la mesure.</p>`}
@@ -75,6 +77,7 @@ export function ouvrirProcesseur(nom) {
     r: null,
     erreur: null,
     rendu,
+    actions: actionsProcesseur,
     surFermer: () => { ferme = true; clearTimeout(minuterie); },
   });
   const tour = async () => {

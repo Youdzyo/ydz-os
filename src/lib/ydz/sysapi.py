@@ -328,15 +328,24 @@ class System:
         except OSError as ex:
             return Res(126, "", str(ex))
 
-    def processus(self, argv, env=None, erreurs=False):
+    def empreinte_fichier(self, path):
+        """1.0.67 : ce qui change quand un fichier est réécrit (taille, date, numéro), sans le lire ; None s'il n'existe pas."""
+        try:
+            st = os.stat(path)
+            return st.st_size, st.st_mtime_ns, st.st_ino
+        except OSError:
+            return None
+
+    def processus(self, argv, env=None, erreurs=False, groupe=False):
         """1.0.58 : lance une commande SANS l'attendre : sa sortie (octets) se lit en flux (p.stdout), et l'appelant
         peut l'arrêter (p.kill). Liste d'arguments, jamais de shell, aucune entrée. `erreurs` : la sortie d'erreur est
         mêlée à la sortie (sinon jetée). Les secrets passent par `env`, jamais dans la ligne de commande."""
         e = dict(os.environ, LC_ALL="C", LANG="C")
         if env:
             e.update(env)
-        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT if erreurs else subprocess.DEVNULL, env=e)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,      # `groupe` (1.0.67) : son propre
+                                stderr=subprocess.STDOUT if erreurs else subprocess.DEVNULL, env=e,      # groupe de processus
+                                start_new_session=groupe)
 
     def tcp_ouvert(self, ip, port, delai=0.5):
         import socket
@@ -345,6 +354,37 @@ class System:
                 return True
         except OSError:
             return False
+
+    def chrono_http(self, port, https=False, chemin="/", delai=3.0):
+        """1.0.67 : (code HTTP, millisecondes) de la page web d'une app de CE Pi, ou None si elle ne répond pas. L'adresse est
+        toujours 127.0.0.1 : jamais l'extérieur, aucun relais, aucune redirection suivie ; seule la ligne d'état est lue. Le
+        certificat d'une app en HTTPS (signé par elle-même) n'est pas vérifié : on ne lui confie rien, on la chronomètre."""
+        import ssl
+        fin = time.monotonic() + delai
+        c = None
+        try:
+            t0 = time.monotonic()
+            c = socket.create_connection(("127.0.0.1", port), timeout=delai)
+            if https:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+                c = ctx.wrap_socket(c)
+            c.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUser-Agent: YDZ-sante\r\nConnection: close\r\n\r\n"
+                       % (chemin, port)).encode("ascii"))
+            recu = b""
+            while b"\n" not in recu and len(recu) < 4096:       # échéance globale : une app qui répond au compte-gouttes
+                c.settimeout(max(0.05, fin - time.monotonic()))  # n'occupe pas le fil plus de `delai` secondes
+                b = c.recv(1024)
+                if not b or time.monotonic() > fin:
+                    return None
+                recu += b
+            m = re.match(rb"HTTP/1\.[01] (\d{3})\b", recu)
+            return (int(m.group(1)), int(round((time.monotonic() - t0) * 1000))) if m else None
+        except (OSError, ValueError):
+            return None
+        finally:
+            if c is not None:
+                c.close()
 
     def spawn(self, argv):
         """Lance une commande détachée (extinction, redémarrage…)."""
@@ -743,6 +783,9 @@ class FakeSystem(System):
         v = self.files.get(path, default)
         return v() if callable(v) else v
 
+    def chrono_http(self, port, https=False, chemin="/", delai=3.0):
+        return None
+
     def lire_octets(self, path, maxi=4096, fin=False):
         v = self.read(path)
         if v is None:
@@ -843,7 +886,11 @@ class FakeSystem(System):
             return r
         return Res(0, r or "", "")
 
-    def processus(self, argv, env=None, erreurs=False):
+    def empreinte_fichier(self, path):
+        v = self.read(path)
+        return None if v is None else (len(v), hash(v))
+
+    def processus(self, argv, env=None, erreurs=False, groupe=False):
         """Comme System.processus, d'après les mêmes réponses scriptées que run (sortie en octets)."""
         import io
         r = self.run(argv, env=env)

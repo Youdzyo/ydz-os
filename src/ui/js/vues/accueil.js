@@ -172,7 +172,8 @@ function tuileDebit(e) {
 
 function tuileApps(e) {
   const actives = e.noeuds.filter((n) => n.en_ligne).flatMap((n) => (n.apps || []).filter((a) => a.etat === "actif").map((a) => ({ ...a, noeud: n.nom })));
-  const arretees = e.noeuds.flatMap((n) => (n.apps || []).filter((a) => a.etat !== "actif")).length;
+  const arretees = e.noeuds.flatMap((n) => (n.apps || []).filter((a) => a.etat !== "actif" && a.etat !== "suspendue")).length;
+  const suspendues = e.noeuds.flatMap((n) => (n.apps || []).filter((a) => a.etat === "suspendue")).length;      // 1.0.67
   return `<a class="carte tuile" href="#/apps" data-cle="t-apps">
     <span class="tuile-nom">${ic("layout-grid")}Apps actives</span>
     <div class="tuile-corps"><b class="chiffre">${actives.length}</b>
@@ -181,7 +182,7 @@ function tuileApps(e) {
     </div>
     ${e.minecraft ? piedMinecraft(e.minecraft)
       : e.maj_apps?.length ? piedMajApps(e.maj_apps)
-      : `<span class="tuile-pied">${actives.length ? esc(actives.slice(0, 3).map((a) => appCatalogue(a.id)?.nom || a.id).join(" · ")) : "Installe ta première app"}${arretees ? ` · ${arretees} à l'arrêt` : ""}</span>`}
+      : `<span class="tuile-pied">${actives.length ? esc(actives.slice(0, 3).map((a) => appCatalogue(a.id)?.nom || a.id).join(" · ")) : "Installe ta première app"}${arretees ? ` · ${arretees} à l'arrêt` : ""}${suspendues ? ` · ${suspendues} suspendue${suspendues > 1 ? "s" : ""}` : ""}</span>`}
   </a>`;
 }
 

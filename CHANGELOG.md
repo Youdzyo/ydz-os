@@ -4,6 +4,26 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.67] — 2026-12-23 — Apps maîtrisées
+
+### Ajouté
+- `maitrise.py` : limites de processeur et de mémoire par app (fichier de surcharge `/var/lib/ydz/apps/<app>/limites.yml` généré depuis des listes fermées, épreuve après démarrage), heures d'ouverture, suspension (`compose pause`/`unpause`), santé des apps, alerte `app_suivi`.
+- `appsmesures.py` : données réseau par app (compteurs du noyau, 35 jours, `apps-mesures.json`).
+- `permissions.py`, `yamlmini.py` : lecture des permissions d'un compose ; accord sous preuve forte quand le catalogue ajoute un accès ; « mettre à jour sans ce nouvel accès ».
+- Journal d'une app borné (200 lignes, fin gardée), masqué, 6 lectures par minute ; mise à jour groupée (`POST /api/apps/maj/selection`).
+
+### Non construit
+- Démarrage en douceur après une coupure (il aurait retiré à Docker le redémarrage automatique des apps).
+
+### Sécurité et fiabilité (audit indépendant, constats A67)
+- Vérifié : sans réglage, mêmes commandes Docker que la 1.0.66 pour les 135 apps.
+- A67-01 : l'épreuve d'une limite ignore les services « une fois », compte les redémarrages pendant l'épreuve, garde la limite quand Docker ne répond pas. A67-02, A67-04, A67-10 : clés en ligne contrôlées, `type: bind` toujours jugé comme un dossier de la tour, cibles sensibles, variables multiples, espaces partagés, protections retirées, lignes trop longues refusées.
+- A67-03 : deux choix quand un accès est ajouté. A67-05 à A67-12 : surveillance moins coûteuse, horaires qui respectent un arrêt à la main, limite réelle affichée, avis d'un pair bornés, fin du journal gardée.
+- Limites connues : non essayé avec un vrai démon Docker ni sur un vrai Pi ; lecteur de permissions comparé à Docker Compose 5.7 seulement.
+
+### Tests
+- Nouveaux : `1.0.67-apps.py`, `1.0.67-apps.cjs`.
+
 ## [1.0.66] — 2026-12-23 — Diagnostic et santé du Pi
 
 ### Ajouté

@@ -38,7 +38,7 @@ RE_URL = re.compile(r"https?://\S+")
 RE_JETON = re.compile(r"[A-Za-z0-9_\-]{24,}")
 RE_NOM = re.compile(r"^[A-Za-z0-9 _.\-]{1,40}$")
 _VERBES = {"installer": "Installation", "demarrer": "Démarrage", "arreter": "Arrêt", "redemarrer": "Redémarrage",
-           "mettre-a-jour": "Mise à jour", "desinstaller": "Désinstallation"}
+           "mettre-a-jour": "Mise à jour", "desinstaller": "Désinstallation", "suspendre": "Suspension", "reprendre": "Reprise"}
 
 
 def nettoyer(texte, n=200):
@@ -153,9 +153,13 @@ def libelle(node, path, b, d):
         return "Recherche de mises à jour des apps"
     if path == "/api/apps/maj/tout":
         return "Mise à jour de toutes les apps"
+    if path == "/api/apps/maj/selection":         # 1.0.67
+        return "Mise à jour d'une sélection d'apps"
     m = re.match(r"^/api/apps/([a-z0-9-]+)/([a-z-]+)$", path)
     if m:
         nom = cat.get(m.group(1), {}).get("nom", m.group(1))
+        if m.group(2) in ("limites", "horaire"):  # 1.0.67 : aucune valeur du client n'est reprise
+            return ("Limites de %s modifiées%s" if m.group(2) == "limites" else "Horaire de %s modifié%s") % (nom, _noeud(b))
         if m.group(2) == "reglages":
             return "Réglages de %s modifiés%s" % (nom, _noeud(b))
         return "%s de %s%s" % (_VERBES.get(m.group(2), "Action"), nom, _noeud(b))
