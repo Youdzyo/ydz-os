@@ -30,7 +30,7 @@ export function phrase(a, o = {}) {
   switch (a?.type) {
     case "mode": return `Mode ${nomDe(o.modes, a.mode, a.mode)}${a.duree && DUREES[a.duree] ? `, ${DUREES[a.duree].toLowerCase()}` : ""}`;
     case "minuteur": return `Minuteur « ${nomDe(o.favoris, a.favori, "disparu")} »`;
-    case "musique": return a.commande === "volume" ? `Volume de la musique à ${a.valeur} %` : a.commande === "morceau" ? `Musique : « ${MORCEAUX[a.valeur] || "?"} »` : { lecture: "Lancer la musique", pause: "Couper la musique", suivant: "Morceau suivant" }[a.commande] || "Musique";
+    case "musique": return a.commande === "volume" ? `Volume de la musique à ${a.valeur} %` : a.commande === "morceau" ? `Musique : « ${MORCEAUX[a.valeur] || "?"} »` : a.commande === "playlist" ? `Playlist « ${nomDe(o.playlists, a.valeur, "disparue")} »` : { lecture: "Lancer la musique", pause: "Couper la musique", suivant: "Morceau suivant" }[a.commande] || "Musique";
     case "veilleuse": return a.eteindre ? "Éteindre la veilleuse" : `Veilleuse ${(TEINTES[a.teinte] || "").toLowerCase()}, ${(INTENSITES[a.intensite] || "").toLowerCase()}, ${minutes(a.minutes)}`;
     case "ecran": return a.commande === "page" ? `Écran : page ${PAGES[a.page] || a.page}` : { auto: "Écran : reprendre ses pages", allumer: "Rallumer l'écran", veille: "Mettre l'écran en veille" }[a.commande] || "Écran";
     case "message": return `Afficher « ${a.texte} » ${minutes(a.minutes)}`;

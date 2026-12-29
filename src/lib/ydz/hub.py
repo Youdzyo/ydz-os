@@ -48,6 +48,8 @@ from .routines import Routines
 from .automatismes import Automatismes
 from .presence import Presence
 from .scene import Scene
+from .favoris import Apparence, Favoris
+from .playlists import Playlists
 from .pc_auto import PcAuto
 from .archive_photos import ArchivePhotos
 from .connexions import Connexions
@@ -391,6 +393,7 @@ class Hub:
         self.wifi_invite = WifiInvite(self)   # 1.0.18 : Wi-Fi invités (QR code)
         self.iphone = IPhone(self)        # 1.0.20 : notifications iPhone + musique en BLE (ANCS/AMS, affichage seul)
         self.agents = Agents(self)        # 1.0.19 : agents assistants + Canal Claude (ntfy signé)
+        self.playlists = Playlists(self)  # 1.0.74 : playlists, matin et soir (rien tant que Justin n'en crée pas)
         self.musique = MusiqueTour(self)  # 1.0.45 : musique de la tour (le téléphone choisit, l'écran joue)
         self.horloge = Horloge(self)      # 1.0.57 : minuteurs et réveils (le téléphone règle, l'écran de la tour sonne)
         self.infos = Infos(self)          # 1.0.49 : flash info entre les morceaux (titres du jour, éteint par défaut)
@@ -422,6 +425,7 @@ class Hub:
         self.presence.sur_evenement = lambda quoi: self.automatismes.evenement("telephone", quoi)
         self.archive_photos = ArchivePhotos(self)
         self.pc_auto = PcAuto(self)
+        self.favoris, self.apparence = Favoris(self), Apparence(self)      # 1.0.74 : favoris épinglés, thème par défaut
         self.wol.maison_pc = lambda: self.maison.pc
         self.voisins.suivi_tel = lambda: self.presence.reglages()["mac"] if self.presence.suit() else None
         self.scene = Scene(self)                      # 1.0.72 : chat, décors, records, échéances, niveau, bulletin, récap
@@ -646,6 +650,7 @@ class Hub:
             self.musique.tick()               # 1.0.63 : volume de nuit (deux écritures par nuit au plus)
         except Exception:
             pass
+        self.infos.tick()                     # 1.0.74 : flash à heure fixe (éteint par défaut ; ne lève jamais)
         try:
             self.agents.programmes_tick()     # 1.0.56 : missions programmées, puis mémoire des agents -> disque
         except Exception:
@@ -981,7 +986,8 @@ class Hub:
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz(),
                 "jeux": self._bloc(lambda: self.jeux.etat(nodes)),              # 1.0.70 : révision et identifiants, jamais de liste
                 "routines": self._bloc(self.routines.resume),            # 1.0.71 : une révision ; None tant qu'aucune routine n'est marquée « écran »
-                "scene": self._bloc(self.scene.resume)}                   # 1.0.72 : moins de 300 octets
+                "scene": self._bloc(self.scene.resume),                   # 1.0.72 : moins de 300 octets
+                "favoris": self._bloc(self.favoris.resume), "apparence": self._bloc(self.apparence.status)}   # 1.0.74 : une révision, deux mots
 
     def pour_ecran(self, etat, ctx):
         """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages

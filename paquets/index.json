@@ -545,6 +545,14 @@
    "taille": 4613557,
    "sha256": "7939e9d04e41faf1910f5910ca2af805c55b59b9dc8a5493555c86951b2c17b9",
    "notes": "notes/1.0.73.md"
+  },
+  {
+   "version": "1.0.74",
+   "titre": "YDZ OS 1.0.74 — Tableau de bord et thèmes",
+   "fichier": "ydz-1.0.74.zip",
+   "taille": 4672293,
+   "sha256": "72f6a346cc386fed7289e1e6334ad233c45d7a5005ab42f12bc98e2e733139cb",
+   "notes": "notes/1.0.74.md"
   }
  ]
 }

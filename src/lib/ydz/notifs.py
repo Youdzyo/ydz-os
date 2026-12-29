@@ -245,13 +245,14 @@ class Notifications:
         r["types"] = types
         return r
 
-    def status(self):
-        """Ce que les routes GET renvoient : jamais l'adresse complète du webhook."""
+    def status(self, ecran=False):
+        """Ce que les routes GET renvoient : jamais l'adresse complète du webhook. `ecran` (A74-08) : l'écran de la tour sans code ne lit pas le
+        sujet ntfy, qui vaut mot de passe ; il sait seulement qu'il est caché."""
         r = self.reglages()
         return {
             "discord": {"defini": bool(r["discord"]), "actif": bool(r["discord"]) and r["discord_actif"],
                         "apercu": masquer_discord(r["discord"]), "erreur": self.erreur.get("discord")},
-            "ntfy": {"actif": r["ntfy_actif"], "sujet": r["ntfy_sujet"], "serveur": r["ntfy_serveur"],
+            "ntfy": {"actif": r["ntfy_actif"], "sujet": "" if ecran else r["ntfy_sujet"], "sujet_cache": bool(ecran), "serveur": r["ntfy_serveur"],
                      "erreur": self.erreur.get("ntfy")},
             "types": [{"id": i, "nom": n, "description": d, "actif": r["types"][i]} for i, n, d, _ in TYPES],
             "recentes": [{k: v for k, v in x.items() if k != "m"} for x in list(self.recentes)[::-1]],

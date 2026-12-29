@@ -87,7 +87,7 @@ def exiger_preuve_forte_si_pin(node, ctx, quoi):
     exiger_preuve_forte(node, ctx, quoi)
 
 
-RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene|labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite)(/|$)")   # A72-01, 1.0.73
+RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene|labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite|favoris|apparence|playlists)(/|$)")   # A72-01, 1.0.73, 1.0.74
 
 # Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
 # 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
@@ -1462,7 +1462,7 @@ def h_sauvegarde_pc(n, r):
 # --- notifications Discord / ntfy (1.0.11) ------------------------------------------------------------
 @route("GET", "/api/notifications", "lecture", hub=True)
 def h_notifs(n, r):
-    return n.hub.notifs.status()                         # adresse du webhook masquée
+    return n.hub.notifs.status(ecran=ecran_seul(n, r.ctx))      # adresse du webhook masquée ; 1.0.74 : sujet ntfy aussi, sans code
 
 
 @route("POST", "/api/notifications", "action", hub=True)
@@ -1474,7 +1474,8 @@ def h_notifs_set(n, r):
     if b.get("discord") not in (None, "", _masque_notifs()) or "ntfy_serveur" in b \
             or b.get("ntfy_sujet") not in (None, ""):
         exiger_preuve_forte(n, r.ctx, "changer la destination des notifications")
-    return dict(n.hub.notifs.regler(r.b), ok=True)
+    n.hub.notifs.regler(r.b)
+    return dict(n.hub.notifs.status(ecran=ecran_seul(n, r.ctx)), ok=True)
 
 
 def _masque_notifs():
@@ -1723,6 +1724,46 @@ def h_musique_set(n, r):
             n.events.publish("etat", n.hub.snapshot(n.status()))
         except Exception:
             pass
+    return dict(etat, ok=True)
+
+
+# --- favoris épinglés, thème par défaut, playlists (1.0.74) : ydz/favoris.py, ydz/playlists.py. Lire : « lecture » ; changer : « action »
+# (l'écran de la tour ou une session PIN), sans preuve forte : des choix dans des listes fermées, un nom affiché, rien d'exécuté. Un favori
+# ne donne aucun droit : il se rejoue par la route ordinaire. Ni le mode Invités (liste blanche d'invites.py), ni un invité temporaire, ni un
+# jeton Siri, ni l'espace visiteurs, ni un autre Pi (RE_JAMAIS_PAIR) n'ont ces routes.
+@route("GET", "/api/favoris", "lecture", hub=True)
+def h_favoris(n, r):
+    return n.hub.favoris.status(ecran=ecran_seul(n, r.ctx))
+
+
+@route("POST", "/api/favoris", "action", hub=True)
+def h_favoris_set(n, r):
+    n.hub.favoris.agir(r.b, client=_client(r), ecran=ecran_seul(n, r.ctx))
+    n.hub.publier()
+    return dict(h_favoris(n, r), ok=True)
+
+
+@route("GET", "/api/apparence", "lecture", hub=True)
+def h_apparence(n, r):
+    return n.hub.apparence.status()
+
+
+@route("POST", "/api/apparence", "action", hub=True)
+def h_apparence_set(n, r):
+    etat = n.hub.apparence.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(etat, ok=True)
+
+
+@route("GET", "/api/playlists", "lecture", hub=True)
+def h_playlists(n, r):
+    return n.hub.playlists.status()
+
+
+@route("POST", "/api/playlists", "action", hub=True)
+def h_playlists_set(n, r):
+    etat = n.hub.playlists.agir(r.b, client=_client(r))
+    n.hub.publier()
     return dict(etat, ok=True)
 
 

@@ -213,14 +213,20 @@ const DEBORDE = (largeur) => ({
     await p.click('[data-cle="bh-sante"]');
     await p.waitForSelector('.sa-grille', { timeout: 15000 });
     const avant = await p.evaluate(() => ({ fichier: !!document.querySelector('[data-action="sa-fichier"]'), t: document.querySelector('.sa-diag-textes h2').innerText }));
+    // 1.0.74 : l'état « pendant » est relevé par la page elle-même, à chaque changement, et on attend de l'avoir vu. Avant, l'essai prenait la
+    // première roue venue (celle du bouton pendant l'envoi, avant que le titre change) : raté quand la machine était lente.
+    await p.evaluate(() => {
+      window.__pendant = null;
+      const voir = () => { const t = document.querySelector('.sa-diag-textes h2')?.innerText || '', off = document.querySelector('[data-action="sa-lancer"]')?.disabled === true; if (/en cours/.test(t) && !window.__pendant) window.__pendant = { t, off, roue: !!document.querySelector('.sa-diag .tourne') }; };
+      new MutationObserver(voir).observe(document.getElementById('ydz'), { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await p.click('[data-action="sa-lancer"]');
-    await p.waitForSelector('.sa-diag .tourne', { timeout: 5000 });
-    const pendant = await p.evaluate(() => ({ t: document.querySelector('.sa-diag-textes h2').innerText, off: document.querySelector('[data-action="sa-lancer"]').disabled }));
+    const pendant = await (await p.waitForFunction(() => window.__pendant, null, { timeout: 60000 })).jsonValue();
     await p.waitForSelector('[data-action="sa-fichier"]', { timeout: 60000 });
     await pause(700);
     let r = await p.evaluate(() => ({ t: document.querySelector('.sa-diag-textes h2').innerText, etats: [...document.querySelectorAll('[data-cle="sa-avoir"] > li')].map((l) => [l.dataset.cle, l.dataset.etat]), txt: document.querySelector('.sa-diag').innerText }));
     o = await p.evaluate(DEBORDE, 390);
-    verifier('S1', !avant.fichier && /Tout vérifier/.test(avant.t) && /en cours/.test(pendant.t) && pendant.off, 'avant : pas de fichier à télécharger ; pendant : avancement, bouton éteint', JSON.stringify({ avant, pendant }));
+    verifier('S1', !avant.fichier && /Tout vérifier/.test(avant.t) && /en cours/.test(pendant.t) && pendant.off && pendant.roue, 'avant : pas de fichier à télécharger ; pendant : avancement, bouton éteint', JSON.stringify({ avant, pendant }));
     verifier('S2', /1 problème trouvé/.test(r.t) && r.etats[0][0] === 'sc-apps' && r.etats.filter((e) => e[1] === 'probleme').length === 1 && r.etats.filter((e) => e[1] === 'surveiller').length === 1
       && /FreshRSS/.test(r.txt) && /5 V 5 A/.test(r.txt) && o.large <= 390 && !o.deborde.length, 'diagnostic : le problème d\'abord (FreshRSS en boucle), puis le courant, conseils, rien ne déborde à 390 px', JSON.stringify({ r, o }));
     if (CAPTURES) { await p.setViewportSize({ width: 390, height: 1120 }); await enHaut(p); }

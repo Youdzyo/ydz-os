@@ -1187,7 +1187,7 @@ def section_transfert():
     c, r = e.tel("POST", "/api/configuration", {"action": "exporter", "phrase": PHRASE})
     f = r["fichier"]
     clair = TR.dechiffrer(e.s, f, PHRASE)
-    verifier("X1", set(codes) == {200} and c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : douze sections, illisible sans la phrase", (c, codes))
+    verifier("X1", set(codes) == {200} and c == 200 and set(clair["sections"]) == set(TR.IDS) and "Rendre le livre" not in f and "nas.local" not in f, "export : toutes les sections, illisible sans la phrase", (c, codes))
     t = json.dumps(clair)
     interdits = re.findall(r"SECRET[A-Z]+", t) + [x for x in (e.n.state.get("pin"), e.n.state.get("cle_tour"), PHRASE) if x and x in t]
     verifier("X2", not interdits, "aucun secret dans le fichier, même déchiffré", interdits)
@@ -1388,7 +1388,8 @@ def section_transfert():
            "routines": {"routines": [dict(bonne, ecran=True, jeton=True, id="abcdef01"), dict(bonne, nom="R2", actions=[{"type": "shell", "commande": "id"}])], "automatisations": [{"nom": "A", "quoi": {"type": "shell"}}]},
            "pieces": {"pieces": [{"nom": "Salon", "icone": "tv", "refs": ["mac:02:00:00:99:99:99", "../x", 5]}]},
            "sondes": {"cibles": [{"nom": "S", "type": "http", "adresse": "file:///etc/shadow"}, {"nom": "T", "type": "tcp", "adresse": "nas.local", "port": 22, "actif": True}]},
-           "alertes": {"types": {"pin": False, "inventee": True, "sonde": "oui"}}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
+           "alertes": {"types": {"pin": False, "inventee": True, "sonde": "oui"}},
+           "playlists": {"playlists": [{"nom": "P", "morceaux": [99]}]}, "favoris": {"favoris": [{"type": "page", "ref": "../x"}]}, "apparence": {"theme": "x"}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
     b = Essai()
     avant = copy.deepcopy(b.n.state.d)
     mauvais = TR.chiffrer(b.s, {"t": -5, "sections": mal}, PHRASE)

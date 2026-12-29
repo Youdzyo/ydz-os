@@ -393,6 +393,17 @@ class Maison:
             out.update(en_cours=True, mode=force, force_par_mode=True)
         return out
 
+    def nuit_a(self, t):
+        """1.0.74 (A74-02) : à l'instant `t`, la nuit RÉGLÉE de l'écran ({"de", "a", "soleil"}), ou None. Même calcul que nuit(), sans les modes."""
+        r = self.reglages()
+        if not r["nuit_actif"]:
+            return None
+        sol = plage_soleil(t, r["meteo_lat"], r["meteo_lon"], r["nuit_decalage_coucher"], r["nuit_decalage_lever"]) if r["nuit_plage"] == "soleil" else None
+        if sol:
+            return {"de": hhmm(sol[1]), "a": hhmm(sol[2]), "soleil": True} if sol[0] else None
+        lt = time.localtime(t)
+        return {"de": r["nuit_debut"], "a": r["nuit_fin"], "soleil": False} if dans_plage(lt.tm_hour * 60 + lt.tm_min, r["nuit_debut"], r["nuit_fin"]) else None
+
     def _ecran_force(self):
         modes = getattr(self.hub, "modes", None)
         try:

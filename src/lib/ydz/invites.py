@@ -207,6 +207,13 @@ class Invites:
         p = b.get("place") if isinstance(b, dict) else None
         return {"place": p} if type(p) is int and 0 <= p < 6 else {}
 
+    @staticmethod
+    def musique(m):
+        if not isinstance(m, dict):
+            return m
+        c = m.get("commande")
+        return dict({k: v for k, v in m.items() if k not in ("liste", "pl")}, commande={k: v for k, v in c.items() if k != "id"} if isinstance(c, dict) else None)
+
     def reduire_etat(self, e):
         """/api/etat et le flux, pour l'écran seul : un état NEUF, fait de ce qui est cité ici."""
         aff = e.get("affichage") if isinstance(e.get("affichage"), dict) else {}
@@ -233,7 +240,8 @@ class Invites:
                                   for a in ag.get("equipe") or [] if isinstance(a, dict)],
                        "distants": [], "mission": None,
                        "bureaux": prendre(ag.get("bureaux"), "theme", "dialogue_vitesse", "dialogue_taille", "panneau", "boite")},
-            "musique": e.get("musique"), "horloge": self.horloge(e.get("horloge")),
+            # 1.0.74 (A74-05) : ni la playlist en cours, ni la révision des playlists : l'écran garde celle qu'il connaît (musique.js)
+            "musique": self.musique(e.get("musique")), "horloge": self.horloge(e.get("horloge")),
             "mode": prendre(e.get("mode"), "actif", "nom", "icone", "fin", "reste_s"), "photos": photos,
             "ecran_vivant": self.vivant(e.get("ecran_vivant")), "tableau": self.tableau(e.get("tableau")),
             "wifi_invite": {"carte": wifi.get("carte")},

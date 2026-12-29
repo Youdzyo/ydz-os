@@ -31,7 +31,7 @@ const ACTIONS = [["etat", "etat", "État de la tour", {}], ["mode", "mode", "Cha
 const IDS = PERMISSIONS.map((p) => p[0]);
 const t0 = maintenant();
 const LISTE = [
-  { id: "5e1a07c2", nom: "iPhone de Justin", permissions: ["etat", "mode", "minuteur", "musique", "parler"], cree: t0 - 12 * 86400, dernier: t0 - 3 * 3600, usages: 47 },
+  { id: "5e1a07c2", nom: "iPhone d'Alex", permissions: ["etat", "mode", "minuteur", "musique", "parler"], cree: t0 - 12 * 86400, dernier: t0 - 3 * 3600, usages: 47 },
   { id: "b3f09d18", nom: "Montre", permissions: ["etat", "minuteur"], cree: t0 - 3 * 86400, dernier: null, usages: 0 },
 ];
 const id8 = () => Math.random().toString(16).slice(2, 10).padEnd(8, "0");
@@ -108,7 +108,7 @@ export function parlerDemo(b, agir) {
   if (/\b(donnees|forfait|4g)\b/.test(m)) return rep("Données 4G : 23,4 Go sur 100 Go ce mois-ci, soit 23 %.");
   if (/comment va|etat|ca va la tour|temperature/.test(m)) return rep(agir.etat());
   if (/\bmusique\b/.test(m)) return rep(/pause|arrete|coupe/.test(m) ? "Musique en pause." : /suivant/.test(m) ? "Morceau suivant." : "Musique lancée sur la tour.");
-  if (/\b(pc|ordi|ordinateur)\b/.test(m) && /reveille|allume/.test(m)) return rep("Signal de réveil envoyé à PC de Justin.");
+  if (/\b(pc|ordi|ordinateur)\b/.test(m) && /reveille|allume/.test(m)) return rep("Signal de réveil envoyé à PC du bureau.");
   if (/quelle heure/.test(m)) { const d = new Date(); return rep(`Il est ${d.getHours()} h ${String(d.getMinutes()).padStart(2, "0")}.`); }
   if (/quel temps|meteo/.test(m)) return rep("À Toulouse : 14 degrés, ciel dégagé.");
   return rep("Je n'ai pas compris. Essaie par exemple « mode cinéma pendant 3 heures » ou « minuteur de 10 minutes pour les pâtes ».", false);

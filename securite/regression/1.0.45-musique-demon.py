@@ -169,8 +169,9 @@ try:
         http("POST", "/api/musique", {"action": "regler", "allumee": True, "volume": 55}, TEL)
         http("POST", "/api/musique", {"action": "regler", "volume": 55}, ECRAN)
     verifier("E2", Compteur.ecritures == av, "rien ne change : aucune écriture disque (10 envois identiques)", Compteur.ecritures - av)
-    verifier("E3", set(e) == {"allumee", "volume", "id", "seq", "commande", "joue", "numero", "rapport_il_y_a_s", "morceaux", "auto", "pause_alerte"}
-             and all(not isinstance(v, str) or k == "id" for k, v in e.items()),
+    # 1.0.74 : « liste » (la playlist à suivre : identifiant, numéros, jamais son nom) et « pl » (une révision) ; sans playlist : None et 0
+    verifier("E3", set(e) == {"allumee", "volume", "id", "seq", "commande", "joue", "numero", "rapport_il_y_a_s", "morceaux", "auto", "pause_alerte", "liste", "pl"}
+             and all(not isinstance(v, str) or k == "id" for k, v in e.items()) and e["liste"] is None and e["pl"] == 0,
              "l'état publié ne contient aucune chaîne venue d'un client (le titre se déduit du numéro)", sorted(e))
 
     # ---------------------------------------------------------------------------------------- 6. séquence des commandes

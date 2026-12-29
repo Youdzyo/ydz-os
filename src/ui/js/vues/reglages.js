@@ -13,6 +13,7 @@ import { panneauGeneral, chargerGeneral, actionsGeneral, offset } from "./genera
 import { panneauIphone, chargerIphone, actionsIphone } from "./iphone.js";
 import { panneauApparence, actionsApparence } from "./reglages-apparence.js";
 import { ouvrirMatin, etatSauvegarde, etatCle, quandPasse } from "./matin.js";   // 1.0.57 : rapport du matin ; 1.0.58 : phrases du suivi
+import { charger as chargerPlaylists } from "../playlists.js";   // 1.0.74
 import { reglagesMusique, chargerInfos } from "../musique.js";   // 1.0.42 : ses actions sont globales (main.js) ; 1.0.49 : flash info
 import { panneauDonnees, chargerDonnees, actionsDonnees, volume } from "./donnees.js";   // 1.0.59 : données 4G
 import { panneauPhotos, chargerPhotos, actionsPhotos } from "./photos.js";             // 1.0.60 : cadre photo
@@ -536,11 +537,11 @@ function blocNotifications(vue) {
     <div class="notifs-grille">
     <div class="carte bloc" data-cle="nt-ntfy">
       <div class="nt-tete"><h2 class="bloc-titre">${ic("smartphone")}iPhone (ntfy)</h2>${interrupteur("nt-ntfy", nt.actif, {}, "Activer ntfy")}</div>
-      <div class="sujet-ntfy"><small>Sujet</small><code>${esc(nt.sujet)}</code>${btn("nt-copier-sujet", "", { icone: "copy", classe: "rond discret", titre: "Copier le sujet" })}</div>
+      <div class="sujet-ntfy"><small>Sujet</small>${nt.sujet_cache ? `<code>${ic("lock")}caché ici : ouvre cette page sur ton téléphone</code>` : `<code>${esc(nt.sujet)}</code>${btn("nt-copier-sujet", "", { icone: "copy", classe: "rond discret", titre: "Copier le sujet" })}`}</div>
       ${nt.erreur ? `<p class="bandeau warn">${ic("triangle-alert")}${esc(nt.erreur)}</p>` : ""}
       <ol class="etapes">
         <li>Installe l'app <b>ntfy</b> depuis l'App Store.</li>
-        <li>Touche <b>+</b>, colle le sujet <b>${esc(nt.sujet)}</b>${ntfySh ? "" : `, coche « Use another server » et mets <b>${esc(nt.serveur)}</b>`}, puis <b>Subscribe</b>.</li>
+        <li>Touche <b>+</b>, colle le sujet${nt.sujet_cache ? "" : ` <b>${esc(nt.sujet)}</b>`}${ntfySh ? "" : `, coche « Use another server » et mets <b>${esc(nt.serveur)}</b>`}, puis <b>Subscribe</b>.</li>
         <li>Autorise les notifications, active le bouton ci-dessus et touche <b>Envoyer un test</b>.</li>
       </ol>
       <div class="ligne-champ"><span class="libelle-champ">Serveur</span><input class="champ" type="text" value="${esc(vue.donnees.ntServeur ?? nt.serveur)}" data-champ="ntServeur" data-entree="nt-serveur" aria-label="Serveur ntfy" maxlength="80">${btn("nt-serveur", "", { icone: "check", classe: "rond", titre: "Enregistrer le serveur" })}</div>
@@ -1016,7 +1017,7 @@ const vue = {
     }
     if (section === "photos") await chargerPhotos(this);
     if (section === "raccourcis-siri") await chargerRaccourcisSiri(this);
-    if (section === "musique") await chargerInfos().catch(() => null);   // 1.0.49 : réglages du flash info
+    if (section === "musique") await Promise.all([chargerInfos(), chargerPlaylists()]).catch(() => null);   // 1.0.49 : réglages du flash info
     if (section === "a-propos" && !this.systeme) this.systeme = await lire("/api/systeme").catch(() => null);
   },
   async lireJournal(protege) {

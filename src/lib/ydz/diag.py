@@ -2,7 +2,19 @@
 problème. Tout ce qui n'a pas pu être vérifié sans matériel remonte ici."""
 import re
 
+from .masque import masquer
+
 BOOT_CONFIG = "/boot/firmware/config.txt"
+
+
+def _sans(node, ligne):
+    """1.0.74 (A74-08) : ce que la tour sait être secret (sujets ntfy, webhook) part d'abord, où que ce soit dans la ligne."""
+    for cle, champs in (("notifications", ("ntfy_sujet", "discord")), ("agents_canal", ("sujet", "cle"))):
+        d = node.state.get(cle)
+        for k in champs if isinstance(d, dict) else ():
+            if isinstance(d.get(k), str) and len(d[k]) >= 4:
+                ligne = ligne.replace(d[k], "••••")
+    return ligne
 
 
 def _c(cid, nom, etat, detail, conseil=None):
@@ -181,7 +193,9 @@ def run(node, sauf=()):
     log = s.read("/var/log/ydz/install.log", "") or ""
     fails = [ln for ln in log.splitlines() if "ÉCHEC" in ln][-5:]
     if fails:
-        out.append(dict(_c("install", "Installation", "warn", " ; ".join(f[-110:] for f in fails),
+        # 1.0.74 : les lignes passent par le masquage du journal du service (1.0.66) : ni jeton, ni mot de passe, ni adresse
+        # publique. Masquées AVANT d'être coupées : une valeur coupée au milieu ne serait plus reconnue.
+        out.append(dict(_c("install", "Installation", "warn", " ; ".join(masquer(_sans(node, f))[-110:] for f in fails),
                            "Relance « sudo bash /opt/ydz/install.sh » avec Internet branché."),
                         nb=sum(1 for ln in log.splitlines() if "ÉCHEC" in ln)))
     elif log:

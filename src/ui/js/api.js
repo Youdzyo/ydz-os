@@ -149,6 +149,7 @@ async function finEleve(e, fn) {
 }
 
 export const lire = (chemin) => appel("GET", chemin);
+export const lireMuet = (chemin) => brut("GET", chemin);         // 1.0.74 : une lecture de fond : refusée, elle ne demande jamais le code
 export const lireProtege = (chemin) => appel("GET", chemin, undefined, true); // journal, diagnostic
 export const agir = (chemin, corps) => appel("POST", chemin, corps === undefined ? {} : corps, true);
 
@@ -247,6 +248,7 @@ export async function connexion(pin) {
 }
 
 export async function deconnexion() {
+  window.dispatchEvent(new Event("ydz-deconnexion"));      // 1.0.74 : la recherche oublie ses récents (palette.js)
   try { await brut("POST", "/api/auth/deconnexion", {}); } catch { /* la session tombera seule */ }
   memoriserJeton(null);
   await rafraichirAuth().catch(() => {});

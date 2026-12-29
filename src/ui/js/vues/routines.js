@@ -33,8 +33,8 @@ function champsAction(d, o) {
       + (mode?.durees.length ? p("duree", [...(a.mode === "travail" ? [] : [["", "Sans fin"]]), ...mode.durees.map((x) => [x, DUREES[x] || x])], "Pendant") : "")
       + `<p class="note-fine">${ic("info")}Le mode Vacances a une date de retour : il se choisit à la main.</p>`;
     case "minuteur": return liste(o.favoris).length ? p("favori", liste(o.favoris).map((f) => [f.id, f.nom]), "Minuteur favori") : `<p class="texte">Aucun minuteur favori : ajoute-en un dans le Tableau de l'accueil.</p>`;
-    case "musique": return p("commande", [["lecture", "Lancer"], ["pause", "Couper"], ["suivant", "Suivant"], ["volume", "Volume"], ["morceau", "Un morceau"]], "Que faire")
-      + (a.commande === "volume" ? p("valeur", [5, 10, 20, 30, 40, 50, 70, 100].map((v) => [v, `${v} %`]), "Volume") : a.commande === "morceau" ? groupe("Morceau", btn("a-morceau", esc(MORCEAUX[a.valeur] || "Choisir"), { icone: "music" })) : "");
+    case "musique": return p("commande", [["lecture", "Lancer"], ["pause", "Couper"], ["suivant", "Suivant"], ["volume", "Volume"], ["morceau", "Un morceau"], ...(liste(o.playlists).length ? [["playlist", "Une playlist"]] : [])], "Que faire")
+      + (a.commande === "volume" ? p("valeur", [5, 10, 20, 30, 40, 50, 70, 100].map((v) => [v, `${v} %`]), "Volume") : a.commande === "morceau" ? groupe("Morceau", btn("a-morceau", esc(MORCEAUX[a.valeur] || "Choisir"), { icone: "music" })) : a.commande === "playlist" ? p("valeur", liste(o.playlists).map((x) => [x.id, x.nom]), "Playlist") : "");
     case "veilleuse": return groupe("Que faire", puces("a-veilleuse", [["1", "Allumer"], ["0", "Éteindre"]], a.eteindre ? "0" : "1", "Que faire"))
       + (a.eteindre ? "" : p("teinte", table(TEINTES), "Teinte") + p("intensite", table(INTENSITES), "Intensité") + p("minutes", [15, 30, 60, 120, 240, 480].map((m) => [m, minutes(m)]), "Pendant"));
     case "ecran": return p("commande", [["page", "Montrer une page"], ["auto", "Reprendre ses pages"], ["allumer", "Rallumer"], ["veille", "Mettre en veille"]], "Que faire")
@@ -54,6 +54,7 @@ function propre(a, o) {
   if (b.type === "musique") {
     if (b.commande === "volume") b.valeur = Number.isInteger(b.valeur) ? b.valeur : 30;
     else if (b.commande === "morceau") b.valeur = Number.isInteger(b.valeur) && b.valeur < MORCEAUX.length ? b.valeur : 0;
+    else if (b.commande === "playlist") b.valeur = liste(o.playlists).some((x) => x.id === b.valeur) ? b.valeur : liste(o.playlists)[0]?.id;      // 1.0.74
     else delete b.valeur;
   }
   if (b.type === "ecran") { if (b.commande === "page") b.page ||= "accueil"; else delete b.page; }
@@ -76,7 +77,7 @@ function editerAction(a, o, sansAttendre = false) {
       actions: {
         "a-type"({ t }) { if (TYPES[t]) this.a = propre({ type: t, ...copie(TYPES[t][2]) }, o); },
         "a-retour"() { this.a = null; delete this.donnees.aTexte; },
-        "a-set"({ k, v }) { this.a[k] = ["minutes", "valeur"].includes(k) ? Number(v) : k === "duree" && !v ? null : v; this.a = propre(this.a, o); },
+        "a-set"({ k, v }) { this.a[k] = k === "minutes" || k === "valeur" && this.a.commande !== "playlist" ? Number(v) : k === "duree" && !v ? null : v; this.a = propre(this.a, o); },
         "a-veilleuse"({ v }) { this.a = v === "0" ? { type: "veilleuse", eteindre: true } : { type: "veilleuse", ...copie(TYPES.veilleuse[2]) }; },
         async "a-morceau"() { const v = await choisir({ titre: "Quel morceau ?", valeur: this.a.valeur, options: MORCEAUX.map((nom, valeur) => ({ valeur, nom })) }); if (Number.isInteger(v)) this.a.valeur = v; },
         "a-ok"() {

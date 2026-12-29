@@ -1,0 +1,28 @@
+/* YDZ — briques réutilisables (1.0.74) : tuile, anneau de progression, mini-graphique. Le HTML vient de js/briques.js.
+   Jetons : couleurs dans themes.css ; formes ici. Aucune couleur en dur, aucune animation continue. */
+:root {
+  --br-rayon: 22px; --br-rayon-2: 15px; --br-marge: 18px; --br-ecart: 12px;
+  --br-ombre: 0 10px 30px rgba(var(--ombre-rvb), calc(0.35 * var(--ombre-k)));
+  --br-doigt: 48px;                                       /* une cible au doigt fait au moins 48 px */
+}
+.br-tuile { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: var(--br-marge); border-radius: var(--br-rayon); background: var(--surface); box-shadow: inset 0 0 0 1px var(--trait); color: var(--texte); text-align: left; }
+.br-tuile > header { display: flex; align-items: center; gap: 9px; color: var(--texte-2); font-size: 15px; font-weight: 500; }
+.br-tuile > header .ic { width: 20px; height: 20px; color: var(--accent-clair); }
+.br-tuile > header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-tuile > footer { margin-top: auto; color: var(--texte-3); font-size: 14.5px; }
+.br-valeur { font: 500 32px/1.05 var(--titre); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.br-valeur small { margin-left: 4px; font-size: 0.5em; color: var(--texte-3); letter-spacing: 0; }
+.br-tuile.warn { box-shadow: inset 0 0 0 1.5px rgba(var(--warn-rvb), 0.55); }
+.br-tuile.crit { box-shadow: inset 0 0 0 1.5px rgba(var(--crit-rvb), 0.6); }
+:is(a, button).br-tuile:active { transform: scale(0.98); }
+
+/* --p : la part faite, en pour cent. --br-epais : l'épaisseur ; --br-fond : le fond derrière l'anneau. */
+.br-anneau { --p: 0; --br-taille: 64px; --br-epais: 6px; position: relative; display: grid; place-items: center; flex: none; width: var(--br-taille); height: var(--br-taille); border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--surface-3) 0); }
+.br-anneau::before { content: ""; position: absolute; inset: var(--br-epais); border-radius: 50%; background: var(--br-fond, var(--surface)); }
+.br-anneau > * { position: relative; font: 600 calc(var(--br-taille) * 0.24)/1 var(--titre); }
+.br-anneau.ok { --accent: var(--ok); } .br-anneau.warn { --accent: var(--warn); } .br-anneau.crit { --accent: var(--crit); }
+
+.br-graphe { display: block; width: 100%; height: 48px; overflow: visible; }
+.br-graphe .trait { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.br-graphe .aire { fill: rgba(var(--accent-rvb), 0.14); }
+.br-graphe rect { fill: var(--accent); } .br-graphe rect.pale { fill: var(--surface-3); }

@@ -30,6 +30,12 @@ MOTIFS = (
     (re.compile(r"\$(?:apr1|2[abxy]?|1|5|6|y|7|argon2(?:id?|d))\$[^\s:\"']+"), M),
     (re.compile(r"\{S?SHA(?:256|512)?\}[A-Za-z0-9+/=]+"), M),
     (re.compile(r"(?i)(\bntfy\.[a-z0-9.-]{2,40}(?::\d{1,5})?/)[A-Za-z0-9_-]+"), r"\1" + M),
+    # 1.0.74 (A74-08) : le chemin d'une adresse de notification vaut mot de passe, quel que soit le serveur : ntfy ou gotify installés à la
+    # maison, crochets (« webhooks »), et toute adresse qui suit de près le mot ntfy, webhook ou notification
+    (re.compile(r"(?i)((?:\b|%2F)ntfy\.[a-z0-9.-]{2,40}(?::\d{1,5})?(?:/|%2F))[^\s\"'?&]+"), r"\1" + M),
+    (re.compile(r"(?i)(\bhttps?://[^\s/]{0,80}(?:ntfy|gotify|hook|notif|push)[^\s/]{0,80}/)[^\s\"']+"), r"\1" + M),
+    (re.compile(r"(?i)(\bhttps?://[^\s/]{1,120}/(?:api/)?(?:web)?hooks?/)[^\s\"']+"), r"\1" + M),
+    (re.compile(r"(?i)(\b(?:ntfy|gotify|webhook|notification)s?\b[^\n]{0,80}?\bhttps?://[^\s/]{1,120}/)[^\s\"']+"), r"\1" + M),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*){0,2}"), M),                        # JWT
     (re.compile(r"(?i)\b(https?://[^\s/]*discord(?:app)?\.com/api/webhooks/)\S+"), r"\1" + M),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,12}://)[^\s/@]+@"), r"\1" + M + "@"),               # identifiants dans une adresse

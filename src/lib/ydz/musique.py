@@ -27,6 +27,10 @@ depuis le téléphone). Comme « suivant », elle rallume la musique : le flash 
                             acceptée par leur limiteur, met la musique en pause (activé par défaut). Reprise manuelle.
   A63-12 : « regler » et « regler_auto » : 60 par minute et par client (comme le minuteur), 429 au-delà.
 
+1.0.74 : commande « playlist » (+ id, ou null pour tous les morceaux) : comme « choisir », elle lance la musique. Les listes, et celles
+du matin et du soir, sont dans playlists.py ; le statut porte « liste » (les numéros de la playlist en cours, sans son nom) et « pl »
+(révision, 0 sans playlist). « flash_seul » : la voix seule, sans lancer la musique (flash à heure fixe, infos.py ; jamais par la route).
+
 Aucune chaîne libre venue d'un client n'est gardée : le titre d'un morceau se déduit de son numéro côté interface.
 Chaque champ est vérifié strictement (type exact, bornes ; un booléen n'est jamais pris pour un entier).
 """
@@ -51,6 +55,7 @@ ACTIONS = {                      # action -> champs permis (en plus de « action
     "rapport": {"joue", "numero", "voix"},
     "flash": set(),                  # 1.0.49 : flash info tout de suite (exécuté par l'écran de la tour)
     "regler_auto": {"nuit_actif", "nuit_volume", "pause_critique"},   # 1.0.63
+    "playlist": {"id"},              # 1.0.74
 }
 
 
@@ -192,6 +197,7 @@ class MusiqueTour:
             return {"allumee": r["allumee"], "volume": r["volume"], "id": self.id, "seq": self.seq,
                     "commande": dict(self.commande) if self.commande else None,
                     "joue": self.joue, "numero": self.numero, "rapport_il_y_a_s": age, "morceaux": NB_MORCEAUX,
+                    "liste": self.hub.playlists.courante(), "pl": self.hub.playlists.rev(),      # 1.0.74
                     "auto": self._auto_public(), "pause_alerte": self.pause_alerte}
 
     def _auto_public(self):
@@ -200,6 +206,11 @@ class MusiqueTour:
         return {"nuit_actif": a["nuit_actif"], "nuit_volume": a["nuit_volume"], "pause_critique": a["pause_critique"],
                 "nuit_baisse": bool(b and b["pose"] is not None),
                 "volume_avant": b["avant"] if b and b["pose"] is not None and not b["touche"] else None}
+
+    def flash_seul(self):
+        """1.0.74 : flash à heure fixe : l'écran lit les titres. La musique n'est ni lancée, ni coupée, ni réglée."""
+        with self.lock:
+            self._commande({"type": "flash", "seul": True})
 
     # --- la route ----------------------------------------------------------------------------------------
     def _debit(self, client):
@@ -221,7 +232,7 @@ class MusiqueTour:
         """Corps déjà décodé (dict). Lève ApiError(400/403). Renvoie (état, changé_pour_l_ecran)."""
         action = b.get("action")
         if not isinstance(action, str) or action not in ACTIONS:
-            raise ApiError(400, "Action inconnue (regler, suivant, choisir, flash, rapport, regler_auto).", "action")
+            raise ApiError(400, "Action inconnue (regler, suivant, choisir, playlist, flash, rapport, regler_auto).", "action")
         en_trop = set(b) - {"action"} - ACTIONS[action]
         if en_trop:
             raise ApiError(400, "Champ non permis : %s." % ", ".join(sorted(str(k)[:20] for k in en_trop)[:3]), "champ")
@@ -274,6 +285,13 @@ class MusiqueTour:
                 r["allumee"] = True
                 self._sauver(r)
                 self._commande({"type": "flash"})
+            elif action == "playlist":               # 1.0.74 : une playlist (ou tous les morceaux), tout de suite
+                if "id" not in b:
+                    raise ApiError(400, "Indique la playlist (« id »), ou null pour tous les morceaux.", "id")
+                self.hub.playlists.choisir(b["id"])
+                r["allumee"] = True
+                self._sauver(r)
+                self._commande({"type": "playlist"})
             elif action == "choisir":
                 if not entier(b.get("morceau"), 0, NB_MORCEAUX - 1):
                     raise ApiError(400, "« morceau » : un entier de 0 à %d." % (NB_MORCEAUX - 1), "morceau")

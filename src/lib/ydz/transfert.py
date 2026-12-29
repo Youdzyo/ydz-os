@@ -265,11 +265,13 @@ class Ombre:
         from .courses import Courses
         from .donnees import Donnees
         from .ecran_vivant import EcranVivant
+        from .favoris import Apparence, Favoris
         from .horloge import Horloge
         from .lab import Pieces
         from .maison import Maison
         from .musique import MusiqueTour
         from .notifs import Notifications
+        from .playlists import Playlists
         from .pomodoro import Pomodoro
         from .quotidien import Quotidien
         from .resume_soir import ResumeSoir
@@ -292,7 +294,7 @@ class Ombre:
         self.nodes, self.aff = hub.nodes, hub.aff            # deux lectures : la liste des Pi (refaite à chaque appel), leur nom affiché
         for nom, cls in (("notifs", Notifications), ("maison", Maison), ("ecran_vivant", EcranVivant), ("horloge", Horloge), ("musique", MusiqueTour), ("donnees", Donnees),
                          ("quotidien", Quotidien), ("tableau", Tableau), ("courses", Courses), ("pomodoro", Pomodoro), ("resume_soir", ResumeSoir), ("routines", Routines),
-                         ("pieces", Pieces), ("sondes", Sondes)):
+                         ("pieces", Pieces), ("sondes", Sondes), ("playlists", Playlists), ("favoris", Favoris), ("apparence", Apparence)):
             if nom == "maison":
                 self.wol = Wol(self.sys, self.node.conf, etat)
                 self.screen = Screen(self.sys, self.node.conf, etat)
@@ -520,6 +522,43 @@ def _i_sondes(h, d, r):
             **({"port": x["port"]} if x.get("port") is not None else {}))))
 
 
+def _s_playlists(h):
+    d = h.playlists._lire()
+    return {"playlists": [_prendre(x, "id", "nom", "morceaux", "aleatoire") for x in d["listes"]], "plages": d["plages"]}
+
+
+def _i_playlists(h, d, r):
+    """1.0.74 : par la fonction de POST /api/playlists. La playlist en cours n'est pas dans le fichier : elle reste, si elle existe encore."""
+    p, choix = h.playlists, h.playlists._lire()["choix"]
+    h.state.set("playlists", {})
+    ids = r.liste(h, "playlists", "listes", _entrees(d.get("playlists")), "nom", lambda x: p.agir(dict(_prendre(x, "nom", "morceaux", "aleatoire"), action="playlist")))
+    for q in ("matin", "soir"):
+        x = _prendre(_objet(_objet(d.get("plages")).get(q)), "de", "a", "playlist", "actif")
+        if x:
+            r.essayer("Playlist du " + q, lambda q=q, x=x: p.agir(dict({k: v for k, v in x.items() if v is not None}, action="plage", quand=q)))
+    h.state.set("playlists", dict(p._lire(), choix=choix if choix in ids else None))
+
+
+def _titre_favori(h, x):
+    n = h.favoris._nom(x["type"], x["ref"])
+    return (n and n[0]) or re.sub("[/-]", " ", x["ref"])
+
+
+def _i_favoris(h, d, r):
+    """1.0.74 : par la fonction de POST /api/favoris. Ce qui n'existe pas sur cette tour est écarté, et dit ; le nom du fichier ne sert qu'à le dire."""
+    f, avant = h.favoris, {(x["type"], x["ref"]): x["id"] for x in h.favoris._lire()}
+    h.state.set("favoris", [])
+    for x in _entrees(d.get("favoris")):
+        r.essayer(x.get("nom") or x.get("ref"), lambda x=x: f.agir(dict(_prendre(x, "type", "ref"), action="epingler")))
+    h.state.set("favoris", [dict(x, id=avant.get((x["type"], x["ref"])) or r.ident("favori", x["type"], x["ref"])) for x in f._lire()])
+
+
+def _i_apparence(h, d, r):
+    for k, nom in (("theme", "Thème"), ("accent", "Teinte")):
+        if k in d:
+            r.essayer(nom, lambda k=k: h.apparence.agir({k: d[k]}))
+
+
 # ===================================================================================================== les fiches de l'aperçu
 CHAMPS = {"texte": "texte", "couleur": "couleur", "date": "date", "icone": "icône", "annuel": "chaque année", "duree_s": "durée", "heure": "heure", "jours": "jours", "frequence": "fréquence",
           "jour_mois": "jour du mois", "depart": "départ", "annonce": "annonce", "notifier": "notification", "actif": "allumé", "genre": "genre", "jour": "jour", "mois": "mois", "annee": "année",
@@ -596,6 +635,22 @@ def _f_routines(h):
     return _fiches("Routine", l, actions=lambda v: " ; ".join(dire_action(a) for a in v)) + _fiches("Automatisation", h.automatismes.liste(), quoi=quoi) + _un("", {"suspendu": h.routines.suspendu()})
 
 
+def _f_playlists(h):
+    d = h.playlists._lire()
+    noms = {x["id"]: x["nom"] for x in d["listes"]}
+    return _fiches("Playlist", d["listes"], morceaux=lambda v: "%d (%s)" % (len(v), ", ".join("n° %d" % (n + 1) for n in v)), aleatoire=lambda v: "au hasard" if v else "dans l'ordre") + \
+        [("Plage", "Playlist du %s" % q, q, {"": (p, "%s, de %s à %s, %s" % (noms.get(p["playlist"], "aucune"), p["de"], p["a"], "allumée" if p["actif"] else "éteinte"))}) for q, p in d["plages"].items()]
+
+
+def _f_favoris(h):
+    return [("Favori", "Favori « %s »" % _titre_favori(h, x), x["type"] + ":" + x["ref"], {"type": (x["type"], x["type"])}) for x in h.favoris._lire()]
+
+
+def _f_apparence(h):
+    from .favoris import NOMS_APPARENCE
+    return [("Réglage", nom, k, {"": (v, NOMS_APPARENCE[v])}) for (k, v), nom in zip(sorted(h.apparence.status().items(), reverse=True), ("Thème par défaut", "Teinte par défaut"))]
+
+
 def _f_pieces(h):
     noms = {k: v["nom"] for k, v in h.pieces.appareils().items()}
     return _fiches("Pièce", h.pieces.liste(), refs=lambda v: ", ".join(noms.get(x, x) for x in v) or "aucun")
@@ -641,6 +696,7 @@ SECTIONS = (
      lambda h, d, r: r.essayer("Forfait", lambda: h.donnees.regler(_prendre(d, *F_DONNEES))), lambda h: _un("Forfait : ", h.donnees.reglages(), ("alertes", "maj_alerte")), None),
     ("pcs", "PC à réveiller", ("wol",), lambda h: {"pcs": [_prendre(x, "id", "nom", "mac", "diffusion", "ip") for x in h.wol.targets() if not x["fixe"]]}, _i_pcs,
      lambda h: _fiches("PC", h.wol.targets()), None),
+    ("playlists", "Playlists, matin et soir", ("playlists",), _s_playlists, _i_playlists, _f_playlists, None),
     ("routines", "Routines et automatisations", ("routines",), _s_routines, _i_routines, _f_routines, "Aucune n'arrive « lançable sans code » ni « Permettre quand même » : remets les marques à la main."),
     ("pieces", "Pièces de la maison", ("pieces",), lambda h: {"pieces": [_prendre(x, "nom", "icone", "refs") for x in h.pieces.liste()]}, _i_pieces, _f_pieces,
      "Seuls les appareils que cette tour connaît déjà y sont rangés."),
@@ -649,6 +705,9 @@ SECTIONS = (
     ("alertes", "Alertes cochées", (CLE_NOTIFS,), lambda h: {"types": h.notifs.reglages()["types"]},
      lambda h, d, r: [r.essayer(k, lambda k=k, v=v: h.notifs.regler({"types": {k: v}})) for k, v in list(_objet(d.get("types")).items())[:ENTREES_MAX]], _f_alertes,
      "Seulement les cases : pas l'adresse où les alertes partent."),
+    ("favoris", "Favoris épinglés", ("favoris",), lambda h: {"favoris": [dict(_prendre(x, "type", "ref"), nom=_titre_favori(h, x)) for x in h.favoris._lire()]}, _i_favoris, _f_favoris,
+     "Un favori vers une routine, un minuteur, une playlist ou une app que cette tour n'a pas est laissé de côté."),
+    ("apparence", "Thème et teinte par défaut", ("apparence",), lambda h: h.apparence.status(), _i_apparence, _f_apparence, "Le choix fait sur un appareil reste sur cet appareil."),
 )
 IDS = tuple(s[0] for s in SECTIONS)
 

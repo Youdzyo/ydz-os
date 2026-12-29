@@ -154,10 +154,10 @@
 .mj-morpion { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .mj-case { display: grid; place-items: center; border-radius: 18px; background: var(--surface-3); min-width: 0; }
 .mj-case i { position: relative; display: block; width: 52%; aspect-ratio: 1; }
-.mj-case.o i { border: clamp(8px, 1.6vh, 15px) solid #5aa9e6; border-radius: 50%; }
+.mj-case.o i { border: clamp(8px, 1.6vh, 15px) solid var(--t-bleu); border-radius: 50%; }
 .mj-case.x i::before, .mj-case.x i::after { content: ""; position: absolute; left: 50%; top: -8%; width: clamp(8px, 1.6vh, 15px); height: 116%; margin-left: calc(clamp(8px, 1.6vh, 15px) / -2); border-radius: 9px; background: var(--accent); transform: rotate(45deg); }
 .mj-case.x i::after { transform: rotate(-45deg); }
-.mj-case.gagne { background: rgba(134, 199, 154, 0.28); }
+.mj-case.gagne { background: rgba(var(--ok-rvb), 0.28); }
 .mj-case:disabled { opacity: 1; }
 .sc-ecran .mj-jeu-ouvert { --cote: min(72vh, 58vw, 860px); grid-template-columns: var(--cote) minmax(230px, 420px); }
 .sc-ecran .mj-choix { grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; flex: 1; }
