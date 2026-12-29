@@ -139,6 +139,13 @@ class AgendaTour:
         return [(self.hub.resume_soir.prochain(), "resume", "Résumé du soir", "si la journée a eu des alertes", "quotidien/soir")] \
             if self.hub.resume_soir.prochain() else []
 
+    def _jeux(self, now):
+        """1.0.70 : redémarrage et archive programmés du serveur Minecraft, s'ils sont allumés."""
+        s = self.hub.jeux.status()
+        return [(t, "jeu", titre, detail, "jeux/" + o) for t, titre, detail, o in (
+            (s["redemarrage_prochain"], "Redémarrage du serveur Minecraft", "s'il tourne ; les joueurs sont prévenus", "reglages"),
+            (s["mondes"]["prochaine"], "Archive du monde Minecraft", "", "mondes")) if t]
+
     def _missions(self, now):
         return [(max(p["prochain"], int(now)), "mission", "Mission des agents", "programmée", "agents")
                 for p in self.hub.agents.programmes_publics() if p.get("prochain")]
@@ -170,7 +177,7 @@ class AgendaTour:
         nuit_a, nuit_z = fenetre_nuit(now)
         avec, sans, rates = [], [], []
         toujours = ("stockage", "integrite", "paquets")
-        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_anniversaires", "_soir", "_missions", "_mode", "_donnees",
+        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_anniversaires", "_soir", "_jeux", "_missions", "_mode", "_donnees",
                     "_sante"):
             try:
                 lignes = getattr(self, nom)(now)

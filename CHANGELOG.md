@@ -4,6 +4,23 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.70] — 2026-12-23 — Jeux et Minecraft
+
+### Ajouté
+- `jeux.py` (page des serveurs de jeu, commandes en liste fermée par `docker exec … rcon-cli`, liste blanche, arrêt quand vide, redémarrage programmé, temps de jeu, alertes), `mondes.py` (archives de mondes, rotation, place vérifiée), `reveil_jeu.py` (écoute du port du jeu pendant la veille, éteinte par défaut).
+- Page `#/jeux`, page « Comment rejoindre » de l'écran ; permission de raccourci `jeux` (décochée, démarrer seulement).
+- Routes nouvelles : lecture au niveau « lecture », messages au niveau « action », le reste sous preuve forte.
+
+### Sécurité et fiabilité (audit indépendant, constats A70, puis contre-vérification)
+- A70-01, A70-03 à A70-05 : réveils comptés sur disque, 6 par jour, origine limitée à la maison et à Tailscale par défaut, écoute fermée avec l'arrêt automatique.
+- A70-12 : l'arrêt automatique exige un compte de joueurs lisible et un second contrôle par la console. A70-02, A70-13 : pas de redémarrage sans annonces faites ni sur un serveur qui vient de démarrer.
+- A70-08 : `save-on` confirmé après une archive, alerte sinon. A70-14 : garde sur `VERSION=LATEST`, archive avant un changement de version.
+- A70-09, A70-10, A70-17, A70-20, A70-22 : verrou pendant la mise à jour groupée, parcours borné du monde, données des pairs validées, adresses lisibles, essais renforcés.
+- Limites connues : non essayé avec un vrai Docker ni un vrai serveur Minecraft ; IPv6 non exercé ; l'écoute tourne dans le service principal.
+
+### Tests
+- Nouveaux : `1.0.70-jeux.py`, `1.0.70-jeux.cjs`.
+
 ## [1.0.69] — 2026-12-23 — Quotidien
 
 ### Ajouté

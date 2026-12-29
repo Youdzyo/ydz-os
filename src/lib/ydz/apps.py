@@ -374,6 +374,10 @@ class Apps:
         # 1.0.67 : limites, horaires, suspension, permissions, mesures (voir ydz/maitrise.py)
         from .maitrise import Maitrise
         self.maitrise = Maitrise(self, getattr(collector, "cores", 4) or 4)
+        # 1.0.70 : crochets de jeux.py (hub seulement ; None : rien ne change)
+        self.avant_commande = None               # (app, verbe) avant chaque commande Compose : rendre le port du jeu
+        self.avant_maj = None                    # (tâche, app, sans_archive) avant une mise à jour : archiver le monde, ou refuser
+        self.avant_reglage = None                # (tâche, app, anciens, nouveaux, sans_archive) : pareil avant un changement de version
 
     dossier = property(lambda self: APPS_DIR)
 
@@ -706,6 +710,8 @@ class Apps:
                 + (["-f", limites] if limites else []) + ["--env-file", d + "/.env"] + list(args))
 
     def _dc(self, app_id, *args, timeout=120):
+        if self.avant_commande and args:
+            self.avant_commande(app_id, args[0])
         return self.sys.run(self.commande(app_id, *args), timeout=timeout)
 
     def _monter(self, task, app_id, quoi, *args, timeout=600):
@@ -894,13 +900,15 @@ class Apps:
             return "%s est installée." % app["nom"]
         return self.tasks.start("app", "Installation de %s" % app["nom"], job, app_id, "app:" + app_id)
 
-    def configure(self, app_id, reglages, permissions=None):
+    def configure(self, app_id, reglages, permissions=None, sans_archive=False):
         app = self._app(app_id, installed=True)
         self.maitrise.exiger_permissions(app_id, permissions)      # 1.0.67 : le compose du catalogue va être repris
         inst = self._installed()[app_id]
         settings = check_settings(app, reglages, inst.get("reglages"))
 
         def job(task):
+            if self.avant_reglage:                     # 1.0.70 : lève une erreur, et aucun réglage n'a changé
+                self.avant_reglage(task, app_id, inst.get("reglages") or {}, settings, sans_archive)
             self._write(app, settings, inst["donnees"])
             m = self._controler(task, app_id, app, inst=inst, settings=settings)   # 1.0.62 : motif B60-09 seulement
             self.maitrise.reprendre_avant(task, app_id)
@@ -941,9 +949,12 @@ class Apps:
     def restart(self, app_id):
         return self._simple(app_id, "restart", "Redémarrage", "%s a redémarré.", "restart")
 
-    def _mettre_a_jour(self, task, app_id, app, nouveau_compose=False):
+    def _mettre_a_jour(self, task, app_id, app, nouveau_compose=False, sans_archive=False):
         """pull + up -d (réglages et volumes gardés), puis retrait des anciennes images de cette app. 1.0.67 : avec
-        `nouveau_compose` (permissions ajoutées par le catalogue, acceptées sous code), le compose du catalogue est repris."""
+        `nouveau_compose` (permissions ajoutées par le catalogue, acceptées sous code), le compose du catalogue est repris.
+        1.0.70 : d'abord l'archive du monde, si Justin l'a demandée (`avant_maj` lève une erreur : rien n'a commencé)."""
+        if self.avant_maj:
+            self.avant_maj(task, app_id, sans_archive)
         if nouveau_compose:
             inst = self._installed()[app_id]
             self._write(app, check_settings(app, {}, inst.get("reglages")), inst["donnees"])
@@ -962,7 +973,7 @@ class Apps:
         self.maj.marquer_a_jour(app_id)
         return reprise
 
-    def update(self, app_id, permissions=None, sans_nouvel_acces=False):
+    def update(self, app_id, permissions=None, sans_nouvel_acces=False, sans_archive=False):
         """1.0.67 : quand le catalogue ajoute une permission sensible, il faut choisir (409, « permissions ») : `permissions`
         (la signature de la liste lue) reprend le compose du catalogue ; `sans_nouvel_acces` met seulement l'image à jour, avec
         le compose déjà installé, comme toujours avant : les correctifs passent, l'accès non (A67-03)."""
@@ -979,7 +990,7 @@ class Apps:
         self.place_mise_a_jour([app_id])          # 1.0.62 : et assez de place pour l'image neuve
 
         def job(task):
-            reprise = self._mettre_a_jour(task, app_id, app, neuf)
+            reprise = self._mettre_a_jour(task, app_id, app, neuf, sans_archive)
             self._refresh()
             return "%s est à jour%s.%s" % (app["nom"], " (sans le nouvel accès)" if sans_nouvel_acces and self.maitrise.permissions_ajoutees(app_id) else "",
                                            " Elle était suspendue : elle a repris." if reprise else "")
@@ -1013,7 +1024,7 @@ class Apps:
                     if self.maitrise.permissions_ajoutees(app_id):
                         sans.append(app["nom"])
                 except ApiError as ex:
-                    if ex.code in ("place", "dossier_interdit"):
+                    if ex.code in ("place", "dossier_interdit", "monde_archive"):
                         task.log(ex.message)
                     ratees.append(app["nom"])
             self._refresh()

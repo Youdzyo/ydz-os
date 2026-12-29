@@ -513,6 +513,14 @@
    "taille": 4310634,
    "sha256": "3ad78cbad96f46742c8406c34ccb990e9241fab2cfca17b9aa492b52b8cc17cf",
    "notes": "notes/1.0.69.md"
+  },
+  {
+   "version": "1.0.70",
+   "titre": "YDZ OS 1.0.70 — Jeux et Minecraft",
+   "fichier": "ydz-1.0.70.zip",
+   "taille": 4370305,
+   "sha256": "1eeb72bf6a6338c72926340a6b663eb0ea25f33a124f1bd03e9819ea2581de42",
+   "notes": "notes/1.0.70.md"
   }
  ]
 }

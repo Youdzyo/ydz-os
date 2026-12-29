@@ -148,6 +148,12 @@ def libelle(node, path, b, d):
         return "Alertes météo : réglages" if a69 == "alertes" else "Luminosité de l'écran selon le soleil : réglage"
     if path == "/api/resume-soir":
         return "Résumé du soir : réglages"
+    if path == "/api/jeux":                       # 1.0.70 : jamais le message ni le pseudo
+        return {"dire": "Message envoyé dans le jeu", "sauver": "Monde Minecraft enregistré par le serveur", "joueurs": "Joueurs Minecraft demandés",
+                "heure": "Heure du jeu changée", "meteo": "Météo du jeu changée", "expulser": "Joueur expulsé du serveur Minecraft",
+                "liste_ajouter": "Liste blanche : joueur ajouté", "liste_retirer": "Liste blanche : joueur retiré",
+                "liste_activer": "Liste blanche allumée" if b.get("actif") is True else "Liste blanche éteinte",
+                "monde_archiver": "Archive du monde Minecraft lancée", "regler": "Serveurs de jeu : réglages"}.get(a69, "Serveurs de jeu")
     if path == "/api/invites":                    # 1.0.68
         return "Mode Invités quitté" if "quitter" in b else "Mode Invités allumé"
     if path == "/api/wifi-invite":                # 1.0.68 : carte Wi-Fi (jamais le réseau ni le mot de passe)

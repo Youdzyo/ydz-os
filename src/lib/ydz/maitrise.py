@@ -953,6 +953,9 @@ class AvisApps:
         if code in ("horaire_arret", "horaire_demarrage"):       # un arrêt voulu n'est pas une alerte : journal d'activité
             self.hub.activite.auto("%s de %s par son horaire%s" % ("Arrêt" if code == "horaire_arret" else "Démarrage", nom, sur), categorie="app_suivi")
             return
+        jeux = getattr(self.hub, "jeux", None)
+        if code == "boucle" and jeux is not None and jeux.plantage(noeud, app_id, "boucle"):      # 1.0.70 : l'alerte dédiée, pas deux
+            return
         niveau, texte = {
             # « ne tenait pas » seulement quand la cause est établie (A67-01)
             "limite_retiree": ("warn", ("%s%s ne tenait pas avec sa limite (%s) : la limite a été retirée et l'app relancée sans elle."

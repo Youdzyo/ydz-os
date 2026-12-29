@@ -70,6 +70,12 @@ TYPES = [
     ("meteo", "Météo", "Gel, pluie ou canicule annoncés, pour les alertes que tu as allumées (Quotidien › Météo). Une par jour et par "
                        "type au plus.", True),
     ("resume_soir", "Résumé du soir", "Un seul message qui compte les alertes de la journée, si tu l'as allumé (Quotidien › Soir).", True),
+    # 1.0.70 : comme la météo, rien ne part tant que ce n'est pas allumé à part (page « Serveurs de jeu »)
+    ("jeux_serveur", "Serveur de jeu en panne", "Un serveur de jeu plante, redémarre en boucle ou n'a pas pu se réveiller, si tu as allumé ces "
+                                                "alertes (Serveurs de jeu).", True),
+    ("jeux_lenteur", "Serveur de jeu lent", "Le serveur Minecraft n'arrive plus à suivre, si tu as allumé cette alerte (Serveurs de jeu). Une par "
+                                            "heure au plus.", True),
+    ("jeux_monde", "Archives des mondes", "L'archive programmée d'un monde Minecraft, ou celle d'avant une mise à jour, a échoué.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -90,6 +96,7 @@ TITRES = {
     "alimentation": "Alimentation", "stockage": "Santé des disques", "integrite": "Fichiers de YDZ OS",
     "app_suivi": "Suivi des apps",
     "meteo": "Météo", "resume_soir": "Résumé du soir",
+    "jeux_serveur": "Serveur de jeu", "jeux_lenteur": "Serveur de jeu lent", "jeux_monde": "Archives des mondes",
 }
 
 
@@ -131,7 +138,8 @@ class Limiteur:
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
                "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
-               "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6, "meteo": 3, "resume_soir": 2}
+               "alimentation": 4, "stockage": 6, "integrite": 4, "app_suivi": 6, "meteo": 3, "resume_soir": 2,
+               "jeux_serveur": 4, "jeux_lenteur": 1, "jeux_monde": 3}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -164,6 +172,8 @@ class Limiteur:
             canal = a.get("canal")
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
         if type_ in ("alimentation", "stockage", "integrite", "app_suivi", "meteo", "resume_soir"):      # 1.0.66 : chacune son budget, jamais pris aux autres
+            return type_
+        if type_ in ("jeux_serveur", "jeux_lenteur", "jeux_monde"):      # 1.0.70 : idem
             return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
@@ -439,6 +449,7 @@ class Veilleur:
         self.tour_crit = False
         self.conteneurs = {}     # (nœud, conteneur) -> état docker
         self.disques = {}        # (nœud, point) -> plein ?
+        self.detourner = None    # 1.0.70 : (nœud, app, état) -> vrai si l'alerte dédiée des serveurs de jeu s'en charge
 
     def observer(self, noeuds):
         premier = not self.vu
@@ -489,7 +500,7 @@ class Veilleur:
                     continue
                 voulu = any(x.get("type") == "app" and x.get("cible") == app and
                             (x.get("etat") == "en_cours" or (x.get("fin") or 0) > self.now() - 180) for x in taches)
-                if app and not voulu:
+                if app and not voulu and not (self.detourner and self.detourner(nom, app, etat)):
                     self.alerte("app", "warn", "%s : %s %s" % (NOM, app, "redémarre en boucle" if etat == "restarting"
                                                                else "s'est arrêtée"), noeud=nom, app=app)
             # disques : alerte progressive avec marge à la descente (pas de rafale autour du seuil)

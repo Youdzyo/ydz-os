@@ -594,6 +594,8 @@ class Rapport:
         out.update(self._commun(r, debut, duree))
         out["donnees"] = {"octets": don["donnees_o"]}
         out["rappels"] = {"affiches": r["rappels_affiches"], "faits": r["rappels_faits"], "manques": r["rappels_manques"]}
+        jeux = getattr(self.hub, "jeux", None)                 # 1.0.70 : qui a joué sur le serveur (35 jours gardés)
+        out["jeux"] = jeux.semaine(j) if jeux is not None else []
         return out
 
     def status(self):

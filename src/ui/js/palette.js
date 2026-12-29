@@ -38,6 +38,8 @@ function cibles() {
   t.push({ cat: "Outil", nom: "Post-it et comptes à rebours", icone: "sticky-note", aller: () => setTimeout(() => ouvrirTableau(), 0) });
   // 1.0.69 : la page « Quotidien »
   for (const [nom, icone, o] of [["Liste de courses", "shopping-basket", "courses"], ["Pomodoro", "timer", "pomodoro"], ["Anniversaires et dates", "cake", "dates"], ["Météo sur 7 jours, soleil et lune", "cloud-sun", "meteo"], ["Alertes gel, pluie, canicule", "umbrella", "meteo"], ["Résumé du soir", "bell", "soir"], ["Exporter les rappels (.ics)", "calendar", "dates"]]) t.push({ cat: "Page", nom, icone, aller: () => { location.hash = `#/quotidien/${o}`; } });
+  // 1.0.70 : la page « Serveurs de jeu », s'il y en a un
+  if (S.etat?.jeux) for (const [nom, icone, o] of [["Serveurs de jeu", "gamepad-2", "serveur"], ["Joueurs, liste blanche, temps de jeu", "users", "joueurs"], ["Archives des mondes Minecraft", "archive", "mondes"], ["Arrêt automatique et réveil du serveur", "moon", "reglages"]]) t.push({ cat: "Jeu", nom, icone, aller: () => { location.hash = `#/jeux/${o}`; } });
   t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64

@@ -27,13 +27,14 @@ export const PAGES = [                        // télécommande : liste FERMÉE 
   ["accueil", "Accueil", "house"], ["cadre", "Cadre photo", "images"], ["scene", "Bureaux", "bot"],
   ["agenda", "Agenda", "calendar"], ["musique", "Musique", "music"], ["veilleuse", "Veilleuse", "lightbulb"],
   ["courses", "Courses", "shopping-basket"], ["pomodoro", "Pomodoro", "timer"],                                     // 1.0.69
+  ["jeux", "Serveurs de jeu", "gamepad-2"],                                                                         // 1.0.70
 ];
-export const PRIVEES = ["agenda", "courses", "pomodoro"];      // jamais en mode Invités (le démon refuse aussi)
+export const PRIVEES = ["agenda", "courses", "pomodoro", "jeux"];      // jamais en mode Invités (le démon refuse aussi)
 export const PAGES_CARROUSEL = [["accueil", "Accueil"], ["cadre", "Cadre photo"], ["scene", "Bureaux"], ["agenda", "Agenda"], ["meteo", "Météo et maison"], ["courses", "Courses"]];
 export const TEINTES = [["bougie", "Bougie"], ["ambre", "Ambre"], ["peche", "Pêche"], ["corail", "Corail"], ["rose", "Rose"], ["miel", "Miel"]];
 export const INTENSITES = [["faible", "Faible"], ["moyenne", "Moyenne"], ["forte", "Forte"]];
 export const ECONOMISEURS = [["aucun", "Rien", "circle-slash"], ["volets", "Horloge à volets", "clock"], ["etoiles", "Ciel étoilé", "sparkles"], ["aquarium", "Aquarium", "fish"]];
-const NOM_PAGE = { accueil: "tour", cadre: "photos", scene: "agents", agenda: "jour", musique: "musique", meteo: "maison", courses: "courses", pomodoro: "pomodoro" };
+const NOM_PAGE = { accueil: "tour", cadre: "photos", scene: "agents", agenda: "jour", musique: "musique", meteo: "maison", courses: "courses", pomodoro: "pomodoro", jeux: "jeux" };
 const PAUSE_MS = 120000;                      // un toucher met le carrousel en pause 2 minutes
 
 const texte = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");

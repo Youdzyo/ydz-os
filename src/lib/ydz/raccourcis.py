@@ -39,7 +39,9 @@ Défenses (server.py fait les premières AVANT de lire le corps)
 réveil de l'écran ; 2 en attente par jeton, 4 pour tous) et « ecran » (la veilleuse seulement, décochée par défaut ; la nuit, 4
 allumages et 2 heures de lumière au plus, tous jetons confondus).
 1.0.69 : « courses » (ajouter à la liste de courses et l'écouter, décochée par défaut) ; les calculs et conversions (calculs.py) vont
-avec « parler » : ils ne touchent à rien. Tout le reste de l'écran (télécommande, mode
+avec « parler » : ils ne touchent à rien.
+1.0.70 : « jeux » (démarrer le serveur Minecraft, décochée par défaut) : ne sait QUE démarrer ; jamais arrêter, commander ni régler ; un
+essai par minute et par jeton. Tout le reste de l'écran (télécommande, mode
 Invités, carte Wi-Fi) reste hors de portée d'un jeton.
 
 Actions : une LISTE FERMÉE, toutes peu sensibles (aucune ne demande aujourd'hui la preuve forte). Rien d'autre n'est
@@ -120,6 +122,8 @@ PERMISSIONS = (
      "les raccourcis). Rien d'autre sur l'écran.", False),
     ("courses", "Liste de courses", "« Ajoute du lait à la liste de courses » : ajouter des articles, écouter la liste. Jamais cocher, changer ni retirer.",
      False),
+    ("jeux", "Serveur Minecraft", "« Démarre le serveur Minecraft » : le démarrer, rien d'autre. Jamais l'arrêter ni lui donner une commande.",
+     False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
 )
@@ -128,20 +132,21 @@ NOMS_PERMISSIONS = {p[0]: p[1] for p in PERMISSIONS}
 # Route -> permission requise. LISTE FERMÉE (la même expression est dans node.py).
 ACTIONS = {"etat": "etat", "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
            "musique": "musique", "reveiller_pc": "reveiller_pc", "message": "message", "veilleuse": "ecran",
-           "courses": "courses", "parler": "parler"}
+           "courses": "courses", "jeu_demarrer": "jeux", "parler": "parler"}
 CHAMPS = {"etat": set(), "mode": {"mode", "duree"}, "minuteur": {"minutes", "nom"}, "minuteur_arreter": set(),
           "musique": {"commande"}, "reveiller_pc": set(), "message": {"texte", "minutes"},
-          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "parler": {"texte"}}
+          "veilleuse": {"minutes", "eteindre"}, "courses": {"article", "quantite"}, "jeu_demarrer": set(), "parler": {"texte"}}
 # Exemple de corps JSON pour le mode d'emploi (l'interface les affiche tels quels).
 EXEMPLES = {"etat": {}, "mode": {"mode": "cinema", "duree": "3h"}, "minuteur": {"minutes": 10, "nom": "Pâtes"},
             "minuteur_arreter": {}, "musique": {"commande": "pause"}, "reveiller_pc": {},
             "message": {"texte": "À table !", "minutes": 5}, "veilleuse": {"minutes": 30},
-            "courses": {"article": "Lait", "quantite": "2 litres"},
+            "courses": {"article": "Lait", "quantite": "2 litres"}, "jeu_demarrer": {},
             "parler": {"texte": "mode cinéma pendant 3 heures"}}
 LIBELLES_ACTIONS = {"etat": "État de la tour", "mode": "Changer de mode", "minuteur": "Lancer un minuteur",
                     "minuteur_arreter": "Arrêter le minuteur", "musique": "Musique de la tour",
                     "reveiller_pc": "Réveiller le PC", "message": "Message sur l'écran",
-                    "veilleuse": "Veilleuse de l'écran", "courses": "Ajouter à la liste de courses", "parler": "Parler à la tour"}
+                    "veilleuse": "Veilleuse de l'écran", "courses": "Ajouter à la liste de courses",
+                    "jeu_demarrer": "Démarrer le serveur Minecraft", "parler": "Parler à la tour"}
 COMMANDES_MUSIQUE = ("lecture", "pause", "suivant")
 LIBELLES_CANAL = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
 
@@ -695,6 +700,14 @@ def _action_message(texte):
     return ("message", {"texte": dit[0].upper() + dit[1:]})
 
 
+def _action_jeu(m):
+    """1.0.70 : « démarre le serveur Minecraft » (ou « lance Minecraft »), et rien d'autre : ni arrêt, ni commande."""
+    if not m or m[0] not in ("demarre", "demarrer", "lance", "lancer", "allume", "allumer", "reveille", "reveiller"):
+        return None
+    reste = m[2:] if m[1:2] == ["le"] else m[1:]
+    return ("jeu_demarrer", {}) if reste in (["serveur", "minecraft"], ["serveur", "de", "minecraft"], ["minecraft"], ["serveur", "de", "jeu"]) else None
+
+
 def _action_veilleuse(m):
     """« veilleuse », « allume la veilleuse pendant 1 heure », « éteins la veilleuse »."""
     j, arret = 0, False
@@ -744,7 +757,7 @@ def intentions(texte):
     action = _action_message(texte)                        # 1.0.68
     if action:
         return [action]
-    for f in (_action_veilleuse, _action_mode, _action_minuteur_arret, _action_musique, _action_pc):
+    for f in (_action_veilleuse, _action_jeu, _action_mode, _action_minuteur_arret, _action_musique, _action_pc):
         action = f(mots)
         if action:
             break
@@ -791,6 +804,7 @@ class Raccourcis:
         self._messages = {}                  # 1.0.68 : id du jeton -> instant (monotone) de son dernier message affiché
         self._veilleuses = {}                # A68-05 : id du jeton -> instants de ses allumages de la veilleuse
         self._lumiere = []                   # B68-02 : allumages par jeton comptés pour la nuit (voir _compter_nuit)
+        self._jeux = {}                      # 1.0.70 : id du jeton -> instant (monotone) de sa dernière demande de démarrage
         self._creations = {}                 # A61-06 : id du jeton -> instants des minuteurs créés dans la minute
         self._mes_minuteurs = set()          # A61-06 : minuteurs créés par un raccourci (en mémoire : prudent au redémarrage)
 
@@ -1163,7 +1177,26 @@ class Raccourcis:
             return self._veilleuse(b.get("minutes"), b.get("eteindre") is True, client, az)
         if action == "courses":
             return self._courses([{"nom": b.get("article"), "quantite": b.get("quantite")}], client)
+        if action == "jeu_demarrer":
+            return self._jeu_demarrer(az)
         raise erreur(404, "Action inconnue.", "inconnu")
+
+    def _jeu_demarrer(self, az=None):
+        """1.0.70 : la seule chose que permet « jeux »."""
+        if az is not None:
+            with self.lock:
+                t, d = self.sys.monotonic(), self._jeux.get(az.id)
+                if d is not None and t - d < MESSAGE_JETON_S:
+                    raise erreur(429, "Une demande par minute : le serveur met un moment à démarrer.", "trop_vite")
+                self._jeux = {k: v for k, v in self._jeux.items() if t - v < MESSAGE_JETON_S}
+                self._jeux[az.id] = t
+        try:
+            lance = self.hub.jeux.demarrer("par Siri" if az is not None else "depuis « Parler à la tour »")
+        except ApiError as ex:
+            raise erreur(ex.status, ex.message, ex.code)
+        self._publier()
+        return self._rep("Le serveur Minecraft démarre : il sera prêt dans une minute." if lance else "Le serveur Minecraft tourne déjà.",
+                         "démarrage du serveur Minecraft" if lance else "serveur Minecraft déjà démarré")
 
     def _minuteurs_raccourci(self):
         """(sous self.lock) identifiants des minuteurs créés par un raccourci et toujours en cours."""
@@ -1440,7 +1473,8 @@ class Raccourcis:
         besoin = {"aide": "parler", "heure": "parler", "meteo": "parler", "etat": "etat", "donnees": "etat",
                   "mode": "mode", "mode_question": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
                   "musique": "musique", "reveiller_pc": "reveiller_pc", "agents": "agents", "message": "message",
-                  "veilleuse": "ecran", "calcul": "parler", "courses": "courses", "courses_lire": "courses"}[ident]
+                  "veilleuse": "ecran", "calcul": "parler", "courses": "courses", "courses_lire": "courses",
+                  "jeu_demarrer": "jeux"}[ident]
         if besoin not in permissions:
             return self._rep("Ce raccourci n'a pas le droit de faire ça (%s) : rien n'a été fait." % NOMS_PERMISSIONS[besoin],
                              "%s non permis" % ident.replace("_", " "), ok=False, compris=True, intention=ident)
@@ -1495,6 +1529,8 @@ class Raccourcis:
             return self._minuteur(d, det["nom"] or None, client, az)
         if ident == "minuteur_arreter":
             return self._minuteur_arreter(client, az)
+        if ident == "jeu_demarrer":
+            return self._jeu_demarrer(az)
         if ident == "musique":
             return self._musique(det["commande"])
         if ident == "reveiller_pc":
