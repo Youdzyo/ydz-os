@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.75 | Nouvel accueil | [PDF](1.0.75/YDZ-OS-1.0.75.pdf) |
 | 1.0.74 | Tableau de bord et thèmes | [PDF](1.0.74/YDZ-OS-1.0.74.pdf) |
 | 1.0.73 | Home lab et sécurité | [PDF](1.0.73/YDZ-OS-1.0.73.pdf) |
 | 1.0.72 | Scène et fun | [PDF](1.0.72/YDZ-OS-1.0.72.pdf) |

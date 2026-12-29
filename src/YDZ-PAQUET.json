@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.74 — Tableau de bord et thèmes",
-  "version": "1.0.74",
-  "description": "Un thème clair et huit teintes, avec quatre modes par appareil (sombre, clair, comme l'appareil, selon le soleil). Une recherche globale, douze favoris à épingler, des playlists (matin, soir, dans les routines), un flash info plus complet. Favoris, playlists et thème entrent dans l'export des réglages. Cinq défauts d'affichage corrigés. Rien ne change d'allure tant que tu ne choisis rien : la tour reste sombre et orange. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.75 — Nouvel accueil",
+  "version": "1.0.75",
+  "description": "L'accueil est refait en mosaïque : ce qui cloche en premier, puis ce qui se passe maintenant, la tour, ta journée et tes raccourcis. Tu choisis les tuiles, leur ordre et leur taille, avec une disposition par appareil (téléphone, PC, écran de la tour). Tes favoris, post-it, minuteurs, routines et ton thème ne bougent pas. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }

@@ -177,7 +177,7 @@ const DEBORDE = (largeur) => ({
     await p.waitForSelector('[data-cle="bandeau-retard-sauvegarde"]', { timeout: 15000 }).catch(() => {});
     let r = await p.evaluate(() => { const b = document.querySelector('[data-cle="bandeau-retard-sauvegarde"]'); return { t: b?.innerText || '', href: b?.getAttribute('href'), haut: b ? b.getBoundingClientRect().top : -1 }; });
     let o = await p.evaluate(DEBORDE, 390);
-    verifier('A1', /Aucune sauvegarde réussie depuis 8 jours/.test(r.t) && /allume ton PC/.test(r.t) && r.href === '#/reglages/sauvegarde' && o.large <= 390 && !o.deborde.length,
+    verifier('A1', /Aucune sauvegarde réussie depuis 8 jours/.test(r.t) && /allume ton PC/i.test(r.t) && r.href === '#/reglages/sauvegarde' && o.large <= 390 && !o.deborde.length,
       'accueil à 390 px : bandeau « aucune sauvegarde réussie depuis 8 jours », allume ton PC, lien vers Sauvegarde, rien ne déborde', JSON.stringify({ t: r.t, o }));
     await capture(p, 'accueil-bandeau-sauvegarde-telephone.png');
     const avant = demandes.length;

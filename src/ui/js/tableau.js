@@ -49,24 +49,17 @@ export function favorisHtml(e = S.etat, plus = "") {      // 1.0.69 : `plus` : b
     ${plein && S.affichage ? "" : plein ? `<p class="note-fine">${ic("info")}Trois minuteurs tournent déjà : c'est le maximum.</p>` : ""}` : "";
 }
 
-/** Bande de l'accueil. `ecran` : la version compacte de l'écran d'affichage. */
-export function bandeTableau(e = S.etat, ecran = false, { fetes = [], boutons = "" } = {}) {      // 1.0.69 : fêtes du jour, boutons (journee.js)
+/** Post-it et comptes à rebours : la tuile « Post-it » (tuiles.js). `ecran` : en une rangée, `place` éléments au plus ; sinon `place` de chaque. */
+export function postit(e = S.etat, ecran = false, place = 4) {
   const t = tableau(e), notes = t.notes.filter((n) => !faites.has(n.id));
-  if (ecran) {
-    const place = 4 - Math.min(2, Math.ceil((t.comptes.length + fetes.length) / 2));
-    if (!notes.length && !t.comptes.length && !t.favoris.length && !fetes.length && !boutons) return "";
-    return `<section class="tableau-ecran" data-cle="tableau-ecran" aria-label="Tableau">
-      ${notes.length || t.comptes.length || fetes.length ? `<div class="tbe-haut">${comptesHtml(e, fetes.length ? 2 - fetes.length : 3, fetes.join(""))}${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}${notes.length > place ? `<li class="tb-plus">+ ${notes.length - place}</li>` : ""}</ul>` : ""}</div>` : ""}
-      ${favorisHtml(e, boutons)}</section>`;
-  }
-  return `<section class="bande-tableau" data-cle="bande-tableau" aria-label="Tableau">
-    <header><h2>Tableau</h2>${btn("tb-ouvrir", "Post-it", { icone: "plus", classe: "discret", d: { o: "notes", n: 1 } })}${btn("tb-ouvrir", "", { icone: "pencil", classe: "rond discret", d: { o: "notes" }, titre: "Modifier le tableau" })}</header>
-    ${notes.length ? `<ul class="tb-notes">${notes.map(noteHtml).join("")}</ul>` : ""}
-    ${comptesHtml(e, 10)}
-    ${!notes.length && !t.comptes.length ? `<p class="tb-vide">Un mot pour la maison, une date à attendre : ils s'affichent ici et sur l'écran de la tour.</p>` : ""}
-    ${favorisHtml(e)}
-  </section>`;
+  if (!notes.length && !t.comptes.length) return "";
+  if (!ecran) return `${notes.length ? `<ul class="tb-notes">${notes.slice(0, place).map(noteHtml).join("")}</ul>` : ""}${comptesHtml(e, place)}`;
+  const c = place === 1 && notes.length ? 0 : Math.min(t.comptes.length, notes.length ? Math.max(1, place - Math.min(notes.length, place - 1)) : place), n = place - c, reste = notes.length - n + (c ? 0 : t.comptes.length);
+  return `<div class="tbe-haut">${notes.length ? `<ul class="tb-notes">${notes.slice(0, n).map(noteHtml).join("")}${reste > 0 ? `<li class="tb-plus">+ ${reste}</li>` : ""}</ul>` : ""}${c ? comptesHtml(e, c) : ""}</div>`;
 }
+
+/** Combien de post-it et de comptes ne sont pas montrés quand on en montre `place` de chaque. */
+export const caches = (e, place) => { const t = tableau(e); return Math.max(0, t.notes.filter((n) => !faites.has(n.id)).length - place) + Math.max(0, t.comptes.length - place); };
 
 // ------------------------------------------------------------------------------------------------ actions
 async function envoyer(corps) {

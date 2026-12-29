@@ -106,12 +106,13 @@ const FAUX_AC = () => {
     await p.goto(`${B}/?billet=${await billet()}&affichage=1&page=0`);
     await p.waitForFunction(() => document.documentElement.classList.contains('pret'), null, { timeout: 15000 });
     await horloge({ action: 'minuteur', duree_s: 600, nom: 'Lessive' });
-    await p.waitForSelector('.minuteur-pastille', { timeout: 8000 }).catch(() => {});
-    const past = await p.evaluate(() => { const el = document.querySelector('.minuteur-pastille'); return el ? { t: el.innerText, h: el.getBoundingClientRect().height } : null; });
-    verifier('T1', past && /(09|10):\d\d/.test(past.t) && past.t.includes('Lessive') && past.h >= 56, 'pastille du minuteur sur la page en rotation (gros chiffres, nom)', JSON.stringify(past));
-    const av = await p.evaluate(() => document.querySelector('.minuteur-pastille b')?.textContent);
+    // 1.0.75 : sur l'accueil de l'écran, le minuteur est dans la tuile « Maintenant » ; sur les autres pages (l'écran tourne ici), la pastille reste
+    await p.waitForSelector('.minuteur-pastille, .mq-maintenant .mq-premier', { timeout: 8000 }).catch(() => {});
+    const past = await p.evaluate(() => { const el = document.querySelector('.minuteur-pastille, .mq-maintenant .mq-premier'); return el ? { t: el.innerText, h: el.getBoundingClientRect().height } : null; });
+    verifier('T1', past && /(09|10):\d\d/.test(past.t) && past.t.includes('Lessive') && past.h >= 56, 'minuteur sur la page en rotation (gros chiffres, nom)', JSON.stringify(past));
+    const av = await p.evaluate(() => document.querySelector('.minuteur-pastille b, .mq-maintenant [data-decompte]')?.textContent);
     await pause(2200);
-    const ap = await p.evaluate(() => document.querySelector('.minuteur-pastille b')?.textContent);
+    const ap = await p.evaluate(() => document.querySelector('.minuteur-pastille b, .mq-maintenant [data-decompte]')?.textContent);
     verifier('T2', av && ap && av !== ap, 'le décompte avance tout seul (seconde par seconde)', `${av} -> ${ap}`);
     const contextesAvant = await p.evaluate(() => window.__contextes);
     const nom = 'Pâtes ' + XSS;

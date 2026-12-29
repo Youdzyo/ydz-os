@@ -196,16 +196,25 @@ if (typeof document !== "undefined") {
 }
 
 // --- morceau en cours (écran de la tour) -------------------------------------------------------------------------
-function carteMorceau(e) {
-  if (!S.affichage || deNuit(e)) return "";
+function morceau(e) {
   const m = e?.musique;
-  if (!m || m.joue !== true || !Number.isInteger(m.numero) || m.numero < 0 || m.numero >= MORCEAUX.length) return "";
-  const titre = texte(MORCEAUX[m.numero], 60);                // texte traité comme hostile : coupé, puis échappé
+  if (!S.affichage || deNuit(e) || !m || m.joue !== true || !Number.isInteger(m.numero) || m.numero < 0 || m.numero >= MORCEAUX.length) return "";
+  return texte(MORCEAUX[m.numero], 60);                // texte traité comme hostile : coupé, puis échappé
+}
+const pauseMorceau = () => `<button type="button" class="btn rond me-pause" data-action="musique-lecture" aria-label="Mettre la musique en pause">${ic("pause")}</button>`;
+/** 1.0.75 : sur l'accueil de l'écran, le morceau vit dans la barre du bas (la bulle flottante recouvrait des tuiles ; accueil.css la retire alors). */
+export function puceMorceau(e) {
+  const titre = morceau(e);
+  return titre ? `<span class="sig-morceau" data-cle="sig-morceau" aria-label="Morceau en cours"><b>${esc(titre)}</b>${pauseMorceau()}</span>` : "";
+}
+function carteMorceau(e) {
+  const titre = morceau(e);
+  if (!titre) return "";
   const avecMode = e?.mode?.actif && e.mode.actif !== "normal";
   return `<div class="morceau-ecran${avecMode ? " avec-mode" : ""}" data-cle="morceau-ecran" aria-label="Morceau en cours">
     <span class="me-disque">${ic("music")}</span>
     <span class="me-txt"><b>${esc(titre)}</b><small>Station Chill · composée par la tour</small></span>
-    <button type="button" class="btn rond me-pause" data-action="musique-lecture" aria-label="Mettre la musique en pause">${ic("pause")}</button>
+    ${pauseMorceau()}
   </div>`;
 }
 

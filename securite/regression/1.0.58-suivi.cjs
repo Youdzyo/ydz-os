@@ -198,15 +198,16 @@ const DEBORDE = (largeur) => ({
       'Sauvegarde : « Dernière sauvegarde : aujourd\'hui à …, vérifiée », bouton « Vérifier maintenant »', r.t.slice(0, 120).replace(/\n/g, ' '));
     // accueil : bande de suivi (sauvegarde) ; l'inconnu a été reconnu : plus de pastille
     await p.goto(`${B}/#/`);
-    await p.waitForSelector('.bande-suivi', { timeout: 8000 }).catch(() => {});
-    r = await p.evaluate(() => ({ bande: document.querySelector('.bande-suivi')?.innerText || '', pastille: !!document.querySelector('.appareils-inconnus') }));
+    // 1.0.75 : la bande de suivi est devenue la tuile « À regarder » ; la sauvegarde qui va bien est dans « Stockage »
+    await p.waitForSelector('.mq-regarder', { timeout: 8000 }).catch(() => {});
+    r = await p.evaluate(() => ({ bande: `${document.querySelector('[data-cle="st-sauv"]')?.innerText || ''} | ${document.querySelector('.mq-regarder')?.innerText || ''}`, pastille: !!document.querySelector('[data-cle="bs-inconnus"]') }));
     verifier('R9', /vérifiée/.test(r.bande) && /expire dans 9 jours/.test(r.bande) && !r.pastille, 'accueil : bande de suivi (sauvegarde vérifiée, clé), pas de pastille sans inconnu', r.bande.replace(/\n/g, ' | '));
     // code PIN choisi : « C'est à moi » le demande
     await fetch(B + '/api/appareils/02:7d:c4:19:e8:77', { method: 'POST', headers: ECRAN, body: JSON.stringify({ connu: false }) });
     await fetch(B + '/api/auth/pin', { method: 'POST', headers: ECRAN, body: JSON.stringify({ pin: '482915' }) });
     await p.goto(`${B}/#/reseau`);
     await p.waitForSelector('.reseau-inconnus [data-action="reconnaitre"]', { timeout: 8000 }).catch(() => {});
-    r = await p.evaluate(() => ({ pastille: document.querySelector('.appareils-inconnus')?.innerText || '' }));
+    r = await p.evaluate(() => ({ pastille: document.querySelector('[data-cle="bs-inconnus"]')?.innerText || '' }));
     await p.click('.reseau-inconnus [data-action="reconnaitre"]');
     await pause(1200);
     const pave = await p.evaluate(() => !!document.querySelector('.dialogue [data-action="chiffre"], .dialogue .pave, .dialogue [data-champ="pin"], .dialogue .pin'));
@@ -262,7 +263,7 @@ const DEBORDE = (largeur) => ({
     o = await p.evaluate(DEBORDE, 390);
     verifier('P2', o.large <= 390 && !o.deborde.length, 'fiche d\'un appareil à 390 px : rien ne déborde', JSON.stringify(o));
     await p.keyboard.press('Escape');
-    for (const [id, voie, sel, motif] of [['P3', '#/', '.appareils-inconnus', /1 inconnu/], ['P4', '#/reglages/acces', '[data-cle="ac-cle"]', /expire dans 9 jours/],
+    for (const [id, voie, sel, motif] of [['P3', '#/', '[data-cle="bs-inconnus"]', /Un appareil inconnu/], ['P4', '#/reglages/acces', '[data-cle="ac-cle"]', /expire dans 9 jours/],
       ['P5', '#/reglages/sauvegarde', '[data-cle="sv-etat"]', /vérifiée/]]) {
       await p.goto(`${B}/?demo=1${voie}`);
       await p.waitForSelector(sel, { timeout: 10000 }).catch(() => {});

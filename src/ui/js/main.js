@@ -34,6 +34,8 @@ import sante from "./vues/sante.js";                                        // 1
 import { ouvrirAssistant } from "./vues/assistant.js";
 import { ouvrirPalette, oublier as oublierRecherche } from "./palette.js";
 import { barre as barreFavoris, actionsFavoris, suivreEtat as suivreFavoris } from "./favoris.js";      // 1.0.74
+import { actionsDisposition } from "./disposition.js";                     // 1.0.75 : « Arranger l'accueil »
+import { montree } from "./tuiles.js";
 import { raccourcisClavier } from "./raccourcis.js";
 import * as apparence from "./apparence.js";                                // 1.0.74 : thème clair ou sombre, accent
 import * as verrou from "./verrou.js";
@@ -95,7 +97,8 @@ function coque() {
     return `<div class="coque"><main class="scene vue-accueil${anim}" data-cle="vue-affichage">${S.etat ? VUES.accueil.rendu([]) : ""}</main></div>
       ${invites().restreint || dialogues.length ? `<div class="calques">${rendreDialogues()}</div>` : ""}${panneauMusique()}${voileQuotidien()}${calquesEcran()}${S.veille ? '<div class="voile-veille" data-cle="veille"></div>' : ""}${voileSonnerie()}`;
   }
-  const favoris = v === terminal ? "" : barreFavoris("app");          // 1.0.74 : à côté du menu sur PC, au-dessus de lui sur téléphone
+  // 1.0.74 : à côté du menu sur PC, au-dessus de lui sur téléphone ; 1.0.75 : pas sur l'accueil, où la tuile « Raccourcis » les montre
+  const favoris = v === terminal || (v === accueil && montree("raccourcis")) ? "" : barreFavoris();
   return `
   <div class="coque${favoris ? " avec-favoris" : ""}">
     <nav class="rail" aria-label="Navigation">
@@ -138,6 +141,7 @@ const globales = {
     ...actionsJournee,   // 1.0.69 : cocher un article, Pomodoro, pages « Courses » et « Pomodoro » de l'écran
     ...actionsRoutines,  // 1.0.71 : lancer ou arrêter une routine marquée pour l'écran
     ...actionsFavoris,   // 1.0.74 : favoris épinglés
+    ...actionsDisposition,   // 1.0.75
     ...actionsScene,     // 1.0.72 : mini-jeux, gamelle
     ...actionsGalerie,   // 1.0.65 : toucher le cadre photo de l'écran de la tour
     "matin-ouvrir"() { ouvrirMatin(); },
@@ -182,6 +186,7 @@ function lireRoute() {
   charger();
   rendre();
 }
+window.addEventListener("resize", () => { if (S.etat && vueCourante() === accueil) rendre(); });      // 1.0.75 : la mosaïque change de colonnes
 window.addEventListener("hashchange", () => {
   while (dialogues.length) dialogueCourant().fermer();
   lireRoute();

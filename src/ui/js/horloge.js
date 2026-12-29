@@ -75,7 +75,7 @@ export function joursTexte(j) {
   if (j.length === 2 && j.includes("sam") && j.includes("dim")) return "Le week-end";
   return j.length === 1 ? `Le ${JOURS_NOM[j[0]]}` : j.join(", ");
 }
-function quandProchain(t) {
+export function quandProchain(t) {
   if (!t) return "";
   const d = new Date(t * 1000), auj = new Date(maintenantTour() * 1000);
   const demain = new Date(auj); demain.setDate(auj.getDate() + 1);
@@ -120,25 +120,8 @@ export function pastilleMinuteur(e = S.etat) {
   </div>`;
 }
 
-/** Accueil (interface complète) : les raccourcis et les minuteurs en cours. */
-export function bandeHorloge(e = S.etat) {
-  const h = horloge(e);
-  const mins = h ? h.minuteurs.slice().sort((a, b) => a.fin - b.fin) : [];
-  const rev = h ? h.reveils.filter((r) => r.actif && r.prochain).sort((a, b) => a.prochain - b.prochain)[0] : null;
-  return `<section class="bande-horloge" data-cle="bande-horloge">
-    <button type="button" class="puce-horloge" data-action="horloge-ouvrir">${ic("timer")}<span>Minuteur<span class="large-seul"> et réveil</span></span></button>
-    <button type="button" class="puce-horloge" data-action="rappels-ouvrir" data-cle="bh-rappels">${ic("list-todo")}<span>Rappels</span></button>
-    <a class="puce-horloge" href="#/ecran" data-cle="bh-ecran">${ic("tv")}<span>Écran<span class="large-seul"> de la tour</span></span></a>
-    <button type="button" class="puce-horloge" data-action="matin-ouvrir">${ic("sunrise")}<span><span class="large-seul">Rapport du matin</span><span class="etroit-seul">Matin</span></span></button>
-    <a class="puce-horloge" href="#/rapport" data-cle="bh-rapport">${ic("chart-column")}<span><span class="large-seul">Rapport du mois</span><span class="etroit-seul">Mois</span></span></a>
-    <a class="puce-horloge" href="#/sante" data-cle="bh-sante">${ic("heart-pulse")}<span>Santé</span></a>
-    <a class="puce-horloge" href="#/sante/agenda" data-cle="bh-agenda-tour">${ic("calendar")}<span>Agenda<span class="large-seul"> de la tour</span></span></a>
-    ${mins.map((m) => `<button type="button" class="puce-horloge en-cours" data-action="horloge-ouvrir" data-cle="bh-${m.id}" aria-label="Minuteur ${esc(m.nom)}">
-      <span class="mp-anneau" data-avance="${m.fin}:${m.duree_s}" style="--p:${(100 - (reste(m) / m.duree_s) * 100).toFixed(1)}%">${ic("timer")}</span>
-      <b data-decompte="${m.fin}">${decompte(reste(m))}</b>${m.nom ? `<span>${esc(m.nom)}</span>` : ""}</button>`).join("")}
-    ${rev ? `<span class="puce-horloge info" data-cle="bh-rev">${ic("bell-ring")}<span>Réveil ${esc(rev.heure)}${rev.nom ? ` · ${esc(rev.nom)}` : ""}</span></span>` : ""}
-  </section>`;
-}
+/** Le prochain réveil allumé, ou null. */
+export const prochainReveil = (e = S.etat) => (horloge(e)?.reveils || []).filter((r) => r.actif && r.prochain).sort((a, b) => a.prochain - b.prochain)[0] || null;
 
 // ------------------------------------------------------------------------------------------------ sonnerie
 // Arrêt demandé depuis cet appareil : la sonnerie disparaît tout de suite (le démon confirme au prochain état).

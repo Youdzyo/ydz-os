@@ -1175,7 +1175,8 @@ def remplir(e):
          p("quotidien", action="regler", nom="Poubelles", heure="19:00", frequence="semaine", jours=["lun"]), p("quotidien", action="anniversaire", genre="anniversaire", nom="Sam", jour=3, mois=5),
          p("horloge", action="reveil_regler", heure="07:15", jours=["lun", "mar"], nom="École"), p("courses", action="ajouter", nom="Pain", quantite="2"), p("pieces", action="piece", nom="Salon", icone="tv"),
          p("sondes", action="cible", nom="NAS", type="tcp", adresse="nas.local", port=445), p("donnees", forfait_go=80, jour=5),
-         p("routines", action="routine", nom="Soir", icone="moon", actions=[{"type": "musique", "commande": "pause"}])]
+         p("routines", action="routine", nom="Soir", icone="moon", actions=[{"type": "musique", "commande": "pause"}]),
+         p("accueil", appareil="tel", tuiles=[["postit", "g"], ["tour", "p"]])]      # 1.0.75
     return [x[0] for x in r]
 
 
@@ -1389,7 +1390,7 @@ def section_transfert():
            "pieces": {"pieces": [{"nom": "Salon", "icone": "tv", "refs": ["mac:02:00:00:99:99:99", "../x", 5]}]},
            "sondes": {"cibles": [{"nom": "S", "type": "http", "adresse": "file:///etc/shadow"}, {"nom": "T", "type": "tcp", "adresse": "nas.local", "port": 22, "actif": True}]},
            "alertes": {"types": {"pin": False, "inventee": True, "sonde": "oui"}},
-           "playlists": {"playlists": [{"nom": "P", "morceaux": [99]}]}, "favoris": {"favoris": [{"type": "page", "ref": "../x"}]}, "apparence": {"theme": "x"}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
+           "playlists": {"playlists": [{"nom": "P", "morceaux": [99]}]}, "favoris": {"favoris": [{"type": "page", "ref": "../x"}]}, "apparence": {"theme": "x"}, "accueil": {"dispositions": {"tel": [["<b>", "p"]], "pc": "x"}}, "pin": {"x": 1}, "cle_tour": {"y": 2}}
     b = Essai()
     avant = copy.deepcopy(b.n.state.d)
     mauvais = TR.chiffrer(b.s, {"t": -5, "sections": mal}, PHRASE)

@@ -553,6 +553,14 @@
    "taille": 4672293,
    "sha256": "72f6a346cc386fed7289e1e6334ad233c45d7a5005ab42f12bc98e2e733139cb",
    "notes": "notes/1.0.74.md"
+  },
+  {
+   "version": "1.0.75",
+   "titre": "YDZ OS 1.0.75 — Nouvel accueil",
+   "fichier": "ydz-1.0.75.zip",
+   "taille": 4696234,
+   "sha256": "712b816aae31fba0b130e4768ada43d010960ab7c05038b2da0ff307a98e86fc",
+   "notes": "notes/1.0.75.md"
   }
  ]
 }

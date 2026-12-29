@@ -335,9 +335,11 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     const photosDites = await texte(d, '[data-cle="rt-q-photos"]');
     if (CAPTURES) { await d.setViewportSize({ width: 390, height: 3200 }); await pause(200); await capture(d, 'tel-pc-erreurs.png'); await d.setViewportSize({ width: 390, height: 844 }); }
     await d.goto(`${B}/?demo=1&routines=vide#/accueil`); await d.reload(); await pret(d); await d.waitForSelector('a[data-cle="rt-lien"]'); await pause(300);
-    const lienA = await d.evaluate(() => { const b = document.querySelector('a[data-cle="rt-lien"]').getBoundingClientRect(); const nav = [...document.querySelectorAll('nav')].map((x) => x.getBoundingClientRect()).filter((x) => x.height > 0 && x.bottom > innerHeight - 40 && x.top > innerHeight / 2).map((x) => x.top); return [b.bottom, Math.min(innerHeight, ...nav)]; });
+    const lienA = await d.evaluate(() => { const b = document.querySelector('a[data-cle="rt-lien"]').getBoundingClientRect(); const nav = [...document.querySelectorAll('nav')].map((x) => x.getBoundingClientRect()).filter((x) => x.height > 0 && x.bottom > innerHeight - 40 && x.top > innerHeight / 2).map((x) => x.top); return [b.bottom, Math.min(innerHeight, ...nav), !!document.querySelector('.mq-routines a[href="#/routines"]') && !!document.querySelector('.mq-outils a[href="#/routines"]')]; });      // 1.0.75 : la mosaïque met d'abord ce qui se passe ; le lien a sa tuile, et une entrée dans « Outils »
     await capture(d, 'tel-accueil-lien-demo.png');
-    verifier('Q18', lienA[0] < lienA[1] && /sauf 3 photos illisibles/.test(photosDites) && photosDites.includes('2026-08-14_a1b2c3d4.jpg'), "le lien « Routines et automatisations » est visible sans défiler ; photos illisibles comptées et nommées", [lienA, photosDites]);
+    // 1.0.75 : le lien de l'accueil a changé de place, et c'est voulu. L'ancien bandeau a disparu ; la page Routines a maintenant sa tuile
+    // (« Tout voir »), « Outils », la recherche et les favoris.
+    verifier('Q18', lienA[2] && /sauf 3 photos illisibles/.test(photosDites) && photosDites.includes('2026-08-14_a1b2c3d4.jpg'), "le lien « Routines et automatisations » est sur l'accueil, dans sa tuile et dans « Outils » ; photos illisibles comptées et nommées", [lienA, photosDites]);
     await D1.ctx.close();
     const D2 = await ouvrir({ viewport: { width: 1440, height: 900 } }, 'démo PC'), c = D2.p;
     await c.goto(`${B}/?demo=1#/routines`); await pret(c); await c.waitForSelector('.rt-routine');
@@ -352,7 +354,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
       const X = await ouvrir({ viewport: { width: w, height: h }, hasTouch: true }, `écran ${w}`), x = X.p;
       await x.goto(`${B}/?demo=1&affichage=1&rotation=0`); await pret(x); await x.waitForSelector('[data-action="rt-ouvrir-ecran"]', { timeout: 15000 });
       await pause(500);
-      const accueil = await x.evaluate(DEFAUTS, '.tableau-ecran'); await capture(x, `ecran-${w}-accueil.png`);
+      const accueil = await x.evaluate(DEFAUTS, '.mosaique'); await capture(x, `ecran-${w}-accueil.png`);
       await x.tap('[data-action="rt-ouvrir-ecran"]'); await x.waitForSelector('.rt-ecran .rt-bouton'); await pause(500);
       const bas = await x.evaluate(() => Math.max(...[...document.querySelectorAll('.rt-ecran .rt-bouton')].map((b) => b.getBoundingClientRect().bottom)) <= innerHeight);
       ecrans[w] = [accueil, await x.evaluate(DEFAUTS, '.rt-ecran'), bas]; await capture(x, `ecran-${w}-routines.png`);

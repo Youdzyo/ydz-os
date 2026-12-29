@@ -87,7 +87,7 @@ def exiger_preuve_forte_si_pin(node, ctx, quoi):
     exiger_preuve_forte(node, ctx, quoi)
 
 
-RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene|labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite|favoris|apparence|playlists)(/|$)")   # A72-01, 1.0.73, 1.0.74
+RE_JAMAIS_PAIR = re.compile(r"/api/(agents|scene|labo|pieces|sondes|bilan|connexions|confirmations|codes-invites|configuration|invite|favoris|apparence|playlists|accueil)(/|$)")   # A72-01, 1.0.73, 1.0.74, 1.0.75
 
 # Apps dont l'installation ou les réglages peuvent mener à du code en root sur l'hôte.
 # 1.0.45 (A45-01) : on ne se fie plus aux seuls drapeaux « socket Docker » et « droits étendus » : est concernée
@@ -1765,6 +1765,21 @@ def h_playlists_set(n, r):
     etat = n.hub.playlists.agir(r.b, client=_client(r))
     n.hub.publier()
     return dict(etat, ok=True)
+
+
+# --- disposition de l'accueil (1.0.75) : ydz/accueil.py. Mêmes niveaux et mêmes refus que les favoris. L'écran sans code n'arrange que l'écran.
+@route("GET", "/api/accueil", "lecture", hub=True)
+def h_accueil(n, r):
+    return n.hub.accueil.status(ecran=ecran_seul(n, r.ctx))
+
+
+@route("POST", "/api/accueil", "action", hub=True)
+def h_accueil_set(n, r):
+    if r.b.get("appareil") != "ecran":
+        exiger_preuve_forte(n, r.ctx, "arranger l'accueil de tes autres appareils")
+    n.hub.accueil.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(h_accueil(n, r), ok=True)
 
 
 # --- minuteur et réveil (1.0.57) : le téléphone ou l'écran règle, l'écran de la tour sonne (voir ydz/horloge.py) ------

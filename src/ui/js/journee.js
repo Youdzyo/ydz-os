@@ -111,36 +111,20 @@ export function suitePomodoro(p) {
   return p.suivante ? `Ensuite : ${PHASES[p.suivante.phase][0].toLowerCase()}, ${p.suivante.minutes} min` : "Dernière phase de la séance";
 }
 
-// ------------------------------------------------------------------------------------------------ accueil (téléphone, PC, tactile)
-/** Quatre tuiles : courses, Pomodoro, prochaine date, météo de demain. */
-export function bandeJournee(e = S.etat) {
-  const c = courses(), p = pomodoro(e), a = anniversaires().filter((x) => x.actif)[0], j = joursMeteo(e)[1];
-  const tuile = (o, icone, titre, sous, vif = false) => `<a class="jn-tuile${vif ? " vif" : ""}" href="#/quotidien/${o}" data-cle="jn-t-${o}">${ic(icone)}<span><b>${titre}</b><small>${sous}</small></span></a>`;
-  return `<nav class="bande-journee" data-cle="bande-journee" aria-label="Quotidien">
-    ${tuile("courses", "shopping-basket", "Courses", c.restants.length ? `${c.restants.length} à acheter` : "Rien à acheter")}
-    ${p.actif ? tuile("pomodoro", PHASES[p.phase][1], PHASES[p.phase][0], `<span data-decompte="${p.fin}">${decompte(Math.max(0, Math.ceil(p.fin - maintenantTour())))}</span>`, true) : tuile("pomodoro", "timer", "Pomodoro", p.jour.n ? `${p.jour.n} aujourd'hui` : `${p.reglages.travail} min de travail`)}
-    ${a ? tuile("dates", iconeDate(a), esc(a.nom), a.jours <= 1 ? (a.jours ? "Demain" : "Auj.") + (a.age ? ` · ${ans(a.age)}` : "") : `dans ${a.jours} jours`, a.jours === 0) : tuile("dates", "cake", "Anniversaires", "Ajoute une date")}
-    ${j ? tuile("meteo", j.icone || "cloud", "Demain", `${val(j.min)}° / ${val(j.max)}°${j.pluie ? ` · ${j.pluie} %` : ""}`) : tuile("meteo", "cloud-sun", "Météo", "7 jours, soleil et lune")}
-  </nav>`;
-}
-
 // ------------------------------------------------------------------------------------------------ écran de la tour
-/** Les fêtes du jour en une seule puce : « Léa 19 ans », « Léa et Tom », « Léa, Tom et 2 autres ». */
-function puceFetes(l) {
-  if (!l.length) return [];
-  const [a, b] = l, reste = l.length - 2;
-  const noms = l.length === 1 ? a.nom : reste > 0 ? `${a.nom}, ${b.nom} et ${reste} autre${reste > 1 ? "s" : ""}` : `${a.nom} et ${b.nom}`;
-  return [`<li class="tb-compte jour-j" data-cle="jn-fetes" title="${esc(noms)}">${ic(l.some((x) => x.genre === "anniversaire") ? "cake" : "calendar")}<span>${esc(noms)}</span>${l.length === 1 && a.age ? `<b>${ans(a.age)}</b>` : ""}</li>`];
+/** Les fêtes du jour en une ligne : « Léa 19 ans », « Léa et Tom », « Léa, Tom et 2 autres » ; null : aucune. */
+export function fetesDuJour() {
+  const l = anniversaires().filter((a) => a.actif && a.jours === 0), [a, b] = l, reste = l.length - 2;
+  if (!l.length) return null;
+  return { nom: l.length === 1 ? a.nom : reste > 0 ? `${a.nom}, ${b.nom} et ${reste} autre${reste > 1 ? "s" : ""}` : `${a.nom} et ${b.nom}`, age: l.length === 1 && a.age ? ans(a.age) : "",
+    icone: l.some((x) => x.genre === "anniversaire") ? "cake" : "calendar" };
 }
-/** Pour la bande « Tableau » de l'écran : les fêtes du jour (avec les comptes à rebours), et deux boutons à côté des minuteurs. */
-export function bandeEcran(e = S.etat) {
-  if (invites(e).restreint) return {};
+/** Au bout de la rangée des minuteurs, sur l'écran : ses pages « Courses » et « Pomodoro ». */
+export function boutonsEcran(e = S.etat) {
+  if (invites(e).restreint) return "";
   const c = courses();
-  const bouton = (p, icone, nom, b = "") => `<button type="button" class="jn-bouton" data-action="jn-ecran" data-p="${p}" data-cle="jn-p-${p}">${ic(icone)}<span>${nom}</span>${b}</button>`;
-  return {
-    fetes: puceFetes(anniversaires().filter((a) => a.actif && a.jours === 0)),
-    boutons: `${c.articles.length ? bouton("courses", "shopping-basket", "Courses", `<b>${c.restants.length}</b>`) : ""}${pomodoro(e).actif ? "" : bouton("pomodoro", "timer", "Pomodoro")}`,
-  };
+  const bouton = (p, icone, nom, b = "") => `<button type="button" class="jn-bouton" data-action="jn-ecran" data-p="${p}" data-cle="jn-p-${p}" aria-label="${nom}">${ic(icone)}<span>${nom}</span>${b}</button>`;
+  return `${c.articles.length ? bouton("courses", "shopping-basket", "Courses", `<b>${c.restants.length}</b>`) : ""}${pomodoro(e).actif ? "" : bouton("pomodoro", "timer", "Pomodoro")}`;
 }
 /** Une séance en cours, en bas de toutes les pages de l'écran (elle remplace la pastille du mode Travail qu'elle a posé). */
 export function pastillePomodoro(e, page) {

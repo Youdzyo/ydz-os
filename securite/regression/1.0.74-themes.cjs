@@ -357,7 +357,7 @@ const CONTRASTES = () => {
     }
 
     // ============================================================================== F : favoris (vrai démon)
-    await q.evaluate(() => { location.hash = '#/accueil'; }); await pause(600);      // (la page Terminal n'a pas de barre : toute la place est pour elle)
+    await q.evaluate(() => { location.hash = '#/apps'; }); await pause(600);      // (la page Terminal n'a pas de barre ; 1.0.75 : l'accueil non plus, la tuile « Raccourcis » les y montre)
     const epingle = async (x) => { await q.tap('[data-action="palette"]'); await q.waitForSelector('.palette-champ'); await pause(300); await taper(q, x); const b = q.locator('.palette-ligne', { hasText: x }).locator('.favori-etoile').first(); await b.tap(); await pause(450); await q.keyboard.press('Escape'); await pause(200); };
     verifier('F0', !(await q.$('.favoris-barre')) && !(await q.$('.avec-favoris')), 'aucun favori : aucune barre');
     for (const x of ['Pomodoro', 'Soirée discrète', 'Musique suivante', 'Café']) await epingle(x);
@@ -378,7 +378,7 @@ const CONTRASTES = () => {
     await q.locator('.fb-app .favori', { hasText: 'Soirée discrète' }).tap();
     verifier('F4', !!(await attendre(async () => (await dire()).journal.includes('Soirée discrète'))) && (await dire()).seq === seq, 'téléphone avec session : la routine épinglée se lance');
     // PC et écran tactile sans code : une colonne ; la routine non marquée est là, sans nom, et ne part pas
-    await e.reload(); await pret(e);
+    await e.evaluate(() => { location.hash = '#/apps'; }); await e.reload(); await pret(e);
     const col = await attendre(() => e.evaluate(() => { const b = document.querySelector('.fb-app'), r = document.querySelector('.rail'), m = document.querySelector('main'); if (!b) return null; const [x, y, z] = [b, r, m].map((k) => k.getBoundingClientRect()); return { ok: x.left >= y.right - 1 && z.left >= x.right - 1 && x.height > 700, t: b.innerText }; }));
     const jn = (await dire()).journal.length;
     await e.locator('.fb-app .favori.non').click(); await pause(600);
@@ -389,8 +389,8 @@ const CONTRASTES = () => {
     await E.ctx.close();
     const G = await ouvrir({ viewport: { width: 1024, height: 600 }, extraHTTPHeaders: { 'X-YDZ-Local': info.ecran } }, 'affichage');
     await G.p.goto(`${B}/?affichage=1`); await pret(G.p);
-    const ra = await attendre(() => G.p.evaluate(() => { const l = [...document.querySelectorAll('.fb-ecran .favori')]; return l.length === 4 && { bas: Math.max(...l.map((x) => x.getBoundingClientRect().bottom)) <= innerHeight, t: l.map((x) => x.innerText.replace(/\n/g, ' ')), vise: l.every((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }) }; }));
-    verifier('F7', ra && ra.bas && ra.vise && ra.t[0] === 'Routine Code demandé', 'écran d\'affichage 1024 × 600 : une rangée, touchable, entière', ra);
+    const ra = await attendre(() => G.p.evaluate(() => { const l = [...document.querySelectorAll('.mq-raccourcis .favori')]; return l.length === 4 && { bas: Math.max(...l.map((x) => x.getBoundingClientRect().bottom)) <= innerHeight, t: l.map((x) => x.innerText.replace(/\n/g, ' ')), vise: l.every((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }) }; }));
+    verifier('F7', ra && ra.bas && ra.vise && ra.t[0] === 'Routine Code demandé', 'écran d\'affichage 1024 × 600 : la tuile « Raccourcis », touchable, entière', ra);
     // A74-05 : la playlist de l'écran, avant et pendant le mode Invités (l'état ne la dit plus)
     const AV = { Authorization: `Bearer ${jeton}`, ...J }, pl = (await req('POST', '/api/playlists', { action: 'playlist', nom: 'Repas', morceaux: [7, 8] }, AV)).j.playlists?.[0]?.id;
     await req('POST', '/api/musique', { action: 'playlist', id: pl }, AV);
@@ -404,7 +404,7 @@ const CONTRASTES = () => {
     for (let i = 0; i < 4; i++) { await req('POST', '/api/musique', { action: 'suivant' }, AV); await pause(1300); suivants.push(await joue()); }
     verifier('L8', avantInv && new Set(suivants).size === 2 && suivants.every((n) => n === 7 || n === 8), 'mode Invités : l\'écran garde la playlist qu\'il connaissait, sans que l\'état la redise', [avantInv, suivants]);
     await req('POST', '/api/musique', { action: 'regler', allumee: false }, AV);
-    verifier('F8', !(await G.p.$('.favoris-barre')), 'mode Invités : plus de favoris');
+    verifier('F8', !(await G.p.$('.favoris-barre, .mq-raccourcis, .favori')), 'mode Invités : plus de favoris');
     await req('POST', '/api/invites', { quitter: true }, { Authorization: `Bearer ${jeton}`, ...J }); await G.ctx.close(); await T.ctx.close();
     const api = await (async () => { const X = await ouvrir({}, 'api'); await X.p.goto(`${B}/?demo=1&favoris=1`); await pret(X.p); await pause(600); const r = await X.p.evaluate(async () => { const m = await import('/js/favoris.js'), b = await import('/js/briques.js'), l = m.lire(), id = m.estEpingle('app', 'minecraft'), h = m.bouton({ ...l[0], nom: '<b>x' }); await m.basculer('app', 'minecraft'); const sans = m.estEpingle('app', 'minecraft'); await m.basculer('app', 'minecraft');
       return [l.length, !!id, sans === null, !!m.estEpingle('app', 'minecraft'), h.includes('&lt;b&gt;x') && !h.includes('<b>x'), b.tuile({ titre: '<i>', valeur: 3, lien: 'javascript:x' }).startsWith('<article') && b.tuile({ titre: '<i>' }).includes('&lt;i&gt;'), b.anneau(250).includes('--p:100.0'), b.courbe([1, NaN, 3]).includes('<path') && b.barres([1, null, 2]).split('<rect').length === 4 && b.courbe([1]) === '']; }); await X.ctx.close(); return r; })();
@@ -412,7 +412,7 @@ const CONTRASTES = () => {
 
     {   // chaque garde seule : la barre et la recherche, dans l'instant où l'état dit « invités », avant que quoi que ce soit d'autre ne réagisse
       const X = await ouvrir({}, 'gardes'); await X.p.goto(`${B}/?demo=1&favoris=1`); await pret(X.p); await pause(600);
-      const r = await X.p.evaluate(async () => { const n = await import('/js/noyau.js'), f = await import('/js/favoris.js'), p = await import('/js/palette.js'), avant = f.barre('app') !== ''; n.S.etat = { ...n.S.etat, invites: { actif: true, restreint: true } }; return [avant, f.barre('app'), f.barre('ecran'), p.ouvrirPalette() === undefined]; });
+      const r = await X.p.evaluate(async () => { const n = await import('/js/noyau.js'), f = await import('/js/favoris.js'), p = await import('/js/palette.js'), avant = f.barre() !== ''; n.S.etat = { ...n.S.etat, invites: { actif: true, restreint: true } }; return [avant, f.barre(), (await import('/js/disposition.js')).ouvrirArranger() || '', p.ouvrirPalette() === undefined]; });
       verifier('F11', r[0] && r[1] === '' && r[2] === '' && r[3], 'mode Invités : la barre et la recherche se taisent d\'elles-mêmes, sans compter sur le reste de la page', r); await X.ctx.close();
     }
 
@@ -479,11 +479,13 @@ const CONTRASTES = () => {
     const meteo = {}, bas = {};
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) for (const t of ['sombre', 'clair']) {
       const Y = await ouvrir({ viewport: { width: w, height: h } }, `écran ${w}`, { ydz_theme: t });
+      // 1.0.75 : toujours vu à 12 h 30. Le soir, la démonstration n'a plus que trois rendez-vous et l'essai échouait selon l'heure du lancement.
+      const midi = new Date(); midi.setHours(12, 30, 0, 0); await Y.p.clock.setFixedTime(midi);
       await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=1`); await pret(Y.p); await pause(400);
       const d = await Y.p.evaluate(() => { const s = document.querySelector('.carte.services'), r = s?.getBoundingClientRect(), noms = [...document.querySelectorAll('.services-nom')].filter((x) => x.offsetHeight), tete = document.querySelector('.accueil-tete').getBoundingClientRect(); return { jour: !!document.querySelector('.carte.jour'), rdv: [...document.querySelectorAll('.agenda-liste li')].filter((x) => x.getBoundingClientRect().bottom <= document.querySelector('.agenda-liste').getBoundingClientRect().bottom + 1).length, l: r?.width, dedans: r && r.right <= innerWidth && r.bottom <= innerHeight, noms: noms.length, courts: noms.filter((x) => x.clientWidth < 70).length, tete: tete.top >= -1, cartes: [...document.querySelectorAll('.maison .carte')].every((c) => { const x = c.getBoundingClientRect(); return x.width > 100 && x.right <= innerWidth + 1 && x.bottom <= innerHeight + 1; }) }; });
       if (!d.jour || d.rdv < 4 || !(d.l > 180) || !d.dedans || d.noms < 5 || d.courts || !d.tete || !d.cartes) meteo[`${w} ${t}`] = d;
       await capture(Y.p, `ecran-${w}-meteo-${t}.png`);
-      await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=0`); await pret(Y.p); await pause(400);
+      await Y.p.goto(`${B}/?demo=1&affichage=1&pas=1&page=3`); await pret(Y.p); await pause(400);
       const c = await Y.p.evaluate(() => { const pst = [...document.querySelectorAll('.minuteur-pastille, .mode-ecran')].map((x) => x.getBoundingClientRect()), l = [...document.querySelectorAll('footer.signature > *')].filter((x) => x.offsetWidth).map((x) => [x.className || x.tagName, x.getBoundingClientRect()]); return { n: pst.length, l: l.length, t: l.filter(([, r]) => pst.some((z) => Math.min(z.right, r.right) - Math.max(z.left, r.left) > -4 && Math.min(z.bottom, r.bottom) - Math.max(z.top, r.top) > 0)).map(([n]) => n), hors: l.filter(([, r]) => r.bottom > innerHeight + 1).length }; });
       if (c.n < 2 || !c.l || c.t.length || c.hors) bas[`${w} ${t}`] = c;
       await Y.ctx.close();
@@ -517,7 +519,7 @@ const CONTRASTES = () => {
     }
     verifier('D7', !Object.keys(matin).length, 'rapport du matin : entier de 1024 × 600 à 1920 × 1080, l\'heure dans sa carte', matin);
     for (const [w, h] of [[1280, 720], [1280, 800], [1440, 900], [1920, 1080]]) {
-      const Y = await ouvrir({ viewport: { width: w, height: h } }, `favoris ${w}`); await Y.p.goto(`${B}/?demo=1&favoris=12`); await pret(Y.p); await pause(500);
+      const Y = await ouvrir({ viewport: { width: w, height: h } }, `favoris ${w}`); await Y.p.goto(`${B}/?demo=1&favoris=12#/apps`); await pret(Y.p); await pause(500);
       const c = await Y.p.evaluate(() => [...document.querySelectorAll('.fb-app .favori > :is(span, small)')].map((x) => [x.textContent, x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1]));
       if (c.length < 12 || c.some((x) => x[1])) noms[`${w}x${h}`] = c.filter((x) => x[1]);
       await Y.ctx.close();

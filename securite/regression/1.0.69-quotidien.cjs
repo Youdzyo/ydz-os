@@ -162,7 +162,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     r = await attendre(async () => { const l = (await req('GET', '/api/courses')).j.articles; return l.length === 1 && l[0].nom === 'Lait entier'; });
     verifier('Q3', r.r, 'modifier un article, vider les cochés');
     await p.click('[data-action="jn-ecran-retour"]');
-    r = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.scene .noeuds'))), 3000);
+    r = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.scene .mosaique'))), 3000);
     verifier('Q4', r.r, "« Accueil » ramène l'écran à ses pages");
     await req('POST', '/api/ecran-vivant', { action: 'tele', commande: 'page', page: 'courses' }, J);
     r = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-courses'))), 4000);
@@ -179,9 +179,9 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await pause(2300);
     const apres = await q.evaluate(() => document.querySelector('.jn-cadran b').textContent);
     const mode1 = (await req('GET', '/api/mode')).j.actif;
-    const past = await attendre(() => p.evaluate(() => { const l = [...document.querySelectorAll('.mode-ecran .pastille-mode')]; return l.length === 1 && /Travail/.test(l[0].textContent); }), 5000);
+    const past = await attendre(() => p.evaluate(() => { const m = document.querySelector('.mq-maintenant'); return !document.querySelector('.mode-ecran .pastille-mode, .mq-maintenant .pastille-mode') && (m?.textContent.match(/travail/gi) || []).length === 1 && /29:|30:/.test(m.textContent);      /* 1.0.75 : dans « Maintenant » */ }), 5000);
     verifier('Q6', /^(30:0[01]|29:5\d)$/.test(r.r || '') && /^29:5\d$/.test(apres) && mode1 === 'travail' && past.r, "démarrer : le temps descend, mode Normal remplacé par Travail, une seule pastille sur l'écran", { a: r.r, apres, mode1 });
-    await p.click('.jn-pastille');
+    await p.click('.mq-maintenant [data-action="jn-ecran"]');
     const page = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-pomodoro .jn-cadran.travail'))), 3000);
     await dire({ phase: 0 });
     const ph = await attendre(() => p.evaluate(() => Boolean(document.querySelector('.jn-e-pomodoro .jn-cadran.pause'))), 6000);
@@ -210,7 +210,7 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     await q.tap('[data-action="jn-date-ok"]');
     r = await attendre(() => q.evaluate(() => document.querySelector('.qr-ligne')?.innerText));
     await p.click('[data-action="jn-ecran-retour"]');
-    const fete = await attendre(() => p.evaluate(() => document.querySelector('.tableau-ecran .jour-j')?.innerText), 5000);
+    const fete = await attendre(() => p.evaluate(() => document.querySelector('.mq-aujourdhui .jour-j')?.innerText), 5000);
     verifier('Q9', /20 ans/.test(r.r || '') && /3 j avant/.test(r.r || '') && /Aujourd['’]hui/i.test(r.r || '') && /Léa/.test(fete.r || '') && !(await q.evaluate(() => window.__xss)), "un anniversaire : âge, rappel avant, et le jour J sur l'écran", [r.r, fete.r]);
     await q.tap('.qr-corps');
     await q.tap('[data-action="jn-mois"]');
@@ -288,18 +288,18 @@ const propre = (d) => d.vus > 0 && !d.large && !d.hors.length && !d.coupes.lengt
     let d = await D.p.evaluate(new Function('r', `return (${DEFAUTS.toString()})(r)`), '.jn-deux');
     await capture(D.p, 'telephone-anniversaire-editeur.png');
     verifier('D-ed', propre(d), "téléphone : l'éditeur d'une date", propre(d) ? '' : d);
-    await voir(D.p, '?demo=1#/accueil', 'D-acc', "téléphone : les tuiles de l'accueil", '.bande-journee', 'telephone-accueil.png');
-    const coupe = () => D.p.evaluate(() => [...document.querySelectorAll('.bande-journee *')].filter((e) => e.children.length === 0 && e.textContent.trim() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+    await voir(D.p, '?demo=1#/accueil', 'D-acc', "téléphone : les tuiles de l'accueil", '.mq-aujourdhui', 'telephone-accueil.png');
+    const coupe = () => D.p.evaluate(() => [...document.querySelectorAll('.mq-aujourdhui *')].filter((e) => e.children.length === 0 && e.textContent.trim() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
     d = await coupe();
     verifier('D-tui', !d.length, "A69-14 : aucun texte coupé sur les tuiles, l'âge compris", d);
     const O = await ouvrir({ viewport: { width: 1366, height: 768 } }, 'démo PC');
     for (const o of ['courses', 'pomodoro', 'dates', 'meteo', 'soir']) await voir(O.p, `?demo=1${o === 'pomodoro' ? '&pomodoro=pause' : ''}#/quotidien/${o}`, `O-${o}`, `PC 1366 : ${o}`, '.jn-onglets, .scene > .jn-une, .scene > .jn-deux', `pc-${o}.png`);
-    await voir(O.p, '?demo=1#/accueil', 'O-acc', 'PC : accueil', '.bande-journee', 'pc-accueil.png');
+    await voir(O.p, '?demo=1#/accueil', 'O-acc', 'PC : accueil', '.mq-aujourdhui', 'pc-accueil.png');
     for (const [w, h] of [[1024, 600], [1280, 800], [1920, 1080]]) {
       const Z = await ouvrir({ viewport: { width: w, height: h } }, `démo écran ${w}`);
       for (const [u, f] of [['tele=courses', 'courses'], ['tele=pomodoro&pomodoro=1', 'pomodoro'], ['page=0&fete=1&pomodoro=1', 'accueil'], ['page=0&fete=1', 'accueil-repos'], ['page=0&fete=2', 'accueil-deux'], ['page=1&fete=2', 'meteo']]) {
-        await voir(Z.p, `?demo=1&affichage=1&${u}`, `Z${w}-${f}`, `écran ${w} × ${h} : ${f}`, f === 'meteo' ? '.carte.meteo' : f.startsWith('accueil') ? '.tableau-ecran' : '.jn-ecran', `ecran-${w}-${f}.png`);
-        if (f.startsWith('accueil')) verifier(`Z${w}-${f}2`, await Z.p.evaluate(() => { const s = document.querySelector('.tableau-ecran .jour-j span'); return document.querySelectorAll('.tableau-ecran .jour-j').length === 1 && /^Léa( et Tom et Nina)?$/.test(s?.textContent) && s.scrollWidth <= s.clientWidth; }), 'les prénoms fêtés se lisent en entier');
+        await voir(Z.p, `?demo=1&affichage=1&${u}`, `Z${w}-${f}`, `écran ${w} × ${h} : ${f}`, f === 'meteo' ? '.carte.meteo' : f.startsWith('accueil') ? '.mosaique' : '.jn-ecran', `ecran-${w}-${f}.png`);
+        if (f.startsWith('accueil')) verifier(`Z${w}-${f}2`, await Z.p.evaluate(() => { const s = document.querySelector('.mq-aujourdhui .jour-j b'); return document.querySelectorAll('.mq-aujourdhui .jour-j').length === 1 && /^Léa( et Tom et Nina)?$/.test(s?.textContent) && s.scrollWidth <= s.clientWidth; }), 'les prénoms fêtés se lisent en entier');
         if (f === 'meteo') { const c = await Z.p.evaluate(() => [...document.querySelectorAll('.scene .fete .agenda-t, .scene .carte.meteo *')].filter((e) => e.children.length === 0 && e.textContent.trim() && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)); const n = await Z.p.evaluate(() => document.querySelectorAll('.scene .jour.fete').length); verifier(`Z${w}-${f}2`, n === 2 && !c.length, 'A69-15 : fête du jour et météo se lisent en entier', { n, c }); }
         if (f === 'courses' || f === 'pomodoro') {
           const bas = await Z.p.evaluate(() => { const b = (q) => document.querySelector(q)?.getBoundingClientRect(); const s = b('.jn-ecran'), l = [...document.querySelectorAll('.jn-ecran button, .jn-cadran')].map((e) => e.getBoundingClientRect().bottom); return { l: Math.max(...l), h: innerHeight, s: s.bottom }; });
