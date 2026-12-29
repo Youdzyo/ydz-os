@@ -89,7 +89,7 @@ INVENTAIRE = [
      "normal_mo": 60, "eco_mo": 5, "eco": "toutes les minutes"},
     {"cle": "agenda", "nom": "Agenda (.ics), par calendrier", "cadence": "toutes les 30 min",
      "normal_mo": 5, "eco_mo": 1, "eco": "toutes les 3 h"},
-    {"cle": "meteo", "nom": "Météo (Open-Meteo)", "cadence": "toutes les 15 min",
+    {"cle": "meteo", "nom": "Météo, 7 jours et alertes (Open-Meteo)", "cadence": "toutes les 15 min",
      "normal_mo": 1.2, "eco_mo": 0.1, "eco": "toutes les 3 h"},
     {"cle": "infos", "nom": "Flash info (RSS), si quelqu'un écoute", "cadence": "toutes les 30 min au plus",
      "normal_mo": 1, "eco_mo": 0, "eco": "suspendu"},

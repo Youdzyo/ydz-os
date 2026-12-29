@@ -18,7 +18,7 @@ import threading
 from urllib.parse import quote
 
 from . import auth as authmod
-from . import config, diag
+from . import config, diag, journee
 from .apps import Apps, mask_settings
 from .badge import BadgeLink
 from .core import ApiError, Events, Tasks
@@ -1704,7 +1704,7 @@ def h_horloge_set(n, r):
 # --- vie quotidienne (1.0.63) : rappels récurrents et datés (voir ydz/quotidien.py) -------------------------------
 @route("GET", "/api/quotidien", "lecture", hub=True)
 def h_quotidien(n, r):
-    return n.hub.quotidien.status()
+    return dict(n.hub.quotidien.status(), revision=journee.dates(n.hub)["revision"])
 
 
 @route("POST", "/api/quotidien", "action", hub=True)
@@ -1717,7 +1717,7 @@ def h_quotidien_set(n, r):
             n.events.publish("etat", n.hub.snapshot(n.status()))
         except Exception:
             pass
-    return dict(etat, ok=True)
+    return dict(etat, revision=journee.dates(n.hub)["revision"], ok=True)
 
 
 # --- écran vivant (1.0.68) : messages, télécommande, carrousel, veilleuse (ydz/ecran_vivant.py) ; post-it, comptes à rebours,
@@ -1762,6 +1762,71 @@ def h_tableau_set(n, r):
     etat = n.hub.tableau.agir(r.b, client=_client(r))
     n.hub.publier()
     return dict(etat, ok=True)
+
+
+# --- quotidien, suite (1.0.69) : liste de courses, Pomodoro, soleil et lune, alertes météo, résumé du soir, export .ics.
+# Lire : « lecture » ; changer : « action » (l'écran de la tour ou une session PIN), sans preuve forte : des textes affichés, des
+# choix dans des listes fermées, aucune destination, rien d'exécuté. En mode Invités, l'écran n'a accès à aucune de ces routes.
+# Chaque réponse porte la `revision` de son bloc (ydz/journee.py) : une page ne relit que quand celle de l'état change.
+@route("GET", "/api/courses", "lecture", hub=True)
+def h_courses(n, r):
+    return journee.courses(n.hub)
+
+
+@route("POST", "/api/courses", "action", hub=True)
+def h_courses_set(n, r):
+    if r.b.get("action") == "cocher":
+        r.ctx["pas_de_journal"] = True                 # un article coché n'écrit que la liste, pas une ligne de journal
+    _, plus = n.hub.courses.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(journee.courses(n.hub), ok=True, **plus)
+
+
+@route("GET", "/api/pomodoro", "lecture", hub=True)
+def h_pomodoro(n, r):
+    return journee.pomodoro(n.hub)
+
+
+@route("POST", "/api/pomodoro", "action", hub=True)
+def h_pomodoro_set(n, r):
+    n.hub.pomodoro.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(journee.pomodoro(n.hub), ok=True)
+
+
+@route("GET", "/api/ciel", "lecture", hub=True)
+def h_ciel(n, r):
+    return journee.ciel(n.hub)
+
+
+@route("POST", "/api/ciel", "action", hub=True)
+def h_ciel_set(n, r):
+    n.hub.ciel.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(journee.ciel(n.hub), ok=True)
+
+
+@route("GET", "/api/resume-soir", "lecture", hub=True)
+def h_resume_soir(n, r):
+    """Avec l'aperçu : ce que le message dirait maintenant."""
+    return dict(journee.soir(n.hub), apercu=n.hub.resume_soir.apercu())
+
+
+@route("POST", "/api/resume-soir", "action", hub=True)
+def h_resume_soir_set(n, r):
+    n.hub.resume_soir.agir(r.b, client=_client(r))
+    n.hub.publier()
+    return dict(journee.soir(n.hub), ok=True)
+
+
+@route("GET", "/api/quotidien/ics", "lecture", hub=True)
+def h_quotidien_ics(n, r):
+    """Les rappels, réveils qui se répètent et anniversaires, en .ics (ydz/ics.py). Composé à la demande, jamais écrit sur le
+    disque, jamais publié à une adresse : il faut une session PIN ou l'écran de la tour."""
+    from .ics import NOM, fichier
+    from .photos import Fichier
+    return Fichier(fichier(n.hub), "text/calendar; charset=utf-8",
+                   {"Content-Disposition": 'attachment; filename="%s"' % NOM, "Cache-Control": "no-store"})
 
 
 @route("GET", "/api/invites", "lecture", hub=True)
@@ -1932,7 +1997,7 @@ def h_raccourcis_set(n, r):
 # Niveau « libre » ici : le contrôle est le JETON, fait par server.py avant de lire le corps (Raccourcis.controler), qui
 # pose ctx["raccourci"] ; sans lui (appel interne, essai, requête qui n'est pas passée par là), la route refuse tout.
 # Liste FERMÉE d'actions : toute autre adresse sous /api/raccourci/ répond 404.
-RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|parler"
+RE_ACTIONS_RACCOURCI = "etat|mode|minuteur|minuteur_arreter|musique|reveiller_pc|message|veilleuse|courses|parler"
 
 
 @route("POST", "/api/raccourci/(?P<action>%s)" % RE_ACTIONS_RACCOURCI, "libre", hub=True)

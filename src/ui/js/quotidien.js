@@ -44,6 +44,12 @@ const dateIso = (d) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.ge
 const dateLisible = (s, o = { weekday: "long", day: "numeric", month: "long" }) => (RE_DATE.test(s || "") ? new Date(`${s}T12:00:00`).toLocaleDateString("fr-FR", o) : "");
 
 // ------------------------------------------------------------------------------------------------ état reçu
+/** 1.0.69 : la carte d'un anniversaire (ou d'une date qui revient) : son icône et sa phrase, d'après les nombres du démon. */
+function fete(a) {
+  if (!a || !entier(a.jours)) return null;
+  const n = a.jours, quand = n === 0 ? "C'est aujourd'hui" : n === 1 ? "C'est demain" : n > 1 ? `Dans ${n} jours` : n === -1 ? "C'était hier" : `C'était il y a ${-n} jours`;
+  return { icone: a.genre === "date" ? "calendar" : "cake", nom: a.genre === "date" ? "Date" : "Anniversaire", phrase: `${quand}${entier(a.age) ? ` · ${a.age} an${a.age > 1 ? "s" : ""}` : ""}` };
+}
 /** Le bloc « quotidien » de l'état, revérifié (formes inattendues : ignorées). */
 export function quotidien(e = S.etat) {
   const q = e?.quotidien;
@@ -58,7 +64,7 @@ export function quotidien(e = S.etat) {
       notifier: r.notifier === true, actif: r.actif === true, prochain: entier(r.prochain) ? r.prochain : null, passe: r.passe === true,
     }));
   const cartes = (Array.isArray(q.cartes) ? q.cartes : []).filter((c) => c && RE_ID.test(c.id) && entier(c.depuis)).slice(0, MAX)
-    .map((c) => ({ id: c.id, nom: texte(c.nom), icone: ICONES[c.icone] ? c.icone : "autre", heure: RE_HEURE.test(c.heure) ? c.heure : "", depuis: c.depuis, son: c.son === true }));
+    .map((c) => ({ id: c.id, nom: texte(c.nom), icone: ICONES[c.icone] ? c.icone : "autre", heure: RE_HEURE.test(c.heure) ? c.heure : "", depuis: c.depuis, son: c.son === true, fete: fete(c.anniversaire) }));
   return { rappels, cartes, muet: typeof q.muet === "string" ? texte(q.muet, 30) : null };
 }
 
@@ -88,8 +94,8 @@ const cartesVisibles = (e = S.etat) => (quotidien(e)?.cartes || []).filter((c) =
 
 function carte(c, grand) {
   return `<li class="rappel-carte${grand ? " grand" : ""}" data-cle="rc-${esc(c.id)}">
-    <span class="rc-ic">${ic(iconeDe(c.icone))}</span>
-    <span class="rc-txt"><b>${esc(c.nom || ICONES[c.icone][0])}</b><small>${esc(c.heure)}${c.heure ? " · " : ""}${esc(ICONES[c.icone][0])}</small></span>
+    <span class="rc-ic">${ic(c.fete ? c.fete.icone : iconeDe(c.icone))}</span>
+    <span class="rc-txt"><b>${esc(c.nom || ICONES[c.icone][0])}</b><small>${c.fete ? `${c.fete.nom} · ${c.fete.phrase}` : esc(c.heure)}${c.fete ? "" : `${c.heure ? " · " : ""}${esc(ICONES[c.icone][0])}`}</small></span>
     <button type="button" class="btn plein rc-fait" data-action="rappel-fait" data-id="${esc(c.id)}" data-depuis="${esc(c.depuis)}" aria-label="Fait : ${esc(c.nom)}">${ic("check")}<span>Fait</span></button>
   </li>`;
 }
@@ -118,7 +124,7 @@ function pileEcran(e) {
 const AC = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
 const jouees = new Set();
 let ctxSon = null;
-function carillon() {
+export function carillon() {
   try {
     if (!ctxSon) ctxSon = new AC({ latencyHint: "interactive" });
     if (ctxSon.state !== "running") ctxSon.resume().catch(() => {});

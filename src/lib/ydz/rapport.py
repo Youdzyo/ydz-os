@@ -464,7 +464,7 @@ class Rapport:
 
     def relayer(self, a):
         """Relais de Hub.alerte : chaque alerte compte, par niveau (pas le test, pas l'annonce des rapports eux-mêmes)."""
-        if a.get("type") in ("test", "rapport", "rapport_semaine"):
+        if a.get("type") in ("test", "rapport", "rapport_semaine", "resume_soir"):
             return None
         niveau = a.get("niveau")
         self.compter("alertes_crit" if niveau == "crit" else "alertes_warn" if niveau == "warn" else "alertes_info")

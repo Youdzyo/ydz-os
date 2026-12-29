@@ -4,6 +4,23 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.69] — 2026-12-23 — Quotidien
+
+### Ajouté
+- `courses.py` (liste de courses, permission de raccourci `courses` décochée), anniversaires dans `quotidien.py`, `pomodoro.py`, `ciel.py` (soleil, lune, alertes météo, luminosité selon le soleil), `ics.py` (export RFC 5545), `resume_soir.py`, `calculs.py` (analyseur à la main, sans évaluation).
+- Page `#/quotidien`, pages « Courses » et « Pomodoro » de l'écran ; météo sur 7 jours (même requête, champs ajoutés).
+- Routes nouvelles : lecture au niveau « lecture », changement au niveau « action » ; refusées sans session, aux jetons hors permission, au relais, aux pairs, au mode Invités.
+
+### Sécurité et fiabilité (audit indépendant, constats A69)
+- A69-09 : le résumé du soir ne contient que les types cochés. A69-13 : l'état périodique ne porte plus les listes, seulement des compteurs et une révision par bloc.
+- A69-03, A69-04 : le Pomodoro ne remplace que le mode Normal. A69-05, A69-06 : alertes météo dans le fuseau de la ville ; « pluie dans l'heure » abandonnée si elle est retenue plus d'une heure.
+- A69-07, A69-08 : la luminosité selon le soleil ne peut que baisser, n'envoie rien à un écran éteint. A69-02 : écritures ambiguës refusées, arrondi commercial. A69-16 : pas d'année de naissance dans le `.ics`.
+- A69-01, A69-10 à A69-15 : phrases de la 1.0.68 conservées, horloge fausse, articles multiples par la voix, essais renforcés, affichage à 390 px et 1024 × 600.
+- Limites connues : non essayé sur la vraie tour ni sur un vrai iPhone ; coût réseau de la météo calculé.
+
+### Tests
+- Nouveaux : `1.0.69-quotidien.py`, `1.0.69-quotidien.cjs`.
+
 ## [1.0.68] — 2026-12-23 — Écran vivant
 
 ### Ajouté

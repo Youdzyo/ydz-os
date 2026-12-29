@@ -19,6 +19,7 @@ import { galerieOuverte } from "../galerie.js";                                 
 import { pagePhotos, pagePhotoJour, photoDuJourVisible } from "./photos.js";                                     // 1.0.60 : cadre photo
 import { pagesVivantes, rangVivant, deNuit, pageAgenda, pageMusique, pageInvites, pastilleInvites, invites } from "../ecran.js";   // 1.0.68
 import { bandeTableau, favorisHtml, comptesHtml } from "../tableau.js";       // 1.0.68
+import { joursMeteo, bandeJournee, bandeEcran, pastillePomodoro, pageCourses, pagePomodoro, pomodoro } from "../journee.js";      // 1.0.69
 import { NOMS as MORCEAUX } from "../musique-partitions.js";
 import { ouvrirProcesseur } from "./processeur.js";                          // 1.0.62 : qui utilise le processeur
 
@@ -322,8 +323,8 @@ function carteMeteo(m) {
       <span class="meteo-icone">${ic(m.icone)}</span>
       <div><b class="meteo-temp">${val(m.temp)}<sup>°C</sup></b><p>${esc(m.texte)} · ressenti ${val(m.ressenti)}°</p>
         <p class="meteo-plus">${ic("wind")}${val(m.vent)} km/h${m.humidite != null ? ` · ${ic("droplets")}${val(m.humidite)} %` : ""}</p></div>
-      <ul class="meteo-jours">${(m.jours || []).map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     </div>
+    <ul class="meteo-jours">${joursMeteo().map((j, i) => `<li><span>${i ? esc(jourNom(j.date)) : "Auj."}</span>${ic(j.icone)}<b>${val(j.max)}°</b><small>${val(j.min)}°</small></li>`).join("")}</ul>
     <ul class="meteo-heures">${(m.heures || []).map((h) => `<li><span>${val(h.h)}</span>${ic(h.icone)}<b>${val(h.temp)}°</b><small>${h.pluie ? `${ic("umbrella")}${val(h.pluie)} %` : ""}</small></li>`).join("")}</ul>
   </article>`;
 }
@@ -349,7 +350,9 @@ function carteJour(e) {
   const rp = (e.rappels?.rappels || []).slice().sort((a, b) => (a.fait === b.fait ? 0 : a.fait ? 1 : -1));
   return `<article class="carte jour" data-cle="m-jour">
     <span class="tuile-nom">${ic("calendar")}Aujourd'hui</span>
-    ${auj.length ? `<ul class="agenda-liste">${auj.slice(0, 5).map((ev) => ev.journee_entiere
+    ${auj.length ? `<ul class="agenda-liste">${auj.slice(0, 5).map((ev) => ev.fete === true
+      ? `<li class="jour fete"><span class="agenda-t">${ic(/^anniversaire/i.test(ev.titre) ? "cake" : "calendar")}${esc(String(ev.titre).replace(/^Anniversaire : /, ""))}</span></li>`
+      : ev.journee_entiere
       ? `<li class="jour"><span class="agenda-t"><span class="agenda-h">journée</span>${esc(ev.titre)}${ev.lieu ? `<small>${ic("map-pin")}${esc(ev.lieu)}</small>` : ""}</span></li>`
       : `<li><span class="agenda-h">${esc(ev.heure)}</span>
         <span class="agenda-t">${esc(ev.titre)}${ev.lieu ? `<small>${ic("map-pin")}${esc(ev.lieu)}</small>` : ""}</span></li>`).join("")}</ul>
@@ -679,7 +682,8 @@ if (typeof window !== "undefined") {
 
 /** En bas à droite de l'écran : le mode actif et, en mode Invités, sa pastille (l'accueil des invités a la sienne). */
 function coinEcran(e, page) {
-  const mode = e.mode?.actif && e.mode.actif !== "normal" ? pastilleMode(e) : "", inv = invites(e).actif && page !== "invites" ? pastilleInvites(e) : "";
+  const pomo = pastillePomodoro(e, page), pose = pomodoro(e).mode_pose;              // 1.0.69 : la séance dit déjà le mode Travail qu'elle a posé
+  const mode = pomo + (e.mode?.actif && e.mode.actif !== "normal" && !pose ? pastilleMode(e) : ""), inv = invites(e).actif && page !== "invites" ? pastilleInvites(e) : "";
   return mode || inv ? `<div class="mode-ecran">${inv}${mode}</div>` : "";
 }
 
@@ -714,12 +718,16 @@ function rendreAffichage(e, tete) {
     ? pageMusique(e, MORCEAUX)
     : liste[page] === "invites"
     ? pageInvites(e, favorisHtml(e))
+    : liste[page] === "courses"
+    ? pageCourses(e)
+    : liste[page] === "pomodoro"
+    ? pagePomodoro(e)
     : `<section class="noeuds" data-cle="p-tour-noeuds">${e.noeuds.map(carteNoeud).join("")}</section>
-       ${bandeTableau(e, true)}
+       ${bandeTableau(e, true, bandeEcran(e))}
        <section class="tuiles" data-cle="p-tour-tuiles">${tuileVentilo(e.ventilo)}${tuileStockage(e)}${tuileDebit(e)}${tuileApps(e)}${tuilePC(a.pc)}</section>`);
   return `${liste[page] === "agents" ? "" : ciel(e)}${ton ? `<div class="cadre-alerte ${ton}" aria-hidden="true"></div>` : ""}
     ${e.tour.etat === "crit" ? alerteGrande(e) : ""}
-    ${["matin", "invites", "musique", "jour"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
+    ${["matin", "invites", "musique", "jour", "courses", "pomodoro"].includes(liste[page]) ? "" : tete}${corps}${signature(e, page, nb)}${pastilleMinuteur(e)}${coinEcran(e, liste[page])}`;
 }
 
 // Fiche d'un nœud : détails et alimentation.
@@ -804,6 +812,7 @@ export default {
     ${bandeauRetardSauvegarde(e)}
     ${bandeHorloge(e)}
     ${bandeRappels(e)}
+    ${bandeJournee(e)}
     ${bandeTableau(e)}
     ${bandeModes(e)}
     ${bandeParler()}

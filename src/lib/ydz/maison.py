@@ -222,6 +222,8 @@ class Maison:
         self.reel = type(self.sys).__name__ == "System"
         self.stop = threading.Event()
         self.meteo = None
+        self.decalage = None               # 1.0.69 (A69-05) : décalage de la ville avec UTC, en secondes ; None : pas connu
+        self.previsions = []               # 1.0.69 : (« AAAA-MM-JJTHH », température, pluie %) des 36 h à venir, pour ciel.py
         self.services = None
         self.pc = None                     # {"nom", "en_ligne", "depuis"}
         self.watts_hub = None
@@ -344,7 +346,7 @@ class Maison:
             if v.strip() != r["meteo_ville"]:
                 lat, lon, nom = self._geocoder(v.strip())
                 r.update(meteo_ville=nom, meteo_lat=lat, meteo_lon=lon)
-                self.meteo = None
+                self.meteo, self.previsions, self.decalage = None, [], None
         self.state.set("affichage", r)
         self._ecrire_nuit()
         if self.reel and "meteo_ville" in b:
@@ -399,6 +401,16 @@ class Maison:
             return None
 
     def _ecrire_nuit(self):
+        v = self.sortie()
+        if v != self._nuit_ecrite and self.reel:
+            try:
+                self.sys.write(FICHIER_NUIT, v + "\n", mode=0o644)
+                self._nuit_ecrite = v
+            except Exception:
+                pass
+
+    def sortie(self):
+        """Ce que la sortie vidéo doit montrer maintenant : « jour », « horloge » ou « eteint »."""
         n = self.nuit()
         v = n["mode"] if n["en_cours"] else "jour"
         vivant = getattr(self.hub, "ecran_vivant", None)
@@ -413,12 +425,7 @@ class Maison:
         horloge = getattr(self.hub, "horloge", None)
         if horloge is not None and (horloge.sonne() or horloge.aube_ecran()):     # 1.0.63 : lever de soleil
             v = "jour"
-        if v != self._nuit_ecrite and self.reel:
-            try:
-                self.sys.write(FICHIER_NUIT, v + "\n", mode=0o644)
-                self._nuit_ecrite = v
-            except Exception:
-                pass
+        return v
 
     def tester_veille(self, secondes=10):
         """1.0.14 : « Tester la mise en veille » : « eteint » pendant `secondes`, puis l'état normal revient.
@@ -479,13 +486,15 @@ class Maison:
 
     def _meteo_maj(self):
         """1.0.49 (G3-01) : de la réponse d'Open-Meteo, on ne garde que des nombres finis et bornés (sinon None), des
-        heures et dates au bon format, des listes dont la longueur est vérifiée. Le nom de ville est déjà nettoyé."""
+        heures et dates au bon format, des listes dont la longueur est vérifiée. Le nom de ville est déjà nettoyé.
+        1.0.69 : 7 jours au lieu de 3, dans la MÊME requête, au même rythme. `forecast_hours` limite le détail heure par heure à
+        36 h (les 72 h d'avant suivaient `forecast_days`) : la réponse est plus petite qu'avant."""
         r = self.reglages()
         url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
                "&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m"
                "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
-               "&daily=temperature_2m_max,temperature_2m_min,weather_code"
-               "&timezone=auto&forecast_days=3" % (r["meteo_lat"], r["meteo_lon"]))
+               "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,precipitation_probability_max"
+               "&timezone=auto&forecast_days=7&forecast_hours=36" % (r["meteo_lat"], r["meteo_lon"]))
         try:
             code, d = self.sys.http("GET", url, timeout=8)
         except Exception:
@@ -494,7 +503,7 @@ class Maison:
             return
         c = d["current"]
         txt, ico = meteo_texte(c.get("weather_code"), nombre_meteo(c.get("is_day", 1), 0, 1) != 0)
-        heures = []
+        heures, previsions = [], []
         h = d.get("hourly") if isinstance(d.get("hourly"), dict) else {}
         maint = c.get("time") if isinstance(c.get("time"), str) and RE_HEURE_METEO.match(c["time"]) else ""
         temps = liste_meteo(h, "time", 0) or []
@@ -503,7 +512,12 @@ class Maison:
         t2m, pluies = liste_meteo(h, "temperature_2m", n), liste_meteo(h, "precipitation_probability", n)
         if maint and codes is not None and jours_h is not None and t2m is not None:
             for i, t in enumerate(temps[:96]):
-                if not (isinstance(t, str) and RE_HEURE_METEO.match(t)) or t < maint[:13] or len(heures) >= 8:
+                if not (isinstance(t, str) and RE_HEURE_METEO.match(t)) or t < maint[:13]:
+                    continue
+                if len(previsions) < 36:
+                    previsions.append((t[:13], arrondi_meteo(t2m[i], -90, 70),
+                                       arrondi_meteo(pluies[i], 0, 100) if pluies is not None else None))
+                if len(heures) >= 8:
                     continue
                 _, hi = meteo_texte(codes[i], nombre_meteo(jours_h[i], 0, 1) != 0)
                 heures.append({"h": t[11:13] + "h", "temp": arrondi_meteo(t2m[i], -90, 70), "icone": hi,
@@ -515,12 +529,18 @@ class Maison:
         jc, jmin, jmax = liste_meteo(dj, "weather_code", n), liste_meteo(dj, "temperature_2m_min", n), \
             liste_meteo(dj, "temperature_2m_max", n)
         if jc is not None and jmin is not None and jmax is not None:
+            jp, jmm = liste_meteo(dj, "precipitation_probability_max", n), liste_meteo(dj, "precipitation_sum", n)
             for i, t in enumerate(dates[:7]):
                 if not (isinstance(t, str) and RE_DATE_METEO.match(t)):
                     continue
-                _, ji = meteo_texte(jc[i])
-                jours.append({"date": t, "min": arrondi_meteo(jmin[i], -90, 70),
+                jt, ji = meteo_texte(jc[i])
+                mm = nombre_meteo(jmm[i], 0, 2000) if jmm is not None else None
+                jours.append({"texte": jt, "pluie": arrondi_meteo(jp[i], 0, 100) if jp is not None else None,
+                              "mm": round(mm, 1) if mm is not None else None, "date": t, "min": arrondi_meteo(jmin[i], -90, 70),
                               "max": arrondi_meteo(jmax[i], -90, 70), "icone": ji})
+        self.previsions = previsions
+        z = d.get("utc_offset_seconds")               # rendu par le service avec `timezone=auto`, dans la même réponse
+        self.decalage = z if type(z) is int and -12 * 3600 <= z <= 14 * 3600 else None
         self.meteo = {"ville": ville_propre(r["meteo_ville"]), "temp": arrondi_meteo(c.get("temperature_2m"), -90, 70),
                       "ressenti": arrondi_meteo(c.get("apparent_temperature"), -90, 70), "texte": txt, "icone": ico,
                       "vent": arrondi_meteo(c.get("wind_speed_10m"), 0, 500),
@@ -607,12 +627,19 @@ class Maison:
                 out.update(en_cours=True, **p)
         return out
 
+    def meteo_etat(self):
+        """A69-13 : la météo de l'état envoyé toutes les 2 s : trois jours, comme avant ; les sept sont dans GET /api/ciel."""
+        m = self.meteo
+        if not isinstance(m, dict) or not isinstance(m.get("jours"), list):
+            return m
+        return dict(m, jours=[{k: j.get(k) for k in ("date", "min", "max", "icone")} for j in m["jours"][:3]])
+
     def status(self, nodes=None):
         r = self.reglages()
         matin = self.matin()
         return {"nuit": self.nuit(), "matin": matin, "cadre": self.cadre(), "cadre_source": r["cadre_source"], "cadre_vide": self._cadre_vide(), "photo_jour": self.photo_jour(matin),
                 "fond_anime": r["fond_anime"], "galerie_ecran": r["galerie_ecran"],
                 "rotation_s": r["rotation_s"], "page_fixe": r["page_fixe"], "meteo_ville": r["meteo_ville"],
-                "meteo": self.meteo, "pc": self.pc, "services": self.services,
+                "meteo": self.meteo_etat(), "pc": self.pc, "services": self.services,
                 "curseur": self.hub.node.conf.get("curseur") == "oui",
                 "conso": self.conso(nodes) if nodes is not None else None}

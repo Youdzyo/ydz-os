@@ -5,7 +5,7 @@ import { esc, ic } from "../outils.js";
 import { S, btn, champ, interrupteur, toast, rendre, confirmer } from "../noyau.js";
 import { entete } from "../cadre.js";
 import { agir, session } from "../api.js";
-import { vivant, invites, PAGES, PAGES_CARROUSEL, TEINTES, INTENSITES, ECONOMISEURS, DUREES_INVITES, allumerInvites } from "../ecran.js";
+import { vivant, invites, PRIVEES, PAGES, PAGES_CARROUSEL, TEINTES, INTENSITES, ECONOMISEURS, DUREES_INVITES, allumerInvites } from "../ecran.js";
 
 const DUREES_MESSAGE = [[1, "1 min"], [5, "5 min"], [15, "15 min"], [60, "1 h"], [0, "Jusqu'au toucher"]];
 const DUREES_VEILLEUSE = [[15, "15 min"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [480, "8 h"]];
@@ -44,14 +44,14 @@ function blocTele(v, i) {
   return bloc("tele", "tv", "Télécommande", `
     <div class="ev-tele" role="group" aria-label="Page à montrer">${PAGES.map(([p, nom, icone]) => {
       const actif = p === "veilleuse" ? Boolean(v.veilleuse) : v.tele.page === p;
-      const non = (p === "cadre" && !(S.etat.photos?.nombre > 0)) || (p === "agenda" && i.actif);
+      const non = (p === "cadre" && !(S.etat.photos?.nombre > 0)) || (PRIVEES.includes(p) && i.actif);
       return `<button type="button" class="${actif ? "actif" : ""}" aria-pressed="${actif}" data-action="ec-page" data-p="${p}"${non ? " disabled" : ""}>${ic(icone)}<span>${nom}</span></button>`;
     }).join("")}</div>
     <div class="ev-tele-rang">${btn("ec-cmd", "", { icone: "chevron-left", classe: "rond", d: { c: "precedente" }, titre: "Page précédente" })}
       ${btn("ec-cmd", "Revenir à la normale", { icone: "rotate-ccw", d: { c: "auto" }, off: !v.tele.page && !v.tele.decal })}
       ${btn("ec-cmd", "", { icone: "chevron-right", classe: "rond", d: { c: "suivante" }, titre: "Page suivante" })}</div>
     <div class="ev-tele-rang deux">${btn("ec-cmd", "Mettre en veille", { icone: "moon", d: { c: "veille" } })}${btn("ec-cmd", "Rallumer", { icone: "sun", d: { c: "allumer" } })}</div>
-    ${l === null ? "" : `<label class="ev-lum"><span>${ic("sun")}Luminosité</span><input type="range" min="5" max="100" step="5" value="${l}" data-fin="ec-lum" aria-label="Luminosité de l'écran"><b>${l} %</b></label>`}`);
+    ${l === null ? "" : `<label class="ev-lum"><span>${ic("sun")}Luminosité</span><input type="range" min="5" max="100" step="5" value="${l}" data-fin="ec-lum" aria-label="Luminosité de l'écran"><b>${l} %</b></label>`}${Number.isInteger(S.etat.ecran?.soleil) ? `<p class="note-fine">${ic("sunset")}Baissée à ${S.etat.ecran.soleil} % par le coucher du soleil.</p>` : ""}`);
 }
 
 function blocVeilleuse(vue, v) {

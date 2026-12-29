@@ -9,6 +9,7 @@ import datetime
 import time
 
 from .masque import propre
+from .quotidien import jour_local, prochaine_fete, titre_fete
 
 HORIZON_J = 40                       # au-delà, une échéance n'aide personne
 MAX = 60
@@ -120,6 +121,24 @@ class AgendaTour:
         return [(r["prochain"], "rappel", propre(r["nom"], 60) or "Rappel", "", None)
                 for r in self.hub.quotidien.status()["rappels"] if r["prochain"]]
 
+    def _anniversaires(self, now):
+        """1.0.69 : la prochaine carte de chaque anniversaire (le jour même, ou N jours avant)."""
+        q = self.hub.quotidien
+        with q.lock:
+            l = [r for r in q._lire()["rappels"] if r["frequence"] == "annee"]
+        out = []
+        for r in l:
+            p = q.prochain(r, now)
+            if p:
+                n = (prochaine_fete(r, jour_local(p)) - jour_local(p)).days
+                out.append((p, "anniversaire", propre(titre_fete(r, r["nom"]), 70), "c'est dans %d jour%s" % (n, "s" * (n > 1)) if n else
+                            "", "quotidien/dates"))
+        return out
+
+    def _soir(self, now):
+        return [(self.hub.resume_soir.prochain(), "resume", "Résumé du soir", "si la journée a eu des alertes", "quotidien/soir")] \
+            if self.hub.resume_soir.prochain() else []
+
     def _missions(self, now):
         return [(max(p["prochain"], int(now)), "mission", "Mission des agents", "programmée", "agents")
                 for p in self.hub.agents.programmes_publics() if p.get("prochain")]
@@ -151,7 +170,7 @@ class AgendaTour:
         nuit_a, nuit_z = fenetre_nuit(now)
         avec, sans, rates = [], [], []
         toujours = ("stockage", "integrite", "paquets")
-        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_missions", "_mode", "_donnees",
+        for nom in ("_sauvegarde", "_maj", "_reseau", "_rapports", "_horloge", "_rappels", "_anniversaires", "_soir", "_missions", "_mode", "_donnees",
                     "_sante"):
             try:
                 lignes = getattr(self, nom)(now)

@@ -1,5 +1,5 @@
 {
-  "nom": "YDZ OS 1.0.68 — Écran vivant",
-  "version": "1.0.68",
-  "description": "Messages sur l'écran de la tour, télécommande de l'écran depuis le téléphone, carrousel de pages, veilleuse, post-it, comptes à rebours, minuteurs favoris, économiseurs d'écran, carte Wi-Fi pour les invités et mode Invités. Le Wi-Fi invités change : plus de QR permanent, ton code est demandé. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
+  "nom": "YDZ OS 1.0.69 — Quotidien",
+  "version": "1.0.69",
+  "description": "Liste de courses partagée, anniversaires, Pomodoro lié au mode Travail, météo sur 7 jours avec alertes gel, pluie et canicule, soleil et lune, export des rappels vers ton calendrier, résumé du soir des notifications, calculs et conversions par la voix. Tout ce qui notifie ou change la luminosité est éteint au départ. Le service de la tour redémarre quelques secondes. Ce paquet contient les nouveautés depuis la 1.0.31."
 }
