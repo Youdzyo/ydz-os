@@ -33,6 +33,8 @@ function cibles() {
   t.push({ cat: "Outil", nom: "Rapport du matin", icone: "sunrise", aller: () => setTimeout(ouvrirMatin, 0) });
   t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
+  t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64
+  t.push({ cat: "Page", nom: "Journal des alertes", icone: "bell", aller: () => { location.hash = "#/alertes"; } });   // 1.0.64
   t.push({ cat: "Réglage", nom: "Photos de l'écran (cadre photo)", icone: "images", aller: () => { location.hash = "#/reglages/photos"; } });
   // 1.0.59 : modes en un bouton (dialogue « ce que ça change », ou retour immédiat pour Normal)
   for (const [id, nom, icone] of MODES_UI) t.push({ cat: "Mode", nom: id === "normal" ? "Mode normal" : `Mode ${nom}`, icone, aller: () => setTimeout(() => ouvrirMode(id), 0) });

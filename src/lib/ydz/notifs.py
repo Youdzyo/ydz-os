@@ -56,6 +56,8 @@ TYPES = [
     # 1.0.63
     ("rappel", "Rappels", "Un rappel (poubelles, plantes, rendez-vous…) arrive, s'il a « notification téléphone » coché.",
      True),
+    # 1.0.64 : cochée par défaut, comme celle du mois
+    ("rapport_semaine", "Rapport de la semaine", "Le lundi à 8 h : le bilan de la semaine écoulée est prêt.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -72,6 +74,7 @@ TITRES = {
     "minecraft": "Minecraft", "test": "Test", "maj_apps": "Mises à jour des apps", "maj_ydz": "YDZ OS",
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
     "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri", "rappel": "Rappel",
+    "rapport_semaine": "Rapport de la semaine",
 }
 
 
@@ -138,8 +141,8 @@ class Limiteur:
         # 1.0.60 : rapport du mois : budget à part. Code PIN (B60-07) : un budget PAR CANAL (10 par heure : au pire
         # 4 verrous du canal entier, 4 verrous de client et un passage en critique par heure), jamais pris sur « crit »
         # ni « warn » : attaquer deux canaux ne peut jamais faire perdre l'alerte (verrou, critique) du troisième.
-        if type_ == "rapport":
-            return type_
+        if type_ in ("rapport", "rapport_semaine"):        # 1.0.64 : la semaine partage le budget du mois (2 par heure)
+            return "rapport"
         if type_ in ("pin", "raccourci"):
             # 1.0.61 : jetons de raccourci faux : même découpage par canal que le code PIN, budgets à part des siens
             canal = a.get("canal")

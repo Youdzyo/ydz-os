@@ -4,6 +4,22 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.64] — 2026-12-23 — Rapports et historique
+
+### Ajouté
+- `rapport.py` : rapport de la semaine (semaine ISO, 8 gardées, type d'alerte `rapport_semaine`, annonce le lundi dès 08:00 et jusqu'au mercredi si la tour était éteinte), 13 mois gardés (état v2, migration sans perte), champ `an_dernier` ; `GET /api/rapport/semaine`.
+- `journal_alertes.py` : journal des alertes dans `/var/log/ydz/alertes.jsonl` (500 entrées ou 90 jours, écritures groupées hors du verrou des alertes, rotation atomique) ; `GET /api/alertes` (filtres en listes fermées, limite 100, décalage 500).
+- Interface : `graphes-rapport.js` (graphiques SVG), vue d'impression A4, export CSV, `vues/alertes.js`.
+- `quotidien.py` : compte des rappels affichés, faits, manqués.
+
+### Sécurité et fiabilité (audit indépendant, constats A64)
+- A64-01 : l'annonce est écrite sur le disque avant l'envoi. A64-02 : le journal n'est jamais vidé par une horloge fausse. A64-03 : une entrée illisible n'empêche plus l'écriture des autres.
+- A64-04 à A64-12 : moyenne de température au plafond, périodes gardées après un saut d'horloge, annonce rattrapée, paramètre `limite`, relecture sans boucle, journal sans adresses ni titres de rendez-vous, lecture bornée et sans suivre de lien (`System.append`).
+- Limites connues : recul bref de l'horloge (compteurs rangés dans la période d'avant) ; horloge en avance de plus de 90 jours pendant plus d'une heure.
+
+### Tests
+- Nouveaux : `1.0.64-rapports.py`, `1.0.64-rapports.cjs`.
+
 ## [1.0.63] — 2026-12-12 — Vie quotidienne
 
 ### Ajouté

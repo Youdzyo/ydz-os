@@ -190,9 +190,9 @@ class SimSystem(FakeSystem):
     def _real(self, path):
         return path.startswith(self.real_root)
 
-    def read(self, path, default=None):
+    def read(self, path, default=None, maxi=None):
         if self._real(path):
-            return System.read(self, path, default)
+            return System.read(self, path, default, maxi)
         with self.lock:
             v = self.files.get(path, default)
         return v() if callable(v) else v
