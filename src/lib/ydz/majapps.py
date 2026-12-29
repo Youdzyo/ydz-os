@@ -246,6 +246,15 @@ class MajApps:
                 pass
             self.stop.wait(60)
 
+    def prochaine_verification(self):
+        """1.0.66 (agenda de la tour) : date de la prochaine recherche automatique, ou None sans app installée."""
+        if not self.apps._installed():
+            return None
+        t = time.localtime(self.sys.now())
+        fait = self.state.get("apps_maj_jour") == time.strftime("%Y-%m-%d", t)
+        return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday + (1 if fait or t.tm_hour > HEURE else 0), HEURE, 0, 0,
+                                0, 0, -1)))
+
     def planifier(self):
         if not self.apps._installed():
             return False

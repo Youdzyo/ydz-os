@@ -373,6 +373,21 @@ class Reseau:
         self.lancer_controle()
         return True
 
+    # --- 1.0.66 : prochaines échéances (agenda de la tour) : lecture seule, rien n'est planifié ni écrit ---------
+    def prochain_controle(self):
+        """Date (epoch) de la prochaine mesure de débit, ou None (coupée, ou pas encore planifiée après un démarrage)."""
+        if self.intervalle_effectif() <= 0 or self._prochain_controle is None:
+            return None
+        return int(self.sys.now() + max(0, self._prochain_controle - self.sys.monotonic()))
+
+    def prochain_test_nuit(self):
+        """Date (epoch) du prochain test complet de la nuit, ou None s'il n'est pas permis."""
+        if not self.test_nuit_permis():
+            return None
+        t = time.localtime(self.sys.now())
+        passe = (t.tm_hour, t.tm_min) >= HEURE_DEBIT
+        return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday + (1 if passe else 0)) + tuple(HEURE_DEBIT) + (0, 0, 0, -1)))
+
     # --- 1.0.62 : la mesure attend que la tour soit au calme ------------------------------------------------
     def raison_occupee(self):
         """None si la tour est au calme, sinon la raison en français (« une sauvegarde est en cours »…). Rien que des

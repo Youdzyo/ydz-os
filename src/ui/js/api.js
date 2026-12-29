@@ -55,7 +55,9 @@ async function brut(methode, chemin, corps, delai = 20000) {
       method: methode, headers: entetes, signal: ctl.signal, cache: "no-store",
       body: corps === undefined ? undefined : fichier ? corps : JSON.stringify(corps),
     });
-    json = await rep.json();
+    // 1.0.66 : une pièce jointe (fichier de diagnostic) est rendue telle quelle : son texte et son nom
+    const piece = rep.ok ? /^attachment; filename="([\w.-]{1,80})"$/.exec(rep.headers.get("Content-Disposition") || "") : null;
+    json = piece ? { texte: await rep.text(), nom: piece[1] } : await rep.json();
   } catch {
     throw new ErreurApi(MESSAGE_RESEAU, "reseau", 0);
   } finally {

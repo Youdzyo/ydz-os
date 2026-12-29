@@ -1,13 +1,14 @@
 """Mesures du nœud : température, CPU, RAM, disques, réseau, throttling, Docker.
 
 Tout est lu dans /proc et /sys (aucun processus lancé), sauf `vcgencmd`
-(toutes les 30 s) et `docker ps` (toutes les 15 s) : le démon reste sous
+(une fois par minute : 1.0.66) et `docker ps` (toutes les 15 s) : le démon reste sous
 1 % de CPU au repos.
 """
 import json
 import re
 
 from . import config
+from .materiel import lire_throttled
 
 FS_OK = ("ext4", "ext3", "vfat", "btrfs", "xfs", "exfat", "ntfs3", "f2fs", "fuseblk")
 THROTTLE_BITS = (
@@ -238,10 +239,9 @@ class Collector:
         except (ValueError, IndexError):
             st["uptime"] = 0
         # lents
-        if now - self._t_thr >= 30:
+        if now - self._t_thr >= 60:               # 1.0.66 : une fois par minute, ou les fichiers du noyau sans vcgencmd
             self._t_thr = now
-            r = s.run(["vcgencmd", "get_throttled"], timeout=5)
-            self._slow["throttle"] = parse_throttled(r.out) if r.ok else None
+            self._slow["throttle"] = lire_throttled(s)
         if now - self._t_dock >= 15:
             self._t_dock = now
             if s.which("docker"):

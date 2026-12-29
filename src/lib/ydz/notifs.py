@@ -58,6 +58,11 @@ TYPES = [
      True),
     # 1.0.64 : cochée par défaut, comme celle du mois
     ("rapport_semaine", "Rapport de la semaine", "Le lundi à 8 h : le bilan de la semaine écoulée est prêt.", True),
+    # 1.0.66 : santé du Pi
+    ("alimentation", "Alimentation du Pi", "Un Pi manque de courant (alimentation 5 V 5 A ou câble trop faible). Au plus une "
+                                           "alerte par heure tant que cela dure.", True),
+    ("stockage", "Santé des disques", "Un disque ou une carte SD s'use, fait des erreurs ou passe en lecture seule.", True),
+    ("integrite", "Fichiers de YDZ OS modifiés", "Des fichiers du système ont changé depuis l'installation.", True),
 ]
 IDS_TYPES = [t[0] for t in TYPES]
 NIVEAUX = {
@@ -75,6 +80,7 @@ TITRES = {
     "agents": "Agents", "horloge": "Minuteur et réveil", "donnees": "Données 4G",
     "mode": "Modes", "pin": "Code PIN", "rapport": "Rapport du mois", "raccourci": "Raccourcis Siri", "rappel": "Rappel",
     "rapport_semaine": "Rapport de la semaine",
+    "alimentation": "Alimentation", "stockage": "Santé des disques", "integrite": "Fichiers de YDZ OS",
 }
 
 
@@ -115,7 +121,8 @@ class Limiteur:
 
     BUDGETS = {"crit": 20, "warn": 20, "info": 20, "horloge": 6, "voisins": 10, "donnees": 6, "rapport": 2,
                "pin_ecran": 10, "pin_reseau": 10, "pin_relais": 10,
-               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10}
+               "raccourci_ecran": 6, "raccourci_reseau": 6, "raccourci_relais": 6, "rappel": 10,
+               "alimentation": 4, "stockage": 6, "integrite": 4}
 
     def __init__(self, fenetre=3600, max_total=20):
         self.fenetre, self.max_total = fenetre, max_total
@@ -147,6 +154,8 @@ class Limiteur:
             # 1.0.61 : jetons de raccourci faux : même découpage par canal que le code PIN, budgets à part des siens
             canal = a.get("canal")
             return type_ + "_" + (canal if canal in ("ecran", "reseau", "relais") else "reseau")
+        if type_ in ("alimentation", "stockage", "integrite"):      # 1.0.66 : chacune son budget, jamais pris aux autres
+            return type_
         if type_ in ("agents", "test") or niveau not in ("crit", "warn"):
             return "info"
         return niveau
