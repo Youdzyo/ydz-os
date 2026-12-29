@@ -897,11 +897,18 @@ class Photos:
         return sum(e["o"] for e in self.index.values()) + sum(self.vignettes.values())
 
     # --- ce que le cadre joue, et ce que l'écran de la tour voit (1.0.65, A65-03) ------------------
-    def _reglages(self):
+    def _reglages(self, ecran=False):
         """(source du cadre, galerie sur l'écran, cadre allumé). Mémoire seulement."""
         maison = getattr(self.hub, "maison", None)
         r = maison.reglages() if maison is not None else {}
-        return r.get("cadre_source", "tout"), r.get("galerie_ecran", "cadre"), r.get("cadre_actif") is True
+        galerie = r.get("galerie_ecran", "cadre")
+        if ecran and self._invites():       # A68-03 : du monde devant l'écran : le diaporama seul (des identifiants), sans galerie
+            galerie = "eteinte"
+        return r.get("cadre_source", "tout"), galerie, r.get("cadre_actif") is True
+
+    def _invites(self):
+        inv = getattr(self.hub, "invites", None)
+        return inv is not None and inv.actif()
 
     def _jouees(self, source, t):
         """(entrées (id, jour, source du jour) que le cadre joue, vrai si c'est bien la source choisie). Une source par date
@@ -933,7 +940,7 @@ class Photos:
     def pour_ecran(self, etat):
         """A65-03f : l'état donné à l'écran sans code : le nombre des photos qu'il peut lire, pas le total (copie : le même état
         est partagé avec les autres appareils)."""
-        source, galerie, actif = self._reglages()
+        source, galerie, actif = self._reglages(ecran=True)
         if galerie == "tout" or not isinstance(etat.get("photos"), dict):
             return etat
         n = 0 if galerie == "eteinte" and not actif else len(self._jouees(source, self.sys.now())[0])
@@ -941,11 +948,13 @@ class Photos:
 
     def _permise(self, ident):
         """L'écran de la tour, sans code, peut-il lire cette photo (et sa vignette) ?"""
-        source, galerie, actif = self._reglages()
+        source, galerie, actif = self._reglages(ecran=True)
         if galerie == "tout":
             return True
         if galerie == "eteinte" and not actif:      # pas de galerie, pas de cadre : seule la photo du jour, quand on la montre
             maison = getattr(self.hub, "maison", None)
+            if self._invites():                     # 1.0.68 : la photo du jour est cachée aux invités
+                return False
             return maison is not None and maison.photo_jour(maison.matin())["id"] == ident
         return any(e[0] == ident for e in self._jouees(source, self.sys.now())[0])
 
@@ -954,7 +963,7 @@ class Photos:
         ce que le réglage galerie_ecran permet, sans rien dire des autres (ni identifiants, ni dates, ni noms d'albums)."""
         self._pret()
         out = self._liste_entiere()
-        source, galerie, actif = self._reglages()
+        source, galerie, actif = self._reglages(ecran=ecran)
         out.update(galerie=galerie, restreinte=False)
         if not ecran or galerie == "tout" or (galerie == "cadre" and source == "tout"):
             return out
@@ -1022,7 +1031,7 @@ class Photos:
         verrou ni disque (avant le premier chargement : zéro photo). 1.0.65 : la version change aussi avec ce que l'écran a le
         droit de voir (source du cadre, galerie, mois en cours) : il relit alors sa liste."""
         r = dict(self._resume)
-        source, galerie, actif = self._reglages()
+        source, galerie, actif = self._reglages(ecran=True)
         if r["version"] is not None and (source, galerie) != ("tout", "cadre"):
             suite = (source, galerie, actif, self._jour_de(self.sys.now() if t is None else t)[:7] if source == "ce-mois" else "")
             r["version"] = hashlib.sha256(("%s|%r" % (r["version"], suite)).encode()).hexdigest()[:12]

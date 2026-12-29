@@ -35,6 +35,9 @@ from .rapport import Rapport
 from .journal_alertes import JournalAlertes
 from .raccourcis import Raccourcis
 from .quotidien import Quotidien
+from .ecran_vivant import EcranVivant
+from .tableau import Tableau
+from .invites import Invites
 from .agenda_tour import AgendaTour
 from .journal_service import JournalService
 from .maitrise import AvisApps
@@ -381,6 +384,9 @@ class Hub:
         self.raccourcis = Raccourcis(self)   # 1.0.61 : raccourcis Siri (jetons par raccourci) et « Parler à la tour »
         self.quotidien = Quotidien(self)  # 1.0.63 : rappels récurrents et datés (cartes sur l'écran de la tour)
         self.agenda.locaux = self.quotidien.rendez_vous   # 1.0.63 : les rendez-vous s'ajoutent à l'agenda du jour
+        self.ecran_vivant = EcranVivant(self)         # 1.0.68 : messages, télécommande, carrousel, veilleuse, économiseur
+        self.tableau = Tableau(self)                  # 1.0.68 : post-it, comptes à rebours, minuteurs favoris
+        self.invites = Invites(self)                  # 1.0.68 : mode Invités de l'écran (filtre fait par le démon)
         self.voisins.mode_absent = self.modes.absent
         self.apps_avis = AvisApps(self)               # 1.0.67 : horaires, limites retirées, suspensions, boucles de chaque Pi
         self.alertes_sante = AlertesSante(self)       # 1.0.66 : courant, stockage, intégrité de chaque Pi
@@ -550,6 +556,13 @@ class Hub:
             pass
         try:
             self.quotidien.tick()             # 1.0.63 : rappels (calcul une fois par minute, écrit au déclenchement)
+        except Exception:
+            pass
+        try:
+            # A68-01 : l'écran en veille coupe son flux, donc l'instantané : l'alerte critique se lit ici
+            self.ecran_vivant.critique = any(x.get("en_ligne") and self._etat_sur(x) == "crit" for x in nodes)
+            self.ecran_vivant.tick()          # 1.0.68 : messages, veilleuse (aucune écriture)
+            self.invites.tick()               # 1.0.68 : fin du mode Invités (une écriture)
         except Exception:
             pass
         try:
@@ -814,6 +827,13 @@ class Hub:
             pass
         return out
 
+    @staticmethod
+    def _etat_sur(n):
+        """B68-04 : l'état d'un nœud pour l'état de la TOUR. Un pair qui n'a pas prouvé qu'il a la clé peut se dire « critique » :
+        cela reste un avertissement (alerte lisible), jamais l'alerte critique qui prend l'écran ou lève sa veille."""
+        e = n.get("etat")
+        return "warn" if e == "crit" and not n.get("verifie") else e
+
     def snapshot(self, own):
         nodes = self.nodes(own)
         alerts, level, tasks = [], "ok", []
@@ -825,9 +845,9 @@ class Hub:
                 level = "warn" if level == "ok" else level
                 continue
             for a in n.get("alertes", []):
-                alerts.append({"noeud": n["nom"], "niveau": n.get("etat", "warn"), "texte": a})
-            if n.get("etat") == "crit" or (n.get("etat") == "warn" and level == "ok"):
-                level = n["etat"]
+                alerts.append({"noeud": n["nom"], "niveau": self._etat_sur(n) or "warn", "texte": a})
+            if self._etat_sur(n) == "crit" or (self._etat_sur(n) == "warn" and level == "ok"):
+                level = self._etat_sur(n)
             if n["cle_invalide"]:
                 alerts.append({"noeud": n["nom"], "niveau": "warn",
                                "texte": "%s ne prouve pas qu'il a la clé de la tour : lance « sudo ydz appairer » dessus"
@@ -837,6 +857,7 @@ class Hub:
                                "texte": "L'horloge de %s est décalée de %d s : les ordres signés sont refusés "
                                         "(vérifie sa synchronisation NTP)" % (self.aff(n["nom"]), n["horloge_ecart"])})
             tasks += n.get("taches", [])
+        self.ecran_vivant.critique = level == "crit"      # 1.0.68 : aucun message ne commence pendant une alerte critique
         fan = self.fan.status()
         if not fan["pwm"]:
             alerts.append({"noeud": own["nom"], "niveau": "warn",
@@ -853,7 +874,10 @@ class Hub:
                 "maj_apps": self.maj_apps(nodes), "acces": self.acces.status(),
                 "visiteur": self._visiteur_status(),
                 "agenda": self._bloc(self.agenda.status), "rappels": self._bloc(self.rappels.status),
-                "wifi_invite": self._bloc(self.wifi_invite.status_snapshot),
+                "wifi_invite": self._bloc(self.wifi_invite.status),
+                "ecran_vivant": self._bloc(self.ecran_vivant.status),       # 1.0.68
+                "tableau": self._bloc(self.tableau.status),                 # 1.0.68 : post-it, comptes à rebours, favoris
+                "invites": self._bloc(self.invites.status),                 # 1.0.68
                 "agents": self._bloc(self.agents.snapshot),
                 "iphone": self._bloc(self.iphone.status),
                 "musique": self._bloc(self.musique.status),
@@ -866,6 +890,25 @@ class Hub:
                 "rapport": self._bloc(self.rapport.resume),       # 1.0.60 : rapport du mois (le 1er : bloc du matin)
                 "rapport_semaine": self._bloc(self.rapport.resume_semaine),   # 1.0.64 : le lundi, aperçu de la semaine
                 "labo": self.noms.status([n["nom"] for n in nodes]), "maj_ydz": self._maj_ydz()}
+
+    def pour_ecran(self, etat, ctx):
+        """L'état tel que cet appelant peut le lire. Sans session PIN (l'écran de la tour) : photos réduites (1.0.65), messages
+        en attente comptés mais pas lus, et l'état refait du mode Invités s'il est allumé (1.0.68). Toujours une copie."""
+        from .node import ecran_seul
+        if not ecran_seul(self.node, ctx):
+            return etat
+        etat = self.photos.pour_ecran(etat)
+        if isinstance(etat.get("ecran_vivant"), dict):
+            etat = dict(etat, ecran_vivant=dict(etat["ecran_vivant"], file=[], non_montres=[]))
+        return self.invites.reduire_etat(etat) if self.invites.concerne(ctx) else etat
+
+    def publier(self):
+        """L'écran et les appareils ouverts voient le changement tout de suite, sans attendre le tour de boucle."""
+        if self.node.events.listeners:
+            try:
+                self.node.events.publish("etat", self.snapshot(self.node.status()))
+            except Exception:
+                pass
 
     @staticmethod
     def _bloc(fn):

@@ -497,6 +497,14 @@
    "taille": 4188410,
    "sha256": "1186a2896b443b1929086f511a2ef74e724cc72518f6a87044742f128c51bfd8",
    "notes": "notes/1.0.67.md"
+  },
+  {
+   "version": "1.0.68",
+   "titre": "YDZ OS 1.0.68 — Écran vivant",
+   "fichier": "ydz-1.0.68.zip",
+   "taille": 4252746,
+   "sha256": "72288df18e3899833f7b6466ee7085fd21307d60ba4403aece61010a143b7d87",
+   "notes": "notes/1.0.68.md"
   }
  ]
 }

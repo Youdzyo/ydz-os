@@ -35,6 +35,11 @@ Défenses (server.py fait les premières AVANT de lire le corps)
     tape n'importe quoi). Alerte de notification « raccourci » (type et budget à part, comme « pin ») ;
   - journal d'activité : libellés FIXES (nom du raccourci nettoyé, action, résultat), jamais le jeton, jamais le texte dicté.
 
+1.0.68 : « message » (un texte sur l'écran de la tour, décochée par défaut : un message par minute et par jeton, jamais de
+réveil de l'écran ; 2 en attente par jeton, 4 pour tous) et « ecran » (la veilleuse seulement, décochée par défaut ; la nuit, 4
+allumages et 2 heures de lumière au plus, tous jetons confondus). Tout le reste de l'écran (télécommande, mode
+Invités, carte Wi-Fi) reste hors de portée d'un jeton.
+
 Actions : une LISTE FERMÉE, toutes peu sensibles (aucune ne demande aujourd'hui la preuve forte). Rien d'autre n'est
 possible : pas de « route générique ». Jamais : éteindre, redémarrer, apps, stockage, Wi-Fi, terminal, réglages,
 sauvegarde, photos.
@@ -64,6 +69,7 @@ import unicodedata
 
 from . import auth as authmod
 from .core import ApiError
+from .ecran_vivant import VEILLEUSE_DEFAUT
 
 CLE = "raccourcis"
 MAX_JETONS = 8
@@ -86,6 +92,11 @@ OCCUPEE_AVANT_S = 900                                  # A61-03 : une mission pr
 MINUTEUR_MIN_JETON = 60                                # A61-06 : un jeton ne lance pas de minuteur de moins d'une minute
 MINUTEURS_PAR_MIN = 6                                  # A61-06 : créations de minuteur par minute et par jeton
 MINUTEURS_RACCOURCI = 10                               # A61-06 : minuteurs actifs créés par raccourci, au plus
+MESSAGE_JETON_S = 60                                   # 1.0.68 : un message sur l'écran par minute et par jeton
+VEILLEUSE_JETON = (15, 30, 60)                         # A68-05 : durées permises à un jeton (minutes)
+VEILLEUSES_MAX, VEILLEUSES_S = 4, 3600                 # A68-05 : allumages par heure et par jeton
+VEILLEUSES_NUIT, LUMIERE_NUIT_S = 4, 2 * 3600          # B68-02 : par nuit de l'écran, TOUS jetons confondus : allumages, lumière
+NUIT_MODE_S = 12 * 3600                                # B68-02 : nuit imposée par un mode, hors plage réglée : 12 h glissantes
 MOIS_RENOUVELER = 6                                    # A61-07 : au-delà, le panneau suggère de renouveler le jeton
 QUESTION_MAX = 300
 ALERTE_S = 900                                         # au plus une alerte par canal et par quart d'heure…
@@ -98,6 +109,11 @@ PERMISSIONS = (
     ("minuteur", "Minuteur", "Lancer un minuteur, l'arrêter (ou arrêter la sonnerie).", True),
     ("musique", "Musique de la tour", "Lecture, pause, morceau suivant.", False),
     ("reveiller_pc", "Réveiller le PC", "Le réveil à distance du PC (Wake-on-LAN).", False),
+    ("message", "Message sur l'écran", "« Affiche le message : à table » : un texte en grand sur l'écran de la tour, sans jamais le rallumer. "
+     "2 en attente par raccourci, 4 pour tous.",
+     False),
+    ("ecran", "Veilleuse de l'écran", "Allumer ou éteindre la veilleuse, même la nuit (4 fois et 2 heures par nuit au plus, pour tous "
+     "les raccourcis). Rien d'autre sur l'écran.", False),
     ("parler", "Parler à la tour", "Une phrase dictée à Siri ; chaque phrase n'agit que si sa case est cochée ici.", True),
     ("agents", "Demander à l'équipe", "« Demande à l'équipe … » : une question aux agents, réponse en notification.", False),
 )
@@ -105,16 +121,20 @@ IDS_PERMISSIONS = tuple(p[0] for p in PERMISSIONS)
 NOMS_PERMISSIONS = {p[0]: p[1] for p in PERMISSIONS}
 # Route -> permission requise. LISTE FERMÉE (la même expression est dans node.py).
 ACTIONS = {"etat": "etat", "mode": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
-           "musique": "musique", "reveiller_pc": "reveiller_pc", "parler": "parler"}
+           "musique": "musique", "reveiller_pc": "reveiller_pc", "message": "message", "veilleuse": "ecran",
+           "parler": "parler"}
 CHAMPS = {"etat": set(), "mode": {"mode", "duree"}, "minuteur": {"minutes", "nom"}, "minuteur_arreter": set(),
-          "musique": {"commande"}, "reveiller_pc": set(), "parler": {"texte"}}
+          "musique": {"commande"}, "reveiller_pc": set(), "message": {"texte", "minutes"},
+          "veilleuse": {"minutes", "eteindre"}, "parler": {"texte"}}
 # Exemple de corps JSON pour le mode d'emploi (l'interface les affiche tels quels).
 EXEMPLES = {"etat": {}, "mode": {"mode": "cinema", "duree": "3h"}, "minuteur": {"minutes": 10, "nom": "Pâtes"},
             "minuteur_arreter": {}, "musique": {"commande": "pause"}, "reveiller_pc": {},
+            "message": {"texte": "À table !", "minutes": 5}, "veilleuse": {"minutes": 30},
             "parler": {"texte": "mode cinéma pendant 3 heures"}}
 LIBELLES_ACTIONS = {"etat": "État de la tour", "mode": "Changer de mode", "minuteur": "Lancer un minuteur",
                     "minuteur_arreter": "Arrêter le minuteur", "musique": "Musique de la tour",
-                    "reveiller_pc": "Réveiller le PC", "parler": "Parler à la tour"}
+                    "reveiller_pc": "Réveiller le PC", "message": "Message sur l'écran",
+                    "veilleuse": "Veilleuse de l'écran", "parler": "Parler à la tour"}
 COMMANDES_MUSIQUE = ("lecture", "pause", "suivant")
 LIBELLES_CANAL = {"ecran": "depuis l'écran de la tour", "reseau": "depuis le réseau", "relais": "par l'accès à distance"}
 
@@ -344,7 +364,8 @@ POLITESSE_FIN = (("s", "il", "te", "plait"), ("s", "il", "vous", "plait"), ("stp
                  ("la", "tour"))
 # Ce qui ressemble à une action : sans forme complète reconnue, la phrase n'est pas comprise (rien n'est fait).
 MOTS_ACTION = {"mode", "minuteur", "minuterie", "timer", "musique", "chanson", "morceau", "pause", "suivant", "suivante",
-               "pc", "ordi", "ordinateur", "sonnerie", "alarme", "cinema", "absent", "nuit", "travail", "vacances"}
+               "pc", "ordi", "ordinateur", "sonnerie", "alarme", "veilleuse", "affiche", "afficher", "affichez", "ecris",
+               "ecrire", "ecrivez", "cinema", "absent", "nuit", "travail", "vacances"}
 V_MODE = {"mets", "met", "mettre", "passe", "passer", "active", "activer", "lance", "lancer", "enclenche", "repasse",
           "reviens", "remets", "declenche"}
 V_STOP_MODE = {"arrete", "arreter", "stoppe", "stopper", "coupe", "couper", "desactive", "desactiver", "quitte",
@@ -533,6 +554,132 @@ def _action_pc(m):
     return None
 
 
+# 1.0.68, A68-04 puis B68-01 : un message pour l'écran n'est compris que sous une forme EXPLICITE, en tête de phrase :
+#     « affiche le message … »   ·   « affiche / écris / mets sur l'écran (de la tour) … »
+# Les questions et tout refus sont écartés plus haut (est_question, est_refus), même dans le message. Ensuite :
+#   1. DICTÉ TEL QUEL — la suite commence par deux-points, ou elle est tout entière entre guillemets : c'est du texte. Une heure,
+#      un délai, une virgule ou un mot de la tour y sont permis (« écris sur l'écran : je reviens à 18 h »).
+#   2. LIBRE — sans deux-points ni guillemets, seulement un texte court d'un seul tenant : ni « et », ni ponctuation suivie d'autre
+#      chose, ni heure, délai ou jour, ni « que », ni chose de la tour, ni simple chose désignée (« mets sur l'écran les papiers »).
+#   Dans les deux cas (sauf entre guillemets) : ni phrase rapportée (« murmure Léa », « dit-il »), ni reprise (« je plaisante »),
+#   ni seconde demande (« et mets la musique »). Au premier doute, rien.
+RE_POLI_DEBUT = re.compile(r"^\s*(?:(?:(?:dis|hey|ok)\s+)?siri\b|s['’ ]\s*il\s+(?:te|vous)\s+pla[iî]t\b|stp\b|svp\b|(?:la\s+)?tour\b)"
+                           r"\s*,?\s*", re.I)
+RE_POLI_FIN = re.compile(r"[\s,]*(?:\bs['’ ]\s*il\s+(?:te|vous)\s+pla[iî]t|\bstp|\bsvp|\bmerci)\s*[.!]*\s*$", re.I)
+SUR_ECRAN = r"sur\s+l\s*['’ ]\s*[ée]cran(?:\s+de\s+la\s+tour)?"
+RE_MESSAGE = re.compile(r"^\s*(?:affichez?\s+(?P<m>le\s+message)|(?:affichez?|[ée]cri(?:s|vez)|met(?:s|tez))\s+%s)"
+                        r"(?:\s*(?P<deux>:)\s*|\s*,\s+|\s+)(?P<t>[^\s:].*)$" % SUR_ECRAN, re.I | re.S)
+RE_AFFICHE = re.compile(r"^\s*(?:affiche|affichez|afficher)\b", re.I)
+GUILLEMETS = {"«": "»", "“": "”", '"': '"'}
+# Les verbes pour rapporter une parole, à toute personne (« murmure », « murmurait », « murmuré ») ; « t elle », « ai je » : inversions
+RE_PAROLE = re.compile(r"(?:murmur|chuchot|souffl|susurr|cri|hurl|gueul|beugl|exig|suppli|ajout|gliss|exclam|repliqu|retorqu|soupir|"
+                       r"grogn|grommel|ronchonn|bougonn|marmonn|balbuti|bafouill|annonc|affirm|declar|expliqu|precis|suggere?|reclam|"
+                       r"souhait|jur|insist|ordonn|racont|repet|dict|declam|implor|demand|lanc|rigol|plaisant|blagu|protest)"
+                       r"(?:e|es|ent|ee|ais|ait|aient|a|ant|er)?|voul(?:ait|aient|ais|u)|promet|promis|pretend(?:ait|u)?|"
+                       r"repond(?:s|ait|u|it)?|disai(?:s|t|ent)|dis(?:ent|ant)|crier|dit|dis|dire|ecrit|entendu|parait|selon")
+MOTS_RAPPORTES = {"si", "lorsque", "sinon", "puis", "ensuite", "attends", "attendez", "stop", "faux", "voila",       # conditions, suites
+                  "euh", "heu", "enfin", "bref", "mais", "blague", "efface", "effacer", "finalement", "plutot", "hein",     # reprises
+                  "oups", "zut", "nan", "pardon", "rire", "dixit",
+                  "accord", "possible", "possibles", "ok", "okay"}                                                    # fausses questions
+SUITES_RAPPORTEES = ("d apres", "ai je", "t il", "t elle", "t on", "en fait", "tant pis", "et bonne nuit", "tu peux", "tu pourrais",
+                     "tu pourras", "tu sais", "tu saurais", "tu crois", "tu penses", "tu veux", "tu voudrais", "ca marche", "vous pouvez", "vous pourriez", "c est bon", "es capable", "te va",
+                     "a fait", "ont fait")
+MOTS_TEMPS = {"demain", "lendemain", "soir", "matin", "midi", "minuit", "tard", "tot", "tantot", "bientot", "pendant", "durant", "avant",
+              "apres", "jusqu", "jusque", "week", "weekend", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
+              "dimanche", "semaine", "semaines", "jour", "jours", "mois", "que", "qu",
+              "moment", "instant", "quart", "toute", "coucher", "lever", "aussitot", "temps", "janvier", "fevrier", "mars",
+              "avril", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"} | MOTS_HEURES | MOTS_MINUTES | MOTS_SECONDES
+MOTS_TOUR = {"meteo", "agenda", "agendas", "photo", "photos", "galerie", "cadre", "cadres", "heure", "accueil", "scene", "scenes",
+             "bureau", "bureaux", "ecran", "ecrans", "page", "pages", "rappel", "rappels", "reveil", "reveils", "temperature", "etat",
+             "donnees", "forfait", "alerte", "alertes", "wifi", "wi", "code", "codes", "qr", "pin", "reglage", "reglages", "calendrier",
+             "horloge", "carrousel", "rapport", "rapports", "message", "messages", "note", "notes", "post", "postit", "journal",
+             "sauvegarde", "sauvegardes", "app", "apps", "appli", "applis", "application", "applications", "appareil", "appareils",
+             "adresse", "adresses", "invites", "ca", "cela", "ceci", "rendez", "rdv", "minuteurs", "compte", "comptes",
+             "mail", "mails", "courriel", "courriels", "sms", "notification", "notifications", "liste", "listes", "courses",
+             "diaporama", "luminosite", "volume", "attente", "carte", "cartes", "camera", "cameras", "economiseur", "tableau",
+             "taches", "tache", "evenement", "evenements", "image", "images", "video", "videos", "film", "films", "batterie", "reseau",
+             "stockage", "serveur", "serveurs", "minecraft", "ventilateur", "telecommande", "veilleuses", "modes",
+             "netflix", "youtube", "jellyfin", "plex", "spotify", "tele", "chaine", "chaines", "site", "internet"}
+SUITES_TOUR = ("mot de passe", "mots de passe", "mon mot", "mes mots")
+DEBUTS_REFUSES = {"de", "du", "des", "d", "que", "qu", "a", "suivant", "suivante", "precedent", "precedente", "dernier", "derniere",
+                  "recu", "sur", "en", "envoye", "enregistre", "garde", "affiche", "actuel", "vide", "encore", "prefere", "automatique", "vocal", "prive", "numero", "plein"}
+# « mets sur l'écran le dîner est prêt » dit quelque chose ; « mets sur l'écran les papiers » désigne une chose : il faut un verbe
+ARTICLES = {"un", "une", "le", "la", "les", "l", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "notre", "nos", "votre", "vos",
+            "leur", "leurs", "ce", "cet", "cette", "ces"}
+VERBES_COURANTS = {"est", "sont", "a", "ont", "arrive", "arrivent", "commence", "commencent", "attend", "attendent", "va", "vont",
+                   "vient", "viennent", "part", "partent", "chauffe", "refroidit", "brule", "dort", "dorment", "mange", "mangent"}
+# « je reviens » est un message, pas un ordre
+VERBES_ACTION = (V_MODE | V_STOP_MODE | V_MINUTEUR | V_STOP_MIN | V_MUSIQUE | V_PC) - {"passe", "passer", "reviens"}
+
+
+def _dit_une_heure(dit, mots):
+    """Une heure, un délai, un jour : « dans dix minutes », « à 20 heures », « à huit », « 18:30 », « demain », « tout à l'heure »."""
+    if set(mots) & MOTS_TEMPS or re.search(r"\d\s*:\s*\d|\bd[èÈ]s\b", dit):
+        return True
+    if contient(mots, "une fois", "a noel"):
+        return True
+    return any(w in ("a", "dans", "vers", "pour") and lire_nombre(mots, i + 1) is not None
+               and mots[i + 1] not in ("un", "une") for i, w in enumerate(mots))
+
+
+def _action_message(texte):
+    """« affiche le message : à table » -> le texte à montrer, ou None. `texte` : la phrase brute, ni question ni refus."""
+    t = texte
+    while True:
+        m = RE_POLI_DEBUT.match(t)
+        if not m or not t[m.end():].strip():
+            break
+        t = t[m.end():]
+    m = RE_MESSAGE.match(t)
+    if not m:
+        return None
+    dit = RE_POLI_FIN.sub("", m.group("t")).strip(" ,:")
+    cite = dit[:1] in GUILLEMETS
+    if cite:                                               # entre guillemets : jusqu'au bout, et une seule citation
+        ferme = GUILLEMETS[dit[0]]
+        dit = re.sub(r"[\s.]+$", "", dit)
+        if len(dit) < 3 or dit[-1] != ferme or set(dit[1:-1]) & set("«»“”\""):
+            return None
+        dit = dit[1:-1].strip()
+    mots = normaliser(dit)
+    if not mots or len(dit) > 120:
+        return None
+    if not cite:
+        tous = set(mots)
+        if tous & (MOTS_RAPPORTES | VERBES_ACTION | (MOTS_ACTION - {"vacances", "travail", "nuit", "absent"})) \
+                or any(RE_PAROLE.fullmatch(w) for w in mots) or contient(mots, *SUITES_RAPPORTEES):
+            return None
+        if not m.group("deux"):
+            if "et" in tous or re.search(r"[,;:.!…()–—]\s*\w", dit) or re.search(r"[«»“”\"]", dit) or _dit_une_heure(dit, mots):
+                return None
+            if mots[0] in DEBUTS_REFUSES and not dit.lower().startswith("à "):
+                return None                                # « le message de Léa », « le message suivant », « en attente »
+            if not m.group("m") and (tous & MOTS_TOUR or contient(mots, *SUITES_TOUR) or mots[0] == "tout"
+                                     or (mots[0] in ARTICLES and not tous & VERBES_COURANTS)):
+                return None
+    return ("message", {"texte": dit[0].upper() + dit[1:]})
+
+
+def _action_veilleuse(m):
+    """« veilleuse », « allume la veilleuse pendant 1 heure », « éteins la veilleuse »."""
+    j, arret = 0, False
+    if m and m[0] in ("allume", "allumer", "mets", "met", "mettre", "lance", "lancer", "active", "activer"):
+        j = 1
+    elif m and m[0] in ("eteins", "eteindre", "arrete", "arreter", "coupe", "couper", "stoppe", "desactive"):
+        j, arret = 1, True
+    if j and m[j:j + 1] and m[j] in ("la", "une"):
+        j += 1
+    if m[j:j + 1] != ["veilleuse"]:
+        return None
+    reste = m[j + 1:]
+    if not reste:
+        return ("veilleuse", {"eteindre": True} if arret else {"minutes": None})
+    if arret or reste[0] not in ("pendant", "pour", "durant") or any(w not in VOCAB_DUREE and not w.isdigit() for w in reste[1:]):
+        return None
+    s = lire_duree(reste[1:])
+    return None if s is None else ("veilleuse", {"minutes": s // 60 if s > 0 and s % 60 == 0 else -1})
+
+
 def intentions(texte):
     """Les intentions reconnues dans `texte` (déjà borné) : liste de (id, détails). Rien n'est exécuté ici.
     Identifiants spéciaux : « negation » (refus ou forme non reconnue d'une action : rien n'est fait), « question »
@@ -548,8 +695,10 @@ def intentions(texte):
     lu = lectures(mots, question)
     if question or refus:
         return lu or [("question" if question else "negation", {})]
-    action = None
-    for f in (_action_mode, _action_minuteur_arret, _action_musique, _action_pc):
+    action = _action_message(texte)                        # 1.0.68
+    if action:
+        return [action]
+    for f in (_action_veilleuse, _action_mode, _action_minuteur_arret, _action_musique, _action_pc):
         action = f(mots)
         if action:
             break
@@ -558,6 +707,8 @@ def intentions(texte):
     if action:
         return [action]
     if set(mots) & MOTS_ACTION:
+        if lu and RE_AFFICHE.match(texte):
+            return lu                                      # « affiche la météo » : une lecture, comme avant
         return [("negation", {})]                          # ressemble à une action, sans forme reconnue : rien
     return lu
 
@@ -591,6 +742,9 @@ class Raccourcis:
         self._usages = {}                    # id -> {"n": usages pas encore écrits, "dernier": epoch}
         self._ecrit = None                   # horloge monotone de la dernière écriture des usages
         self._questions = {}                 # "j:<id>" ou "session" -> instants (monotone) des questions de l'heure
+        self._messages = {}                  # 1.0.68 : id du jeton -> instant (monotone) de son dernier message affiché
+        self._veilleuses = {}                # A68-05 : id du jeton -> instants de ses allumages de la veilleuse
+        self._lumiere = []                   # B68-02 : allumages par jeton comptés pour la nuit (voir _compter_nuit)
         self._creations = {}                 # A61-06 : id du jeton -> instants des minuteurs créés dans la minute
         self._mes_minuteurs = set()          # A61-06 : minuteurs créés par un raccourci (en mémoire : prudent au redémarrage)
 
@@ -649,6 +803,28 @@ class Raccourcis:
 
     def tick(self):
         self.sauver()
+        with self.lock:
+            self._compter_nuit()
+
+    def _compter_nuit(self):
+        """(sous self.lock) B68-02 : ce que les jetons ont pris de la nuit : (allumages, secondes de lumière). Une entrée :
+        {"id" de la veilleuse, "nuit" (allumée de nuit), "debut" de sa lumière de nuit ou None, "fin", "vive", "reglee"}. Elle est
+        oubliée quand la nuit RÉGLÉE où elle a compté est finie ; si seule la nuit d'un mode était en cours, après 12 heures : un
+        jeton qui quitte et remet le mode Nuit ne remet donc rien à zéro."""
+        if not self._lumiere:
+            return 0, 0
+        t, maison = self.sys.monotonic(), self.hub.maison
+        nuit, reglee = maison.nuit()["en_cours"], maison.nuit(modes=False)["en_cours"]
+        v = self.hub.ecran_vivant.veilleuse
+        for e in self._lumiere:
+            if e["vive"] and (v is None or v["id"] != e["id"] or t >= e["fin"]):
+                e["vive"], e["fin"] = False, min(t, e["fin"])       # éteinte ou remplacée avant l'heure : le reste est rendu
+            if nuit and e["vive"] and e["debut"] is None:
+                e["debut"], e["reglee"] = t, reglee                 # allumée avant la nuit : sa lumière compte à partir de là
+        self._lumiere = [e for e in self._lumiere if e["vive"] or (e["debut"] is not None and (
+            reglee and t - e["debut"] < 86400 if e["reglee"] else t - e["debut"] < NUIT_MODE_S))]
+        return (sum(e["nuit"] for e in self._lumiere),
+                sum(max(0, min(t, e["fin"]) - e["debut"]) for e in self._lumiere if e["debut"] is not None))
 
     # ------------------------------------------------------------------------------------- disponibilités
     def _agents_prets(self):
@@ -702,7 +878,8 @@ class Raccourcis:
                 "adresses": self.adresses(), "pin_defini": bool(self.hub.auth.pin_set),
                 "exemples_phrases": ["mode cinéma pendant 3 heures", "minuteur de 10 minutes pour les pâtes",
                                      "arrête le minuteur", "comment va la tour", "combien de données",
-                                     "mets la musique", "réveille mon PC", "quelle heure est-il"]}
+                                     "mets la musique", "réveille mon PC", "affiche le message : à table", "veilleuse",
+                                     "quelle heure est-il"]}
 
     # ------------------------------------------------------------------------------------- création, révocation
     def creer(self, b):
@@ -931,6 +1108,12 @@ class Raccourcis:
             return self._musique(c)
         if action == "reveiller_pc":
             return self._reveiller_pc()
+        if action == "message":
+            return self._message(b.get("texte"), b.get("minutes"), client, az)
+        if action == "veilleuse":
+            if "eteindre" in b and (b["eteindre"] is not True or "minutes" in b):
+                raise erreur(400, "« eteindre » vaut vrai, sans « minutes ».", "eteindre")
+            return self._veilleuse(b.get("minutes"), b.get("eteindre") is True, client, az)
         raise erreur(404, "Action inconnue.", "inconnu")
 
     def _minuteurs_raccourci(self):
@@ -1015,6 +1198,67 @@ class Raccourcis:
         texte = {"lecture": "Musique lancée sur la tour.", "pause": "Musique en pause.",
                  "suivant": "Morceau suivant."}[c]
         return self._rep(texte, {"lecture": "musique lancée", "pause": "musique en pause", "suivant": "morceau suivant"}[c])
+
+    def _message(self, texte, minutes, client, az=None):
+        """1.0.68 : un texte sur l'écran de la tour. Un jeton : un message par minute, et jamais de réveil de l'écran (l'option
+        n'existe pas ici : `reveil_permis` reste faux). La réponse et le journal ne reprennent pas le texte."""
+        if az is not None:
+            with self.lock:
+                t, d = self.sys.monotonic(), self._messages.get(az.id)
+                if d is not None and t - d < MESSAGE_JETON_S:
+                    raise erreur(429, "Un message par minute : réessaie dans un instant.", "trop_vite")
+                self._messages = {k: v for k, v in self._messages.items() if t - v < MESSAGE_JETON_S}
+                self._messages[az.id] = t                  # pris avant d'essayer : deux appels en même temps ne passent pas
+        corps = {"action": "message", "texte": texte}
+        if minutes is not None:
+            corps["minutes"] = minutes
+        try:
+            _, plus = self.hub.ecran_vivant.agir(corps, client=client, par="siri" if az is not None else "interface",
+                                                   jeton=az.id if az is not None else None)
+        except ApiError as ex:
+            if az is not None:                             # refusé : rien n'est affiché, la minute est rendue
+                with self.lock:
+                    self._messages.pop(az.id, None)
+            raise erreur(ex.status, ex.message, ex.code)
+        self._publier()
+        if plus["ecran_absent"]:
+            return self._rep("Message gardé : l'écran de la tour ne répond pas pour l'instant.", "message sur l'écran")
+        return self._rep("C'est affiché sur l'écran de la tour." if plus["affiche"] else
+                         "Message gardé : l'écran le montrera quand il sera allumé et libre.", "message sur l'écran")
+
+    def _veilleuse(self, minutes, eteindre, client, az=None):
+        """1.0.68 : la seule chose que la permission « ecran » permet. Elle allume l'écran, même la nuit. A68-05 : par un jeton,
+        15, 30 ou 60 minutes, quatre allumages par heure. B68-02 : la nuit, un budget PROPRE aux jetons (4 allumages et 2 heures de
+        lumière par nuit, tous jetons confondus) ; jamais celui des minuteurs et de « Réveiller l'écran » (horloge.py)."""
+        corps = {"action": "veilleuse_arreter"} if eteindre else {"action": "veilleuse"}
+        if minutes is not None:
+            corps["minutes"] = minutes
+        with self.lock:                                    # compter puis allumer d'un seul tenant : deux appels ne se croisent pas
+            compte = az is not None and not eteindre
+            if compte:
+                if minutes is not None and (type(minutes) is not int or minutes not in VEILLEUSE_JETON):
+                    raise erreur(400, "Par un raccourci, la veilleuse dure 15, 30 ou 60 minutes.", "minutes")
+                t, duree = self.sys.monotonic(), (minutes or VEILLEUSE_DEFAUT) * 60
+                l = [x for x in self._veilleuses.get(az.id, []) if t - x < VEILLEUSES_S]
+                if len(l) >= VEILLEUSES_MAX:
+                    raise erreur(429, "Déjà %d fois cette heure-ci : allume la veilleuse depuis l'appli." % VEILLEUSES_MAX, "trop_vite")
+                nuit = bool(self.hub.maison.nuit()["en_cours"])
+                fois, lumiere = self._compter_nuit()
+                if nuit and (fois >= VEILLEUSES_NUIT or lumiere + duree > LUMIERE_NUIT_S):
+                    raise erreur(429, "La veilleuse a assez servi par raccourci cette nuit : allume-la depuis l'appli.", "nuit")
+            try:
+                etat, _ = self.hub.ecran_vivant.agir(corps, client=client)
+            except ApiError as ex:
+                raise erreur(ex.status, ex.message, ex.code)
+            if compte:
+                self._veilleuses[az.id] = l + [t]
+                self._lumiere.append({"id": etat["veilleuse"]["id"], "nuit": nuit, "debut": t if nuit else None, "fin": t + duree,
+                                      "vive": True, "reglee": nuit and bool(self.hub.maison.nuit(modes=False)["en_cours"])})
+                self._compter_nuit()                       # celle qu'elle remplace s'arrête ici
+        self._publier()
+        if eteindre:
+            return self._rep("Veilleuse éteinte.", "veilleuse éteinte")
+        return self._rep("Veilleuse allumée pour %s." % dire_duree((minutes or 30) * 60), "veilleuse allumée")
 
     def _reveiller_pc(self):
         try:
@@ -1118,7 +1362,8 @@ class Raccourcis:
         ident, det = li[0]
         besoin = {"aide": "parler", "heure": "parler", "meteo": "parler", "etat": "etat", "donnees": "etat",
                   "mode": "mode", "mode_question": "mode", "minuteur": "minuteur", "minuteur_arreter": "minuteur",
-                  "musique": "musique", "reveiller_pc": "reveiller_pc", "agents": "agents"}[ident]
+                  "musique": "musique", "reveiller_pc": "reveiller_pc", "agents": "agents", "message": "message",
+                  "veilleuse": "ecran"}[ident]
         if besoin not in permissions:
             return self._rep("Ce raccourci n'a pas le droit de faire ça (%s) : rien n'a été fait." % NOMS_PERMISSIONS[besoin],
                              "%s non permis" % ident.replace("_", " "), ok=False, compris=True, intention=ident)
@@ -1134,7 +1379,8 @@ class Raccourcis:
     def _agir_phrase(self, ident, det, client, az, permissions):
         if ident == "aide":
             return self._rep("Je comprends : un mode (cinéma, nuit, absent, travail, normal), un minuteur, « arrête le minuteur », "
-                             "« comment va la tour », « combien de données », la musique, « réveille mon PC », l'heure "
+                             "« comment va la tour », « combien de données », la musique, « réveille mon PC », "
+                             "« affiche le message : à table », « veilleuse », l'heure "
                              "et la météo.", "aide")
         if ident == "heure":
             return self._rep(self.phrase_heure(), "heure")
@@ -1170,6 +1416,17 @@ class Raccourcis:
             return self._musique(det["commande"])
         if ident == "reveiller_pc":
             return self._reveiller_pc()
+        if ident == "message":
+            return self._message(det["texte"], None, client, az)
+        if ident == "veilleuse":
+            m = det.get("minutes")
+            if az is not None and m is not None and m not in VEILLEUSE_JETON:
+                return self._rep("Par Siri, la veilleuse dure 15 minutes, 30 minutes ou 1 heure. Rien n'a été fait.",
+                                 "durée de veilleuse impossible", ok=False)
+            if m is not None and not 15 <= m <= 480:
+                return self._rep("La veilleuse dure de 15 minutes à 8 heures. Rien n'a été fait.", "durée de veilleuse impossible",
+                                 ok=False)
+            return self._veilleuse(m, det.get("eteindre") is True, client, az)
         if ident == "agents":
             return self._demander_equipe(det["question"], az)
         return self._rep(self.pas_compris(), "phrase non comprise", ok=False, compris=False)

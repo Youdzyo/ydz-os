@@ -320,8 +320,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self._event("etat", self._etat_pour(ctx, node.hub.snapshot(node.status())))
             while not node.stop.is_set():
+                if ctx.get("ecran"):
+                    node.hub.ecran_vivant.signe_de_vie()          # 1.0.68 : la télécommande sait si l'écran est là
                 try:
                     kind, data = q.get(timeout=15)
+                    if kind != "etat" and node.hub.invites.concerne(ctx):
+                        continue                                  # 1.0.68 : ni notification ni tâche pour les invités
                     self._event(kind, self._etat_pour(ctx, data) if kind == "etat" else data)
                 except queue.Empty:
                     self.wfile.write(b": ping\n\n")
@@ -333,9 +337,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _etat_pour(self, ctx, etat):
         """1.0.65 (A65-03f) : le flux porte le même état que /api/etat : même réduction pour l'écran sans code."""
-        from .node import ecran_seul
-        node = self.server.node
-        return node.hub.photos.pour_ecran(etat) if ecran_seul(node, ctx) else etat
+        return self.server.node.hub.pour_ecran(etat, ctx)
 
     def _event(self, kind, data):
         self.wfile.write(("event: %s\ndata: %s\n\n" % (

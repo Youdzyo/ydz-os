@@ -4,6 +4,7 @@ Un PDF par mise à jour : ce qu'elle apporte, une capture de l'écran concerné,
 
 | Version | Titre | PDF |
 |--------:|-------|-----|
+| 1.0.68 | Écran vivant | [PDF](1.0.68/YDZ-OS-1.0.68.pdf) |
 | 1.0.67 | Apps maîtrisées | [PDF](1.0.67/YDZ-OS-1.0.67.pdf) |
 | 1.0.66 | Diagnostic et santé du Pi | [PDF](1.0.66/YDZ-OS-1.0.66.pdf) |
 | 1.0.65 | Écran et cadre photo | [PDF](1.0.65/YDZ-OS-1.0.65.pdf) |

@@ -6,6 +6,7 @@ import { ouvrirGalerie } from "./galerie.js";   // 1.0.65
 import { S, ouvrir, appCatalogue, rendre } from "./noyau.js";
 import { esc, ic } from "./outils.js";
 import { ouvrirHorloge } from "./horloge.js";       // 1.0.57
+import { ouvrirTableau } from "./tableau.js";       // 1.0.68
 import { ouvrirMatin } from "./vues/matin.js";      // 1.0.57
 import { MODES_UI, ouvrirMode } from "./vues/donnees.js";   // 1.0.59 : modes en un bouton
 import { ouvrirParler } from "./vues/parler.js";              // 1.0.61 : « Parler à la tour »
@@ -32,6 +33,9 @@ function cibles() {
   // 1.0.57 : ouverts dans un dialogue (après la fermeture de la palette)
   t.push({ cat: "Outil", nom: "Minuteur et réveil", icone: "timer", aller: () => setTimeout(ouvrirHorloge, 0) });
   t.push({ cat: "Outil", nom: "Rapport du matin", icone: "sunrise", aller: () => setTimeout(ouvrirMatin, 0) });
+  // 1.0.68 : la page « Écran de la tour » et ce qu'on y cherche
+  for (const [nom, icone] of [["Écran de la tour (télécommande)", "tv"], ["Message sur l'écran", "message-square"], ["Veilleuse", "lightbulb"], ["Mode Invités", "users"], ["Carte Wi-Fi invités", "qr-code"], ["Carrousel et économiseur d'écran", "layers"]]) t.push({ cat: "Écran", nom, icone, aller: () => { location.hash = "#/ecran"; } });
+  t.push({ cat: "Outil", nom: "Post-it et comptes à rebours", icone: "sticky-note", aller: () => setTimeout(() => ouvrirTableau(), 0) });
   t.push({ cat: "Outil", nom: "Parler à la tour", icone: "message-circle", aller: () => setTimeout(() => ouvrirParler(), 0) });   // 1.0.61
   t.push({ cat: "Page", nom: "Rapport du mois", icone: "chart-column", aller: () => { location.hash = "#/rapport"; } });   // 1.0.60
   t.push({ cat: "Page", nom: "Rapport de la semaine", icone: "calendar", aller: () => { location.hash = "#/rapport/semaine"; } });   // 1.0.64

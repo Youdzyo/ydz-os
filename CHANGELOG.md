@@ -4,6 +4,30 @@ Toutes les évolutions notables de YDZ OS (Home Pi Lab) sont notées ici, de la 
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les paquets (`ydz-1.0.X.zip`) et leurs notes
 sont dans le dossier [`paquets/`](paquets/) ; à partir de la 1.0.15, la tour les télécharge et les installe toute seule.
 
+## [1.0.68] — 2026-12-23 — Écran vivant
+
+### Ajouté
+- `ecran_vivant.py` : message sur l'écran (file bornée), télécommande (page, veille, rallumage, luminosité), carrousel, veilleuse, économiseurs ; `GET/POST /api/ecran-vivant`.
+- `tableau.py` : post-it, comptes à rebours, minuteurs favoris ; `GET/POST /api/tableau`.
+- `invites.py` : mode Invités filtré par le démon (listes blanches de routes et d'état) ; `GET/POST /api/invites`.
+- Carte Wi-Fi : `GET/POST /api/wifi-invite`, `GET /api/wifi-invite/qr` (écran de la tour seul, pendant la fenêtre).
+- Raccourcis : permissions `message` et `ecran` (décochées), `POST /api/raccourci/message`, `POST /api/raccourci/veilleuse`.
+
+### Changé
+- L'ancien Wi-Fi invités (1.0.18) est remplacé par la carte Wi-Fi : plus de QR permanent ni de QR sur le téléphone, preuve forte pour enregistrer et montrer. Une note le dit une fois dans la page.
+- Mot de passe du Wi-Fi invités : 8 à 63 caractères ASCII imprimables.
+- Haut de l'accueil de l'écran sans chevauchement de 1024 à 1920.
+
+### Sécurité et fiabilité (audit indépendant, constats A68, puis contre-vérification)
+- A68-01 : la veille de la télécommande est un calque, bornée, levée par une alerte critique, une sonnerie ou un message. A68-02 : la carte de rappel reste devant une alerte critique. A68-03 : en mode Invités, les photos se limitent à ce que le cadre joue.
+- A68-04, B68-01 : formes fermées pour afficher un message par la voix ; heure, délai, virgule, question et négation bloquent hors deux-points ou guillemets. A68-05, A68-06 : veilleuse et messages d'un jeton bornés ; un message envoyé avec une session passe toujours. A68-07, A68-08 : la fenêtre de la carte part à l'affichage, QR impossible traité proprement.
+- B68-02 à B68-06 : budget de veilleuse propre aux jetons et borné par nuit ; un changement de mode ne lève plus la veille ; un pair sans clé prouvée ne déclenche plus d'alerte critique ; « Compris » demande une session ; 2 messages par jeton, 4 au total.
+- A68-09 à A68-15 : note de migration, saut d'horloge, textes, carrousel, état réduit du mode Invités, veilleuse allégée, compteur « à distance ».
+- Limites connues : non essayé sur un vrai écran ; coût des animations sur le Pi non mesuré.
+
+### Tests
+- Nouveaux : `1.0.68-ecran.py`, `1.0.68-ecran.cjs`.
+
 ## [1.0.67] — 2026-12-23 — Apps maîtrisées
 
 ### Ajouté

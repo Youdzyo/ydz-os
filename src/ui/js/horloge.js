@@ -127,6 +127,7 @@ export function bandeHorloge(e = S.etat) {
   return `<section class="bande-horloge" data-cle="bande-horloge">
     <button type="button" class="puce-horloge" data-action="horloge-ouvrir">${ic("timer")}<span>Minuteur<span class="large-seul"> et réveil</span></span></button>
     <button type="button" class="puce-horloge" data-action="rappels-ouvrir" data-cle="bh-rappels">${ic("list-todo")}<span>Rappels</span></button>
+    <a class="puce-horloge" href="#/ecran" data-cle="bh-ecran">${ic("tv")}<span>Écran<span class="large-seul"> de la tour</span></span></a>
     <button type="button" class="puce-horloge" data-action="matin-ouvrir">${ic("sunrise")}<span><span class="large-seul">Rapport du matin</span><span class="etroit-seul">Matin</span></span></button>
     <a class="puce-horloge" href="#/rapport" data-cle="bh-rapport">${ic("chart-column")}<span><span class="large-seul">Rapport du mois</span><span class="etroit-seul">Mois</span></span></a>
     <a class="puce-horloge" href="#/sante" data-cle="bh-sante">${ic("heart-pulse")}<span>Santé</span></a>

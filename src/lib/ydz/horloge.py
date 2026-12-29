@@ -252,6 +252,7 @@ class Horloge:
                 if d["repetition"] else None,
                 "sonnerie": s, "notifier": d["notifier"], "heure": int(now),
                 "rappel_son": self._rappel_son(),       # 1.0.63 : l'écran en veille relit cette route : il se réveille
+                "ecran_veille": bool(self.hub.screen.asleep),    # 1.0.68 : rallumé par la télécommande, un message, la veilleuse
                 "bornes": {"minuteurs": MAX_MINUTEURS, "reveils": MAX_REVEILS, "duree_max_s": DUREE_MAX,
                            "nom": NOM_MAX, "repetition_s": REPETITION_S, "sonnerie_s": SONNERIE_MAX,
                            "aubes": list(AUBES)}}
